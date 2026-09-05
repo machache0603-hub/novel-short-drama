@@ -1,0 +1,84 @@
+.box {
+  position: relative;
+  margin: 2px 4px 10px;
+}
+
+.boxIcon {
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+.input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 30px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.input::placeholder {
+  color: var(--ink-3);
+}
+
+.input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.meta {
+  padding: 0 6px 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.hitFile {
+  padding: 8px 6px 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.hitFile svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.hit {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hit:hover {
+  background: var(--surface-2);
+}
+
+.hit mark {
+  background: transparent;
+  color: var(--accent-ink);
+  font-weight: 600;
+  border-bottom: 2px solid var(--accent);
+}

@@ -1,0 +1,13 @@
+.git
+.github
+.env
+**/node_modules
+**/dist
+**/.vite
+backend/qiongzhitang
+backend/workspace
+backend/workflow-data
+backend/asset-data
+backend/user-data
+backend/content-data
+*.log

@@ -1,0 +1,87 @@
+.menu {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  z-index: 60;
+  min-width: 190px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 5px;
+}
+
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.menu button:hover {
+  background: var(--surface-2);
+}
+
+.menu button svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--ink-2);
+}
+
+.aiItem {
+  font-weight: 500;
+}
+
+.aiMark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex: none;
+}
+
+.sep {
+  height: 1px;
+  background: var(--line);
+  margin: 5px 4px;
+}
+
+.groupLabel {
+  padding: 4px 10px 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ink-3);
+}
+
+.tplList {
+  max-height: 264px;
+  overflow-y: auto;
+}
+
+.tplList button svg {
+  color: var(--accent-ink);
+}
+
+.menu .danger {
+  color: var(--red);
+}
+
+.menu .danger svg {
+  color: var(--red);
+}
+
+.menu .danger:hover {
+  background: var(--red-weak);
+}

@@ -1,0 +1,77 @@
+.menu {
+  position: fixed;
+  width: min(300px, 80vw);
+  z-index: 90; /* 压在两个弹窗(65)之上,跟随光标定位 */
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.tip {
+  padding: 3px 8px 5px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.item.active {
+  background: var(--accent-weak);
+}
+
+.thumb {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+
+.kind {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 9px;
+  display: grid;
+  place-items: center;
+  text-transform: uppercase;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 上游图片候选的来源标注 */
+.source {
+  flex: none;
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--accent-ink);
+  background: var(--accent-weak);
+  border-radius: 999px;
+  padding: 1px 7px;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

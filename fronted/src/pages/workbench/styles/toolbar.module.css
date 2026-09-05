@@ -1,0 +1,96 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin: 10px 16px;
+  padding: 5px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.btn {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.g {
+  font-weight: 700;
+  font-family: Georgia, serif;
+}
+
+.gi {
+  font-style: italic;
+  font-weight: 500;
+}
+
+.gu {
+  text-decoration: underline;
+  font-weight: 500;
+}
+
+.gs {
+  text-decoration: line-through;
+  font-weight: 500;
+}
+
+.sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 5px;
+  flex: none;
+}
+
+.blockSel {
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 0 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.blockSel:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.blockSel:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 标记按钮:当前段落已标记时高亮 */
+.on {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+
+.on:hover:not(:disabled) {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}

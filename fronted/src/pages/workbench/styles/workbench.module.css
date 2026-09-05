@@ -1,0 +1,28 @@
+.app {
+  display: flex;
+  height: 100dvh;
+  min-width: 0;
+}
+
+/* 侧栏右缘的拖拽调宽把手 */
+.vResizer {
+  flex: none;
+  width: 5px;
+  margin: 0 -2px 0 -3px;
+  cursor: col-resize;
+  background: transparent;
+  z-index: 6;
+}
+
+.vResizer:hover,
+.vResizer:active {
+  background: var(--accent-weak);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}

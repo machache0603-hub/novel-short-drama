@@ -1,0 +1,18 @@
+.box {
+  position: fixed;
+  z-index: 95;
+  display: none;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+
+.box img {
+  display: block;
+  max-width: 280px;
+  max-height: 280px;
+  border-radius: 7px;
+}

@@ -1,0 +1,9 @@
+/* 星穹画布:固定铺满视口,始终垫底,不拦截交互 */
+.sky {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}

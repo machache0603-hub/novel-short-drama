@@ -1,0 +1,94 @@
+/* 注册趋势图:细线实线网格、文字用墨色令牌、图表色只来自 --ch1/--ch2 */
+.wrap {
+  position: relative;
+}
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.tick {
+  fill: var(--ink-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.xlabel {
+  fill: var(--ink-3);
+  font-size: 10px;
+  font-family: var(--mono);
+}
+.endLabel {
+  fill: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.email {
+  fill: var(--ch1);
+}
+.phone {
+  fill: var(--ch2);
+}
+.dimBar {
+  opacity: 0.4;
+}
+
+.hit {
+  fill: transparent;
+  outline: none;
+}
+.hit:focus-visible {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.tipLayer {
+  pointer-events: none;
+}
+.tipBox {
+  fill: var(--surface);
+  stroke: var(--line);
+}
+.tipTitle {
+  fill: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tipText {
+  fill: var(--ink-2);
+  font-size: 11px;
+}
+
+/* 数据表孪生:提示不是唯一读数通道 */
+.twin {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.twin summary {
+  cursor: pointer;
+  color: var(--ink-3);
+}
+.twin table {
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.twin th,
+.twin td {
+  border-top: 1px solid var(--line);
+  padding: 4px 12px 4px 0;
+  text-align: right;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.twin th:first-child,
+.twin td:first-child {
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 11px;
+}

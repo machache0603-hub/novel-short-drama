@@ -1,0 +1,253 @@
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px 10px;
+  flex-wrap: wrap;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin-right: auto;
+  min-width: 0;
+}
+
+.crumbSeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.crumbs b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.crumbs button {
+  color: var(--ink-2);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+.crumbs button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.delDir {
+  margin-left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+}
+
+.delDir:hover {
+  background: var(--red-weak);
+  color: var(--red);
+}
+
+.renameDir:hover {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  width: 200px;
+  color: var(--ink-3);
+}
+
+.search input {
+  border: none;
+  background: none;
+  outline: none;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.search input::placeholder {
+  color: var(--ink-3);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+}
+
+.viewSeg {
+  display: flex;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 2px;
+}
+
+.viewBtn {
+  width: 30px;
+  height: 25px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+}
+
+.viewBtn[aria-pressed='true'] {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+
+.btn {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn:hover {
+  background: var(--surface-2);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+}
+
+.primary:hover {
+  background: var(--accent);
+  filter: brightness(1.07);
+}
+
+.uploadWrap {
+  position: relative;
+}
+
+.uploadMenu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 176px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 5px;
+  display: none;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.uploadWrap:hover .uploadMenu,
+.uploadWrap:focus-within .uploadMenu {
+  display: flex;
+}
+
+.uploadMenu button {
+  text-align: left;
+  padding: 8px 11px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.uploadMenu button small {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+
+.uploadMenu button:hover {
+  background: var(--surface-2);
+}
+
+.uploadHint {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  padding: 6px 11px 5px;
+  border-top: 1px solid var(--line);
+  margin-top: 3px;
+}
+
+.filters {
+  display: flex;
+  gap: 6px;
+  padding: 0 16px 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.chip {
+  height: 25px;
+  padding: 0 12px;
+  border-radius: 13px;
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.chip:hover {
+  color: var(--ink);
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.activeTag {
+  font-size: 11.5px;
+  color: var(--accent-ink);
+  background: var(--accent-weak);
+  border-radius: 12px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 5px 0 11px;
+}
+
+.activeTag button {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+}
+
+.activeTag button:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}

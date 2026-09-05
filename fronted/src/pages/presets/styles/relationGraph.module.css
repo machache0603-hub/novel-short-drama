@@ -1,0 +1,397 @@
+/* 人物关系图画布:名册角色拖入成节点,节点间连线并标注双向称谓 */
+
+.wrap {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden; /* 无限画布:平移/缩放经 transform,不用滚动条 */
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background-color: var(--surface);
+  /* 网格画在 wrap 上,background-position/size 由 hook 随平移缩放同步,任意方向无限延伸 */
+  background-image: radial-gradient(color-mix(in srgb, var(--ink-3) 26%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+  cursor: grab;
+}
+
+.wrap:active {
+  cursor: grabbing;
+}
+
+/* 无界原点平面:自身无尺寸,子元素按世界坐标绝对定位(可为负) */
+.world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0; /* 平移缩放经 transform 施加,由 hook 直接写样式 */
+}
+
+/* 参考图贴片:独立图片节点,不参与关系 */
+.refImg {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  width: 148px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px dashed color-mix(in srgb, var(--ink-3) 55%, var(--line));
+  background: var(--surface);
+  box-shadow: 0 8px 20px rgba(20, 32, 36, 0.14);
+  cursor: grab;
+  user-select: none;
+}
+
+.refImg:active {
+  cursor: grabbing;
+}
+
+.refImg img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+  object-fit: contain;
+  background: var(--surface-2);
+}
+
+.refImg figcaption {
+  font-size: 9.5px;
+  color: var(--ink-3);
+  padding: 2px 8px 4px;
+}
+
+/* 连线模式提示条 */
+.linkHint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  font-size: 12px;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  box-shadow: 0 6px 18px rgba(20, 32, 36, 0.2);
+  pointer-events: none;
+}
+
+/* 右下角缩放控件(与工作流画布同款) */
+.zoomBar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  display: flex;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px;
+  box-shadow: 0 4px 14px rgba(20, 32, 36, 0.12);
+}
+
+.zoomBar button {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.zoomBar button:hover {
+  background: var(--surface-2);
+}
+
+.zoomBar .arrange {
+  min-width: auto;
+  padding: 0 11px;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.zoomBar .arrange:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.zoomBar .arrange:disabled:hover {
+  background: transparent;
+}
+
+/* 连线层:world 是 0×0 原点平面,SVG 靠 overflow: visible 在任意坐标(含负值)绘制 */
+.svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.edge {
+  stroke: color-mix(in srgb, var(--accent, var(--ink-3)) 55%, var(--line));
+  stroke-width: 2;
+}
+
+.ghost {
+  stroke: var(--accent, var(--ink-3));
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+/* 连线中点的称谓标签(点击编辑) */
+.chip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: var(--accent-ink, var(--ink));
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent, var(--ink-3)) 45%, var(--line));
+  box-shadow: 0 2px 8px rgba(20, 32, 36, 0.1);
+  cursor: pointer;
+}
+
+/* 图片大卡节点(宽度与 usePresets 的 GRAPH_NODE_W 一致;高度随主形象比例自适应) */
+.gNode {
+  position: absolute;
+  z-index: 2;
+  width: 128px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 26px rgba(20, 32, 36, 0.16);
+  cursor: grab;
+  user-select: none;
+  transition: box-shadow 0.15s ease;
+}
+
+.gNode:active {
+  cursor: grabbing;
+}
+
+.gNode:hover {
+  box-shadow: 0 16px 34px rgba(20, 32, 36, 0.22);
+}
+
+/* 主形象:按原比例完整显示(不裁切),过高时 contain 缩放补衬底 */
+.gPic {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 168px;
+  object-fit: contain;
+  background: var(--surface-2);
+  border-radius: 13px 13px 0 0;
+}
+
+.gPicFallback {
+  display: grid;
+  place-items: center;
+  height: 100px;
+  font-size: 34px;
+  font-weight: 700;
+  color: var(--ink-3);
+  background: var(--surface-2);
+  border-radius: 13px 13px 0 0;
+}
+
+.gBadges {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.gBadges i {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 62%, transparent);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+.gEdit {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--ink) 62%, transparent);
+  color: #fff;
+}
+
+.gMeta {
+  display: block;
+  padding: 6px 9px 8px;
+}
+
+.gMeta b {
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.gMeta span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 节点右缘中点的连线柄 */
+.linkHandle {
+  position: absolute;
+  right: -7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent, var(--ink-3));
+  border: 2.5px solid var(--surface);
+  box-shadow: 0 2px 6px rgba(20, 32, 36, 0.3);
+  cursor: crosshair;
+}
+
+.empty {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: 14px;
+  pointer-events: none; /* 空态提示浮在画布上,不挡平移拖拽 */
+}
+
+.empty small {
+  font-size: 12px;
+}
+
+/* 称谓编辑弹层 */
+.dlgOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(20, 28, 31, 0.42);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.dlg {
+  width: min(430px, 92vw);
+  max-width: 100%;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  background: var(--surface);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 70px rgba(20, 32, 36, 0.25);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+@media (max-width: 640px), (max-height: 620px) {
+  .dlgOverlay {
+    padding: 8px;
+  }
+
+  .dlg {
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    padding: 14px;
+  }
+
+  .dlgBtns {
+    flex-wrap: wrap;
+  }
+}
+
+.dlg h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.dlgField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-2, var(--ink));
+}
+
+.dlgField input {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.dlgBtns {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.dlgBtns button {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.flex {
+  flex: 1;
+}
+
+.primary {
+  background: var(--accent, var(--ink));
+  border-color: var(--accent, var(--ink));
+  color: var(--on-accent, var(--paper));
+  font-weight: 600;
+}
+
+.danger {
+  color: #c0392b;
+  border-color: color-mix(in srgb, #c0392b 40%, var(--line));
+}

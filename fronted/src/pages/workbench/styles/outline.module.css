@@ -1,0 +1,368 @@
+.panel {
+  width: 278px;
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.outlineSection,
+.highlightSection {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.outlineSection {
+  flex: 0.85 1 0;
+  min-height: 140px;
+}
+
+.highlightSection {
+  flex: 1.15 1 0;
+  min-height: 190px;
+  border-top: 1px solid var(--line);
+}
+
+.sectionHead {
+  flex: none;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px 0 14px;
+  background: var(--surface);
+}
+
+.sectionHead > span {
+  min-width: 20px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+  letter-spacing: 0.14em;
+}
+
+.outlineList,
+.highlightList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.outlineList {
+  padding: 0 10px 12px;
+}
+
+.patternAdd {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 5px;
+}
+
+.patternAdd input {
+  min-width: 0;
+  height: 29px;
+  flex: 1;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.patternAdd input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.patternAdd > button {
+  width: 29px;
+  height: 29px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 16px;
+}
+
+.patternHint {
+  flex: none;
+  padding: 0 14px 6px;
+  color: var(--ink-3);
+  font-size: 9.5px;
+}
+
+.patternHint code {
+  color: var(--accent-ink);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.patternList {
+  flex: none;
+  display: flex;
+  gap: 5px;
+  padding: 0 12px 8px;
+  overflow-x: auto;
+}
+
+.patternChip {
+  height: 23px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 3px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.patternChip b {
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.patternChip button {
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.patternChip button:hover {
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+  color: var(--red);
+}
+
+.item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.item i {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-ink);
+  font-size: 9px;
+  font-style: normal;
+  vertical-align: -1px;
+}
+
+.custom {
+  color: var(--ink);
+}
+
+.d1 {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.d2 {
+  padding-left: 20px;
+}
+
+.d3 {
+  padding-left: 32px;
+  color: var(--ink-3);
+}
+
+.empty {
+  padding: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+
+.settings {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.settings:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.quickAdd {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+
+.quickAdd input {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.quickAdd input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.quickAdd button {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 17px;
+}
+
+.highlightList {
+  padding: 0 10px 12px;
+}
+
+.highlightItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 5px 7px 7px;
+  border-radius: 8px;
+}
+
+.highlightItem:hover {
+  background: var(--surface-2);
+}
+
+.highlightItem[data-disabled='true'] {
+  opacity: 0.5;
+}
+
+.color {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 1px solid rgba(0, 0, 0, 0.13);
+  border-radius: 5px;
+}
+
+.color[aria-pressed='false'] {
+  filter: grayscale(0.8);
+}
+
+/* 右侧高亮词色点:与 editorArea.module.css / highlightDialog.module.css 的 12 色序号一致。 */
+.c1 { background: #ffdf5d; }
+.c2 { background: #ffc078; }
+.c3 { background: #ffa8a8; }
+.c4 { background: #fcc2d7; }
+.c5 { background: #d0bfff; }
+.c6 { background: #a5d8ff; }
+.c7 { background: #99e9f2; }
+.c8 { background: #96f2d7; }
+.c9 { background: #b2f2bb; }
+.c10 { background: #d8f5a2; }
+.c11 { background: #e6cdac; }
+.c12 { background: #ced4da; }
+
+.highlightText {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+
+.highlightText b,
+.highlightText small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.highlightText b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.highlightText small {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.remove {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: 10px;
+  opacity: 0;
+}
+
+.highlightItem:hover .remove,
+.remove:focus-visible {
+  opacity: 1;
+}
+
+.remove:hover {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red);
+}
+
+@media (max-width: 1100px) {
+  .panel {
+    display: none;
+  }
+}

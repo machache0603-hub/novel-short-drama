@@ -1,0 +1,157 @@
+package user
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/errs"
+	"backend/internal/pkg/response"
+)
+
+const maxBodySize = 64 << 10
+
+type handler struct {
+	svc          Service
+	cookieSecure bool
+	loginLimits  *loginLimiter
+	inviteLimits *loginLimiter
+}
+
+func (h *handler) registrationOptions(w http.ResponseWriter, r *http.Request) {
+	dto, err := h.svc.RegistrationOptions(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	response.OK(w, dto)
+}
+
+func (h *handler) registerWithInvite(w http.ResponseWriter, r *http.Request) {
+	var req InviteRegisterReq
+	if !h.decode(w, r, &req) {
+		return
+	}
+	phone, ip := strings.TrimSpace(req.Phone), requestIP(r)
+	if !h.inviteLimits.allow(phone, ip) {
+		response.Error(w, ErrRegisterTooOften)
+		return
+	}
+	resp, err := h.svc.RegisterWithInvite(r.Context(), req)
+	if err != nil {
+		h.inviteLimits.failure(phone, ip)
+		response.Error(w, err)
+		return
+	}
+	h.inviteLimits.success(phone)
+	h.setSessionCookie(w, r, resp.Token, 30*24*60*60)
+	response.OK(w, resp)
+}
+
+func (h *handler) sendCode(w http.ResponseWriter, r *http.Request) {
+	var req SendCodeReq
+	if !h.decode(w, r, &req) {
+		return
+	}
+	resp, err := h.svc.SendCode(r.Context(), req)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, resp)
+}
+
+func (h *handler) register(w http.ResponseWriter, r *http.Request) {
+	var req RegisterReq
+	if !h.decode(w, r, &req) {
+		return
+	}
+	resp, err := h.svc.Register(r.Context(), req)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	h.setSessionCookie(w, r, resp.Token, 30*24*60*60)
+	response.OK(w, resp)
+}
+
+func (h *handler) login(w http.ResponseWriter, r *http.Request) {
+	var req LoginReq
+	if !h.decode(w, r, &req) {
+		return
+	}
+	account := strings.TrimSpace(strings.ToLower(req.Account))
+	ip := requestIP(r)
+	if !h.loginLimits.allow(account, ip) {
+		response.Error(w, ErrLoginTooOften)
+		return
+	}
+	resp, err := h.svc.Login(r.Context(), req)
+	if err != nil {
+		h.loginLimits.failure(account, ip)
+		response.Error(w, err)
+		return
+	}
+	h.loginLimits.success(account)
+	maxAge := 24 * 60 * 60
+	if req.Remember {
+		maxAge = 30 * 24 * 60 * 60
+	}
+	h.setSessionCookie(w, r, resp.Token, maxAge)
+	response.OK(w, resp)
+}
+
+func (h *handler) resetPassword(w http.ResponseWriter, r *http.Request) {
+	var req ResetReq
+	if !h.decode(w, r, &req) {
+		return
+	}
+	if err := h.svc.ResetPassword(r.Context(), req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, nil)
+}
+
+func (h *handler) me(w http.ResponseWriter, r *http.Request) {
+	dto, err := h.svc.Me(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto)
+}
+
+func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.Logout(r.Context()); err != nil {
+		response.Error(w, err)
+		return
+	}
+	h.clearSessionCookie(w, r)
+	response.OK(w, nil)
+}
+
+func (h *handler) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: ctxutil.SessionCookieName, Value: token, Path: "/api/",
+		MaxAge: maxAge, HttpOnly: true, Secure: h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *handler) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name: ctxutil.SessionCookieName, Value: "", Path: "/api/",
+		MaxAge: -1, HttpOnly: true, Secure: h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *handler) decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		response.Error(w, errs.ErrBadRequestBody)
+		return false
+	}
+	return true
+}

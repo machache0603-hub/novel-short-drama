@@ -1,0 +1,277 @@
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 16px 24px;
+  user-select: none; /* 画布交互:框选时不选中文本 */
+}
+
+.marquee {
+  position: fixed;
+  z-index: 60;
+  display: none;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 3px;
+}
+
+.blank {
+  margin-top: 90px;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 2.2;
+}
+
+.blank small {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+/* ---- 网格 ---- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+
+/* 「查看全部/大图」视图:固定每行 6 列,竖版大图,当前目录内容一页展示 */
+.galleryGrid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 14px;
+}
+
+.galleryCard .thumb {
+  aspect-ratio: 3 / 4;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.card:hover {
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
+}
+
+.card[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.thumb {
+  aspect-ratio: 4 / 3;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.thumbMedia {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bg-audio {
+  background: color-mix(in srgb, var(--k-audio) 12%, var(--surface-2));
+}
+
+.bg-doc {
+  background: var(--surface-2);
+}
+
+.kindDot {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  color: #fff;
+}
+
+.k-img { background: var(--k-img); }
+.k-audio { background: var(--k-audio); }
+.k-video { background: var(--k-video); }
+.k-doc { background: var(--ink-3); }
+
+.cardBody {
+  padding: 8px 10px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cardName {
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cardMeta {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.folderCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.folderCard:hover {
+  box-shadow: var(--shadow);
+}
+
+.fIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.fText {
+  min-width: 0;
+}
+
+.fText b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fText small {
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+/* ---- 列表 ---- */
+.list {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.listHead,
+.row {
+  display: grid;
+  grid-template-columns: 46px minmax(140px, 1fr) 150px 60px 84px 92px;
+  gap: 10px;
+  align-items: center;
+  padding: 0 14px;
+}
+
+.listHead {
+  height: 34px;
+  font-size: 11px;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.row {
+  height: 52px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  width: 100%;
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row:hover {
+  background: var(--surface-2);
+}
+
+.row[aria-pressed='true'] {
+  background: var(--accent-weak);
+}
+
+.miniThumb {
+  width: 40px;
+  height: 30px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.nm {
+  font-size: 12.5px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tg {
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.tg span {
+  font-size: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  border-radius: 8px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.kd {
+  font-size: 11px;
+}
+
+.t-img { color: var(--k-img); }
+.t-audio { color: var(--k-audio); }
+.t-video { color: var(--k-video); }
+.t-doc { color: var(--ink-3); }
+
+.mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 拖拽中的源卡片:半透明占位,其余卡片经 FLIP 平滑让位(挤压换位) */
+.dragSrc {
+  opacity: 0.35;
+}

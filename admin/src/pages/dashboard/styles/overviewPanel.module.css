@@ -1,0 +1,217 @@
+/* 数据概览:页头 + KPI 行 + 左图右列 */
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.head small {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--ink-3);
+}
+.head h1 {
+  font-family: var(--serif);
+  font-size: 22px;
+  margin: 2px 0 3px;
+}
+.head p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.refresh {
+  font-size: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 6px 14px;
+}
+.refresh:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.refresh:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* 刷新保持:旧渲染减淡,不闪骨架 */
+.dimmed {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.kpi {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px 12px;
+}
+.kpi small {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.val {
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.15;
+  margin: 2px 0 1px;
+}
+.primary .val {
+  font-size: 40px;
+}
+.up {
+  font-size: 12px;
+  color: var(--green);
+}
+.flat {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.spark {
+  margin-top: 6px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 12px;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.panelHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.panelHead b {
+  font-size: 14px;
+}
+.panelHead small {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.legend {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--ink-2);
+  margin: 2px 0 6px;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.emailKey {
+  background: var(--ch1);
+}
+.phoneKey {
+  background: var(--ch2);
+}
+
+.recent {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.recent li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.recent li:hover {
+  background: var(--surface-2);
+}
+.recent i {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-style: normal;
+  flex: none;
+}
+.recent b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.acc {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.recent time {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.recentEmpty {
+  color: var(--ink-3);
+  justify-content: center;
+}
+
+/* 今日建议:左侧黛青肩线 */
+.insight {
+  border-left: 3px solid var(--accent);
+}
+.insight p {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.enter {
+  font-size: 13px;
+  color: var(--accent-ink);
+}
+.enter:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 1100px) {
+  .kpis {
+    grid-template-columns: 1fr 1fr;
+  }
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

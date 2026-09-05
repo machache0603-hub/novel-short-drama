@@ -1,0 +1,111 @@
+/* 穹智堂管理工作站 · 全局设计令牌(与用户端同源:黛青主色 + 冷调墨色,自动明暗) */
+:root {
+  --paper: #f5f6f6;
+  --surface: #ffffff;
+  --surface-2: #ecf0f1;
+  --ink: #1e2a2e;
+  --ink-2: #5a6b70;
+  --ink-3: #93a3a8;
+  --line: #e1e7e8;
+  --accent: #2e6e85;
+  --accent-ink: #245a6e;
+  --accent-weak: #e4eef2;
+  --on-accent: #ffffff;
+  --amber: #b5722a;
+  --green: #3a7d5d;
+  --red: #c4553d;
+  --red-weak: #f7e9e6;
+  /* 图表专用色阶:品牌黛青饱和度低于图表可辨阈值,按同色相加深取阶(已过色觉校验) */
+  --ch1: #0f83ae;
+  --ch2: #b5722a;
+  --shadow: 0 8px 28px rgba(30, 42, 46, 0.14);
+  --sans: 'PingFang SC', 'HarmonyOS Sans SC', 'Source Han Sans SC', 'Noto Sans CJK SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --serif: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #131719;
+    --surface: #1b2124;
+    --surface-2: #242d31;
+    --ink: #e3e9ea;
+    --ink-2: #9daeb3;
+    --ink-3: #68787e;
+    --line: #2b3539;
+    --accent: #7cb9ce;
+    --accent-ink: #9cccdd;
+    --accent-weak: #1e3138;
+    --on-accent: #10181b;
+    --amber: #d19a57;
+    --green: #6fae8f;
+    --red: #d97a64;
+    --red-weak: #3a2723;
+    --ch1: #2a94b8;
+    --ch2: #c07f33;
+    --shadow: 0 10px 32px rgba(0, 0, 0, 0.5);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:is(button, a, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 启动时的会话校验引导页 */
+.app-boot {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--ink-2);
+  letter-spacing: 0.2em;
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

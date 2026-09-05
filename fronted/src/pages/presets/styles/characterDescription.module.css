@@ -1,0 +1,36 @@
+.root {
+  min-width: 0;
+}
+
+.text {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.text[data-expanded='true'] {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
+.more {
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.more:hover {
+  color: var(--accent);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

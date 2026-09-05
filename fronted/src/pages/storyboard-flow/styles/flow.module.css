@@ -1,0 +1,44 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--paper);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+/* 侧栏右缘的拖拽调宽把手 */
+.vResizer {
+  flex: none;
+  width: 5px;
+  margin: 0 -2px 0 -3px;
+  cursor: col-resize;
+  background: transparent;
+  z-index: 6;
+}
+
+.vResizer:hover,
+.vResizer:active {
+  background: var(--accent-weak);
+}
+
+/* 侧栏隐藏后的左边缘恢复把手 */
+.sidebarReopen {
+  flex: none;
+  width: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  color: var(--ink-3);
+}
+
+.sidebarReopen:hover {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}

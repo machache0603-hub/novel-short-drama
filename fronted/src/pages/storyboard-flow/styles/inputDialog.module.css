@@ -1,0 +1,317 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(20, 28, 31, 0.42);
+  display: grid;
+  place-items: center;
+}
+
+.modal {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  background: var(--surface);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 18px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.head h4 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.close {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--ink-2);
+}
+
+.text {
+  width: 100%;
+  field-sizing: content; /* 高度随内容弹性伸展,超出上限后内部滚动 */
+  min-height: 300px;
+  max-height: 56vh;
+  overflow-y: auto;
+  resize: vertical;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.text:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.btns {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.note {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.flex {
+  flex: 1;
+}
+
+.btn {
+  height: 31px;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.btn:hover {
+  background: var(--surface-2);
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+}
+
+.primary:hover {
+  background: var(--accent);
+  filter: brightness(1.07);
+}
+
+/* ---------- 节点附件(与任务指令弹窗一致的 chip 样式) ---------- */
+.attachList {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.attachChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  padding: 3px 6px 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attachChip .chipRemove {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 10px;
+  color: var(--ink-3);
+  display: grid;
+  place-items: center;
+}
+
+.attachChip .chipRemove:hover {
+  background: var(--accent-weak);
+  color: var(--red);
+}
+
+/* 图片附件缩略图卡片(即梦式:小方图 + 角上移除钮) */
+.attachThumb {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.attachThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.attachThumb .thumbRemove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(15, 20, 22, 0.6);
+  color: #fff;
+  font-size: 9px;
+  display: grid;
+  place-items: center;
+}
+
+.attachThumb .thumbRemove:hover {
+  background: rgba(15, 20, 22, 0.85);
+}
+
+/* 缩略图主体按钮:点击插入 {{附件:名称}} 引用 */
+.thumbPick {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+
+.thumbPick:hover img {
+  opacity: 0.85;
+}
+
+/* chip 文件名按钮:点击插入引用 */
+.chipPick {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  font-size: inherit;
+}
+
+.chipPick:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* 文本框外层:给 @ 提及菜单提供定位参照 */
+.textWrap {
+  position: relative;
+}
+
+.textWrap .text {
+  width: 100%;
+}
+
+/* ---------- 引用编辑器(contentEditable 版文本框) ---------- */
+.richText {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  max-height: 56vh;
+  outline: none;
+  cursor: text;
+}
+
+.richText:focus {
+  border-color: var(--accent);
+}
+
+.richText:empty::before {
+  content: attr(data-placeholder);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+/* 附件引用卡片:原子块,图片带缩略图,悬浮可放大预览(预览框在页面根部) */
+.richText :global(.att-ref) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  margin: 0 2px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  vertical-align: middle;
+  user-select: none;
+  cursor: default;
+}
+
+.richText :global(.att-ref:hover) {
+  border-color: var(--accent);
+}
+
+.richText :global(.att-ref img) {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+
+.richText :global(.att-ref .ref-kind) {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 8.5px;
+  display: grid;
+  place-items: center;
+  text-transform: uppercase;
+}
+
+.richText :global(.att-ref .ref-name) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

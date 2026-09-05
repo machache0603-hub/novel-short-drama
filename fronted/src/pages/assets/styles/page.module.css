@@ -1,0 +1,97 @@
+.page {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  background: var(--paper);
+}
+
+/* 侧栏右缘的拖拽调宽把手 */
+.vResizer {
+  flex: none;
+  width: 5px;
+  margin: 0 -2px 0 -3px;
+  cursor: col-resize;
+  background: transparent;
+  z-index: 6;
+}
+
+.vResizer:hover,
+.vResizer:active {
+  background: var(--accent-weak);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.statusbar {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  padding: 7px 16px;
+  font-size: 11px;
+  color: var(--ink-3);
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k-img);
+  flex: none;
+}
+
+.hint {
+  margin-left: auto;
+}
+
+.dropOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: color-mix(in srgb, var(--accent) 14%, rgba(12, 18, 20, 0.55));
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.dropInner {
+  width: min(520px, 86vw);
+  border: 2px dashed rgba(255, 255, 255, 0.85);
+  border-radius: 18px;
+  padding: 54px 30px;
+  text-align: center;
+  color: #fff;
+}
+
+.dropInner b {
+  font-size: 18px;
+  font-family: var(--serif);
+  letter-spacing: 0.05em;
+  display: block;
+  margin-bottom: 8px;
+}
+
+.dropInner small {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  z-index: 99;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-size: 12.5px;
+  box-shadow: var(--shadow);
+}

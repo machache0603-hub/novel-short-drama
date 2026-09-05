@@ -1,0 +1,58 @@
+// Package user 用户模块:手机号 / 邮箱注册、密码 / 验证码登录、找回密码、会话管理。
+// 验证码仅在显式开发模式下允许模拟返回。
+// 持久化:配置 DATABASE_URL 时存 PostgreSQL(users / user_sessions 表),
+// 留空回落 JSON 文件(USER_DATA 目录)。错误码 2xxxx。
+package user
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Module 模块门面,模块对外的唯一入口。
+type Module struct {
+	svc *service
+	h   *handler
+}
+
+// New 组装 user 模块。dataDir 为文件回落目录(pool 为 nil 时启用);
+// sender 为验证码发送服务商适配器；allowDevCode 仅供本地联调。
+// 首次启动且库中没有管理员时使用 adminEmail/adminPassword 创建管理员。
+func New(dataDir string, pool *pgxpool.Pool, sender CodeSender, logger *slog.Logger, allowDevCode, cookieSecure bool, adminEmail, adminPassword string) (*Module, error) {
+	var repo Repository
+	if pool != nil {
+		repo = newPGRepository(pool)
+	} else {
+		fsRepo, err := newFSRepository(dataDir)
+		if err != nil {
+			return nil, fmt.Errorf("init user module: %w", err)
+		}
+		repo = fsRepo
+	}
+	svc := newService(repo, sender, logger, allowDevCode)
+	if err := svc.ensureAdmin(context.Background(), adminEmail, adminPassword); err != nil {
+		return nil, fmt.Errorf("init user module: %w", err)
+	}
+	return &Module{svc: svc, h: &handler{
+		svc: svc, cookieSecure: cookieSecure, loginLimits: newLoginLimiter(), inviteLimits: newLoginLimiter(),
+	}}, nil
+}
+
+// Service 暴露给其他模块与鉴权中间件的能力入口。
+func (m *Module) Service() Service { return m.svc }
+
+// RegisterRoutes 注册本模块全部路由。
+func (m *Module) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/users/registration-options", m.h.registrationOptions)
+	mux.HandleFunc("POST /api/users/register/invite", m.h.registerWithInvite)
+	mux.HandleFunc("POST /api/users/code", m.h.sendCode)
+	mux.HandleFunc("POST /api/users/register", m.h.register)
+	mux.HandleFunc("POST /api/users/login", m.h.login)
+	mux.HandleFunc("POST /api/users/password/reset", m.h.resetPassword)
+	mux.HandleFunc("GET /api/users/me", m.h.me)
+	mux.HandleFunc("POST /api/users/logout", m.h.logout)
+}

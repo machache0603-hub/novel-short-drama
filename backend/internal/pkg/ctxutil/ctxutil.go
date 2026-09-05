@@ -1,0 +1,56 @@
+// Package ctxutil 提供 context 键值的类型安全存取。
+package ctxutil
+
+import "context"
+
+// SessionCookieName 是浏览器会话使用的 HttpOnly Cookie 名称。
+// 放在通用 context 包中，避免 user handler 与鉴权中间件互相依赖。
+const SessionCookieName = "qzt_session"
+
+type ctxKey int
+
+const (
+	requestIDKey ctxKey = iota
+	currentUserKey
+	authTokenKey
+)
+
+// WithRequestID 将请求 id 写入 context。
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDKey, id)
+}
+
+// RequestID 从 context 读取请求 id,不存在时返回空串。
+func RequestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey).(string)
+	return id
+}
+
+// User 当前登录用户,由鉴权中间件写入 context;业务代码不许自行解析请求头。
+type User struct {
+	ID   int64
+	Name string
+	Role string // "user" | "admin"
+}
+
+// WithCurrentUser 将当前登录用户写入 context。
+func WithCurrentUser(ctx context.Context, u User) context.Context {
+	return context.WithValue(ctx, currentUserKey, u)
+}
+
+// CurrentUser 读取当前登录用户;未登录时 ok 为 false。
+func CurrentUser(ctx context.Context) (User, bool) {
+	u, ok := ctx.Value(currentUserKey).(User)
+	return u, ok
+}
+
+// WithAuthToken 将本次请求携带的原始会话令牌写入 context(登出时需要)。
+func WithAuthToken(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, authTokenKey, token)
+}
+
+// AuthToken 读取本次请求的会话令牌,未携带时返回空串。
+func AuthToken(ctx context.Context) string {
+	t, _ := ctx.Value(authTokenKey).(string)
+	return t
+}

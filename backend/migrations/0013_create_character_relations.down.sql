@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS character_relations;
+ALTER TABLE characters DROP COLUMN IF EXISTS rel_x, DROP COLUMN IF EXISTS rel_y;

@@ -1,0 +1,250 @@
+/* 用户管理:工具栏(搜索 + 筛选片)+ 治理表格 + 分页 */
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.head small {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--ink-3);
+}
+.head h1 {
+  font-family: var(--serif);
+  font-size: 22px;
+  margin: 2px 0 3px;
+}
+.head p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.search {
+  width: 260px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+.search::placeholder {
+  color: var(--ink-3);
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+}
+.chip,
+.chipOn {
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 4px 13px;
+  color: var(--ink-2);
+}
+.chip:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.chipOn {
+  background: var(--accent-weak);
+  border-color: transparent;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.grow {
+  flex: 1;
+}
+
+.btn {
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 4px 11px;
+}
+.btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 刷新保持:旧渲染减淡 */
+.dimmed {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.tableWrap {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: opacity 0.15s;
+}
+.tableWrap table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.tableWrap th,
+.tableWrap td {
+  text-align: left;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+.tableWrap thead th {
+  border-top: none;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.tableWrap tbody tr:hover {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.user i {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-style: normal;
+  flex: none;
+}
+.self {
+  font-size: 10px;
+  color: var(--accent-ink);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 7px;
+}
+
+.acc {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.pillAdmin,
+.pillUser {
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 1px 9px;
+  white-space: nowrap;
+}
+.pillAdmin {
+  color: var(--accent-ink);
+  background: var(--accent-weak);
+}
+.pillUser {
+  color: var(--ink-2);
+  background: var(--surface-2);
+}
+
+.dotOn,
+.dotOff {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.dotOn {
+  background: var(--green);
+}
+.dotOff {
+  background: var(--ink-3);
+}
+
+.ops {
+  display: flex;
+  gap: 6px;
+}
+
+.empty {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--ink-2);
+  border-top: 1px solid var(--line);
+}
+.empty svg {
+  color: var(--ink-3);
+}
+.empty p {
+  margin: 8px 0 12px;
+  font-size: 13px;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.pager {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+  align-items: center;
+}
+.pager button {
+  min-width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
+}
+.pager button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.pager button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pageOn {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--on-accent) !important;
+  font-weight: 600;
+}
+.gap {
+  color: var(--ink-3);
+  padding: 0 3px;
+}

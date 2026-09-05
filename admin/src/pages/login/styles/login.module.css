@@ -1,0 +1,174 @@
+/* 管理端登录(ADMIN GATE):穹智堂令牌体系,纸面 + 顶部黛青辉光,素净卡片,明暗自动 */
+.portal {
+  min-height: 100vh;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: 48px 24px;
+  background:
+    radial-gradient(640px 300px at 50% -80px, var(--accent-weak), transparent 70%),
+    var(--paper);
+}
+
+.card {
+  width: 372px;
+  max-width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 30px 30px 24px;
+  box-shadow: var(--shadow);
+  animation: rise 0.4s ease-out both;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.brandRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.brandName {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.brandTag {
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  color: var(--accent-ink);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.sub {
+  margin: 6px 0 22px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.field {
+  margin-bottom: 16px;
+}
+.label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.label span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.label small {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--ink-3);
+}
+.ctl {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.ctl:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-weak);
+}
+.err .ctl {
+  border-color: var(--red);
+}
+.input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  padding: 9px 12px;
+  font-size: 13px;
+  height: 38px;
+  color: var(--ink);
+}
+.input::placeholder {
+  color: var(--ink-3);
+}
+.eye {
+  padding: 0 12px;
+  color: var(--ink-3);
+  display: grid;
+  place-items: center;
+}
+.eye:hover {
+  color: var(--accent-ink);
+}
+.hint {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--red);
+}
+
+.rowBetween {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 16px;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.check input {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.submitErr {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--red);
+  text-align: center;
+}
+
+.primary {
+  width: 100%;
+  padding: 10px 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 600;
+  transition: filter 0.15s, transform 0.05s;
+}
+.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.primary:active {
+  transform: translateY(1px);
+}
+.primary:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.foot {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-3);
+}

@@ -1,0 +1,62 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--ink) 32%, transparent);
+}
+
+.dialog {
+  width: 330px;
+  max-width: calc(100vw - 48px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: var(--shadow);
+  padding: 20px 22px 18px;
+}
+
+.title {
+  font-size: 15px;
+}
+
+.body {
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 8px 0 18px;
+}
+
+.ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ops button {
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 6px 14px;
+}
+
+.cancel {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.danger {
+  background: var(--red);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ops button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

@@ -1,0 +1,49 @@
+import type { ApiUser } from '../../api/user'
+import ConfirmDialog from '../../components/ConfirmDialog'
+import DashboardSidebar from './components/DashboardSidebar'
+import OverviewPanel from './components/OverviewPanel'
+import UsersPanel from './components/UsersPanel'
+import SettingsPage from './settings'
+import { useDashboard } from './logic/useDashboard'
+import styles from './styles/dashboard.module.css'
+
+interface DashboardPageProps {
+  user: ApiUser
+  onLogout: () => void
+}
+
+export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
+  const dashboard = useDashboard(user)
+
+  return (
+    <div className={styles.shell}>
+      <DashboardSidebar
+        tab={dashboard.tab}
+        onSelect={dashboard.setTab}
+        user={user}
+        onLogout={onLogout}
+      />
+      <main className={styles.main}>
+        {dashboard.tab === 'overview' && <OverviewPanel dashboard={dashboard} />}
+        {dashboard.tab === 'users' && <UsersPanel dashboard={dashboard} currentUserID={user.id} />}
+        {dashboard.tab === 'settings' && <SettingsPage />}
+      </main>
+      {dashboard.confirm && (
+        <ConfirmDialog
+          title={dashboard.confirm.title}
+          body={dashboard.confirm.body}
+          confirmText={dashboard.confirm.confirmText}
+          danger={dashboard.confirm.danger}
+          busy={dashboard.busy}
+          onCancel={dashboard.cancelConfirm}
+          onConfirm={dashboard.confirmChange}
+        />
+      )}
+      {dashboard.toast && (
+        <div className={styles.toast} role="status">
+          {dashboard.toast}
+        </div>
+      )}
+    </div>
+  )
+}
