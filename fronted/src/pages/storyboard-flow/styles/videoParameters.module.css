@@ -1,0 +1,41 @@
+.card { composes: contextCard from './videoPrompt.module.css'; padding: 17px; }
+.sectionHeading { composes: sectionHeading from './videoPrompt.module.css'; margin-bottom: 12px; }
+.hint { composes: hint from './videoPrompt.module.css'; margin-top: 8px; font-size: 10px; }
+.textButton { composes: textButton from './videoPrompt.module.css'; font-size: 10px; }
+.button { composes: button from './videoPrompt.module.css'; }
+.actions { composes: actions from './videoPrompt.module.css'; margin-top: 12px; }
+.error { composes: error from './videoPrompt.module.css'; margin: 14px 0 0; }
+.cardHeading { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
+.cardHeading h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 650; }
+.cardIcon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--accent-ink); background: var(--accent-weak); }
+.cardIcon svg { width: 15px; height: 15px; }
+.field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field > span { color: var(--ink-2); font-size: 11px; font-weight: 500; }
+.field input, .field select { display: block; width: 100%; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 11px; text-overflow: ellipsis; transition: border-color 140ms ease; }
+.field input:hover, .field select:hover { border-color: color-mix(in srgb, var(--ink-3) 40%, var(--line)); }
+.field input:focus, .field select:focus { outline: 2px solid var(--accent-weak); border-color: var(--accent); }
+.modelFoot { display: flex; justify-content: flex-end; margin-top: 7px; }
+.notice { font-size: 10px; line-height: 1.75; color: var(--ink-3); margin: 10px 0 0; overflow-wrap: anywhere; padding: 9px 10px; border-radius: 7px; background: color-mix(in srgb, var(--accent-weak) 40%, var(--paper)); }
+.divider { height: 1px; background: var(--line); margin: 18px 0; }
+.section { min-width: 0; margin-top: 16px; }
+.divider + .section { margin-top: 0; }
+.compactParameters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; padding: 3px; border: 1px solid color-mix(in srgb, var(--line) 80%, var(--surface)); border-radius: 12px; background: color-mix(in srgb, var(--surface-2) 70%, var(--paper)); box-shadow: inset 0 1px 2px rgb(8 24 31 / 3%); }
+.parameterGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.help { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.help summary { color: var(--ink-2); font-size: 10px; cursor: pointer; }
+.advanced { container-type: inline-size; }
+.file { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 12px; }
+.file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 380px) {
+  .card { padding: 14px; }
+  .parameterGrid { gap: 10px; }
+}
+
+.advanced .field { align-items: stretch; text-align: left; }
+.advanced .field input { flex: none; }
+.advanced .section { padding-top: 14px; border-top: 1px solid var(--line); }
+.advanced .sectionHeading { margin-bottom: 6px; }
+.advanced .hint { margin: 6px 0 0; font-size: 11px; line-height: 1.6; }
+.advanced .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.advanced .button { min-height: 32px; padding: 6px 10px; border-radius: 7px; font-size: 12px; }
+@container (max-width: 290px) { .parameterGrid { grid-template-columns: 1fr; } }

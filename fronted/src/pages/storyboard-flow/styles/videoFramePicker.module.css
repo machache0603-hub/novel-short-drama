@@ -1,0 +1,26 @@
+.frames { display:flex; align-items:center; gap:0; min-height:48px; }
+.file { display:none; }
+.slotGroup { display:flex; align-items:center; }
+.slot { position:relative; }
+.slot summary { width:48px; height:48px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden; border:1px solid #ffffff08; border-radius:9px; background:#ffffff05; color:#b8b8b8; cursor:pointer; list-style:none; transition:background 160ms,border-color 160ms; }
+.slot summary::-webkit-details-marker { display:none; }
+.slot summary:hover,.slot[open] summary { background:#ffffff10; border-color:#ffffff20; }
+.slot summary:focus-visible,.swap:focus-visible,.menu button:focus-visible { outline:2px solid #aaa; outline-offset:2px; }
+.plus { font-size:24px; font-weight:300; line-height:1; }
+.slot summary img { width:100%; height:100%; object-fit:cover; }
+.badge { position:absolute; bottom:0; left:0; right:0; padding:1px 0; background:#0008; color:white; text-align:center; font-size:9px; }
+.swap { width:40px; height:32px; padding:0; border:0; background:transparent; color:#777; cursor:pointer; font-size:17px; transition:color 160ms; }
+.swap:hover { color:#eee; }
+.swap:disabled { opacity:.45; cursor:default; }
+.menu { position:absolute; top:calc(100% + 8px); left:0; z-index:40; width:224px; padding:6px; border:1px solid #ffffff0d; border-radius:12px; background:#262626; color:#eee; box-shadow:0 8px 32px #0005; animation:appear 160ms ease-out; }
+.menu strong { display:block; padding:7px 10px; color:#999; font-size:11px; font-weight:400; }
+.menu button { display:flex; align-items:center; gap:8px; width:100%; padding:9px 10px; border:0; border-radius:7px; background:transparent; color:inherit; text-align:left; font:inherit; font-size:12px; cursor:pointer; }
+.menu button:hover { background:#ffffff0d; }
+.menu button[aria-pressed=true] { background:#ffffff14; }
+.menu button:disabled { opacity:.4; cursor:default; }
+.references { max-height:160px; overflow:auto; margin-top:5px; padding-top:5px; border-top:1px solid #ffffff0d; }
+.references img { width:30px; height:30px; object-fit:cover; border-radius:4px; }
+.references span:first-of-type { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.error { padding-left:12px; color:#e88c72; font-size:12px; }
+@keyframes appear { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:translateY(0); } }
+@media(prefers-reduced-motion:reduce) { .menu { animation:none; } }

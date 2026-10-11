@@ -34,7 +34,7 @@ export default function AssetSideBar({ as, setPanelEl }: AssetSideBarProps) {
     <aside className={styles.side} ref={setPanelEl}>
       <div className={styles.brand}>
         <h1>资产库</h1>
-        <small>穹智堂 · 素材资产管理</small>
+        <small>漫剧造梦场 · 素材资产管理</small>
       </div>
 
       <div className={styles.seg} role="group" aria-label="文件来源">

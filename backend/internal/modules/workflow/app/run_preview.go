@@ -1,0 +1,150 @@
+package app
+
+import (
+	"context"
+	"unicode/utf8"
+)
+
+func previewState(st NodeRunDTO) NodeRunDTO {
+	if st.InputSnapshot != nil && len(st.InputSnapshot.Prompt) > 0 {
+		snapshot := *st.InputSnapshot
+		snapshot.Prompt = ""
+		st.InputSnapshot = &snapshot
+		st.SnapshotTruncated = true
+	}
+	if st.VideoSnapshot != nil && len(st.VideoSnapshot.Prompt) > 0 {
+		snapshot := *st.VideoSnapshot
+		snapshot.Prompt = ""
+		st.VideoSnapshot = &snapshot
+		st.SnapshotTruncated = true
+	}
+	// 仅遍历开头，不为百万字输出分配完整 rune 切片。
+	end := 0
+	for count := 0; count < 420 && end < len(st.Output); count++ {
+		_, size := utf8.DecodeRuneInString(st.Output[end:])
+		end += size
+	}
+	if end < len(st.Output) {
+		st.Output = st.Output[:end]
+		st.OutputTruncated = true
+	}
+	return st
+}
+
+func previewRun(run RunDTO) RunDTO {
+	states := make(map[string]NodeRunDTO, len(run.States))
+	for id, st := range run.States {
+		states[id] = previewState(st)
+	}
+	run.States = states
+	return run
+}
+
+func (s *service) GetPreview(ctx context.Context, id string) (WorkflowDetail, error) {
+	detail, err := s.Get(ctx, id)
+	for i := range detail.Workflow.Nodes {
+		node := &detail.Workflow.Nodes[i]
+		node.ResultHistory = append([]NodeResultDTO(nil), node.ResultHistory...)
+		for j := range node.ResultHistory {
+			node.ResultHistory[j].State = previewState(node.ResultHistory[j].State)
+		}
+	}
+	if detail.LastRun != nil {
+		run := previewRun(*detail.LastRun)
+		detail.LastRun = &run
+	}
+	return detail, err
+}
+
+func (s *service) archivedRun(ctx context.Context, id, runID string) (RunDTO, error) {
+	if _, err := workflowUser(ctx); err != nil {
+		return RunDTO{}, err
+	}
+	if repo, ok := s.repo.(definitionRepository); ok {
+		return repo.LoadRun(ctx, id, runID)
+	}
+	runs, err := s.RunHistory(ctx, id)
+	if err != nil {
+		return RunDTO{}, err
+	}
+	for _, run := range runs {
+		if run.ID == runID {
+			return run, nil
+		}
+	}
+	return RunDTO{}, ErrRunNotFound
+}
+
+func (s *service) RunPreview(ctx context.Context, id, runID string) (RunDTO, error) {
+	run, err := s.archivedRun(ctx, id, runID)
+	return previewRun(run), err
+}
+
+func (s *service) RunOutputs(ctx context.Context, id, runID string, nodes []string) (map[string]NodeRunDTO, error) {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]NodeRunDTO{}
+	s.mu.Lock()
+	r := s.runs[runID]
+	s.mu.Unlock()
+	if r != nil && r.wfID == id && r.ownerID == u.ID {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, id := range nodes {
+			if st := r.states[id]; st != nil {
+				out[id] = *st
+			}
+		}
+		return out, nil
+	}
+	run, err := s.archivedRun(ctx, id, runID)
+	if err != nil {
+		f, loadErr := s.loadDefinition(ctx, id)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		for _, nodeID := range nodes {
+			for _, node := range f.Workflow.Nodes {
+				if node.ID == nodeID {
+					for _, result := range node.ResultHistory {
+						if result.RunID == runID {
+							out[nodeID] = result.State
+						}
+					}
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+		return nil, err
+	}
+	for _, id := range nodes {
+		if st, ok := run.States[id]; ok {
+			out[id] = st
+		}
+	}
+	return out, nil
+}
+
+func (s *service) RunSummaries(ctx context.Context, id string) ([]RunSummaryDTO, error) {
+	if _, err := workflowUser(ctx); err != nil {
+		return nil, err
+	}
+	if repo, ok := s.repo.(interface {
+		RunSummaries(context.Context, string) ([]RunSummaryDTO, error)
+	}); ok {
+		return repo.RunSummaries(ctx, id)
+	}
+	runs, err := s.RunHistory(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := []RunSummaryDTO{}
+	for _, run := range runs {
+		out = append(out, RunSummaryDTO{ID: run.ID, Status: run.Status, StartedAt: run.StartedAt, NodeCount: len(run.States)})
+	}
+	return out, nil
+}

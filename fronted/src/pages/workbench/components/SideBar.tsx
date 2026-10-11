@@ -13,10 +13,10 @@ export default function SideBar({ wb, setPanelEl }: SideBarProps) {
   return (
     <aside className={styles.sidebar} ref={setPanelEl}>
       <div className={styles.brand}>
-        <div className={styles.mark}>穹</div>
+        <div className={styles.mark}><IconFolder /></div>
         <h1 className={styles.title}>
-          穹智堂
-          <small>智能创作工作站</small>
+          编辑器
+          <small>文件与目录</small>
         </h1>
       </div>
 

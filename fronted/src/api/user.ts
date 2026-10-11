@@ -2,6 +2,7 @@
 import { request } from './http'
 
 export interface ApiUser {
+  inviteCode?: string
   id: number
   phone?: string // 已打码,如 138****1234
   email?: string
@@ -35,10 +36,10 @@ export function sendCode(target: string, scene: CodeScene) {
   })
 }
 
-export function registerUser(account: string, code: string, password: string) {
+export function registerUser(account: string, code: string, password: string, inviteCode?: string) {
   return request<ApiAuthResp>('/api/users/register', {
     method: 'POST',
-    body: JSON.stringify({ account, code, password }),
+    body: JSON.stringify({ account, code, password, inviteCode }),
   })
 }
 

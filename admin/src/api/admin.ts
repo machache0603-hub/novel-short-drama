@@ -18,6 +18,8 @@ export function updateRegistrationSettings(inviteEnabled: boolean, inviteCode: s
 }
 
 export interface AdminUser {
+  inviteCode: string
+  invitedBy?: number
   id: number
   phone?: string
   email?: string
@@ -25,6 +27,7 @@ export interface AdminUser {
   role: 'user' | 'admin'
   status: 'active' | 'disabled'
   createdAt: string
+  balance?: string
 }
 
 export interface UserPage {
@@ -81,4 +84,94 @@ export function updateAdminUser(id: number, role: AdminUser['role'], status: Adm
     method: 'PUT',
     body: JSON.stringify({ role, status }),
   })
+}
+
+export interface AdminWorkspaceFile {
+  path: string
+  name: string
+  content: string
+}
+
+export interface AdminPrompt {
+  id: number
+  title: string
+  category: string
+  body: string
+  extras: { title: string; note: string; body: string }[]
+  useCount: number
+  updatedAt: string
+}
+
+export interface AdminCharacter {
+  id: number
+  libraryScope: string
+  name: string
+  aliases: string[]
+  description: string
+  kind: string
+  collection: string
+  images: { assetId: string; note: string; isPrimary: boolean }[]
+  relX?: number
+  relY?: number
+  updatedAt: string
+}
+
+export interface AdminAsset {
+  id: string
+  name: string
+  path: string
+  dir: string
+  kind: string
+  mime: string
+  size: number
+  tags: string[]
+  updatedAt: string
+}
+
+export interface AdminWorkflowNode {
+  id: string
+  title: string
+  role?: string
+  io?: boolean
+  input?: string
+  instr?: string
+  instructions?: string
+  model?: string
+  image?: unknown
+  video?: unknown
+  attachments?: { assetId: string; name: string; kind: string; mime?: string; size?: number }[]
+  [key: string]: unknown
+}
+
+export interface AdminWorkflow {
+  workflow: {
+    id: string
+    name: string
+    nodes: AdminWorkflowNode[]
+    edges: { from: string; to: string; kind?: string; fromPort?: string; toPort?: string }[]
+    groups?: unknown[]
+    updatedAt: string
+  }
+  memory: { key: string; value: string }[]
+  lastRun?: unknown
+}
+
+export interface AdminUserContent {
+  workspace: AdminWorkspaceFile[]
+  workflows: AdminWorkflow[]
+  prompts: AdminPrompt[]
+  characters: AdminCharacter[]
+  characterCategories: { name: string }[]
+  relations: { id: number; aId: number; bId: number; labelAb: string; labelBa: string }[]
+  canvasImages: { id: number; assetId: string; collection: string; x: number; y: number }[]
+  assetTree: unknown[]
+  assets: AdminAsset[]
+}
+
+export function fetchAdminUserContent(id: number) {
+  return request<AdminUserContent>(`/api/admin/users/${id}/content`)
+}
+
+export function adminUserAssetRawURL(userID: number, assetID: string) {
+  return `/api/admin/users/${userID}/assets/${encodeURIComponent(assetID)}/raw`
 }

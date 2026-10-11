@@ -53,6 +53,8 @@ func Send(ctx context.Context, cfg Config, to, subject, htmlBody string) error {
 			if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
 				return fmt.Errorf("smtp starttls: %w", err)
 			}
+		} else {
+			return fmt.Errorf("smtp server must support STARTTLS")
 		}
 	}
 	if err := c.Auth(smtp.PlainAuth("", cfg.User, cfg.Pass, cfg.Host)); err != nil {

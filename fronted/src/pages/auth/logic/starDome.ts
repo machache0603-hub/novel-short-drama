@@ -1,6 +1,6 @@
-// 星穹场景绘制:视差星海 + 流星 + 北斗观星法阵(双环反转、七星篆名、中心「穹」字脉冲)。
+// 星穹场景绘制:视差星海 + 流星 + 北斗观星法阵(双环反转、七星篆名、中心影像星光徽记)。
 // 法阵在宽屏下整圈(含篆名外圈)收在视口内:垂直夹在品牌文字底线与屏幕底缘之间,
-// 水平不越过左边缘;窄屏沉到卡片下方作背景。
+// 宽屏外环（含文字与辉光）左边缘与品牌标题左边缘对齐;窄屏沉到卡片下方作背景。
 
 interface Star {
   x: number
@@ -51,12 +51,22 @@ export function startStarDome(canvas: HTMLCanvasElement): () => void {
 
   let meteor: Meteor | null = null
   let nextMeteor = 2.5
+  let layoutWidth = -1
+  let layoutHeight = -1
+  let brandLeft = 0
 
   function draw(ts: number) {
     if (!ctx) return
     const w = canvas.clientWidth
     const h = canvas.clientHeight
-    if (canvas.width !== Math.round(w * dpr)) {
+    // 尺寸变化时读取真实标题位置，动画帧复用，避免每帧触发布局测量。
+    if (w !== layoutWidth || h !== layoutHeight) {
+      const title = canvas.parentElement?.querySelector('h1')
+      brandLeft = title ? title.getBoundingClientRect().left - canvas.getBoundingClientRect().left : w * 0.06
+      layoutWidth = w
+      layoutHeight = h
+    }
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = w * dpr
       canvas.height = h * dpr
     }
@@ -108,7 +118,9 @@ export function startStarDome(canvas: HTMLCanvasElement): () => void {
       const bottom = h - 46
       R = Math.max(80, Math.min((bottom - top) / 2 - 34, Math.min(w, h) * 0.34))
       cy = (top + bottom) / 2
-      cx = Math.max(w * 0.22, R + 74)
+      // 文字中心位于 R + 22，计入半字高 8px 与辉光 10px。
+      const outerRadius = Math.max(R * 1.06, R + 22 + 8 + 10)
+      cx = brandLeft + outerRadius
     } else {
       cx = w * 0.5
       cy = h * 0.96
@@ -205,7 +217,7 @@ export function startStarDome(canvas: HTMLCanvasElement): () => void {
     ctx.fill()
     ctx.shadowBlur = 0
 
-    /* 中心「穹」字:辉光脉冲 */
+    /* 影像画框与星光:轻微呼吸，与漫剧创作品牌呼应 */
     const pulse = 0.55 + 0.45 * Math.sin(t * 1.6)
     const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.42)
     cg.addColorStop(0, `rgba(95,212,232,${0.16 * pulse + 0.05})`)
@@ -214,21 +226,54 @@ export function startStarDome(canvas: HTMLCanvasElement): () => void {
     ctx.beginPath()
     ctx.arc(cx, cy, R * 0.42, 0, 6.283)
     ctx.fill()
-    ctx.font = `700 ${Math.round(R * 0.34)}px ${SERIF}`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = `rgba(223,238,244,${0.5 + 0.35 * pulse})`
-    ctx.shadowColor = 'rgba(95,212,232,0.9)'
-    ctx.shadowBlur = 22 * pulse + 8
-    ctx.fillText('穹', cx, cy)
+    ctx.save()
+    ctx.translate(cx, cy)
+    const iconScale = R * (1 + 0.025 * pulse)
+    ctx.scale(iconScale, iconScale)
+    ctx.strokeStyle = `rgba(207,234,242,${0.7 + 0.2 * pulse})`
+    ctx.fillStyle = `rgba(223,238,244,${0.75 + 0.2 * pulse})`
+    ctx.lineWidth = 0.012
+    ctx.lineJoin = 'round'
+    ctx.shadowColor = 'rgba(95,212,232,0.6)'
+    ctx.shadowBlur = 8 + 5 * pulse
+    ctx.beginPath()
+    ctx.roundRect(-0.24, -0.17, 0.48, 0.34, 0.045)
+    ctx.stroke()
+    // 胶片齿孔，保持小尺寸下的清晰度。
+    for (const x of [-0.16, -0.08, 0, 0.08, 0.16]) {
+      for (const y of [-0.14, 0.12]) {
+        ctx.fillRect(x - 0.014, y, 0.028, 0.02)
+      }
+    }
+    ctx.beginPath()
+    ctx.moveTo(-0.045, -0.073)
+    ctx.lineTo(0.083, 0)
+    ctx.lineTo(-0.045, 0.073)
+    ctx.closePath()
+    ctx.fill()
+    // 四芒星象征灵感与生成。
+    ctx.translate(0.255, -0.19)
+    ctx.fillStyle = '#e8c68e'
+    ctx.shadowColor = 'rgba(232,180,95,0.7)'
+    ctx.beginPath()
+    ctx.moveTo(0, -0.078)
+    ctx.quadraticCurveTo(0.015, -0.015, 0.078, 0)
+    ctx.quadraticCurveTo(0.015, 0.015, 0, 0.078)
+    ctx.quadraticCurveTo(-0.015, 0.015, -0.078, 0)
+    ctx.quadraticCurveTo(-0.015, -0.015, 0, -0.078)
+    ctx.fill()
+    ctx.restore()
     ctx.shadowBlur = 0
   }
 
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    draw(0)
+    const firstFrame = requestAnimationFrame(() => draw(0))
     const onResize = () => draw(0)
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    return () => {
+      cancelAnimationFrame(firstFrame)
+      window.removeEventListener('resize', onResize)
+    }
   }
 
   let raf = 0

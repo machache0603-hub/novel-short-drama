@@ -1,9 +1,7 @@
 // 星穹门户主 hook:登录 / 注册 / 找回密码三面板的全部状态与回调。
 // 验证码倒计时、面板切换等全部事件驱动,不用 effect 监听 state(React Compiler 约束)。
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  fetchRegistrationOptions,
-  registerWithInvite,
   loginUser,
   registerUser,
   resetPassword,
@@ -51,10 +49,6 @@ export interface AuthController {
   setLoginMode: (m: LoginMode) => void
   regKind: RegisterKind
   regPhone: boolean
-  regInvite: boolean
-  inviteEnabled: boolean
-  registrationError: string
-  refreshRegistrationOptions: () => void
   setRegKind: (k: RegisterKind) => void
   fpKind: AccountKind
   setFpKind: (k: AccountKind) => void
@@ -84,8 +78,6 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
   const [panel, setPanel] = useState<AuthPanel>('login')
   const [loginMode, setLoginMode] = useState<LoginMode>('password')
   const [regKind, setRegKindState] = useState<RegisterKind>('phone')
-  const [inviteEnabled, setInviteEnabled] = useState(false)
-  const [registrationError, setRegistrationError] = useState('')
   const [fpKind, setFpKindState] = useState<AccountKind>('phone')
   const [fpStep, setFpStep] = useState<ForgotStep>(1)
   const [fields, setFields] = useState<FieldMap>(EMPTY_FIELDS)
@@ -99,24 +91,6 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
 
   const cdTimers = useRef<Record<CodeScene, number>>({ login: 0, register: 0, reset: 0 })
   const toastTimer = useRef(0)
-
-  const refreshRegistrationOptions = useCallback(async () => {
-    try {
-      const options = await fetchRegistrationOptions()
-      setInviteEnabled(options.inviteEnabled)
-      setRegistrationError('')
-      if (!options.inviteEnabled) setRegKindState((kind) => kind === 'invite' ? 'phone' : kind)
-    } catch {
-      setRegistrationError('注册方式加载失败，请重试')
-    }
-  }, [])
-
-  useEffect(() => {
-    const refresh = () => void refreshRegistrationOptions()
-    refresh()
-    window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
-  }, [refreshRegistrationOptions])
 
   // 卸载时清理计时器(cleanup 内无 setState,符合约束)
   useEffect(() => {
@@ -142,11 +116,9 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
     setPanel(p)
     setErrors({})
     if (p === 'forgot') setFpStep(1)
-    if (p === 'register') void refreshRegistrationOptions()
   }
 
   function setRegKind(k: RegisterKind) {
-    if (k === 'invite' && !inviteEnabled) return
     setRegKindState(k)
     setFields((f) => ({ ...f, regAcc: '', regCode: '', regInvite: '' }))
     setErrors({})
@@ -244,24 +216,18 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
     const errs: ErrorMap = {}
     const kind = regKind === 'email' ? 'email' : 'phone'
     if (!validAccountOfKind(acc, kind)) errs.regAcc = kind === 'phone' ? MSG_BAD_PHONE : MSG_BAD_EMAIL
-    if (regKind === 'invite') {
-      if (!inviteEnabled) errs.regInvite = '邀请码注册暂未开启'
-      else if (!fields.regInvite.trim()) errs.regInvite = '请输入邀请码'
-    } else if (!reCode.test(fields.regCode.trim())) errs.regCode = MSG_BAD_CODE
+    if (!reCode.test(fields.regCode.trim())) errs.regCode = MSG_BAD_CODE
     if (!isValidPassword(fields.regPwd)) errs.regPwd = MSG_WEAK_PWD
     if (!agree) errs.agree = '请先阅读并勾选同意协议'
     setErrors(errs)
     if (Object.values(errs).some(Boolean)) return
     setBusy(true)
     try {
-      const resp = regKind === 'invite'
-        ? await registerWithInvite(acc, fields.regPwd, fields.regInvite.trim())
-        : await registerUser(acc, fields.regCode.trim(), fields.regPwd)
+      const resp = await registerUser(acc, fields.regCode.trim(), fields.regPwd, fields.regInvite.trim())
       toast('注册成功,已自动登录')
       onAuthed(resp)
     } catch (e) {
       toast(e instanceof Error ? e.message : '注册失败')
-      void refreshRegistrationOptions()
     } finally {
       setBusy(false)
     }
@@ -309,10 +275,6 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
     setLoginMode,
     regKind,
     regPhone: regKind !== 'email',
-    regInvite: regKind === 'invite',
-    inviteEnabled,
-    registrationError,
-    refreshRegistrationOptions: () => void refreshRegistrationOptions(),
     setRegKind,
     fpKind,
     setFpKind,

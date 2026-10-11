@@ -82,6 +82,10 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	if !h.decode(w, r, &req) {
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/admin/") && req.Mode != "password" {
+		response.Error(w, ErrBadCredentials)
+		return
+	}
 	account := strings.TrimSpace(strings.ToLower(req.Account))
 	ip := requestIP(r)
 	if !h.loginLimits.allow(account, ip) {
@@ -92,6 +96,11 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.loginLimits.failure(account, ip)
 		response.Error(w, err)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/admin/") && resp.User.Role != "admin" {
+		_ = h.svc.Logout(ctxutil.WithAuthToken(r.Context(), resp.Token))
+		response.Error(w, ErrForbidden)
 		return
 	}
 	h.loginLimits.success(account)
@@ -135,14 +144,14 @@ func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name: ctxutil.SessionCookieName, Value: token, Path: "/api/",
+		Name: sessionCookieName(r), Value: token, Path: sessionCookiePath(r),
 		MaxAge: maxAge, HttpOnly: true, Secure: h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
 	})
 }
 
 func (h *handler) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name: ctxutil.SessionCookieName, Value: "", Path: "/api/",
+		Name: sessionCookieName(r), Value: "", Path: sessionCookiePath(r),
 		MaxAge: -1, HttpOnly: true, Secure: h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -154,4 +163,29 @@ func (h *handler) decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return false
 	}
 	return true
+}
+
+func sessionCookieName(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, "/api/admin/") {
+		return ctxutil.AdminSessionCookieName
+	}
+	return ctxutil.SessionCookieName
+}
+func sessionCookiePath(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, "/api/admin/") {
+		return "/api/admin/"
+	}
+	return "/api/"
+}
+func (h *handler) adminMe(w http.ResponseWriter, r *http.Request) {
+	u, ok := ctxutil.CurrentUser(r.Context())
+	if !ok {
+		response.Error(w, ErrUnauthorized)
+		return
+	}
+	if u.Role != "admin" {
+		response.Error(w, ErrForbidden)
+		return
+	}
+	h.me(w, r)
 }

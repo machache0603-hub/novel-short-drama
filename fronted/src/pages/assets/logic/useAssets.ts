@@ -40,6 +40,7 @@ import { createLocalAssets, isLocalAssetsSupported, pickAssetDirectory } from '.
 import type { LocalAssetProvider } from './localAssets'
 import { kindOfName } from './localAssets'
 import { copyImageToSystemClipboard } from '../../../utils/clipboard'
+import { clipboardFiles } from '../../../utils/clipboardFiles'
 import {
   loadDirHandle,
   loadDirBinding,
@@ -50,6 +51,7 @@ import {
   saveSession,
 } from './session'
 import type { AssetItem, DirNode, SourceKind, TagCount, ViewMode } from './types'
+import { isAdminView } from '../../../utils/adminView'
 
 const VIEW_KEY = 'mojian-assets-view'
 const TOAST_DURATION = 2400
@@ -316,7 +318,7 @@ export function useAssets() {
         pendingHandleRef.current = handle
       }
     }
-    const kind: SourceKind = saved?.source === 'local' && localRef.current ? 'local' : 'server'
+    const kind: SourceKind = !isAdminView() && saved?.source === 'local' && localRef.current ? 'local' : 'server'
     if (saved?.source === 'local' && !localRef.current && handle) {
       showToast('上次的本地目录需要重新授权,点击「本地目录」即可恢复')
     }
@@ -1237,7 +1239,7 @@ export function useAssets() {
     clipboardSourceRef.current = source
     const first = selItems[0]
     if (selItems.length === 1 && first.kind === 'img' && first.url) {
-      const ok = await copyImageToSystemClipboard(first.url)
+      const ok = await copyImageToSystemClipboard(first.url, first.name)
       showToast(ok ? '图片已复制到系统剪贴板,可粘贴到任意应用;库内粘贴保留文件名' : '已复制(库内粘贴可用);写入系统剪贴板失败')
       return
     }
@@ -1295,7 +1297,7 @@ export function useAssets() {
     function onPaste(e: ClipboardEvent) {
       const t = e.target as HTMLElement
       if (t.closest?.('input, textarea, [contenteditable]')) return
-      const files = Array.from(e.clipboardData?.files ?? [])
+      const files = e.clipboardData ? clipboardFiles(e.clipboardData) : []
       if (files.length > 0) {
         e.preventDefault()
         void uploadEntriesRef.current(files.map((f) => ({ rel: f.name, file: f })))

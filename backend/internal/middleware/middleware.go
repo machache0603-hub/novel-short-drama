@@ -127,7 +127,11 @@ func Auth(v SessionValidator) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if token == "" {
-				if cookie, err := r.Cookie(ctxutil.SessionCookieName); err == nil {
+				name := ctxutil.SessionCookieName
+				if strings.HasPrefix(r.URL.Path, "/api/admin/") {
+					name = ctxutil.AdminSessionCookieName
+				}
+				if cookie, err := r.Cookie(name); err == nil {
 					token = cookie.Value
 				}
 			}

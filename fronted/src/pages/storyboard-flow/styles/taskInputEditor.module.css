@@ -1,0 +1,11 @@
+.section { min-width: 0; }
+.pasteStatus { composes: pasteStatus from './taskContentEditor.module.css'; }
+.pasteError { composes: pasteError from './taskContentEditor.module.css'; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.heading h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.heading span { color: var(--ink-3); font-size: 11px; }
+.editor { display: block; width: 100%; min-height: 360px; height: clamp(360px, 48dvh, 520px); max-height: 720px; resize: vertical; padding: 20px; border: 1px solid var(--line); border-radius: 14px; font: inherit; font-size: 14px; line-height: 1.9; color: var(--ink); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.editor:focus { outline: 3px solid var(--accent-weak); border-color: var(--accent); }
+.editor:read-only { cursor: text; }
+.editor:disabled { opacity: .65; }
+@media (max-width: 760px) { .editor { min-height: 280px; height: 44dvh; padding: 15px; } }

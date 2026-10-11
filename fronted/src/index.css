@@ -160,6 +160,11 @@ button {
   height: 100%;
 }
 
+/* 画布页面自行管理工具栏和视口高度，不使用内容页的顶部账户栏间距。 */
+.app-page-canvas {
+  overflow: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
@@ -167,3 +172,6 @@ button {
     scroll-behavior: auto !important;
   }
 }
+
+/* 全局账户入口独立于侧边栏；内容页面保留顶部账户栏。 */
+.app-page-content{padding-top:0;box-sizing:border-box}

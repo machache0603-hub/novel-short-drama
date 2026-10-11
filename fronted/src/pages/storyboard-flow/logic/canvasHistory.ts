@@ -1,0 +1,25 @@
+import { adminViewUserID } from '../../../utils/adminView'
+
+const KEY = 'mojian-flow-last-wf'
+function storageKey(userId?: number) {
+  const adminId = adminViewUserID()
+  return adminId ? `${KEY}:${adminId}` : userId ? `${KEY}:user:${userId}` : KEY
+}
+
+export function rememberCanvas(id: string, userId?: number) {
+  try { localStorage.setItem(storageKey(userId), id) } catch { /* Storage may be unavailable. */ }
+}
+
+export function lastCanvas(workflows: { id: string }[], userId?: number) {
+  let saved = '', legacy = ''
+  try {
+    saved = localStorage.getItem(storageKey(userId)) ?? ''
+    legacy = localStorage.getItem(KEY) ?? ''
+  } catch { /* Existing canvases still provide a useful fallback. */ }
+  const current = workflows.find(item => item.id === saved)
+  if (current) return { id: current.id, used: true }
+  // Migrate the old browser-wide preference only if this account owns the canvas.
+  const previous = !saved && !adminViewUserID() && workflows.find(item => item.id === legacy)
+  if (previous) return { id: previous.id, used: true }
+  return { id: workflows[0]?.id ?? '', used: !!saved || workflows.length > 0 }
+}

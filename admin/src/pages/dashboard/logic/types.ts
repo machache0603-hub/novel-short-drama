@@ -1,6 +1,6 @@
 import type { AdminUser } from '../../../api/admin'
 
-export type DashboardTab = 'overview' | 'users' | 'settings'
+export type DashboardTab = 'overview' | 'users' | 'settings' | 'account-settings' | 'model-routes' | 'system-monitor'
 
 // 用户表筛选片:全部 / 管理员 / 已停用
 export type UserChip = 'all' | 'admin' | 'disabled'

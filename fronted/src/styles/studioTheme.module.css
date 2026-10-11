@@ -1,0 +1,55 @@
+/* Shared canvas visual language for the five supporting workspaces. */
+.studio {
+  --paper: #f5f5f5;
+  --surface: #fff;
+  --surface-2: #ededed;
+  --ink: #222;
+  --ink-2: #626262;
+  --ink-3: #777;
+  --line: #e3e3e3;
+  --accent: #303030;
+  --accent-ink: #303030;
+  --accent-weak: #e8e8e8;
+  --on-accent: #fff;
+  --danger: var(--red);
+  --shadow: 0 12px 36px rgb(0 0 0 / 10%);
+  --studio-radius: 16px;
+  --studio-panel: #fafafa;
+  --studio-dot: #ddd;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+:global([data-theme='dark']) .studio {
+  --paper: #0e0e0e;
+  --surface: #1e1e1e;
+  --surface-2: #292929;
+  --ink: #eee;
+  --ink-2: #aaa;
+  --ink-3: #888;
+  --line: #303030;
+  --accent: #e5e5e5;
+  --accent-ink: #eee;
+  --accent-weak: #303030;
+  --on-accent: #171717;
+  --shadow: 0 16px 48px rgb(0 0 0 / 30%);
+  --studio-panel: #171717;
+  --studio-dot: #242424;
+}
+
+.studio :where(input, textarea, select) {
+  font-family: var(--sans);
+  accent-color: var(--accent);
+}
+
+.studio :where(button, input, textarea, select, a) {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.studio :where(button):disabled { cursor: not-allowed; }
+.studio :where(input, textarea)::placeholder { color: var(--ink-3); }
+.studio :where(*) { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .studio :where(button, input, textarea, select, a) { transition: none; }
+}

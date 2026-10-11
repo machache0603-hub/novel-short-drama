@@ -1,9 +1,13 @@
 package admin
 
 import (
+	"bytes"
 	"encoding/json"
+	"mime"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"backend/internal/pkg/errs"
 	"backend/internal/pkg/pagination"
@@ -100,4 +104,44 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, nil)
+}
+
+func (h *handler) userContent(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.Error(w, ErrInvalidUser)
+		return
+	}
+	dto, err := h.svc.UserContent(r.Context(), id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	response.OK(w, dto)
+}
+
+func (h *handler) userAsset(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.Error(w, ErrInvalidUser)
+		return
+	}
+	file, err := h.svc.UserAsset(r.Context(), id, r.PathValue("assetId"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	mimeType := strings.TrimSpace(file.Mime)
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	if strings.Contains(strings.ToLower(mimeType), "html") || strings.Contains(strings.ToLower(mimeType), "svg") || strings.Contains(strings.ToLower(mimeType), "xml") || strings.Contains(strings.ToLower(mimeType), "javascript") {
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Name}))
+	}
+	mod, _ := time.Parse(time.RFC3339, file.UpdatedAt)
+	http.ServeContent(w, r, file.Name, mod, bytes.NewReader(file.Data))
 }

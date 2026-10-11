@@ -19,13 +19,17 @@ import (
 	"backend/internal/middleware"
 	"backend/internal/modules/admin"
 	"backend/internal/modules/asset"
+	"backend/internal/modules/mailsettings"
 	"backend/internal/modules/preset"
 	"backend/internal/modules/remote"
 	"backend/internal/modules/user"
+	"backend/internal/modules/wallet"
 	"backend/internal/modules/workflow"
 	"backend/internal/modules/workspace"
+	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
 	"backend/internal/pkg/mailer"
+	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/response"
 	"backend/internal/server"
 )
@@ -33,28 +37,29 @@ import (
 // emailCodeSender 把 SMTP 发信适配成 user 模块的验证码发送器:
 // 只支持邮箱通道,手机号返回 ErrChannelUnsupported 由模块回落模拟模式(短信服务商未接入)。
 type emailCodeSender struct {
-	cfg mailer.Config
+	settings *mailsettings.Module
 }
 
 var codeSceneNames = map[string]string{"register": "注册", "login": "登录", "reset": "重置密码"}
 
 func (s emailCodeSender) Send(ctx context.Context, scene, kind, target, code string) error {
-	if kind != "email" {
+	cfg, enabled := s.settings.Current()
+	if kind != "email" || !enabled {
 		return user.ErrChannelUnsupported
 	}
 	name := codeSceneNames[scene]
 	if name == "" {
 		name = "验证"
 	}
-	subject := "【穹智堂】" + name + "验证码:" + code
+	subject := "【漫剧造梦场】" + name + "验证码:" + code
 	body := `<div style="max-width:480px;margin:24px auto;padding:32px 36px;background:#0a111b;border:1px solid #1e3138;border-radius:16px;color:#dfeef4;font-family:'PingFang SC','Microsoft YaHei',sans-serif;">` +
-		`<p style="margin:0 0 2px;font-size:20px;letter-spacing:6px;color:#5fd4e8;font-weight:700;">穹智堂</p>` +
+		`<p style="margin:0 0 2px;font-size:20px;letter-spacing:6px;color:#5fd4e8;font-weight:700;">漫剧造梦场</p>` +
 		`<p style="margin:0 0 26px;font-size:12px;letter-spacing:2px;color:#8ba6b4;">智能创作工作站</p>` +
 		`<p style="margin:0 0 10px;font-size:14px;">你正在进行<b style="color:#e8b45f;">` + name + `</b>操作,验证码:</p>` +
 		`<p style="margin:0 0 18px;font-size:34px;letter-spacing:10px;font-weight:700;color:#5fd4e8;">` + code + `</p>` +
 		`<p style="margin:0;font-size:12px;color:#8ba6b4;">10 分钟内有效,请勿泄露给任何人;若非本人操作,请忽略本邮件。</p>` +
 		`</div>`
-	return mailer.Send(ctx, s.cfg, target, subject, body)
+	return mailer.Send(ctx, cfg, target, subject, body)
 }
 
 // assetFileReader 把 asset 模块的 Service 适配成 workflow 的 AssetReader 消费者接口。
@@ -72,15 +77,17 @@ func (a assetFileReader) ReadAsset(ctx context.Context, id string) (workflow.Ass
 // 视频等媒体产物经它写回资产库。
 type assetFileWriter struct{ svc asset.Service }
 
-func (a assetFileWriter) SaveAsset(ctx context.Context, dir, name string, data []byte) (string, error) {
-	items, err := a.svc.Upload(ctx, dir, []asset.UploadFile{{RelPath: name, Data: data}}, "")
+func (a assetFileWriter) SaveAsset(ctx context.Context, dir, name string, data []byte) (string, string, error) {
+	// Generated media is immutable history.  Never overwrite an earlier image
+	// or video that happens to use the same display name.
+	items, err := a.svc.Upload(ctx, dir, []asset.UploadFile{{RelPath: name, Data: data}}, "rename")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(items) == 0 {
-		return "", fmt.Errorf("save asset %s: empty upload result", name)
+		return "", "", fmt.Errorf("save asset %s: empty upload result", name)
 	}
-	return items[0].ID, nil
+	return items[0].ID, items[0].Name, nil
 }
 
 // characterCardReader 把 preset 模块的角色卡适配成 workflow 的 CharacterReader 消费者接口。
@@ -100,6 +107,111 @@ func (c characterCardReader) CharacterCard(ctx context.Context, name string) (wo
 
 // adminUserManager 在唯一组装点转换 user 与 admin 的 DTO，两个业务模块不相互引用。
 type adminUserManager struct{ svc user.Service }
+
+// adminContentReader 在组装层把各业务模块的用户数据聚合给管理后台。
+// 管理员请求本身仍保留在外层 context,业务模块读取时使用目标用户的只读身份,
+// 因此既复用现有按用户隔离的查询逻辑,又不把管理员身份泄漏为数据所有者。
+type adminContentReader struct {
+	workspace workspace.Service
+	workflow  workflow.Service
+	asset     asset.Service
+	preset    preset.Service
+}
+
+func userReadContext(ctx context.Context, userID int64) context.Context {
+	return ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: userID, Role: "user"})
+}
+
+func appendWorkspaceFiles(out *[]map[string]string, nodes []workspace.TreeNode, svc workspace.Service, ctx context.Context) error {
+	for _, node := range nodes {
+		if node.Type == "dir" {
+			if err := appendWorkspaceFiles(out, node.Children, svc, ctx); err != nil {
+				return err
+			}
+			continue
+		}
+		file, err := svc.ReadFile(ctx, node.Path)
+		if err != nil {
+			return err
+		}
+		*out = append(*out, map[string]string{"path": file.Path, "name": file.Name, "content": file.Content})
+	}
+	return nil
+}
+
+func (r adminContentReader) UserContent(ctx context.Context, userID int64) (any, error) {
+	readCtx := userReadContext(ctx, userID)
+	tree, err := r.workspace.Tree(readCtx)
+	if err != nil {
+		return nil, fmt.Errorf("read user workspace: %w", err)
+	}
+	workspaceFiles := make([]map[string]string, 0)
+	if err := appendWorkspaceFiles(&workspaceFiles, tree, r.workspace, readCtx); err != nil {
+		return nil, fmt.Errorf("read user workspace files: %w", err)
+	}
+
+	workflowList, err := r.workflow.List(readCtx)
+	if err != nil {
+		return nil, fmt.Errorf("list user workflows: %w", err)
+	}
+	workflows := make([]workflow.WorkflowDetail, 0, len(workflowList))
+	for _, item := range workflowList {
+		detail, getErr := r.workflow.Get(readCtx, item.ID)
+		if getErr != nil {
+			return nil, fmt.Errorf("read user workflow %s: %w", item.ID, getErr)
+		}
+		workflows = append(workflows, detail)
+	}
+
+	prompts, err := r.preset.ListPrompts(readCtx, "", "")
+	if err != nil {
+		return nil, fmt.Errorf("list user prompts: %w", err)
+	}
+	characters, err := r.preset.ListCharacters(readCtx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list user characters: %w", err)
+	}
+	categories, err := r.preset.ListCharacterCategories(readCtx, "*")
+	if err != nil {
+		return nil, fmt.Errorf("list user character categories: %w", err)
+	}
+	relations, err := r.preset.ListRelations(readCtx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list user character relations: %w", err)
+	}
+	canvasImages, err := r.preset.ListCanvasImages(readCtx, "*")
+	if err != nil {
+		return nil, fmt.Errorf("list user canvas images: %w", err)
+	}
+	assetTree, err := r.asset.Tree(readCtx)
+	if err != nil {
+		return nil, fmt.Errorf("read user asset tree: %w", err)
+	}
+	assets, err := r.asset.List(readCtx, "*", "all", "", "")
+	if err != nil {
+		return nil, fmt.Errorf("list user assets: %w", err)
+	}
+
+	return map[string]any{
+		"workspace":           workspaceFiles,
+		"workflows":           workflows,
+		"prompts":             prompts,
+		"characters":          characters,
+		"characterCategories": categories,
+		"relations":           relations,
+		"canvasImages":        canvasImages,
+		"assetTree":           assetTree,
+		"assets":              assets,
+	}, nil
+}
+
+func (r adminContentReader) UserAsset(ctx context.Context, userID int64, assetID string) (admin.UserAssetFile, error) {
+	dto, data, err := r.asset.File(userReadContext(ctx, userID), assetID)
+	if err != nil {
+		return admin.UserAssetFile{}, err
+	}
+	return admin.UserAssetFile{Name: dto.Name, Mime: dto.Mime, UpdatedAt: dto.UpdatedAt, Data: data}, nil
+}
 
 func (a adminUserManager) RegistrationSettings(ctx context.Context) (admin.RegistrationSettingsDTO, error) {
 	dto, err := a.svc.AdminRegistrationSettings(ctx)
@@ -128,7 +240,7 @@ func (a adminUserManager) ListUsers(ctx context.Context, query, role, status str
 	for i, item := range p.List {
 		items[i] = admin.UserDTO{
 			ID: item.ID, Phone: item.Phone, Email: item.Email, Nickname: item.Nickname,
-			Role: item.Role, Status: item.Status, CreatedAt: item.CreatedAt,
+			Role: item.Role, Status: item.Status, CreatedAt: item.CreatedAt, InviteCode: item.InviteCode, InvitedBy: item.InvitedBy,
 		}
 	}
 	return admin.UserPageDTO{List: items, Total: p.Total, Page: p.Page, PageSize: p.PageSize}, nil
@@ -171,7 +283,7 @@ func main() {
 			log.Fatal(err)
 		}
 		defer pool.Close()
-		if err := database.MigrateThrough(context.Background(), pool, "migrations", "0005b_add_user_status"); err != nil {
+		if err := database.MigrateThrough(context.Background(), pool, "migrations", "0005c_add_user_referral"); err != nil {
 			log.Fatal(err)
 		}
 		logger.Info("已连接 PostgreSQL,用户基础迁移完成")
@@ -179,17 +291,13 @@ func main() {
 		logger.Info("未配置 DATABASE_URL,使用 JSON 文件持久化")
 	}
 
-	// 验证码发送:配置 SMTP_* 后邮箱通道走真实邮件;手机号(短信服务商未接入)与
-	// 未配置 SMTP 时的邮箱一律走模拟模式(验证码写日志 + 响应携带 devCode)
-	var codeSender user.CodeSender
-	if cfg.SMTP.Enabled() {
-		codeSender = emailCodeSender{cfg: mailer.Config{
-			Host: cfg.SMTP.Host, Port: cfg.SMTP.Port,
-			User: cfg.SMTP.User, Pass: cfg.SMTP.Pass, FromName: cfg.SMTP.FromName,
-		}}
-		logger.Info("邮箱验证码走 SMTP 真实发送",
-			slog.String("host", cfg.SMTP.Host), slog.String("user", cfg.SMTP.User))
+	mailMod, err := mailsettings.New(cfg.UserData, mailer.Config{
+		Host: cfg.SMTP.Host, Port: cfg.SMTP.Port, User: cfg.SMTP.User, Pass: cfg.SMTP.Pass, FromName: cfg.SMTP.FromName,
+	})
+	if err != nil {
+		log.Fatal(err)
 	}
+	var codeSender user.CodeSender = emailCodeSender{settings: mailMod}
 	userMod, err := user.New(
 		cfg.UserData, pool, codeSender, logger,
 		cfg.AllowDevCode, cfg.CookieSecure, cfg.AdminEmail, cfg.AdminPassword,
@@ -232,9 +340,13 @@ func main() {
 		log.Fatal(err)
 	}
 	// workflow 的节点附件/媒体产物/角色卡均经消费者接口注入,workflow 不 import asset 与 preset
-	workflowMod, err := workflow.New(cfg.WorkflowData, platforms, videoPlatforms, logger, pool,
+	videoResolver, err := netguard.NewHTTPSResolver(cfg.VideoDNSOverHTTPS)
+	if err != nil {
+		log.Fatal(err)
+	}
+	workflowMod, err := workflow.New(cfg.WorkflowData, platforms, videoPlatforms, videoResolver, logger, pool,
 		assetFileReader{svc: assetMod.Service()}, assetFileWriter{svc: assetMod.Service()},
-		characterCardReader{svc: presetMod.Service()}, legacyOwnerID)
+		characterCardReader{svc: presetMod.Service()}, workflow.RunLimitsDTO{PerUser: cfg.WorkflowUserConcurrency, PerProvider: cfg.WorkflowProviderConcurrency}, legacyOwnerID)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -243,7 +355,16 @@ func main() {
 		InsecureHostKey: cfg.Remote.InsecureHostKey,
 	})
 	defer remoteMod.Service().Close()
-	adminMod := admin.New(adminUserManager{svc: userMod.Service()})
+	walletMod, err := wallet.New(cfg.UserData, pool, userMod.RequireExistingUser)
+	if err != nil {
+		log.Fatal(err)
+	}
+	workflowMod.SetBilling(walletMod)
+	adminMod := admin.New(adminUserManager{svc: userMod.Service()}, walletMod)
+	adminMod.SetContentReader(adminContentReader{
+		workspace: workspaceMod.Service(), workflow: workflowMod.Service(),
+		asset: assetMod.Service(), preset: presetMod.Service(),
+	})
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/live", func(w http.ResponseWriter, _ *http.Request) {
@@ -265,12 +386,29 @@ func main() {
 	protected := http.NewServeMux()
 	workspaceMod.RegisterRoutes(protected)
 	workflowMod.RegisterRoutes(protected)
+	workflowMod.RegisterAdminRoutes(protected)
+	workflowMod.RegisterPublicMediaRoutes(mux)
 	assetMod.RegisterRoutes(protected)
 	presetMod.RegisterRoutes(protected)
 	remoteMod.RegisterRoutes(protected)
 	adminMod.RegisterRoutes(protected)
+	mailMod.RegisterRoutes(protected)
+	walletMod.RegisterRoutes(protected)
+	// The administrator's user viewer reuses the ordinary user handlers with a
+	// target-user context. It is mounted separately so the explicit read-only
+	// whitelist in admin.RegisterUserViewRoutes remains in force.
+	viewData := http.NewServeMux()
+	userMod.RegisterRoutes(viewData)
+	workspaceMod.RegisterRoutes(viewData)
+	workflowMod.RegisterRoutes(viewData)
+	assetMod.RegisterRoutes(viewData)
+	presetMod.RegisterRoutes(viewData)
+	walletMod.RegisterRoutes(viewData)
+	admin.RegisterUserViewRoutes(protected, viewData, userMod.RequireExistingUser)
 	protectedHandler := middleware.RequireAuth(protected)
 	adminHandler := middleware.RequireAdmin(protected)
+	mux.Handle("/api/wallet", protectedHandler)
+	mux.Handle("/api/wallet/", protectedHandler)
 	mux.Handle("/api/workspace/", protectedHandler)
 	mux.Handle("/api/workflows", protectedHandler)
 	mux.Handle("/api/workflows/", protectedHandler)
@@ -291,7 +429,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := server.New(cfg.Port, handler, logger).Run(ctx); err != nil {
+	if err := server.New(cfg.BindHost, cfg.Port, handler, logger).Run(ctx); err != nil {
 		log.Fatal(err)
 	}
 }

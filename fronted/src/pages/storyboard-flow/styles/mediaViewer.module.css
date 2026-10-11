@@ -1,0 +1,36 @@
+.dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(1040px, 94vw);
+  height: min(820px, 90dvh);
+  max-width: 94vw;
+  max-height: 90dvh;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.dialog::backdrop { background: rgb(10 16 20 / 75%); }
+.content { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.head, .foot { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 16px; }
+.head { border-bottom: 1px solid var(--line); }
+.head strong, .foot > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot { font-size: 12px; color: var(--ink-2); }
+.stage { flex: 1; min-height: 0; display: grid; place-items: center; }
+.dialog button { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.dialog button:hover { background: var(--surface-2); }
+.dialog button:disabled { opacity: 0.4; cursor: not-allowed; }
+.dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 图片直接呈现在遮罩上，保持原始比例，不显示弹窗卡片或裁切画面。 */
+.imageDialog{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;padding:48px 16px;border:0;border-radius:0;background:transparent;box-shadow:none;box-sizing:border-box;overflow:hidden}
+.imageDialog[open]{display:grid;place-items:center}
+.fullImage{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100dvh - 96px);object-fit:contain;border:0;border-radius:0}
+.imageDialog .closeImage{position:fixed;right:16px;top:16px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid #ffffff30;border-radius:50%;background:#161616aa;color:#fff;cursor:pointer}
+.imageDialog .closeImage:hover,.imageNavigation button:hover{background:#333}
+.imageNavigation{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;color:#fff;font-size:12px}
+.imageNavigation button{background:#161616aa;color:#fff;border-color:#ffffff30}

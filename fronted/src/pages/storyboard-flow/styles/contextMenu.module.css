@@ -3,13 +3,32 @@
   left: -9999px;
   top: -9999px;
   z-index: 60;
-  min-width: 190px;
+  width: min(296px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 10px;
   box-shadow: var(--shadow);
   padding: 5px;
 }
+
+.caption {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+  color: var(--ink-3);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu[data-kind='port'] { width: min(232px, calc(100vw - 16px)); border-radius: 12px; }
+.menu[data-kind='edge'] { width: min(176px, calc(100vw - 16px)); }
+.portHint { margin: 6px 10px 8px; color: var(--ink-3); font-size: 10.5px; line-height: 1.75; }
+.portHint > span { display: block; }
 
 .menu button {
   display: flex;
@@ -23,8 +42,19 @@
   text-align: left;
 }
 
-.menu button:hover {
+.menu button:hover:not(:disabled),
+.menu button:focus-visible {
   background: var(--surface-2);
+}
+
+.menu button:focus-visible {
+  outline: 1px solid var(--accent-ink);
+  outline-offset: -1px;
+}
+
+.menu button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .menu button svg {
@@ -82,6 +112,22 @@
   color: var(--red);
 }
 
-.menu .danger:hover {
+.menu .danger:hover,
+.menu .danger:focus-visible {
   background: var(--red-weak);
 }
+
+/* Measured from the reference canvas context menu. */
+.menu { width:min(240px,calc(100vw - 16px)); padding:4px; border-radius:12px; box-shadow:0 8px 32px #0005; }
+.menu button { min-height:36px; padding:9px 12px; border:0; background:transparent; gap:10px; border-radius:8px; font-size:13px; line-height:18px; font-weight:400; }
+.menu button svg { width:16px; height:16px; color:inherit; }
+.menu[data-kind=canvas] > .caption { display:none; }
+.caption { border:0; padding:8px 12px; font-size:11px; margin:0; }
+.sep { margin:6px 8px; }
+.shortcut { margin-left:auto; color:var(--ink-3); font-size:11px; white-space:nowrap; }
+.createIcon { width:16px; flex:none; font-size:17px; text-align:center; }
+.aiMark { width:16px; height:16px; background:transparent; color:inherit; font-size:17px; }
+.submenuRoot { position:relative; }
+.submenu { position:fixed; width:200px; max-height:calc(100dvh - 16px); overflow:auto; padding:4px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 8px 32px #0005; }
+.submenu::before { content:''; position:fixed; width:16px; height:36px; margin-left:-20px; }
+:global(:root[data-theme=dark]) .menu { --surface:#262626; --surface-2:#ffffff14; --line:#ffffff0d; --ink:#f2f2f2; --ink-2:#bfbfbf; --ink-3:#777; background:#262626; }

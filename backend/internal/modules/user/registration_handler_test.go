@@ -2,51 +2,75 @@ package user
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-func TestInviteRegistrationHTTP(t *testing.T) {
+func TestInviteOnlyEndpointRemoved(t *testing.T) {
 	svc := newTestService(t)
-	if _, err := svc.AdminUpdateRegistrationSettings(inviteAdminContext(), UpdateRegistrationSettingsReq{InviteEnabled: true, InviteCode: "Invite_123"}); err != nil {
+	mux := http.NewServeMux()
+	(&Module{svc: svc, h: &handler{svc: svc}}).RegisterRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/users/register/invite", strings.NewReader(`{"phone":"13800001234","password":"Writer123","inviteCode":"anything"}`)))
+	if rec.Code != 404 {
+		t.Fatal("invite-only signup must not be accessible")
+	}
+}
+
+func TestOptionalReferralRequiresVerificationAndPersists(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	inviter, err := svc.createUser(ctx, "email", "inviter@example.com", "", "user")
+	if err != nil {
 		t.Fatal(err)
 	}
-	h := &handler{svc: svc, inviteLimits: newLoginLimiter()}
-	mux := http.NewServeMux()
-	(&Module{svc: svc, h: h}).RegisterRoutes(mux)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/users/registration-options", nil))
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Hash") || strings.Contains(rec.Body.String(), "Invite_123") || strings.Contains(rec.Body.String(), "hasInviteCode") {
-		t.Fatalf("公开配置异常: %s", rec.Body.String())
+	req := RegisterReq{Account: "new@example.com", Password: "Writer123", InviteCode: referralCode(inviter.ID)}
+	req.Code = "123456"
+	if _, err = svc.Register(ctx, req); err == nil {
+		t.Fatal("referral bypassed verification")
 	}
-	rec = httptest.NewRecorder()
-	body := `{"phone":"13800001234","password":"Writer123","inviteCode":"Invite_123"}`
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/users/register/invite", strings.NewReader(body)))
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "token") {
-		t.Fatalf("注册响应异常: %s", rec.Body.String())
+	code, err := svc.SendCode(ctx, SendCodeReq{Target: req.Account, Scene: "register"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].Path != "/api/" {
-		t.Fatal("注册必须设置安全会话 Cookie")
+	req.Code = code.DevCode
+	req.InviteCode = "bad-code"
+	if _, err = svc.Register(ctx, req); err == nil {
+		t.Fatal("invalid referral accepted")
 	}
-	if _, err := svc.ValidateToken(context.Background(), cookies[0].Value); err != nil {
-		t.Fatalf("Cookie 无法登录: %v", err)
+	req.InviteCode = referralCode(inviter.ID)
+	resp, err := svc.Register(ctx, req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i := 0; i <= accountFailLimit; i++ {
-		rec = httptest.NewRecorder()
-		body = `{"phone":"13900001234","password":"Writer123","inviteCode":"Wrong_123"}`
-		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/users/register/invite", strings.NewReader(body)))
+	u, err := svc.repo.UserByID(ctx, resp.User.ID)
+	if err != nil || u.InvitedBy != inviter.ID {
+		t.Fatal("inviter not saved with user")
 	}
-	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("连续错误应限流: %d", rec.Code)
+	fs := svc.repo.(*fsRepository)
+	reopened, err := newFSRepository(strings.TrimSuffix(fs.path, "/users.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	var payload struct {
-		Code int `json:"code"`
+	u, err = reopened.UserByID(ctx, u.ID)
+	if err != nil || u.InvitedBy != inviter.ID {
+		t.Fatal("inviter lost after reload")
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil || payload.Code != 20022 {
-		t.Fatalf("限流错误码异常: %s", rec.Body.String())
+	req.Account = "organic@example.com"
+	req.InviteCode = ""
+	code, err = svc.SendCode(ctx, SendCodeReq{Target: req.Account, Scene: "register"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Code = code.DevCode
+	resp, err = svc.Register(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ = svc.repo.UserByID(ctx, resp.User.ID)
+	if u.InvitedBy != 0 {
+		t.Fatal("optional code must remain optional")
 	}
 }

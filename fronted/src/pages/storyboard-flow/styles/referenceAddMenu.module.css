@@ -1,0 +1,18 @@
+.menu { flex:none; position:relative; }
+.menu > summary { display:grid; place-items:center; width:48px; height:48px; border:1px solid var(--line); border-radius:9px; background:rgb(255 255 255 / 3%); color:var(--ink-2); font-size:20px; font-weight:300; cursor:pointer; list-style:none; overflow:hidden; }
+.menu > summary::-webkit-details-marker { display:none; }
+.menu > summary:hover,.menu[open] > summary { background:var(--media-hover,var(--surface-2)); }
+.menu > summary img { width:100%; height:100%; object-fit:cover; }
+.options { position:absolute; bottom:calc(100% + 8px); left:0; z-index:40; width:240px; max-width:calc(100vw - 64px); padding:0 4px; border:1px solid rgb(255 255 255 / 6%); border-radius:8px; background:var(--media-menu-bg,var(--surface)); box-shadow:0 8px 24px #0004; animation:enter 150ms ease-out; }
+.options button { display:flex; align-items:center; gap:10px; width:100%; min-height:42px; padding:10px 12px; border:0; border-radius:5px; background:transparent; color:var(--ink); font:inherit; font-size:13px; line-height:20px; text-align:left; cursor:pointer; }
+.options button:hover { background:var(--media-hover,var(--surface-2)); }
+.options button:disabled { opacity:.4; cursor:default; }
+.options svg { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.menu summary:focus-visible,.options button:focus-visible { outline:2px solid var(--ink-2); outline-offset:-2px; }
+.candidates { max-height:200px; overflow:auto; }
+.candidates img { flex:none; width:36px; height:36px; border-radius:4px; object-fit:cover; }
+.candidates span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.candidates small { display:block; color:var(--ink-3); font-size:11px; overflow:hidden; text-overflow:ellipsis; }
+.options p { margin:8px 12px 16px; color:var(--ink-3); font-size:12px; }
+@keyframes enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@media(prefers-reduced-motion:reduce) { .options { animation:none; } }

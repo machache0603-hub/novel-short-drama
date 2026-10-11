@@ -23,19 +23,7 @@ export default function RegisterForm({ auth }: { auth: AuthController }) {
         >
           邮箱注册
         </button>
-        {auth.inviteEnabled && (
-          <button className={styles.segBtn} aria-pressed={auth.regInvite} onClick={() => auth.setRegKind('invite')}>
-            邀请码注册
-          </button>
-        )}
       </div>
-
-      {auth.registrationError && (
-        <p className={styles.hint} role="alert">
-          {auth.registrationError} <button className={styles.linkA} onClick={auth.refreshRegistrationOptions}>重试</button>
-        </p>
-      )}
-      {auth.regInvite && <p className={styles.helloSub}>凭管理员提供的邀请码注册，无需短信验证码</p>}
 
       <AuthField label={auth.regPhone ? '手机号' : '邮箱'} en={auth.regPhone ? 'MOBILE' : 'EMAIL'} error={auth.errors.regAcc}>
         {auth.regPhone && <span className={styles.prefix}>+86</span>}
@@ -51,7 +39,7 @@ export default function RegisterForm({ auth }: { auth: AuthController }) {
         />
       </AuthField>
 
-      {!auth.regInvite && <AuthField label={auth.regPhone ? '短信验证码' : '邮箱验证码'} en="OTP" error={auth.errors.regCode}>
+      <AuthField label={auth.regPhone ? '短信验证码' : '邮箱验证码'} en="OTP" error={auth.errors.regCode}>
         <input
           className={`${styles.input} ${styles.codeInput}`}
           value={auth.fields.regCode}
@@ -67,7 +55,7 @@ export default function RegisterForm({ auth }: { auth: AuthController }) {
         >
           {auth.cd.register > 0 ? `重新获取 (${auth.cd.register}s)` : auth.regPhone ? '获取验证码' : '发送验证码'}
         </button>
-      </AuthField>}
+      </AuthField>
 
       <AuthField label="设置密码" en="PASSKEY" error={auth.errors.regPwd}>
         <input
@@ -98,14 +86,14 @@ export default function RegisterForm({ auth }: { auth: AuthController }) {
         </div>
       )}
 
-      {auth.regInvite && (
-        <AuthField label="邀请码" en="INVITE CODE" error={auth.errors.regInvite}>
+      {(
+        <AuthField label="邀请码（选填）" en="INVITE CODE" error={auth.errors.regInvite}>
           <input
             className={styles.input}
             value={auth.fields.regInvite}
             onChange={(e) => auth.setField('regInvite', e.target.value)}
-            placeholder="请输入管理员提供的邀请码"
-            aria-label="邀请码"
+            placeholder="填写邀请人的邀请码，可留空"
+            aria-label="邀请码（选填）"
             maxLength={64}
             autoComplete="off"
             spellCheck={false}

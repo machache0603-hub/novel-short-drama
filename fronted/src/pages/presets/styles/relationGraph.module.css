@@ -7,11 +7,22 @@
   overflow: hidden; /* 无限画布:平移/缩放经 transform,不用滚动条 */
   border: 1px solid var(--line);
   border-radius: 14px;
-  background-color: var(--surface);
+  background-color: var(--paper);
   /* 网格画在 wrap 上,background-position/size 由 hook 随平移缩放同步,任意方向无限延伸 */
-  background-image: radial-gradient(color-mix(in srgb, var(--ink-3) 26%, transparent) 1px, transparent 1px);
+  background-image: radial-gradient(var(--studio-dot) 1px, transparent 1px);
   background-size: 22px 22px;
   cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Relationship forms remain editable/selectable inside the canvas. */
+.dlg,
+.wrap input,
+.wrap textarea,
+.wrap [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .wrap:active {
@@ -301,7 +312,7 @@
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(20, 28, 31, 0.42);
+  background: rgb(0 0 0 / 55%);
   display: grid;
   place-items: center;
   padding: 16px;

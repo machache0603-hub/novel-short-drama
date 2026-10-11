@@ -1,0 +1,9 @@
+.menu { position:fixed; z-index:80; width:240px; max-width:calc(100vw - 24px); max-height:360px; overflow-y:auto; overscroll-behavior:contain; padding:6px; box-sizing:border-box; border:1px solid var(--line); border-radius:12px; color:var(--ink); background:var(--surface); box-shadow:0 8px 32px #0004; scrollbar-width:thin; }
+:global(:root[data-theme='dark']) .menu { background:#262626; border-color:#ffffff0d; color:#f5f5f5; }
+.heading { padding:4px 6px; color:var(--ink-3); font-size:12px; line-height:18px; }
+.item { display:flex; align-items:center; gap:8px; width:100%; height:48px; padding:6px 8px; border:0; border-radius:10px; color:inherit; background:transparent; text-align:left; cursor:pointer; font:inherit; font-size:14px; }
+.item:hover,.item[aria-selected='true'] { background:color-mix(in srgb,currentColor 8%,transparent); }
+.item img,.kind { flex:none; width:32px; height:32px; border-radius:6px; object-fit:cover; }
+.kind { display:grid; place-items:center; background:var(--surface-2); font-size:17px; }
+.name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.empty { padding:12px 8px; font-size:12px; color:var(--ink-3); }

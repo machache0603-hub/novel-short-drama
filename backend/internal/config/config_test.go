@@ -49,3 +49,15 @@ func TestDefaultsWithoutDotEnv(t *testing.T) {
 		t.Fatalf("无 .env 时应使用默认值,得到 %+v", cfg)
 	}
 }
+
+func TestVideoDNSConfig(t *testing.T) {
+	writeEnvFile(t, "VIDEO_DNS_OVER_HTTPS=https://1.1.1.1/dns-query\n")
+	t.Setenv("VIDEO_DNS_OVER_HTTPS", "")
+	if Load().VideoDNSOverHTTPS != "https://1.1.1.1/dns-query" {
+		t.Fatal("未加载根目录视频 DNS 配置")
+	}
+	t.Setenv("VIDEO_DNS_OVER_HTTPS", "https://8.8.8.8/resolve")
+	if Load().VideoDNSOverHTTPS != "https://8.8.8.8/resolve" {
+		t.Fatal("系统环境变量未优先")
+	}
+}

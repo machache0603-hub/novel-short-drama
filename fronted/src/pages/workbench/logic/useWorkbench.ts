@@ -89,6 +89,7 @@ import {
   saveSession,
   saveTabScroll,
 } from './session'
+import { isAdminView } from '../../../utils/adminView'
 import type { SavedTab } from './session'
 import type {
   CtxMenuState,
@@ -158,7 +159,7 @@ export type WorkbenchController = ReturnType<typeof useWorkbench>
 
 export function useWorkbench() {
   // ---------- 来源与目录树 ----------
-  const [source, setSourceState] = useState<SourceKind>('local')
+  const [source, setSourceState] = useState<SourceKind>(isAdminView() ? 'server' : 'local')
   const [provider, setProvider] = useState<FileProvider | null>(null)
   const localProviderRef = useRef<FileProvider | null>(null)
   const localDirScopeRef = useRef('')
@@ -690,7 +691,7 @@ export function useWorkbench() {
       }
     }
 
-    const kind: SourceKind = saved?.source === 'server' ? 'server' : 'local'
+    const kind: SourceKind = isAdminView() ? 'server' : (saved?.source === 'server' ? 'server' : 'local')
     setSourceState(kind)
     const p = kind === 'server' ? serverProvider : localProviderRef.current
     if (p) {

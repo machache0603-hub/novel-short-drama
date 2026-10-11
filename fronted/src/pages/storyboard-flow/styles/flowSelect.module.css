@@ -1,0 +1,72 @@
+.control { position: relative; min-width: 0; width: 100%; }
+.control[data-open='true'], .control[data-state='closing'] { z-index: 5; }
+.trigger { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 42px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 11px; background: color-mix(in srgb, var(--paper) 62%, var(--surface)); color: var(--ink); text-align: left; font: inherit; font-size: 12px; box-shadow: 0 1px 2px rgb(8 24 31 / 3%); cursor: pointer; transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease; }
+.trigger:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--surface); }
+.trigger:disabled { color: var(--ink-3); background: color-mix(in srgb, var(--paper) 42%, var(--surface)); cursor: not-allowed; opacity: .72; }
+.trigger:disabled:hover { border-color: var(--line); background: color-mix(in srgb, var(--paper) 42%, var(--surface)); }
+.control[data-open='true'] .trigger { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-weak); }
+.control .trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); border-radius: 7px; color: var(--accent-ink); background: var(--accent-weak); }
+.value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; line-height: 1.5; }
+.trigger[data-placeholder='true'] .value { color: var(--ink-3); font-weight: 400; }
+.trigger[aria-invalid='true'] .value { color: var(--red); }
+.control[data-kind='workflow'] .trigger { min-height: 34px; padding: 4px 10px 4px 5px; }
+.control[data-kind='workflow'] .icon { width: 24px; height: 24px; }
+
+.menu { --menu-shift: -5px; position: absolute; top: calc(100% + 8px); left: 0; width: max-content; min-width: 100%; max-width: min(340px, calc(100vw - 112px)); max-height: min(280px, calc(100dvh - 160px)); overflow-y: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid color-mix(in srgb, var(--line) 80%, var(--accent-weak)); border-radius: 13px; background: var(--surface); box-shadow: 0 18px 44px -10px rgb(8 24 31 / 28%), 0 3px 8px rgb(8 24 31 / 8%); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.menu[hidden] { display: none; }
+.control[data-kind='model'] .menu, .control[data-kind='task-model'] .menu { width: 100%; max-width: 100%; }
+.control[data-side='top'] .menu { --menu-shift: 5px; top: auto; bottom: calc(100% + 8px); }
+.control[data-open='true'] .menu { animation: enter 180ms cubic-bezier(.16, 1, .3, 1) both; }
+.control[data-state='closing'] .menu { pointer-events: none; animation: exit 130ms ease-in both; }
+.option { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 9px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+.option + .option { margin-top: 2px; }
+.optionText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.optionText > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+.optionText small { font-size: 10px; font-weight: 400; line-height: 1.6; color: var(--ink-3); overflow-wrap: anywhere; }
+.option[data-active='true']:not(:disabled) { color: var(--ink); background: var(--paper); border-color: var(--line); }
+.option[aria-selected='true'] { color: var(--accent-ink); background: var(--accent-weak); font-weight: 600; }
+.option[aria-selected='true'][data-active='true'] { background: var(--accent-weak); border-color: color-mix(in srgb, var(--accent) 24%, transparent); }
+.option:disabled { opacity: .55; cursor: not-allowed; }
+.check { flex: none; opacity: 0; color: var(--accent-ink); }
+.option[aria-selected='true'] .check { opacity: 1; }
+.option[data-action='true'] { margin-top: 5px; border-top-color: var(--line); border-radius: 0 0 8px 8px; color: var(--accent-ink); }
+.plus { flex: none; }
+@keyframes enter { from { opacity: 0; transform: translateY(var(--menu-shift)); } to { opacity: 1; transform: translateY(0); } }
+@keyframes exit { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(var(--menu-shift)); } }
+@media (pointer: coarse) { .option { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .trigger, .option { transition: none; } .control .menu { animation: none; } }
+
+/* Chrome computed-style reference: 400px menu / 64px model rows / 16px shell. */
+.control[data-canvas=true] { width: auto; }
+.control[data-canvas=true] .trigger { width: auto; height: 32px; min-height: 32px; padding: 4px 8px 4px 10px; gap: 4px; background: transparent; border: 0; border-radius: 8px; box-shadow: none; font-size: 12px; line-height: 20px; }
+.control[data-canvas=true] .trigger::after { content: ''; width: 4px; height: 4px; margin: 0 2px 2px 5px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); }
+.control[data-canvas=true] .trigger:hover, .control[data-canvas=true][data-open=true] .trigger { background: var(--media-hover, var(--surface-2)); box-shadow: none; }
+.control[data-canvas=true] .icon { display: none; }
+.control[data-canvas=true] .value { font-weight: 500; }
+.control[data-canvas=true] .menu { width: 280px; max-width: min(280px, calc(100vw - 96px)); max-height: min(384px, calc(100dvh - 130px)); padding: 4px; border: 0; border-radius: 16px; background: var(--media-menu-bg, var(--surface)); box-shadow: 0 8px 56px #0000003d; }
+.menuHeading { padding: 8px 12px 12px; color: var(--ink-3); font-size: 12px; line-height: 20px; }
+.control[data-canvas=true] .option { height: 48px; min-height: 48px; gap: 8px; padding: 6px 10px; border: 0; border-radius: 12px; font-size: 12px; line-height: 18px; font-weight: 400; }
+.control[data-canvas=true] .option + .option { margin-top: 4px; }
+.control[data-canvas=true] .option[aria-selected=true], .control[data-canvas=true] .option[data-active=true]:not(:disabled) { background: var(--media-hover, var(--surface-2)); color: var(--ink); border: 0; }
+.control[data-canvas=true] .optionText { gap: 0; }
+.control[data-canvas=true] .optionText small { font-size: 10px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.control[data-canvas=true] .check { width: 20px; height: 20px; color: var(--ink); }
+.modelIcon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
+.modelIcon svg { width: 22px; height: 22px; }
+.control[data-canvas=true] .option[data-placeholder=true] { display: none; }
+.control[data-canvas=true] .menu { max-height: min(384px, var(--canvas-menu-room, 384px)); }
+
+/* 箭头与 aria-expanded 使用同一状态，选择、Esc 和点击外部均可复位。 */
+.control[data-canvas=true] .trigger::after { flex: none; transform-origin: center; transition: transform 180ms ease, opacity 180ms ease; opacity: .65; }
+.control[data-canvas=true][data-open=true] .trigger::after { transform: rotate(225deg); opacity: 1; }
+.control[data-canvas=true] .trigger { transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+.control[data-canvas=true][data-open=true] .trigger { background: var(--media-selected, var(--surface-2)); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.control[data-canvas=true] .option[aria-selected=true] { background: var(--media-selected, var(--accent-weak)); }
+.control[data-canvas=true] .option:hover:not(:disabled), .control[data-canvas=true] .option[data-active=true]:not(:disabled) { background: var(--media-hover, var(--surface-2)); }
+.control[data-canvas=true] .option[aria-selected=true]:hover, .control[data-canvas=true] .option[aria-selected=true][data-active=true] { background: var(--media-selected, var(--accent-weak)); box-shadow: inset 0 0 0 1px var(--line); }
+@media (prefers-reduced-motion: reduce) { .control[data-canvas=true] .trigger, .control[data-canvas=true] .trigger::after { transition: none; } }
+.modelIcon img { width:22px; height:22px; object-fit:contain; }
+.modelIcon:has(img) { background:#fff; border-color:transparent; }
+
+.routeIcon { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; font-size: 18px; line-height: 1; }

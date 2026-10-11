@@ -19,6 +19,31 @@ type fakeUsers struct {
 	trendDays     int
 }
 
+type fakeBalances struct {
+	ids []int64
+}
+
+type fakeContent struct {
+	contentUser int64
+	assetUser   int64
+	assetID     string
+}
+
+func (f *fakeContent) UserContent(_ context.Context, userID int64) (any, error) {
+	f.contentUser = userID
+	return map[string]string{"ok": "yes"}, nil
+}
+
+func (f *fakeContent) UserAsset(_ context.Context, userID int64, assetID string) (UserAssetFile, error) {
+	f.assetUser, f.assetID = userID, assetID
+	return UserAssetFile{Name: "cover.png", Mime: "image/png", Data: []byte("data")}, nil
+}
+
+func (f *fakeBalances) Balances(_ context.Context, ids []int64) (map[int64]string, error) {
+	f.ids = append([]int64(nil), ids...)
+	return map[int64]string{2: "12.500000"}, nil
+}
+
 func (f *fakeUsers) RegistrationSettings(context.Context) (RegistrationSettingsDTO, error) {
 	f.settingsCalls++
 	return f.settings, nil
@@ -109,5 +134,42 @@ func TestAdminService(t *testing.T) {
 	guest := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 2, Role: "user"})
 	if _, err := svc.Stats(guest); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("非管理员应被拒绝: %v", err)
+	}
+}
+
+func TestAdminListUsersIncludesBalances(t *testing.T) {
+	users := &fakeUsers{}
+	balances := &fakeBalances{}
+	svc := newService(users, balances)
+	ctx := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 1, Role: "admin"})
+
+	page, err := svc.ListUsers(ctx, "", "", "", 1, 20)
+	if err != nil {
+		t.Fatalf("用户列表读取余额失败: %v", err)
+	}
+	if len(page.List) != 1 || page.List[0].Balance != "12.500000" {
+		t.Fatalf("用户列表未附带余额: %+v", page.List)
+	}
+	if len(balances.ids) != 1 || balances.ids[0] != 2 {
+		t.Fatalf("余额查询用户不正确: %+v", balances.ids)
+	}
+}
+
+func TestAdminUserContentAccess(t *testing.T) {
+	reader := &fakeContent{}
+	svc := newService(&fakeUsers{})
+	svc.SetContentReader(reader)
+	adminCtx := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 1, Role: "admin"})
+	content, err := svc.UserContent(adminCtx, 7)
+	if err != nil || content == nil || reader.contentUser != 7 {
+		t.Fatalf("管理员读取用户内容失败: %v, %+v", err, content)
+	}
+	file, err := svc.UserAsset(adminCtx, 7, "as_demo")
+	if err != nil || file.Name != "cover.png" || reader.assetUser != 7 || reader.assetID != "as_demo" {
+		t.Fatalf("管理员读取用户资产失败: %v, %+v", err, file)
+	}
+	guest := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 2, Role: "user"})
+	if _, err := svc.UserContent(guest, 7); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("非管理员应被拒绝查看用户内容: %v", err)
 	}
 }

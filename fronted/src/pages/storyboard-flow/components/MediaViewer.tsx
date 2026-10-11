@@ -1,0 +1,36 @@
+import type { NodeView } from '../logic/types'
+import { useMediaViewer } from '../logic/useMediaViewer'
+import MediaPreview from './MediaPreview'
+import styles from '../styles/mediaViewer.module.css'
+
+interface Props { node: NodeView; onClose: () => void; onEdit: () => void }
+
+export default function MediaViewer({ node, onClose, onEdit }: Props) {
+  const { active, position, total, previous, next, setDialogEl, onCancel, onBackdropClick, onKeyDown } = useMediaViewer(node.mediaItems, onClose)
+  return (
+    <dialog className={`${styles.dialog} ${active?.kind === 'image' ? styles.imageDialog : ''}`} ref={setDialogEl} aria-label={`查看媒体 ${node.title}`} aria-modal="true" onCancel={onCancel} onClick={onBackdropClick} onKeyDown={onKeyDown}>
+      {active?.kind === 'image' ? <>
+        <img className={styles.fullImage} src={active.url} alt={active.name} draggable={false} />
+        <button className={styles.closeImage} onClick={onClose} aria-label="关闭媒体预览" autoFocus>✕</button>
+        {total > 1 && <nav className={styles.imageNavigation} aria-label="图片切换"><button onClick={previous} disabled={position <= 1} aria-label="查看上一项">上一项</button><span>{position} / {total}</span><button onClick={next} disabled={position >= total} aria-label="查看下一项">下一项</button></nav>}
+      </> : <div className={styles.content}>
+        <header className={styles.head}>
+          <strong>{node.title}</strong>
+          {!(node.imageDisplayOnly || node.mediaDisplayOnly) && <button onClick={onEdit}>编辑</button>}
+          <button onClick={onClose} aria-label="关闭媒体预览" autoFocus>✕</button>
+        </header>
+        <div className={styles.stage}>
+          {active ? <MediaPreview key={active.url} media={active} controls /> : <span>暂无可预览的媒体，请编辑任务添加文件。</span>}
+        </div>
+        <footer className={styles.foot}>
+          <span title={active?.name}>{active?.name}</span>
+          {total > 1 && <>
+            <button onClick={previous} disabled={position <= 1} aria-label="查看上一项">上一项</button>
+            <small>{position} / {total}</small>
+            <button onClick={next} disabled={position >= total} aria-label="查看下一项">下一项</button>
+          </>}
+        </footer>
+      </div>}
+    </dialog>
+  )
+}

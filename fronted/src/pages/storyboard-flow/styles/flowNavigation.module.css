@@ -1,0 +1,25 @@
+.navigation { position: absolute; left: 18px; top: 14px; z-index: 4; display: flex; gap: 8px; max-width: calc(100% - 36px); }
+.search { position: relative; min-width: 0; }
+.search input { width: 216px; max-width: 100%; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 4%, transparent); }
+.results { position: absolute; top: 41px; left: 0; width: min(320px, calc(100vw - 100px)); max-height: min(360px, 60vh); overflow: auto; padding: 7px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.results > small { display: block; padding: 7px; color: var(--ink-2); }
+.results button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; border-radius: 7px; text-align: left; }
+.results button:hover, .results button:focus-visible { background: var(--accent-weak); }
+.results button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.results button small { flex: none; color: var(--ink-3); }
+.groupButton { flex: none; height: 34px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; color: var(--accent-ink); background: var(--surface); white-space: nowrap; }
+.groupButton:disabled { opacity: .55; cursor: default; }
+.minimap { position: absolute; right: 18px; bottom: 54px; z-index: 3; width: 190px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 3px 12px color-mix(in srgb, var(--ink) 7%, transparent); }
+.mapHeading { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 11px; font-size: 11px; color: var(--ink-2); }
+.mapHeading span { font-size: 10px; color: var(--ink-3); }
+.minimap svg { display: block; width: 100%; height: 115px; touch-action: none; cursor: crosshair; border-top: 1px solid var(--line); }
+.nodeRect { fill: var(--ink-3); opacity: .65; }
+.nodeRect[data-selected='true'] { fill: var(--accent); opacity: 1; }
+.groupRect { fill: var(--accent-weak); stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.viewport { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+@media (max-width: 640px) { .navigation { left: 10px; right: 10px; max-width: none; } .search { flex: 1; } .search input { width: 100%; } .minimap { right: 10px; width: 132px; } .minimap svg { height: 78px; } }
+.navigation { left:auto; right:18px; top:58px; gap:4px; }
+.search input { width:170px; height:30px; border-radius:8px; font-size:11px; box-shadow:none; }
+.groupButton { height:30px; border-radius:8px; font-size:11px; color:var(--ink-2); }
+.minimap { bottom:16px; border-radius:12px; box-shadow:none; }
+@media(max-width:720px) { .navigation { top:54px; right:12px; } .search input { width:125px; } }

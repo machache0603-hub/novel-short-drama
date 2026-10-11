@@ -1,3 +1,5 @@
+.pasteStatus { composes: pasteStatus from './taskContentEditor.module.css'; }
+.pasteError { composes: pasteError from './taskContentEditor.module.css'; }
 .overlay {
   position: fixed;
   inset: 0;
@@ -315,3 +317,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Inline references fit inside a text line instead of expanding its height. */
+.richText :global(.att-ref) { box-sizing:border-box; height:1.75em; min-height:1.75em; max-width:100%; padding:0 4px; gap:3px; border-radius:4px; font-size:inherit; line-height:1; vertical-align:middle; white-space:nowrap; overflow:hidden; }
+.richText :global(.att-ref img) { flex:none; width:1em; height:1em; border-radius:2px; }
+.richText :global(.att-ref .ref-name) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

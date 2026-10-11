@@ -107,7 +107,7 @@ export default function CharacterViewDialog({ p }: Props) {
                         </span>
                       </button>
                       <div className={styles.mediaActions}>
-                        <button onClick={() => p.copyCharacterMediaById(item.assetId)}>{item.copyLabel}</button>
+                        <button title={`复制原文件：${item.assetName}`} onClick={() => p.copyCharacterMediaById(item.assetId)}>{item.copyLabel}</button>
                       </div>
                     </article>
                   ))}
@@ -129,7 +129,7 @@ export default function CharacterViewDialog({ p }: Props) {
                 {media.kindText} · {media.sizeText} · {media.sourceText}
               </small>
             </div>
-            <button onClick={p.copyCharacterMedia}>{media.copyLabel}</button>
+            <button title={`复制原文件：${media.assetName}`} onClick={p.copyCharacterMedia}>{media.copyLabel}</button>
             <button onClick={p.copyCharacterMediaAddress}>复制地址</button>
             <button className={styles.mediaClose} aria-label="关闭媒体预览" onClick={p.closeCharacterMedia}>
               ✕
@@ -156,6 +156,7 @@ export default function CharacterViewDialog({ p }: Props) {
               <dl>
                 <div><dt>所属{view.kindLabel}</dt><dd>{view.name}</dd></div>
                 <div><dt>形象名称</dt><dd>{media.name}</dd></div>
+                <div><dt>文件名</dt><dd>{media.assetName}</dd></div>
                 <div><dt>类型</dt><dd>{media.kindText}</dd></div>
                 <div><dt>MIME</dt><dd>{media.mime}</dd></div>
                 <div><dt>大小</dt><dd>{media.sizeText}</dd></div>

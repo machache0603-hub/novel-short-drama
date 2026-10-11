@@ -11,34 +11,5 @@
   min-height: 0;
   position: relative;
 }
-
-/* 侧栏右缘的拖拽调宽把手 */
-.vResizer {
-  flex: none;
-  width: 5px;
-  margin: 0 -2px 0 -3px;
-  cursor: col-resize;
-  background: transparent;
-  z-index: 6;
-}
-
-.vResizer:hover,
-.vResizer:active {
-  background: var(--accent-weak);
-}
-
-/* 侧栏隐藏后的左边缘恢复把手 */
-.sidebarReopen {
-  flex: none;
-  width: 20px;
-  display: grid;
-  place-items: center;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
-  color: var(--ink-3);
-}
-
-.sidebarReopen:hover {
-  background: var(--accent-weak);
-  color: var(--accent-ink);
-}
+.page { position:relative; font-family:'PingFang SC','Microsoft YaHei',Arial,sans-serif; }
+:global(:root[data-theme=dark]) .page { --paper:#0e0e0e; --surface:#202020; --surface-2:#ffffff0f; --line:#ffffff0d; --ink:#f2f2f2; --ink-2:#b3b3b3; --ink-3:#737373; --accent:#bfbfbf; --accent-ink:#ededed; --accent-weak:#ffffff14; --shadow:0 8px 28px #0005; }

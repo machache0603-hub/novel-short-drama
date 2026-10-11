@@ -1,0 +1,60 @@
+.toolbar{position:absolute;bottom:calc(100% + 25px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:1px;padding:4px 6px;white-space:nowrap;border:1px solid #ffffff08;border-radius:10px;background:#252525;color:#f4f4f4;box-shadow:0 4px 16px #0002;cursor:default;z-index:10}
+.toolbar button,.toolbar a,.toolbar summary{display:flex;align-items:center;gap:4px;justify-content:center;min-height:26px;padding:3px 7px;border:0;border-radius:6px;background:transparent;color:inherit;font:10px/1.4 system-ui;text-decoration:none;cursor:pointer;list-style:none}
+.toolbar svg{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.toolbar button:hover:not(:disabled),.toolbar a:hover,.toolbar summary:hover,.tools[open]>summary{background:#ffffff0d}.toolbar button:disabled{opacity:.35;cursor:default}.toolbar button:focus-visible,.toolbar a:focus-visible,.toolbar summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.toolbar .iconOnly{width:26px;padding:3px}.separator{height:14px;width:1px;background:#ffffff16;margin:0 4px}.chevron{font-size:12px}.tools{position:relative}.tools summary::-webkit-details-marker{display:none}.menu{position:absolute;top:calc(100% + 8px);left:0;width:142px;max-height:260px;overflow:auto;padding:6px;border-radius:10px;background:#252525;border:1px solid #ffffff10;box-shadow:0 8px 24px #0004}.menu>span{display:block;padding:5px 7px;color:#999;font-size:10px}.menu button{width:100%;justify-content:flex-start;min-height:28px}
+:global([data-theme='light']) .toolbar,:global([data-theme='light']) .menu{background:#fff;color:#272727;border-color:#00000010}:global([data-theme='light']) .toolbar button:hover:not(:disabled),:global([data-theme='light']) .toolbar a:hover,:global([data-theme='light']) .toolbar summary:hover{background:#00000008}:global([data-theme='light']) .separator{background:#00000016}
+@media(max-width:600px){.toolbar{gap:0;padding:3px}.toolbar button,.toolbar a,.toolbar summary{font-size:9px;padding:3px 4px;gap:3px}.toolbar svg{width:11px;height:11px}}
+
+/* Native top layer escapes the transformed canvas and all floating editors. */
+.menu[popover]{position:fixed;inset:auto;margin:0;transform:scale(var(--menu-scale,1));transform-origin:top left;color:#f4f4f4;white-space:nowrap;box-sizing:border-box}
+.menu[popover]:not(:popover-open){display:none}
+.menu[popover]::backdrop{background:transparent;pointer-events:none}
+:global([data-theme='light']) .menu[popover]{color:#272727}
+
+.toolbar .menu[popover]{width:240px;padding:8px 12px;border-radius:16px;background:#252525;box-shadow:0 8px 32px #0004;scrollbar-width:thin;overscroll-behavior:contain}
+.toolbar .menu .groupLabel{padding:4px 4px 2px;font-size:12px;line-height:20px;color:#999}
+.toolbar .menu button{width:100%;height:42px;min-height:42px;padding:0 4px;gap:10px;border-radius:6px;justify-content:flex-start;font-size:14px;line-height:20px}
+.toolbar .menu button svg{width:16px;height:16px;stroke-width:1.5}
+.toolbar .menu button:disabled{opacity:.4}
+.toolbar .menu .menuDivider{height:1px;margin:4px 4px 8px;background:#ffffff08}
+.toolbar .menu .submenuArrow{margin-left:auto;padding-right:4px;font-size:18px}
+.tools>button[aria-expanded='true']{background:#ffffff0d}
+.tools>button[aria-expanded='true'] .chevron{transform:rotate(180deg)}
+:global([data-theme='light']) .toolbar .menu[popover]{background:#fff}
+:global([data-theme='light']) .toolbar .menu .menuDivider{background:#0000000d}
+
+/* The rounded shell clips an inset scrolling area, including native scrollbar paint. */
+.toolbar .menu[popover] {
+  --menu-scroll-thumb: rgb(255 255 255 / 16%);
+  --menu-scroll-hover: rgb(255 255 255 / 28%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 8px 6px;
+  max-width: calc(100vw - 24px);
+}
+.toolbar .menu[popover]:not(:popover-open) { display: none; }
+.toolbar .menuScroll {
+  min-height: 0;
+  padding: 0 6px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--menu-scroll-thumb) transparent;
+}
+.toolbar .menu .groupLabel { display: block; }
+:global([data-theme='light']) .toolbar .menu[popover] {
+  --menu-scroll-thumb: rgb(0 0 0 / 16%);
+  --menu-scroll-hover: rgb(0 0 0 / 28%);
+}
+@supports selector(::-webkit-scrollbar) {
+  .toolbar .menuScroll { scrollbar-width: auto; scrollbar-color: auto; }
+}
+.toolbar .menuScroll::-webkit-scrollbar { width: 4px; height: 4px; }
+.toolbar .menuScroll::-webkit-scrollbar-track { background: transparent; }
+.toolbar .menuScroll::-webkit-scrollbar-thumb { border: 0; border-radius: 999px; background: var(--menu-scroll-thumb); }
+.toolbar .menuScroll::-webkit-scrollbar-thumb:hover { background: var(--menu-scroll-hover); }
+.toolbar .menuScroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.toolbar .menuScroll::-webkit-scrollbar-corner { background: transparent; }

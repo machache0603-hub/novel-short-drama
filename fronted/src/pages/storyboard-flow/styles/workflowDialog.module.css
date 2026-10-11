@@ -1,0 +1,24 @@
+.overlay { position: fixed; inset: 0; z-index: 180; background: rgb(8 18 24 / 40%); backdrop-filter: blur(5px); display: grid; place-items: center; padding: 24px; }
+.dialog { display: flex; flex-direction: column; width: min(700px, 100%); max-height: calc(100dvh - 48px); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); overflow: hidden; }
+.dialog:focus { outline: none; }
+.wide { width: min(1220px, 100%); }
+.dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 24px; border-bottom: 1px solid var(--line); }
+.eyebrow { font-size: 11px; color: var(--accent-ink); }
+.dialog h2 { font-size: 19px; margin: 4px 0 0; }
+.close { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-2); font-size: 21px; }
+.close:hover { background: var(--surface-2); }
+.content { overflow: auto; min-height: 0; padding: 20px 24px; overscroll-behavior: contain; }
+.dialog > footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-height: 34px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font-size: 12px; }
+.button:hover { background: var(--surface-2); }
+.button:disabled { opacity: .45; cursor: default; }
+.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.primary:hover { background: var(--accent); filter: brightness(1.05); }
+.hint { color: var(--ink-2); font-size: 12px; line-height: 1.8; }
+.checkSummary { padding: 15px; margin: 16px 0; border-radius: 12px; color: var(--red); background: var(--red-weak); }
+.checkSummary[data-valid='true'] { background: var(--accent-weak); color: var(--accent-ink); }
+.issues { list-style: none; margin: 0; padding: 0; }
+.issues li { display: flex; gap: 18px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 16px 0; }
+.issues li p { margin: 8px 0 0; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.badge { display: inline-block; margin-right: 8px; padding: 2px 6px; border-radius: 5px; color: var(--accent-ink); background: var(--accent-weak); font-size: 10px; }
+@media (max-width: 640px) { .overlay { padding: 10px; } .dialog { max-height: calc(100dvh - 20px); border-radius: 14px; } .dialog > header, .content { padding: 16px; } .dialog > footer { padding: 12px 16px; } .issues li { gap: 10px; } }

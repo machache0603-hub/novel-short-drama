@@ -1,0 +1,35 @@
+import type { FlowNode, NodeAttachment } from './types'
+import type { ApiImageVersion } from '../../../api/workflow'
+
+export function imageVersions(node: FlowNode): ApiImageVersion[] {
+  if (node.imageHistory?.length) return node.imageHistory
+  const current = node.attachments?.find(item => item.kind === 'img')
+  return current ? [{ id: `legacy-${current.assetId}`, attachment: current, createdAt: '', source: 'upload' }] : []
+}
+export function currentImage(node: FlowNode) {
+  const history = imageVersions(node)
+  return history.find(item => item.id === node.imageCurrentId) ?? history[0]
+}
+export function adoptImage(node: FlowNode, id: string): Partial<FlowNode> {
+  const history = imageVersions(node), version = history.find(item => item.id === id)
+  return version ? { imageHistory: history, imageCurrentId: id, attachments: [{ ...version.attachment }] } : {}
+}
+export function appendImage(node: FlowNode, attachment: NodeAttachment, source: 'upload' | 'asset', id: string, createdAt: string): Partial<FlowNode> {
+  const history = imageVersions(node)
+  const version: ApiImageVersion = { id, attachment: { ...attachment }, createdAt, source }
+  return { imageHistory: [...history, version], imageCurrentId: id, attachments: [{ ...attachment }], title: !history.length && (!node.title.trim() || node.title === '图片块' || node.title === '图片') ? attachment.name : node.title }
+}
+export function imageFileError(files: File[], single = true) {
+  if (!files.length) return '请选择图片。'
+  if (single && files.length !== 1) return '一个图片块每次只能放一张图片，请逐张添加以保留历史。'
+  if (files.some(file => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) || !file.size)) return '请选择 PNG、JPEG、WebP 或 GIF 图片。'
+  const sizeError = imageReferenceSizeError(files)
+  if (sizeError) return sizeError
+  return ''
+}
+
+export function imageReferenceSizeError(items: { size?: number }[]) {
+  if (items.some(item => (item.size ?? 0) >= 50 * 1024 * 1024)) return '单张参考图须小于 50MB。'
+  if (items.reduce((total, item) => total + (item.size ?? 0), 0) >= 80 * 1024 * 1024) return '参考图合计须小于 80MB（含已添加和连线图片）。'
+  return ''
+}

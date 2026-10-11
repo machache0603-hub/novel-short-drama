@@ -8,6 +8,7 @@ package config
 import (
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -25,28 +26,32 @@ type PlatformVideo struct {
 	Name     string   // 展示名(来自 VIDEO_PROVIDER_<名字>)
 	Protocol string   // 厂商协议标识(driver),如 mock;接入新厂商后扩展
 	Base     string   // 接口地址
-	Key      string   // API Key,为空时该服务商的模型走内置模拟
+	Key      string   // API Key,真实视频驱动缺少密钥时拒绝生成
 	Models   []string // 模型 id 列表
 }
 
 // Config 全部运行时配置。
 type Config struct {
-	Port           string          // HTTP 监听端口,环境变量 PORT,默认 8080
-	CORSOrigins    []string        // 允许携带 Cookie 跨域访问 API 的来源白名单
-	CookieSecure   bool            // 会话 Cookie 是否只允许 HTTPS 传输
-	AllowDevCode   bool            // 是否允许模拟验证码写日志并随响应返回
-	AdminEmail     string          // 首次启动时创建管理员所用邮箱
-	AdminPassword  string          // 首次启动时创建管理员所用密码；已有管理员时忽略
-	WorkspaceRoot  string          // 服务器工作区根目录,环境变量 WORKSPACE_ROOT,默认 ./workspace
-	WorkflowData   string          // 工作流数据目录,环境变量 WORKFLOW_DATA,默认 ./workflow-data
-	AssetData      string          // asset 模块文件系统回落目录,环境变量 ASSET_DATA,默认 ./asset-data
-	UserData       string          // user 模块文件系统回落目录,环境变量 USER_DATA,默认 ./user-data
-	PresetData     string          // preset 模块(锦囊)文件系统回落目录,环境变量 PRESET_DATA,默认 ./preset-data
-	DatabaseURL    string          // PostgreSQL 连接串,环境变量 DATABASE_URL;为空时回落到 JSON 文件持久化
-	AIPlatforms    []PlatformAI    // 平台 AI 服务商列表(多服务商 AI_PROVIDER_* + 单服务商 AI_API_*)
-	VideoPlatforms []PlatformVideo // 平台视频生成服务商列表(VIDEO_PROVIDER_*)
-	SMTP           SMTPConfig      // 邮件发信(SMTP_*);SMTP_USER/SMTP_PASS 留空时邮箱验证码走模拟
-	Remote         RemoteConfig    // 远程 SSH 的出站与主机指纹安全配置
+	BindHost                    string // HTTP 监听地址；空值监听所有网卡
+	WorkflowUserConcurrency     int
+	WorkflowProviderConcurrency int
+	Port                        string          // HTTP 监听端口,环境变量 PORT,默认 8080
+	CORSOrigins                 []string        // 允许携带 Cookie 跨域访问 API 的来源白名单
+	CookieSecure                bool            // 会话 Cookie 是否只允许 HTTPS 传输
+	AllowDevCode                bool            // 是否允许模拟验证码写日志并随响应返回
+	AdminEmail                  string          // 首次启动时创建管理员所用邮箱
+	AdminPassword               string          // 首次启动时创建管理员所用密码；已有管理员时忽略
+	WorkspaceRoot               string          // 服务器工作区根目录,环境变量 WORKSPACE_ROOT,默认 ./workspace
+	WorkflowData                string          // 工作流数据目录,环境变量 WORKFLOW_DATA,默认 ./workflow-data
+	AssetData                   string          // asset 模块文件系统回落目录,环境变量 ASSET_DATA,默认 ./asset-data
+	UserData                    string          // user 模块文件系统回落目录,环境变量 USER_DATA,默认 ./user-data
+	PresetData                  string          // preset 模块(锦囊)文件系统回落目录,环境变量 PRESET_DATA,默认 ./preset-data
+	DatabaseURL                 string          // PostgreSQL 连接串,环境变量 DATABASE_URL;为空时回落到 JSON 文件持久化
+	AIPlatforms                 []PlatformAI    // 平台 AI 服务商列表(多服务商 AI_PROVIDER_* + 单服务商 AI_API_*)
+	VideoPlatforms              []PlatformVideo // 平台视频生成服务商列表(VIDEO_PROVIDER_*)
+	VideoDNSOverHTTPS           string          // 视频出站的 DNS JSON HTTPS 解析端点；空值使用系统 DNS
+	SMTP                        SMTPConfig      // 邮件发信(SMTP_*);SMTP_USER/SMTP_PASS 留空时邮箱验证码走模拟
+	Remote                      RemoteConfig    // 远程 SSH 的出站与主机指纹安全配置
 }
 
 // SMTPConfig 邮件发信配置(验证码邮件)。
@@ -73,20 +78,24 @@ func Load() Config {
 	// 从 backend/ 启动时根目录是 ../;从仓库根启动时是 ./
 	loadDotEnv(".env", "../.env")
 	return Config{
-		Port:           getenv("PORT", "8080"),
-		CORSOrigins:    splitTrim(getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:5174")),
-		CookieSecure:   getbool("SESSION_COOKIE_SECURE", false),
-		AllowDevCode:   getbool("ALLOW_DEV_CODE", false),
-		AdminEmail:     getenv("ADMIN_INIT_EMAIL", "admin@qiongzhitang.local"),
-		AdminPassword:  getenv("ADMIN_INIT_PASSWORD", ""),
-		WorkspaceRoot:  getenv("WORKSPACE_ROOT", "./workspace"),
-		WorkflowData:   getenv("WORKFLOW_DATA", "./workflow-data"),
-		AssetData:      getenv("ASSET_DATA", "./asset-data"),
-		UserData:       getenv("USER_DATA", "./user-data"),
-		PresetData:     getenv("PRESET_DATA", "./preset-data"),
-		DatabaseURL:    getenv("DATABASE_URL", ""),
-		AIPlatforms:    loadAIPlatforms(),
-		VideoPlatforms: loadVideoPlatforms(),
+		BindHost:                    getenv("BIND_HOST", ""),
+		WorkflowUserConcurrency:     boundedInt("WORKFLOW_USER_CONCURRENCY", 8, 1, 64),
+		WorkflowProviderConcurrency: boundedInt("WORKFLOW_PROVIDER_CONCURRENCY", 4, 1, 64),
+		Port:                        getenv("PORT", "8080"),
+		CORSOrigins:                 splitTrim(getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:5174")),
+		CookieSecure:                getbool("SESSION_COOKIE_SECURE", false),
+		AllowDevCode:                getbool("ALLOW_DEV_CODE", false),
+		AdminEmail:                  getenv("ADMIN_INIT_EMAIL", "admin@qiongzhitang.local"),
+		AdminPassword:               getenv("ADMIN_INIT_PASSWORD", ""),
+		WorkspaceRoot:               getenv("WORKSPACE_ROOT", "./workspace"),
+		WorkflowData:                getenv("WORKFLOW_DATA", "./workflow-data"),
+		AssetData:                   getenv("ASSET_DATA", "./asset-data"),
+		UserData:                    getenv("USER_DATA", "./user-data"),
+		PresetData:                  getenv("PRESET_DATA", "./preset-data"),
+		DatabaseURL:                 getenv("DATABASE_URL", ""),
+		AIPlatforms:                 loadAIPlatforms(),
+		VideoPlatforms:              loadVideoPlatforms(),
+		VideoDNSOverHTTPS:           strings.TrimSpace(getenv("VIDEO_DNS_OVER_HTTPS", "")),
 		SMTP: SMTPConfig{
 			Host:     getenv("SMTP_HOST", ""),
 			Port:     getenv("SMTP_PORT", "465"),
@@ -100,6 +109,14 @@ func Load() Config {
 			InsecureHostKey: getbool("REMOTE_INSECURE_HOST_KEY", false),
 		},
 	}
+}
+
+func boundedInt(key string, fallback, min, max int) int {
+	v, err := strconv.Atoi(os.Getenv(key))
+	if err != nil || v < min || v > max {
+		return fallback
+	}
+	return v
 }
 
 // loadAIPlatforms 汇总平台 AI 服务商:
@@ -144,9 +161,9 @@ func loadAIPlatforms() []PlatformAI {
 }
 
 // loadVideoPlatforms 汇总平台视频生成服务商:
-// VIDEO_PROVIDER_<名字>=协议|接口地址|密钥|模型1,模型2(密钥可留空,留空走内置模拟)。
-// 协议是厂商 driver 标识(当前支持 mock,接入可灵/即梦/通义万相等后扩展),
-// 由 workflow 模块按协议选择请求实现,未识别的协议回落内置模拟。
+// VIDEO_PROVIDER_<名字>=协议|接口地址|密钥|模型1,模型2(mock 无需密钥，真实驱动必须配置)。
+// 协议是厂商 driver 标识(当前支持 mock、autodl-minimax-h3)，
+// 由 workflow 模块按协议选择请求实现，未识别的协议明确报错。
 func loadVideoPlatforms() []PlatformVideo {
 	var providers []PlatformVideo
 	for _, kv := range os.Environ() {

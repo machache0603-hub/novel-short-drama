@@ -88,7 +88,7 @@ export default function LoginForm({ auth }: { auth: AuthController }) {
       </div>
 
       <button className={styles.primary} disabled={auth.busy} onClick={auth.submitLogin}>
-        进入穹智堂<small>SIGN IN</small>
+        进入漫剧造梦场<small>SIGN IN</small>
       </button>
       <p className={styles.switchLine}>
         还没有账号?<button onClick={() => auth.goPanel('register')}>立即注册</button>

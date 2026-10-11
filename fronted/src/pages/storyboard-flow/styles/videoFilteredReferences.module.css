@@ -1,0 +1,7 @@
+.list { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.list:not(:empty) { min-height:48px; margin-bottom:12px; }
+.add { width:48px; height:48px; border:1px solid var(--line); border-radius:9px; background:var(--surface-2); color:var(--ink-2); font-size:20px; cursor:pointer; }
+.item { display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:8px; max-width:200px; color:var(--ink-2); font-size:12px; }
+.item span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.item button { border:0; color:var(--ink-3); background:transparent; cursor:pointer; }
+.note { color:var(--ink-3); font-size:12px; }

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { fetchMe, logoutUser, type ApiAuthResp, type ApiUser } from '../api/user'
 import { clearToken } from '../utils/auth'
+import { isAdminView } from '../utils/adminView'
 
 export type SessionStatus = 'checking' | 'authed' | 'guest'
 
@@ -46,6 +47,11 @@ export function useSession(): SessionController {
       if (window.location.hash.startsWith('#/auth')) window.location.hash = '/workbench'
     },
     logout: () => {
+			if (isAdminView()) {
+				// The embedded preview must never sign out the administrator's cookie.
+				window.location.hash = '/workbench'
+				return
+			}
       void logoutUser().catch(() => {}) // 后端删除会话失败不阻塞本地登出
       clearToken()
       setUser(null)

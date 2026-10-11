@@ -1,5 +1,6 @@
 # 环境配置(模板见 .env.example)
 .env
+/.local-backups/
 **/node_modules/
 **/dist/
 **/.vite/
@@ -11,3 +12,8 @@ backend/user-data/
 backend/content-data/
 backend/community-data/
 *.log
+
+# 本地构建产物、调试输出与验证截图
+/backend/server
+/artifacts/
+/0

@@ -1,7 +1,22 @@
 // workflow 模块接口封装,对应后端 /api/workflows/*。
 import { request } from './http'
+import { normalizeWorkflowDetail } from '../utils/workflowDetail'
+import type { Usage } from './wallet'
 
 export interface ApiWfNode {
+  canvasActionFor?: string
+  autoOutputFor?: string
+  resultCurrentId?: string
+  resultHistory?: { id: string; runId: string; createdAt: string; state: ApiNodeRun }[]
+  imageGeneration?: { id: string; status: string; error?: string; usage?: Usage }
+  image?: ApiImageConfig
+  imageDisplayOnly?: boolean
+  mediaDisplayOnly?: boolean
+  imageHistory?: ApiImageVersion[]
+  imageCurrentId?: string
+  videoPreferred?: boolean
+  inputs?: ApiWfPort[] | null
+  outputs?: ApiWfPort[] | null
   id: string
   title: string
   icon: string
@@ -12,7 +27,8 @@ export interface ApiWfNode {
   instructions: string // 本任务的指令(仅对本任务生效)
   instr: string // 本任务的提示词
   input: string
-  inputMode?: 'auto' | 'override' // 自动汇聚上游 / 使用编辑后的完整输入
+  inputMode?: 'auto' | 'override' // 兼容旧数据；不控制连线输入
+  videoInputOverride?: string | null // 仅视频任务使用；缺省跟随上游，空字符串不回落
   reads: string[]
   writes: string[]
   attachments?: ApiWfAttachment[] // 节点附件:引用资产库文件
@@ -20,8 +36,38 @@ export interface ApiWfNode {
   video?: ApiVideoParams // 视频生成参数(仅 role=video;此时 model 存视频模型引用)
 }
 
+export interface ApiImageConfig {
+  prompt?: string | null // 缺省跟随上游；空字符串表示主动清空
+  references?: ApiWfAttachment[] // 生图参考资料，与当前输出隔离
+  aspectRatio?: string
+  resolution?: string
+  quality?: 'standard' | 'hd'
+}
+export interface ApiImageVersion {
+  id: string
+  attachment: ApiWfAttachment
+  createdAt: string
+  source: 'upload' | 'asset' | 'generated'
+  prompt?: string
+  model?: string
+  params?: { aspectRatio?: string; resolution?: string; quality?: 'standard' | 'hd' }
+  references?: ApiWfAttachment[]
+}
+export interface ApiImageModel { icon?: string; ref: string; name: string; ready: boolean }
+export function listImageModels() {
+  return request<{ list: ApiImageModel[]; message: string }>('/api/workflows/image-models')
+}
+// 接口预留：当前没有驱动，服务端明确拒绝，不会返回模拟产物。
+export function generateNodeImage(workflowId: string, nodeId: string) {
+  return request<void>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/generate-image`, { method: 'POST' })
+}
+
 // 视频生成参数;空值表示厂商默认,不支持的参数由后端 driver 忽略
 export interface ApiVideoParams {
+	mode?: 'text' | 'omni' | 'frames' | 'first'
+	seed?: number | null
+	firstFrameAssetId?: string
+	lastFrameAssetId?: string
   durationSec?: number
   aspectRatio?: string
   resolution?: string
@@ -36,17 +82,27 @@ export interface ApiWfAttachment {
 }
 
 export interface ApiWfEdge {
+  kind?: 'version'
   from: string
   to: string
+  fromPort?: string
+  toPort?: string
+  fromSide?: 'left' | 'right'
+  toSide?: 'left' | 'right'
 }
 
+export interface ApiWfPort { id: string; name: string; side?: 'left' | 'right' | 'top' | 'bottom' }
+
 export interface ApiWorkflow {
+  groups?: ApiWfGroup[]
   id: string
   name: string
   nodes: ApiWfNode[]
   edges: ApiWfEdge[]
   updatedAt: string
 }
+
+export interface ApiWfGroup { id: string; name: string; nodeIds: string[]; collapsed: boolean }
 
 export interface ApiWfListItem {
   id: string
@@ -56,6 +112,12 @@ export interface ApiWfListItem {
 }
 
 export interface ApiNodeRun {
+  generationId?: string
+  inputSnapshot?: { prompt: string; model: string }
+  usage?: Usage
+  videoSnapshot?: { prompt: string; model: string; params: ApiVideoParams; references: string[] }
+  snapshotTruncated?: boolean
+  outputTruncated?: boolean
   status: string
   output: string
   outputAssetId?: string // 媒体产物(视频等)的资产库 id
@@ -89,6 +151,21 @@ export interface ApiRun {
   memory: ApiMemoryEntry[]
 }
 
+export interface ApiRunUpdate {
+  id: string
+  version: number
+  reset: boolean
+  status: string
+  states: Record<string, ApiNodeRun>
+  logs: ApiLogEntry[]
+  logOffset: number
+  memory?: ApiMemoryEntry[]
+}
+
+export function fetchRunUpdates(id: string, runId: string, since: number, offset: number, signal?: AbortSignal) {
+  return request<ApiRunUpdate>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/updates?since=${since}&offset=${offset}`, { signal })
+}
+
 export interface ApiWorkflowDetail {
   workflow: ApiWorkflow
   memory: ApiMemoryEntry[]
@@ -103,16 +180,16 @@ export function createWorkflow(name: string) {
   return request<ApiWorkflowDetail>('/api/workflows', {
     method: 'POST',
     body: JSON.stringify({ name }),
-  })
+  }).then(normalizeWorkflowDetail)
 }
 
-export function getWorkflow(id: string) {
-  return request<ApiWorkflowDetail>(`/api/workflows/${encodeURIComponent(id)}`)
+export function getWorkflow(id: string, full = false) {
+  return request<ApiWorkflowDetail>(`/api/workflows/${encodeURIComponent(id)}${full ? '' : '?preview=1'}`).then(normalizeWorkflowDetail)
 }
 
 export function saveWorkflow(
   id: string,
-  body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[] },
+  body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[]; groups?: ApiWfGroup[]; deletedNodeIds?: string[]; resultEdits?: { nodeId: string; resultId: string; before: string; output: string }[] },
 ) {
   return request<null>(`/api/workflows/${encodeURIComponent(id)}`, {
     method: 'PUT',
@@ -133,7 +210,15 @@ export function deleteWorkflow(id: string) {
 }
 
 export function fetchRunHistory(id: string) {
-  return request<ApiRun[]>(`/api/workflows/${encodeURIComponent(id)}/history`)
+  return request<ApiRunSummary[]>(`/api/workflows/${encodeURIComponent(id)}/history?summary=1`)
+}
+
+export interface ApiRunSummary { id: string; status: string; startedAt: string; nodeCount: number }
+export function fetchHistoryRun(id: string, runId: string) {
+  return request<ApiRun>(`/api/workflows/${encodeURIComponent(id)}/history/${encodeURIComponent(runId)}`)
+}
+export function fetchRunOutputs(id: string, runId: string, nodes: string[]) {
+  return request<Record<string, ApiNodeRun>>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/outputs`, { method: 'POST', body: JSON.stringify({ nodes }) })
 }
 
 export function upsertWorkflowMemory(id: string, key: string, value: string) {
@@ -163,6 +248,7 @@ export function stopRun(id: string, runId: string) {
 export interface ApiAssistResp {
   title?: string
   instr: string
+  nodes?: { role: 'image' | 'video' | 'work' | 'universal'; title: string; prompt: string; instructions?: string }[]
   kinds?: ApiPresetKindResult[]
   model?: string
 }
@@ -217,6 +303,12 @@ export function deleteModel(id: string) {
 }
 
 export interface ApiVideoModel {
+ icon?: string
+ referenceReady?: boolean
+	modes?: ApiVideoMode[]
+	defaultMode?: string
+	ready?: boolean
+	configError?: string
   id?: string
   ref: string
   name: string
@@ -225,6 +317,23 @@ export interface ApiVideoModel {
   base?: string
   model?: string
   keyMasked?: string
+}
+
+export interface ApiVideoMode {
+ durationMin?: number
+ videoMax?: number
+ audioMax?: number
+ totalMediaMax?: number
+ aspectRatios?: string[]
+  id: 'text' | 'omni' | 'frames' | 'first'
+  name: string
+  workflow: string
+  durationMax: number
+  promptMax: number
+  imageMin: number
+  imageMax: number
+  resolutions: string[]
+  seed: boolean
 }
 
 export interface VideoModelReq {
@@ -281,7 +390,7 @@ export function deleteTemplate(id: string) {
   return request<null>(`/api/workflows/templates/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export function assistWorkflow(body: { mode: 'node' | 'polish' | 'classify-preset-kind'; prompt: string; instr?: string }) {
+export function assistWorkflow(body: { mode: 'node' | 'create-nodes' | 'polish' | 'classify-preset-kind'; prompt: string; instr?: string; model?: string }) {
   return request<ApiAssistResp>('/api/workflows/assist', {
     method: 'POST',
     body: JSON.stringify(body),
@@ -292,3 +401,5 @@ export function assistWorkflow(body: { mode: 'node' | 'polish' | 'classify-prese
 export function classifyPresetKinds(items: ApiPresetKindCandidate[]) {
   return assistWorkflow({ mode: 'classify-preset-kind', prompt: JSON.stringify(items) })
 }
+
+export function getImageGeneration(workflowId: string, nodeId: string) { return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/image-generation`) }

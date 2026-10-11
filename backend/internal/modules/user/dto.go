@@ -2,12 +2,13 @@ package user
 
 // UserDTO 对外的用户信息;手机号打码后下发。
 type UserDTO struct {
-	ID        int64  `json:"id"`
-	Phone     string `json:"phone,omitempty"`
-	Email     string `json:"email,omitempty"`
-	Nickname  string `json:"nickname"`
-	Role      string `json:"role"`
-	CreatedAt string `json:"createdAt"`
+	InviteCode string `json:"inviteCode"`
+	ID         int64  `json:"id"`
+	Phone      string `json:"phone,omitempty"`
+	Email      string `json:"email,omitempty"`
+	Nickname   string `json:"nickname"`
+	Role       string `json:"role"`
+	CreatedAt  string `json:"createdAt"`
 }
 
 // SendCodeReq 发送验证码:target 为手机号或邮箱,scene 为使用场景。
@@ -23,9 +24,10 @@ type SendCodeResp struct {
 
 // RegisterReq 注册:账号类型由 account 格式自动判别。
 type RegisterReq struct {
-	Account  string `json:"account"`
-	Code     string `json:"code"`
-	Password string `json:"password"`
+	InviteCode string `json:"inviteCode,omitempty"`
+	Account    string `json:"account"`
+	Code       string `json:"code"`
+	Password   string `json:"password"`
 }
 
 // InviteRegisterReq 邀请码注册仅支持手机号，无需短信验证码。
@@ -75,13 +77,15 @@ type AuthResp struct {
 
 // AdminUserDTO 管理后台用户列表项；账号敏感字段仍按用户端相同规则脱敏。
 type AdminUserDTO struct {
-	ID        int64  `json:"id"`
-	Phone     string `json:"phone,omitempty"`
-	Email     string `json:"email,omitempty"`
-	Nickname  string `json:"nickname"`
-	Role      string `json:"role"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
+	InviteCode string `json:"inviteCode"`
+	InvitedBy  int64  `json:"invitedBy,omitempty"`
+	ID         int64  `json:"id"`
+	Phone      string `json:"phone,omitempty"`
+	Email      string `json:"email,omitempty"`
+	Nickname   string `json:"nickname"`
+	Role       string `json:"role"`
+	Status     string `json:"status"`
+	CreatedAt  string `json:"createdAt"`
 }
 
 type AdminUserPageDTO struct {

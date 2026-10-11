@@ -1,74 +1,95 @@
+import CanvasCreateMenu from './CanvasCreateMenu'
+import EdgeCutButton from './EdgeCutButton'
+import type { KeyboardEvent } from 'react'
 import type { ApiTemplate } from '../../../api/workflow'
 import type { CtxMenuState, NodeRole } from '../logic/types'
-import { FlowIcon } from './FlowIcons'
+import { stopContextMenu } from '../logic/useFlowContextMenu'
+import { FlowIcon, IconRegenerate, IconTrash } from './FlowIcons'
 import styles from '../styles/contextMenu.module.css'
 
 interface FlowContextMenuProps {
   menu: CtxMenuState | null
+  onUndo?: () => void
+  onRedo?: () => void
+  canUndo?: boolean
+  canRedo?: boolean
   templates: ApiTemplate[]
   setMenuEl: (el: HTMLDivElement | null) => void
+  onMenuKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+  canResume: boolean
+  canRun: boolean
+  canViewMedia: boolean
+  videoRunLabel: string
+  onViewMedia: () => void
+  onDownloadImage: () => void
+  onRunNode: () => void
   onAddBlank: (kind: NodeRole) => void
   onResume: () => void
   onAddTemplate: (tpl: ApiTemplate) => void
-  onAiCreate: () => void
+  onUploadImages: () => void
   onAiPolish: () => void
+  onAiCreateNodes: () => void
   onEditNode: () => void
+  onUseTemplate: () => void
+  onDeleteTemplate: () => void
   onRename: () => void
   onSaveTemplate: () => void
   onDuplicate: () => void
   onDelete: () => void
+  onDeletePort: () => void
+  onDeleteEdge: () => void
 }
 
 export default function FlowContextMenu({
   menu,
-  templates,
+  templates, onUndo, onRedo, canUndo, canRedo,
   setMenuEl,
+  onMenuKeyDown,
+  canResume,
+  canRun,
+  canViewMedia,
+  videoRunLabel = '生成视频',
+  onViewMedia, onDownloadImage,
+  onRunNode,
   onAddBlank,
   onResume,
   onAddTemplate,
-  onAiCreate,
+  onUploadImages,
   onAiPolish,
+  onAiCreateNodes,
   onEditNode,
+  onUseTemplate,
+  onDeleteTemplate,
   onRename,
   onSaveTemplate,
   onDuplicate,
   onDelete,
+  onDeletePort,
+  onDeleteEdge,
 }: FlowContextMenuProps) {
   if (!menu) return null
+  if (menu.kind === 'edge' && menu.edgeAction === 'cut') return <EdgeCutButton setMenuEl={setMenuEl} onKeyDown={onMenuKeyDown} onDelete={onDeleteEdge} />
   return (
-    <div className={styles.menu} ref={setMenuEl} role="menu">
-      {menu.kind === 'canvas' ? (
+    <div className={styles.menu} data-kind={menu.kind} ref={setMenuEl} role="menu" aria-label={menu.title} onContextMenu={stopContextMenu} onKeyDown={onMenuKeyDown}>
+      <div className={styles.caption} title={menu.title}>
+        {menu.kind === 'node' ? '任务 · ' : menu.kind === 'template' ? '模板 · ' : ''}{menu.title}
+      </div>
+      {menu.kind === 'edge' ? (
+        <button role="menuitem" className={styles.danger} onClick={onDeleteEdge}><IconTrash />删除连线</button>
+      ) : menu.kind === 'port' ? (
         <>
-          <button role="menuitem" className={styles.aiItem} onClick={onAiCreate}>
-            <span className={styles.aiMark}>AI</span>
-            AI 生成任务节点…
+          <button role="menuitem" className={styles.danger} disabled={!menu.port?.connectionCount} onClick={onDeletePort}>
+            <IconTrash />断开此侧连线
           </button>
+          <p className={styles.portHint}>{menu.port?.connectionCount ? `断开 ${menu.port.connectionCount} 条相关连线` : '当前连接点尚未连接'}<span>断开后可用 Ctrl+Z 撤销</span></p>
+        </>
+      ) : menu.kind === 'canvas' ? (
+        <>
+          <CanvasCreateMenu onAdd={onAddBlank} />
+          <button role="menuitem" className={styles.aiItem} onClick={onUploadImages}><FlowIcon name="image" />上传素材</button>
           <div className={styles.sep} />
-          <div className={styles.groupLabel}>新建块</div>
-          <button role="menuitem" onClick={() => onAddBlank('work')}>
-            <FlowIcon name="custom" />
-            工作块(AI 任务)
-          </button>
-          <button role="menuitem" onClick={() => onAddBlank('input')}>
-            <FlowIcon name="input" />
-            输入块(直通起点)
-          </button>
-          <button role="menuitem" onClick={() => onAddBlank('output')}>
-            <FlowIcon name="output" />
-            输出块(直通汇聚)
-          </button>
-          <button role="menuitem" onClick={() => onAddBlank('universal')}>
-            <FlowIcon name="custom" />
-            万能块(输入 + AI + 输出)
-          </button>
-          <button role="menuitem" onClick={() => onAddBlank('image')}>
-            <FlowIcon name="image" />
-            图片块(插入图片,供下游 @ 引用)
-          </button>
-          <button role="menuitem" onClick={() => onAddBlank('video')}>
-            <FlowIcon name="shot" />
-            视频生成块(参考图 + 参考音频)
-          </button>
+          <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
+          <button role="menuitem" disabled={!canUndo} onClick={onUndo}><span className={styles.createIcon}>↶</span>撤销<span className={styles.shortcut}>Ctrl+Z</span></button>
           {templates.length > 0 && (
             <>
               <div className={styles.groupLabel}>我的模板</div>
@@ -83,24 +104,78 @@ export default function FlowContextMenu({
             </>
           )}
         </>
+      ) : menu.kind === 'template' ? (
+        <>
+          <button role="menuitem" onClick={onUseTemplate}>
+            <FlowIcon name="custom" />
+            添加到画布
+          </button>
+          <div className={styles.sep} />
+          <button role="menuitem" className={styles.danger} onClick={onDeleteTemplate}>
+            <span aria-hidden="true">✕</span>
+            删除模板
+          </button>
+        </>
+      ) : (menu.imageDisplayOnly || menu.mediaDisplayOnly) ? (
+        <>
+          <button role="menuitem" onClick={onViewMedia} disabled={!canViewMedia}><FlowIcon name="image" />预览素材</button>
+          <button role="menuitem" onClick={onDuplicate}><FlowIcon name="custom" />复制副本</button>
+          <button role="menuitem" onClick={onDownloadImage} disabled={!canViewMedia}><FlowIcon name="output" />下载素材</button>
+          <div className={styles.sep} />
+          <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
+          <button role="menuitem" disabled={!canUndo} onClick={onUndo}><span className={styles.createIcon}>↶</span>撤销<span className={styles.shortcut}>Ctrl+Z</span></button>
+          <div className={styles.sep} />
+          <button role="menuitem" className={styles.danger} onClick={onDelete}><IconTrash />删除素材</button>
+        </>
+      ) : menu.nodeRole === 'image' || menu.nodeRole === 'video' ? (
+        <>
+          <button role="menuitem" onClick={onViewMedia} disabled={!canViewMedia} title={canViewMedia ? '原比例查看媒体' : '请先添加媒体或生成视频'}>
+            <FlowIcon name={menu.nodeRole === 'image' ? 'image' : 'shot'} />
+            {menu.nodeRole === 'image' ? '查看图片' : '查看视频'}
+          </button>
+          <button role="menuitem" onClick={onEditNode}>
+            <FlowIcon name="custom" />
+            {menu.nodeRole === 'image' ? '编辑图片' : '编辑视频（输入 / 参数）'}
+          </button>
+          {menu.nodeRole === 'video' && <>
+            <div className={styles.sep} />
+            <button role="menuitem" onClick={onRunNode} disabled={!canRun} title={videoRunLabel === '重新生成' ? '在旁边新建视频块，沿用当前输入和参数，保留原视频；可能产生模型费用' : '仅运行当前视频任务，不运行上下游；可能产生模型费用'}>
+              <IconRegenerate />{videoRunLabel}{videoRunLabel === '重新生成' ? '（新建视频块）' : '（仅当前任务）'}
+            </button>
+            <button role="menuitem" onClick={onResume} disabled={!canResume}>
+              <FlowIcon name="output" />重跑当前及下游
+            </button>
+          </>}
+          <button role="menuitem" onClick={onDuplicate}>
+            <FlowIcon name="custom" />复制任务块
+          </button>
+          <div className={styles.sep} />
+          <button role="menuitem" className={styles.danger} onClick={onDelete}>
+            <span aria-hidden="true">✕</span>删除任务块
+          </button>
+        </>
       ) : (
         <>
           <button role="menuitem" className={styles.aiItem} onClick={onAiPolish}>
             <span className={styles.aiMark}>AI</span>
-            AI 润色提示词…
+            AI 润色输入…
           </button>
+          {(!menu.nodeRole || menu.nodeRole === 'work' || menu.nodeRole === 'universal') && <button role="menuitem" className={styles.aiItem} onClick={onAiCreateNodes}>
+            <span className={styles.aiMark}>AI</span>
+            AI 创建任务块…
+          </button>}
           <div className={styles.sep} />
           <button role="menuitem" onClick={onEditNode}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="m10.8 2.8 2.4 2.4L6 12.4l-3 .6.6-3z" />
             </svg>
-            提示词 / 模型设置
+            编辑任务
           </button>
           <button role="menuitem" onClick={onRename}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M2.5 12.5h11M4 9.5 9.5 4l2.5 2.5L6.5 12H4z" />
             </svg>
-            重命名(双击标题也可)
+            重命名
           </button>
           <button role="menuitem" onClick={onSaveTemplate}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -108,7 +183,7 @@ export default function FlowContextMenu({
             </svg>
             存为模板
           </button>
-          <button role="menuitem" onClick={onResume}>
+          <button role="menuitem" onClick={onResume} disabled={!canResume} title={canResume ? '重跑此任务及其下游节点' : '需要已有运行记录，且当前未在运行'}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v3h3" />
             </svg>

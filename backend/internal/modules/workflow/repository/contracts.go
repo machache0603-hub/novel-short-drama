@@ -1,0 +1,76 @@
+package repository
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+
+	"backend/internal/modules/workflow/domain"
+)
+
+// WorkflowFile is the persisted aggregate for a workflow definition, memory pool,
+// current run and retained run history.
+type WorkflowFile struct {
+	RunSummaries []domain.RunSummaryDTO `json:"runSummaries,omitempty"`
+	RunIDs       []string               `json:"runIds,omitempty"`
+	LastRunID    string                 `json:"lastRunId,omitempty"`
+	OwnerID      int64                  `json:"ownerId"`
+	Workflow     domain.WorkflowDTO     `json:"workflow"`
+	Memory       []domain.MemoryEntry   `json:"memory"`
+	LastRun      *domain.RunDTO         `json:"lastRun,omitempty"`
+	Runs         []domain.RunDTO        `json:"runs,omitempty"`
+}
+
+// Keep the implementation files readable while the app package migrates to the
+// exported contract. This alias is local to this package; callers use WorkflowFile.
+type workflowFile = WorkflowFile
+
+type Repository interface {
+	List(context.Context) ([]WorkflowFile, error)
+	Load(context.Context, string) (WorkflowFile, error)
+	Store(context.Context, WorkflowFile) error
+	Delete(context.Context, string) error
+}
+
+type DefinitionRepository interface {
+	LoadDefinition(context.Context, string) (WorkflowFile, error)
+	StoreDefinition(context.Context, WorkflowFile) error
+	Summaries(context.Context) ([]domain.WorkflowListItem, error)
+	LoadRun(context.Context, string, string) (domain.RunDTO, error)
+}
+
+const MaxRunHistory = 10
+const maxRunHistory = MaxRunHistory
+
+var (
+	ErrNotFound    = domain.ErrNotFound
+	ErrRunNotFound = domain.ErrRunNotFound
+)
+
+type WorkflowDTO = domain.WorkflowDTO
+type MemoryEntry = domain.MemoryEntry
+type RunDTO = domain.RunDTO
+type RunSummaryDTO = domain.RunSummaryDTO
+type WorkflowListItem = domain.WorkflowListItem
+type TemplateDTO = domain.TemplateDTO
+type TemplateReq = domain.TemplateReq
+
+var (
+	ErrInvalidTemplate  = domain.ErrInvalidTemplate
+	ErrTemplateNotFound = domain.ErrTemplateNotFound
+)
+
+func modelOwner(ownerIDs []int64) int64 {
+	if len(ownerIDs) > 0 && ownerIDs[0] > 0 {
+		return ownerIDs[0]
+	}
+	return 1
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return hex.EncodeToString(make([]byte, n))
+	}
+	return hex.EncodeToString(b)
+}

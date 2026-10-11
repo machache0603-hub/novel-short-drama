@@ -15,16 +15,16 @@ export interface ApiAuthResp {
 }
 
 export function loginUser(account: string, password: string, remember: boolean) {
-  return request<ApiAuthResp>('/api/users/login', {
+  return request<ApiAuthResp>('/api/admin/login', {
     method: 'POST',
     body: JSON.stringify({ mode: 'password', account, password, remember }),
   })
 }
 
 export function fetchMe() {
-  return request<ApiUser>('/api/users/me')
+  return request<ApiUser>('/api/admin/me')
 }
 
 export function logoutUser() {
-  return request<null>('/api/users/logout', { method: 'POST' })
+  return request<null>('/api/admin/logout', { method: 'POST' })
 }

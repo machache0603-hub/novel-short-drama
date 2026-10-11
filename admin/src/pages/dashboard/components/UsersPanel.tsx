@@ -1,8 +1,12 @@
+import WalletAdmin from './WalletAdmin'
+import { adminMoney, useWalletAdmin } from '../logic/useWalletAdmin'
 import type { DashboardController } from '../logic/useDashboard'
 import { avatarChar, formatDate } from '../logic/format'
 import { buildPager } from '../logic/pager'
+import { useUserContent } from '../logic/useUserContent'
 import { maskAccount } from '../../../utils/mask'
 import styles from '../styles/usersPanel.module.css'
+import UserContentDialog from './UserContentDialog'
 
 interface Props {
   dashboard: DashboardController
@@ -16,8 +20,12 @@ const CHIPS = [
 ] as const
 
 export default function UsersPanel({ dashboard, currentUserID }: Props) {
+  const wallet = useWalletAdmin()
+  const content = useUserContent()
   return (
     <section>
+      <UserContentDialog view={content} />
+ <WalletAdmin ui={wallet} />
       <div className={styles.head}>
         <div>
           <small>USER GOVERNANCE</small>
@@ -26,6 +34,7 @@ export default function UsersPanel({ dashboard, currentUserID }: Props) {
         </div>
       </div>
       <div className={styles.toolbar}>
+ <button className={styles.btn} onClick={wallet.openCodes}>余额兑换码</button>
         <input
           className={styles.search}
           value={dashboard.query}
@@ -58,7 +67,8 @@ export default function UsersPanel({ dashboard, currentUserID }: Props) {
               <th>账号</th>
               <th>角色</th>
               <th>状态</th>
-              <th>注册时间</th>
+              <th>余额</th>
+              <th>个人邀请码</th><th>邀请人 ID</th><th>注册时间</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -84,9 +94,13 @@ export default function UsersPanel({ dashboard, currentUserID }: Props) {
                   <span className={item.status === 'active' ? styles.dotOn : styles.dotOff} />
                   {item.status === 'active' ? '正常' : '已停用'}
                 </td>
+                <td className={styles.balance}>{adminMoney(item.balance ?? '0')}</td>
+                <td>{item.inviteCode}</td><td>{item.invitedBy ? `#${item.invitedBy}` : '—'}</td>
                 <td className={styles.num}>{formatDate(item.createdAt)}</td>
                 <td>
                   <div className={styles.ops}>
+                    <button className={styles.btn} onClick={() => content.open(item)}>查看内容</button>
+ <button className={styles.btn} onClick={() => wallet.openUser(item.id, item.nickname)}>余额 / 充值</button>
                     <button
                       className={styles.btn}
                       disabled={dashboard.busy || item.id === currentUserID}

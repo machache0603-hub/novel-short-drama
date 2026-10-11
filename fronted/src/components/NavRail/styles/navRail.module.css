@@ -1,55 +1,141 @@
 .rail {
-  width: 52px;
+  --nav-bg: #f5f5f5;
+  --nav-ink: #222;
+  --nav-muted: #747474;
+  --nav-hover: rgb(0 0 0 / 4%);
+  --nav-active: rgb(0 0 0 / 7%);
+  width: 240px;
   flex: none;
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  padding: 14px 12px 12px;
+  background: var(--nav-bg);
+  color: var(--nav-ink);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+:global([data-theme='dark']) .rail {
+  --nav-bg: #171717;
+  --nav-ink: #f5f5f5;
+  --nav-muted: #999;
+  --nav-hover: rgb(255 255 255 / 4%);
+  --nav-active: rgb(255 255 255 / 8%);
+}
+
+.header {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 0;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  min-height: 40px;
+  margin-bottom: 28px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-left: 8px;
+  white-space: nowrap;
 }
 
 .brand {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
   display: grid;
   place-items: center;
-  font-size: 15px;
-  font-weight: 600;
+  width: 28px;
+  height: 28px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  font-size: 18px;
   font-family: var(--serif);
-  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.brandName {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: 1px;
+}
+
+.collapseButton {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--nav-muted);
+}
+
+.navigation, .footer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
 }
 
 .item {
-  width: 44px;
-  padding: 7px 0 5px;
-  border-radius: 9px;
+  flex: none;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 8px;
+  color: var(--nav-muted);
+  text-align: left;
+  text-decoration: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.item svg { flex: none; }
+.item small { font-size: 14px; line-height: 20px; white-space: nowrap; }
+.item:hover, .collapseButton:hover { background: var(--nav-hover); color: var(--nav-ink); }
+.item[aria-current='page'] { background: var(--nav-active); color: var(--nav-ink); }
+.item:focus-visible, .collapseButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.spacer { flex: 1; min-height: 24px; }
+.footer { padding-top: 12px; border-top: 1px solid var(--nav-active); }
+
+.collapsed { width: 64px; }
+.collapsed .header { flex-direction: column; gap: 12px; margin-bottom: 20px; }
+.collapsed .identity { padding: 0; }
+.collapsed .brandName, .collapsed .item small { display: none; }
+.collapsed .item { justify-content: center; padding: 0; height: 40px; }
+
+@media (max-width: 900px) {
+  .rail { width: 64px; }
+  .header { flex-direction: column; justify-content: center; gap: 12px; margin-bottom: 24px; }
+  .identity { padding: 0; }
+  .brandName, .item small { display: none; }
+  .item { justify-content: center; padding: 0; height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item { transition: none; }
+}
+
+.restoreButton {
+  position: fixed;
+  z-index: 45;
+  left: 12px;
+  top: 12px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--ink-3);
+  box-shadow: 0 2px 8px #0001;
 }
+.restoreButton:hover { background: var(--surface-2); color: var(--ink); }
+.restoreButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.item small {
-  font-size: 10px;
-  line-height: 1;
-}
-
-.item:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-
-.item[aria-current='true'] {
-  background: var(--accent-weak);
-  color: var(--accent-ink);
-}
-
-.spacer {
-  flex: 1;
-}
+/* Reserve room only in page headings; hidden navigation takes no side space. */
+.restoreButton ~ :global(.app-page) { --nav-restore-inset: 44px; }

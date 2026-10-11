@@ -2,7 +2,7 @@
 import type { ApiDirNode, AssetKind } from '../../../api/asset'
 
 export type SourceKind = 'server' | 'local' | 'remote'
-// gallery = 「查看全部/大图」:当前目录资产每行 6 列大图一页展示
+// gallery = 「查看全部/大图」:当前目录资产自适应大图网格展示
 export type ViewMode = 'grid' | 'list' | 'gallery'
 
 export type DirNode = ApiDirNode

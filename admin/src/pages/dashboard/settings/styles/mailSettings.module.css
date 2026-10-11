@@ -1,0 +1,17 @@
+.card { margin-top: 24px; padding: 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.header h2 { margin: 0 0 8px; font-size: 18px; }
+.header p, .footer p { color: var(--ink-2); font-size: 13px; }
+.header > span { white-space: nowrap; font-size: 12px; color: var(--ink-2); }
+.fields { border: 0; padding: 0; margin: 24px 0 0; min-width: 0; }
+.toggle { display: flex; gap: 10px; align-items: center; margin-bottom: 24px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid label { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 13px; }
+.grid input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; background: var(--surface); color: var(--ink); }
+.grid small { color: var(--ink-2); line-height: 1.6; }
+.footer { display: flex; justify-content: space-between; gap: 18px; align-items: center; padding-top: 24px; }
+.card button { border-radius: 7px; padding: 10px 16px; background: var(--accent); color: var(--on-accent); white-space: nowrap; }
+.fields:disabled { opacity: .65; }
+.error { color: var(--red); padding: 12px; background: var(--red-weak); border-radius: 7px; }
+.message { color: var(--green); padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
+@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } .card { padding: 18px; } .footer { flex-direction: column; align-items: stretch; } }

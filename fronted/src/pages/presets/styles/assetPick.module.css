@@ -2,7 +2,7 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(16, 24, 27, 0.45);
+  background: rgb(0 0 0 / 55%);
   display: grid;
   place-items: center;
   z-index: 80;
@@ -36,7 +36,7 @@
 
 .head h4 {
   margin: 0;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 15px;
 }
 

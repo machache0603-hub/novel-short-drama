@@ -1,0 +1,12 @@
+.card { padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.card header, .actions { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.card h2 { margin: 0; font-size: 18px; }
+.card p { color: var(--ink-2); line-height: 1.7; font-size: 13px; }
+.card fieldset { border: 0; padding: 0; margin: 20px 0 0; display: grid; gap: 16px; min-width: 0; }
+.card label { display: grid; gap: 8px; font-size: 13px; }
+.card select, .card input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); }
+.actions { justify-content: flex-start; flex-wrap: wrap; }
+.actions button { padding: 10px 16px; border-radius: 7px; background: var(--accent); color: var(--on-accent); }
+.actions button:disabled { opacity: .5; cursor: not-allowed; }
+.card .error { color: var(--red); }
+@media(max-width:640px) { .card { padding: 18px; } }

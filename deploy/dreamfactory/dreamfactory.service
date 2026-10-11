@@ -1,0 +1,23 @@
+[Unit]
+Description=DreamFactoryOfAnimation API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dreamfactory
+Group=dreamfactory
+WorkingDirectory=/var/www/DreamFactoryOfAnimation
+ExecStart=/var/www/DreamFactoryOfAnimation/current/backend/server
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/DreamFactoryOfAnimation/data
+
+[Install]
+WantedBy=multi-user.target

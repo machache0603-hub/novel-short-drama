@@ -9,8 +9,9 @@
 }
 
 .panel {
-  width: min(760px, 94vw);
-  height: min(88vh, 860px);
+  --task-editor-height: min(84dvh, 740px);
+  width: min(1160px, 94vw);
+  height: var(--task-editor-height);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -35,6 +36,8 @@
 }
 
 .head {
+  position: relative;
+  z-index: 2;
   flex: none;
   min-height: 68px;
   display: flex;
@@ -136,6 +139,19 @@
   padding: 14px;
 }
 
+.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 390px; }
+.main, .settings { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px; }
+.settings { border-left: 1px solid var(--line); background: var(--paper); --port-columns: 1fr; }
+.footer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--surface); }
+.footerSpace { flex: 1; }
+.saveButton, .runButton { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 16px; border: 1px solid var(--line); border-radius: 9px; font-size: 12px; }
+.saveButton { color: var(--ink-2); background: var(--surface); }
+.saveButton svg { width: 15px; height: 15px; }
+.runButton { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.saveButton:hover:not(:disabled) { color: var(--accent-ink); background: var(--accent-weak); }
+.runButton:hover:not(:disabled) { filter: brightness(1.06); }
+.footer button:disabled { opacity: .5; cursor: not-allowed; }
+
 .section {
   padding: 15px;
   background: var(--surface);
@@ -188,7 +204,7 @@
   gap: 6px;
 }
 
-.field + .field,
+.section > .field + .field,
 .field + .memoryGrid,
 .instruction + .inlineActions {
   margin-top: 11px;
@@ -198,6 +214,7 @@
   color: var(--ink-2);
   font-size: 10.5px;
   font-weight: 600;
+  line-height: 16px;
 }
 
 .field input,
@@ -216,8 +233,17 @@
 
 .field input,
 .field select {
-  height: 34px;
+  min-width: 0;
+  height: 38px;
   padding: 0 10px;
+}
+
+.field input:hover:not(:focus) {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.field input::placeholder {
+  color: var(--ink-3);
 }
 
 .field textarea,
@@ -302,7 +328,10 @@
 .memoryGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
+  align-items: start;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 
 .inputEditor {
@@ -425,12 +454,23 @@
   .runActions {
     grid-template-columns: 1fr;
   }
+
+  .layout { display: block; overflow-y: auto; }
+  .main, .settings { overflow: visible; padding: 12px; }
+  .settings { border-left: 0; border-top: 1px solid var(--line); }
+  .footer { padding: 10px 12px; gap: 8px; }
+  .footerSpace { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .panel {
     animation: none;
   }
+}
+
+@media (max-width: 600px) {
+  .head { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto 30px; gap: 9px; }
+  .head > .icon, .head > .heading, .head > .status, .head > .close { grid-row: 1; }
 }
 
 /* 图片块的图片管理网格 */

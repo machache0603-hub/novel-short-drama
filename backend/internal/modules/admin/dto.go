@@ -11,13 +11,16 @@ type UpdateRegistrationSettingsReq struct {
 }
 
 type UserDTO struct {
-	ID        int64  `json:"id"`
-	Phone     string `json:"phone,omitempty"`
-	Email     string `json:"email,omitempty"`
-	Nickname  string `json:"nickname"`
-	Role      string `json:"role"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
+	InviteCode string `json:"inviteCode"`
+	InvitedBy  int64  `json:"invitedBy,omitempty"`
+	ID         int64  `json:"id"`
+	Phone      string `json:"phone,omitempty"`
+	Email      string `json:"email,omitempty"`
+	Nickname   string `json:"nickname"`
+	Role       string `json:"role"`
+	Status     string `json:"status"`
+	CreatedAt  string `json:"createdAt"`
+	Balance    string `json:"balance"`
 }
 
 type UserPageDTO struct {
@@ -54,4 +57,13 @@ type RegTrendDTO struct {
 type UpdateUserReq struct {
 	Role   string `json:"role"`
 	Status string `json:"status"`
+}
+
+// UserAssetFile 是管理员查看用户资产时使用的只读文件载体。
+// 内容不放入用户内容聚合响应,避免一次性返回大型媒体文件。
+type UserAssetFile struct {
+	Name      string
+	Mime      string
+	UpdatedAt string
+	Data      []byte
 }

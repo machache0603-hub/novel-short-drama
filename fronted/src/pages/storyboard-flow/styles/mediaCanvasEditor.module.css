@@ -1,0 +1,265 @@
+.dock { position: absolute; z-index: 25; visibility: hidden; width: 680px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 30px #0002; padding: 16px; gap: 8px; }
+.tools { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; gap: 4px; z-index: 3; }
+.tools button, .quiet { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 7px; background: transparent; border: 0; border-radius: 6px; color: var(--ink-3); font: inherit; font-size: 11px; cursor: pointer; }
+.tools button:hover, .quiet:hover { background: var(--surface-2); color: var(--ink); }
+.tools svg { width: 13px; height: 13px; }
+.content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.bottom { display: flex; align-items: center; gap: 5px; min-height: 36px; padding-top: 3px; flex-shrink: 0; }
+.model { flex: 0 1 190px; min-width: 140px; }
+.model [role=combobox] { min-height: 32px; padding: 5px 7px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; font-size: 12px; }
+.model [role=combobox] > span:first-child { display: none; }
+.parameters { display: flex; align-items: center; flex: 1; min-width: 0; }
+.parameters > div { flex: 1; min-width: 0; }
+.parameters [role=combobox] { min-height: 32px; padding: 5px 4px; box-shadow: none !important; background: transparent !important; color: var(--ink); }
+.parameters > div::before { display: none; }
+.send { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--paper); cursor: pointer; }
+.send svg { width: 18px; height: 18px; }
+.send:disabled { background: var(--surface-2); color: var(--ink-3); cursor: not-allowed; }
+.status { color: var(--ink-3); font-size: 11px; line-height: 1.5; margin: 2px 0; }
+.error { color: var(--red); font-size: 11px; margin: 4px 0; }
+.uploadRow { display: flex; align-items: center; gap: 8px; padding-right: 125px; min-height: 48px; margin-bottom: 10px; }
+.add { position: relative; flex: none; display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); color: var(--ink-2); cursor: pointer; }
+.add svg { width: 19px; height: 19px; }
+.add input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.add:focus-within { outline: 2px solid var(--accent); }
+.thumb { width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 8px; object-fit: contain; background: var(--surface-2); }
+.prompt { display: block; width: 100%; height: 94px; min-height: 70px; resize: vertical; max-height: 300px; border: 0; padding: 0; outline: none; color: var(--ink); background: transparent; line-height: 1.7; font-family: inherit; font-size: 14px; }
+.prompt::placeholder { color: var(--ink-3); }
+.dock[data-expanded=true] .prompt { height: 250px; }
+.history { display: flex; gap: 8px; overflow-x: auto; padding: 8px 2px; }
+.version { flex: none; width: 88px; padding: 4px; color: var(--ink-2); background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font: inherit; }
+.version[aria-pressed=true] { border-color: var(--accent); background: var(--accent-weak); }
+.version img { width: 78px; height: 60px; object-fit: contain; }
+.version span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.referenceList { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reference { display: flex; gap: 4px; align-items: center; font-size: 11px; }
+.reference img { width: 40px; height: 40px; object-fit: contain; border-radius: 6px; }
+.reference span { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.disabledModel { border: 0; background: transparent; color: var(--ink-3); font: inherit; font-size: 12px; max-width: 200px; }
+.spacer { flex: 1; }
+.dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 700px) { .dock { padding: 12px; border-radius: 15px; } .bottom { flex-wrap: wrap; } .model { flex-basis: 100%; max-width: calc(100% - 40px); } .parameters { flex-basis: calc(100% - 50px); } .uploadRow { padding-right: 95px; } .prompt { height: 85px; } }
+
+.dock[data-expanded=true] [contenteditable][role="textbox"] { height: 250px; }
+
+/* 参考画布：680×208 的紧凑输入器，唯一常驻顶栏操作为展开。 */
+.dock { padding: 16px; gap: 16px; border-radius: 20px; box-shadow: none; }
+.content { flex: 1; min-height: 128px; padding: 0; }
+.tools { top: 12px; right: 12px; }
+.tools button { width: 20px; height: 20px; padding: 3px; }
+.uploadRow { min-height: 48px; margin: 0 0 12px; padding-right: 28px; }
+.prompt { height: 68px; min-height: 68px; resize: none; font-size: 14px; line-height: 1.7; }
+.bottom { gap: 8px; min-height: 32px; padding: 0; }
+.model { flex: 0 1 182px; min-width: 120px; }
+.model [role=combobox] { color: var(--ink); font-size: 12px; }
+.parameters { flex: 0 1 265px; gap: 4px; }
+.parameters [role=combobox] { display: flex; gap: 5px; justify-content: center; font-size: 12px; }
+.parameters [role=combobox]::after { content: ''; width: 4px; height: 4px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-2px) rotate(45deg); flex: none; opacity: .65; }
+.send { width: 32px; height: 32px; }
+.referenceSpace { flex: 0 0 28px; }
+.referenceTrigger { position: absolute; bottom: 16px; left: 474px; width: 28px; height: 32px; border: 0; background: transparent; color: var(--ink); font-size: 16px; cursor: pointer; }
+.settingsBody { position: absolute; right: 0; bottom: 40px; width: min(420px, calc(100vw - 100px)); max-height: min(420px, 55dvh); overflow-y: auto; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px #0003; }
+.addMenu { flex: none; }
+.addMenu summary { display: grid; place-items: center; width: 48px; height: 48px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; font-size: 24px; font-weight: 300; cursor: pointer; list-style: none; }
+.addOptions { position: absolute; z-index: 8; top: 72px; left: 16px; display: flex; flex-direction: column; min-width: 160px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px #0003; }
+.addOptions button, .uploadOption { position: relative; display: block; text-align: left; padding: 9px 12px; font: inherit; font-size: 12px; color: var(--ink); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.addOptions button:hover, .uploadOption:hover { background: var(--surface-2); }
+.uploadOption input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+:global(:root[data-theme='dark']) .dock { --surface: #212121; --surface-2: #292929; --line: #303030; --ink: #f2f2f2; --ink-2: #bababa; --ink-3: #777; border-color: #292929; }
+:global(:root[data-theme='dark']) .send:disabled { background: #3b3b3b; color: #6d6d6d; }
+@media (max-width: 700px) {
+  .dock { padding: 16px; }
+  .bottom { gap: 4px; }
+  .model { flex: 1 1 130px; max-width: none; }
+  .parameters { flex: 1 1 210px; }
+  .referenceSpace { display: none; }
+  .referenceTrigger { left: auto; right: 92px; }
+  .bottom > .spacer { min-width: 0; }
+}
+.sizeMenu { position: relative; flex: 0 0 126px; }
+.sizeMenu > summary { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; font-size: 12px; color: var(--ink); cursor: pointer; list-style: none; white-space: nowrap; }
+.sizeMenu > summary::after { content: ''; width: 4px; height: 4px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-2px) rotate(45deg); opacity: .65; }
+.sizeMenu > summary::-webkit-details-marker { display: none; }
+.sizeOptions { position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); width: 210px; padding: 12px; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px #0003; z-index: 9; }
+.sizeOptions > span { font-size: 11px; color: var(--ink-3); }
+.sizeOptions [role=combobox] { width: 100%; }
+@media (max-width: 700px) { .sizeMenu { flex-basis: 115px; } }
+.settingsBody { --port-columns: 1fr; container-type: inline-size; }
+.settingsBody input[type=file] { max-width: 100%; }
+
+/* Reference values read from the live generation form, scoped to this editor. */
+.dock { font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif; }
+.bottom { gap: 2px; }
+.model { flex: 0 1 auto; min-width: 120px; max-width: 230px; }
+.model [role=combobox] { padding: 4px 8px 4px 10px; }
+.parameters { flex: 0 1 auto; gap: 2px; }
+.parameters > div { flex: none; }
+.parameters [role=combobox] { padding: 4px 8px 4px 10px; }
+.sizeMenu { flex: none; }
+.sizeMenu > summary { padding: 4px 8px 4px 10px; border-radius: 8px; font-weight: 500; }
+.sizeMenu > summary:hover, .sizeMenu[open] > summary { background: var(--media-hover, var(--surface-2)); }
+.parameters [role=combobox]:hover, .parameters [role=combobox][aria-expanded=true] { background: var(--media-hover, var(--surface-2)) !important; }
+.referenceSpace { flex: 0 0 28px; }
+:global(:root[data-theme='dark']) .dock { --media-menu-bg: #262626; --media-size-bg: #292929; --media-hover: rgb(255 255 255 / 8%); --media-selected: rgb(255 255 255 / 12%); --surface: #212121; --ink: #fff; --ink-2: rgb(255 255 255 / 70%); --ink-3: rgb(255 255 255 / 40%); --line: rgb(255 255 255 / 8%); }
+@media (max-width: 700px) { .model { flex: 0 1 auto; } .parameters { flex: 0 1 auto; } }
+.referenceTrigger { left: var(--reference-x, 474px); }
+@media (max-width: 700px) { .referenceTrigger { left: auto; right: 92px; } }
+
+.parameters [role=combobox]::after, .sizeMenu > summary::after { transform-origin: center; transition: transform 180ms ease, opacity 180ms ease; }
+.parameters [role=combobox][aria-expanded=true]::after, .sizeMenu[open] > summary::after { transform: translateY(1px) rotate(225deg); opacity: 1; }
+.parameters [role=combobox], .sizeMenu > summary { transition: background 160ms ease, box-shadow 160ms ease, color 160ms ease; }
+.parameters [role=combobox][aria-expanded=true], .sizeMenu[open] > summary { color: var(--ink); background: var(--media-selected, var(--surface-2)) !important; box-shadow: inset 0 0 0 1px var(--line) !important; }
+.sizeMenu > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .parameters [role=combobox], .parameters [role=combobox]::after, .sizeMenu > summary, .sizeMenu > summary::after { transition: none; } }
+
+/* Frame choices float over the prompt without expanding its scroll area. */
+.content:has([data-frame-picker][open]) { overflow: visible; }
+
+/* Expanded composition stays centered in the viewport, independent of the node. */
+.backdrop { position:fixed; inset:0; z-index:26; background:rgb(0 0 0 / 65%); }
+.dock[data-expanded=true] { position:fixed; z-index:27; border:0; gap:12px; }
+:global(:root[data-theme='dark']) .dock[data-expanded=true] { --surface:#191919; background:#191919; }
+.dock[data-expanded=true] .content { display:flex; flex-direction:column; min-height:0; }
+.dock[data-expanded=true] [aria-label='视频输入与参考图'] { flex:1; display:flex; flex-direction:column; min-height:0; }
+.dock[data-expanded=true] [contenteditable][role="textbox"] { flex:1; height:auto; min-height:68px; max-height:none; overflow-y:auto; }
+.mediaTabs { display:flex; align-items:center; gap:20px; min-height:36px; flex-shrink:0; padding:0 32px 0 8px; }
+.mediaTabs button { position:relative; border:0; padding:4px 0 10px; color:var(--ink-2); background:transparent; font:inherit; font-size:13px; cursor:pointer; }
+.mediaTabs button[aria-pressed=true] { color:var(--ink); }
+.mediaTabs button[aria-pressed=true]::after { content:''; position:absolute; left:0; right:0; bottom:2px; height:2px; background:currentColor; }
+.dock[data-expanded=true] .tools { top:22px; right:22px; }
+.dock[data-expanded=true] .tools svg { transform:rotate(180deg); }
+.dock[data-expanded=true] .addOptions { top:112px; }
+.addMenu summary { font-size:20px; background:rgb(255 255 255 / 3%); }
+.content:has(.addMenu[open]) { overflow:visible; }
+
+.content:has([data-reference-add][open]) { overflow:visible; }
+.dock[data-expanded=true] [data-task-content] { flex:1; min-height:0; }
+.dock[data-expanded=true] [data-task-content] textarea { flex:1; height:auto; min-height:68px; max-height:none; }
+.taskBottom { padding-right:30px; }
+.taskBottom > .send { margin-right:-30px; }
+.taskBottom > .spacer { min-width:28px; }
+.taskBottom [aria-label='历史输出内容'] { top:auto; bottom:40px; }
+.memoryMenu { position:relative; flex:none; }
+.memoryMenu summary { padding:7px 10px; color:var(--ink-2); cursor:pointer; font-size:12px; list-style:none; }
+.memoryMenu summary::-webkit-details-marker { display:none; }
+.memoryMenu summary::after { content:'⌄'; display:inline-block; margin-left:5px; transition:transform 160ms; }
+.memoryMenu[open] summary::after { transform:rotate(180deg); }
+.memoryOptions { position:absolute; left:0; bottom:40px; z-index:8; width:260px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--media-menu-bg,var(--surface)); }
+.memoryOptions label { display:flex; flex-direction:column; gap:6px; margin-bottom:10px; font-size:12px; color:var(--ink-2); }
+.memoryOptions input { width:100%; border:1px solid var(--line); border-radius:6px; padding:8px; background:var(--surface-2); color:var(--ink); }
+.dock .content:has([aria-label='视频输入与参考图']) { display:flex; flex-direction:column; }
+
+.fixReference { margin-left: 8px; padding: 3px 6px; border: 1px solid currentColor; border-radius: 5px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.fixReference:hover { background: var(--surface-2); }
+.fixReference:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Image prompts grow within one scrolling content area, avoiding nested bars. */
+.imageDock { min-height: min(280px, calc(100dvh - 48px)); }
+.imageDock .content { min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.imageDock .content [contenteditable][role="textbox"] { height: auto; min-height: 144px; max-height: none; overflow: visible; flex: none; }
+.imageDock[data-expanded=true] .content [contenteditable][role="textbox"] { height: auto; min-height: 240px; max-height: none; }
+
+/* Text-task model names must stay inside their allocated footer column. */
+.taskBottom .model { min-width: 0; }
+.taskBottom .model > [data-kind='task-model'],
+.taskBottom .model [role='combobox'] { width: 100%; max-width: 100%; min-width: 0; }
+.taskBottom .model [role='combobox'] > span:last-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taskBottom .memoryMenu { flex-shrink: 0; }
+.instructionButton { min-height:32px; padding:4px 8px; border:0; border-radius:8px; background:transparent; color:var(--ink); font-size:12px; cursor:pointer; }
+.instructionButton:hover { background:var(--surface-2); }
+
+/* Shared video-style composition shell for every task kind. */
+.dock { min-height: min(280px, calc(100dvh - 48px)); }
+.dock .content { min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.dock .content [aria-label='任务输入内容'] { height: auto; min-height: 144px; max-height: none; overflow: visible; flex: none; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; font-size: 14px; line-height: 24px; resize: none; }
+.dock[data-expanded=true] .content [aria-label='任务输入内容'] { height: auto; min-height: 240px; max-height: none; }
+.dock .content [aria-label='任务输入内容']:focus-visible { outline: none; box-shadow: none; }
+.model { min-width: 0; }
+.model > [data-kind], .model [role='combobox'] { width: 100%; max-width: 100%; min-width: 0; }
+.taskBottom [aria-label='历史输出'] { min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; font-size: 12px; color: var(--ink); }
+.taskBottom [aria-label='历史输出']:hover, .taskBottom .memoryMenu summary:hover { background: var(--surface-2); }
+.memoryMenu summary { padding: 6px 8px; border-radius: 8px; font-size: 12px; color: var(--ink); }
+
+/* Advanced settings form is independent of the inline details layout. */
+
+/* Keep @ beside its real footer slot when consumption text wraps on narrow screens. */
+.referenceSpace { height: 32px; }
+.referenceTrigger { left: var(--reference-x, 474px); top: var(--reference-y, auto); right: auto; bottom: auto; }
+
+/* One quiet scrollbar treatment for image, video and text composers. */
+.dock {
+  --prompt-scroll-thumb: rgb(0 0 0 / 16%);
+  --prompt-scroll-hover: rgb(0 0 0 / 28%);
+}
+:global([data-theme='dark']) .dock {
+  --prompt-scroll-thumb: rgb(255 255 255 / 16%);
+  --prompt-scroll-hover: rgb(255 255 255 / 28%);
+}
+.dock .content,
+.dock .content [contenteditable][role='textbox'],
+.dock .content textarea {
+  scrollbar-width: thin;
+  scrollbar-color: var(--prompt-scroll-thumb) transparent;
+  overscroll-behavior: contain;
+}
+.dock .content:hover,
+.dock .content [contenteditable][role='textbox']:hover,
+.dock .content textarea:hover {
+  scrollbar-color: var(--prompt-scroll-hover) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .dock .content,
+  .dock .content [contenteditable][role='textbox'],
+  .dock .content textarea { scrollbar-width: auto; scrollbar-color: auto; }
+}
+.dock .content::-webkit-scrollbar,
+.dock .content [contenteditable][role='textbox']::-webkit-scrollbar,
+.dock .content textarea::-webkit-scrollbar { width: 4px; height: 4px; }
+.dock .content::-webkit-scrollbar-track,
+.dock .content [contenteditable][role='textbox']::-webkit-scrollbar-track,
+.dock .content textarea::-webkit-scrollbar-track { background: transparent; }
+.dock .content::-webkit-scrollbar-thumb,
+.dock .content [contenteditable][role='textbox']::-webkit-scrollbar-thumb,
+.dock .content textarea::-webkit-scrollbar-thumb { border: 0; border-radius: 999px; background: var(--prompt-scroll-thumb); }
+.dock .content::-webkit-scrollbar-thumb:hover,
+.dock .content [contenteditable][role='textbox']::-webkit-scrollbar-thumb:hover,
+.dock .content textarea::-webkit-scrollbar-thumb:hover { background: var(--prompt-scroll-hover); }
+.dock .content::-webkit-scrollbar-button,
+.dock .content [contenteditable][role='textbox']::-webkit-scrollbar-button,
+.dock .content textarea::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.dock .content::-webkit-scrollbar-corner,
+.dock .content [contenteditable][role='textbox']::-webkit-scrollbar-corner,
+.dock .content textarea::-webkit-scrollbar-corner { background: transparent; }
+
+/* Image prompts use the panel content as their only scroll container. Keep
+   the shared compact editor from exposing a second thumb on hover. */
+.imageDock .content [contenteditable][role='textbox'] {
+  max-height: none !important;
+  overflow: visible !important;
+  scrollbar-width: none;
+}
+.imageDock .content [contenteditable][role='textbox']::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Keep the outer content area scrollable without exposing Chrome's native
+   hover scrollbar, whose width changes would reflow the prompt and move the
+   panel. Wheel and trackpad scrolling remain available. */
+.imageDock .content {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.imageDock .content::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Text task scrolling is scoped to taskContentEditor.module.css. Keep the
+   media editor's generic .content hover rules away from this root element. */
+
+/* The expanded panel scrolls as one column; never shrink the prompt wrapper
+   below its text and let later controls overlap the visible overflow. */
+.imageDock .content > .imagePrompt { flex: 0 0 auto; min-height: auto; }

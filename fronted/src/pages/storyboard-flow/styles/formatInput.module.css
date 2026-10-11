@@ -1,0 +1,7 @@
+.tools { display: flex; flex: 0 0 auto; padding: 6px 0; }
+.tools button { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
+.tools button:hover { background: var(--surface-2); color: var(--ink); }
+.tools button:disabled { opacity: .45; cursor: default; }
+
+.inline { padding: 0; }
+.inline button { min-height: 32px; padding: 4px 7px; border-color: transparent; background: transparent; white-space: nowrap; }

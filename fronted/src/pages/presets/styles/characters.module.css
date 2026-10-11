@@ -319,6 +319,7 @@
 
 .rosterTools label {
   min-width: 0;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -365,9 +366,9 @@
 
 .rosterColumns {
   height: 100%;
-  min-width: 620px;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(190px, 1fr));
   overflow-x: auto;
 }
 
@@ -648,7 +649,7 @@
   width: 100%;
   max-height: min(62vh, 480px);
   object-fit: contain;
-  background: #101719;
+  background: var(--paper);
 }
 
 .imageHoverPreview span {
@@ -909,7 +910,7 @@
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(20, 28, 31, 0.42);
+  background: rgb(0 0 0 / 55%);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -1165,10 +1166,11 @@
 .avaFallback {
   display: grid;
   place-items: center;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 17px;
   color: var(--on-accent);
-  background: linear-gradient(135deg, var(--accent), var(--accent-ink));
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 .itemText {
@@ -1235,10 +1237,11 @@
   border-radius: 14px;
   display: grid;
   place-items: center;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 24px;
   color: var(--on-accent);
-  background: linear-gradient(135deg, var(--accent), var(--accent-ink));
+  background: var(--surface-2);
+  color: var(--ink);
   flex: none;
 }
 
@@ -1248,7 +1251,7 @@
 }
 
 .nameInput {
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 22px;
   font-weight: 700;
   color: var(--ink);
@@ -1558,7 +1561,7 @@
 }
 
 .descriptionModalHead b {
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 17px;
 }
 
@@ -1907,4 +1910,10 @@
   border-radius: 6px;
   padding: 1px 8px;
   font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .rosterTools { flex-wrap: wrap; gap: 6px; }
+  .rosterTools select { min-width: 0; width: 96px; padding-right: 16px; }
+  .rosterResult { display: none; }
 }

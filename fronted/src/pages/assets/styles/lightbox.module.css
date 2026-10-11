@@ -16,7 +16,7 @@
 }
 
 .name {
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 16px;
   letter-spacing: 0.03em;
   min-width: 0;

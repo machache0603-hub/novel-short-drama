@@ -1,0 +1,120 @@
+.content { min-width: 0; }
+
+/* 直接文字上游以视频参考图同样的顶部横向条展示,正文编辑区不再重复铺开上游全文。 */
+.upstreamSources { min-width: 0; margin: 0 0 14px; }
+.upstreamSourcesHeading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--ink-3); font-size: 11px; }
+.upstreamSourcesHeading span:first-child { color: var(--ink-2); font-weight: 600; }
+.upstreamSourcesRow { display: flex; gap: 8px; min-width: 0; overflow-x: auto; padding: 2px 2px 5px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.upstreamSourcesRow::-webkit-scrollbar { height: 4px; }
+.upstreamSourcesRow::-webkit-scrollbar-track { background: transparent; }
+.upstreamSourcesRow::-webkit-scrollbar-thumb { border-radius: 999px; background: var(--line); }
+.upstreamSource { position: relative; display: flex; flex: 0 0 228px; flex-direction: column; min-width: 0; min-height: 72px; padding: 9px 10px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); color: var(--ink-2); text-align: left; cursor: pointer; transition: border-color 140ms ease, background 140ms ease; }
+.upstreamSource:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-weak); }
+.upstreamSource:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.upstreamSource:disabled { cursor: default; opacity: .8; }
+.upstreamSourceTop { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.upstreamSourceTop strong { min-width: 0; overflow: hidden; color: var(--ink); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.upstreamSourceIcon { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 5px; color: var(--accent-ink); font-size: 10px; font-weight: 700; }
+.upstreamSourceStatus { flex: none; margin-left: auto; color: var(--ink-3); font-size: 9px; white-space: nowrap; }
+.upstreamSourcePreview { display: -webkit-box; min-height: 30px; margin-top: 7px; overflow: hidden; color: var(--ink-2); font-size: 11px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.upstreamSourceHint { margin-top: 5px; color: var(--accent-ink); font-size: 9px; }
+.upstreamSourcesCompact { margin-bottom: 10px; }
+.compact .upstreamSource { flex-basis: 214px; min-height: 66px; padding: 8px 9px 7px; }
+.compact .upstreamSourcePreview { margin-top: 5px; }
+
+/* The inline text composer owns the only scroll area in the task panel.
+   Keep it independent from the media editor's generic .content rules so
+   entering the editor cannot create a second native scrollbar or reflow the
+   panel. */
+.taskScroll {
+  flex: 1 1 auto;
+  min-height: 128px;
+  max-height: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--prompt-scroll-thumb, rgb(0 0 0 / 16%)) transparent;
+  border: 0;
+  background: transparent;
+}
+.taskScroll::-webkit-scrollbar { width: 4px; height: 4px; }
+.taskScroll::-webkit-scrollbar-track { background: transparent; }
+.taskScroll::-webkit-scrollbar-thumb,
+.taskScroll::-webkit-scrollbar-thumb:hover { border: 0; border-radius: 999px; background: var(--prompt-scroll-thumb, rgb(0 0 0 / 16%)); }
+.taskScroll::-webkit-scrollbar-button,
+.taskScroll::-webkit-scrollbar-corner { display: none; width: 0; height: 0; background: transparent; }
+.pasteStatus, .pasteError { margin: 8px 0 0; color: var(--ink-3); font-size: 11px; line-height: 1.6; }
+.pasteError { color: var(--red); }
+.heading, .attachHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.heading h3 { margin: 0; font-size: 15px; }
+.heading span, .attachHeading span { color: var(--ink-3); font-size: 11px; }
+.editor { display: block; width: 100%; min-height: 360px; height: clamp(360px, 48dvh, 520px); max-height: 720px; overflow-y: auto; resize: vertical; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.outputDisplay { min-height: 144px; max-height: 360px; margin: 0; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--ink-2); font: inherit; font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.editor:focus { outline: 3px solid var(--accent-weak); border-color: var(--accent); }
+.editor:disabled { opacity: .65; }
+.richText:empty::before { content: attr(data-placeholder); pointer-events: none; color: var(--ink-3); }
+.richText :global(.att-ref) { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; margin: 0 2px; padding: 3px 8px 3px 4px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); font-size: 12px; line-height: 1.4; vertical-align: middle; user-select: none; }
+.richText :global(.att-ref img) { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; }
+.richText :global(.ref-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.richText :global(.ref-kind) { color: var(--ink-3); font-size: 10px; }
+.editorTools { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 9px; color: var(--ink-3); font-size: 11px; }
+.editorTools button:hover { color: var(--accent-ink); }
+.attachHeading { margin-top: 22px; margin-bottom: 10px; }
+.attachHeading h4 { margin: 0; font-size: 12px; font-weight: 600; }
+.attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.attachment { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+.attachPick { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 6px; color: var(--ink-2); font-size: 12px; text-align: left; }
+.attachPick span { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachPick img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; }
+.attachPick:hover:not(:disabled) { color: var(--accent-ink); }
+.attachPick:disabled { cursor: default; }
+.remove { flex: none; width: 24px; height: 24px; color: var(--ink-3); border-radius: 6px; }
+.remove:hover { color: var(--red); background: var(--surface-2); }
+.attachActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.attachActions button { min-height: 32px; padding: 0 12px; color: var(--ink-2); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px; }
+.attachActions button:hover { color: var(--accent-ink); background: var(--accent-weak); border-color: var(--accent); }
+@media (max-width: 720px) { .editor { min-height: 280px; height: 44dvh; padding: 14px; } }
+
+.compact { display:flex; flex-direction:column; min-height:128px; }
+.compact.taskScroll { min-height:128px; }
+.addRow { order:0; min-height:48px; margin:0 0 12px; }
+.compact .heading { order:2; margin:0; }
+.compact:not([data-output-display="true"]) .heading h3,.compact .heading button,.compact .attachHeading,.compact .attachActions { display:none; }
+.compact .editorTools { display:none; }
+.compact .heading span { margin-bottom:6px; font-size:11px; }
+.compact .editor { order:3; height:68px; min-height:68px; max-height:300px; padding:0; border:0; border-radius:0; background:transparent; resize:none; line-height:1.75; }
+.compact .outputDisplay { order: 3; min-height: 68px; max-height: 300px; padding: 0; border: 0; background: transparent; }
+.compact .editor:focus { outline:none; box-shadow:none; }
+.compact .attachments { order:1; flex-wrap:nowrap; overflow-x:auto; flex-shrink:0; }
+.compact .pasteStatus,.compact .pasteError { order:4; }
+
+/* The contenteditable remains a text surface inside the task scroll area;
+   it must never become a second scroll container on focus or hover. */
+.taskScroll .editor {
+  max-height: none !important;
+  overflow: visible !important;
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+.taskScroll .editor::-webkit-scrollbar { display:none; width:0; height:0; }
+
+/* Inline references fit inside a text line instead of expanding its height. */
+.richText :global(.att-ref) { box-sizing:border-box; height:1.75em; min-height:1.75em; max-width:100%; padding:0 4px; gap:3px; border-radius:4px; font-size:inherit; line-height:1; vertical-align:middle; white-space:nowrap; overflow:hidden; }
+.richText :global(.att-ref img) { flex:none; width:1em; height:1em; border-radius:2px; }
+.richText :global(.att-ref .ref-name) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.compact .addRow { display: flex; align-items: center; gap: 8px; padding-right: 28px; flex-wrap: wrap; min-height: 48px; margin-bottom: 12px; }
+.compactAttachment { position: relative; flex: none; width: 48px; height: 48px; }
+.compactAttachment > button:first-child { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink-2); overflow: hidden; }
+.compactAttachment img { width: 100%; height: 100%; object-fit: cover; }
+.compactAttachment span { font-size: 10px; padding: 4px; overflow-wrap: anywhere; }
+.compactRemove { position: absolute; top: -4px; right: -4px; width: 16px; height: 16px; border-radius: 50%; color: var(--ink); background: var(--surface); border: 1px solid var(--line); font-size: 12px; opacity: 0; }
+.compactAttachment:hover .compactRemove, .compactAttachment:focus-within .compactRemove { opacity: 1; }
+
+.resultField { display: block; min-width: 0; margin-bottom: 12px; }
+.resultField > span { display: block; color: var(--ink-3); font-size: 12px; margin-bottom: 6px; }
+.compact[data-output-display="true"] .heading { order: 0; margin-bottom: 12px; padding-right: 28px; }
+.resultField { order: 1; flex: 0 0 auto; }
+.taskScroll .resultField .editor { height: var(--result-text-height, 144px) !important; min-height: 144px; overflow: hidden !important; resize: none; }

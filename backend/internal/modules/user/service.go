@@ -159,6 +159,10 @@ func (s *service) Register(ctx context.Context, req RegisterReq) (AuthResp, erro
 	if !reCode.MatchString(code) {
 		return AuthResp{}, ErrCodeInvalid
 	}
+	inviter, err := s.resolveInviter(ctx, req.InviteCode)
+	if err != nil {
+		return AuthResp{}, err
+	}
 	if err := s.codes.verify("register", account, code); err != nil {
 		return AuthResp{}, err
 	}
@@ -166,7 +170,7 @@ func (s *service) Register(ctx context.Context, req RegisterReq) (AuthResp, erro
 	if err != nil {
 		return AuthResp{}, fmt.Errorf("register: %w", err)
 	}
-	u, err := s.createUser(ctx, kind, account, hash, "user")
+	u, err := s.createUser(ctx, kind, account, hash, "user", inviter)
 	if err != nil {
 		return AuthResp{}, err
 	}
@@ -320,7 +324,7 @@ func (s *service) AdminListUsers(ctx context.Context, query, role, status string
 	out := make([]AdminUserDTO, len(items))
 	for i, item := range items {
 		dto := toDTO(item)
-		out[i] = AdminUserDTO{ID: dto.ID, Phone: dto.Phone, Email: dto.Email, Nickname: dto.Nickname,
+		out[i] = AdminUserDTO{InviteCode: dto.InviteCode, InvitedBy: item.InvitedBy, ID: dto.ID, Phone: dto.Phone, Email: dto.Email, Nickname: dto.Nickname,
 			Role: item.Role, Status: item.Status, CreatedAt: dto.CreatedAt}
 	}
 	return AdminUserPageDTO{List: out, Total: total, Page: page, PageSize: pageSize}, nil
@@ -430,8 +434,11 @@ func (s *service) issueSession(ctx context.Context, u userEntity, remember bool)
 
 /* ---------- 内部工具 ---------- */
 
-func (s *service) createUser(ctx context.Context, kind, account, hash, role string) (userEntity, error) {
+func (s *service) createUser(ctx context.Context, kind, account, hash, role string, inviter ...int64) (userEntity, error) {
 	u := userEntity{Nickname: defaultNickname(kind, account), PasswordHash: hash, Role: role, Status: "active"}
+	if len(inviter) > 0 {
+		u.InvitedBy = inviter[0]
+	}
 	if kind == "phone" {
 		u.Phone = account
 	} else {
@@ -514,12 +521,13 @@ func defaultNickname(kind, account string) string {
 
 func toDTO(u userEntity) UserDTO {
 	return UserDTO{
-		ID:        u.ID,
-		Phone:     maskPhone(u.Phone),
-		Email:     u.Email,
-		Nickname:  u.Nickname,
-		Role:      u.Role,
-		CreatedAt: u.CreatedAt.Format(time.RFC3339),
+		InviteCode: referralCode(u.ID),
+		ID:         u.ID,
+		Phone:      maskPhone(u.Phone),
+		Email:      u.Email,
+		Nickname:   u.Nickname,
+		Role:       u.Role,
+		CreatedAt:  u.CreatedAt.Format(time.RFC3339),
 	}
 }
 

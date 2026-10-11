@@ -1,0 +1,6 @@
+/* Only active during a canvas gesture; editors remain selectable after release. */
+.dragging,
+.dragging * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}

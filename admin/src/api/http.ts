@@ -28,6 +28,9 @@ export async function request<T>(input: string, init?: RequestInit): Promise<T> 
   } catch {
     throw new Error(`服务器响应异常(HTTP ${res.status})`)
   }
+  if (res.status === 401 || (res.status === 403 && body.code === 10005)) {
+    window.dispatchEvent(new Event('admin-session-expired'))
+  }
   if (body.code !== 0) {
     throw new Error(body.message || `请求失败(HTTP ${res.status})`)
   }

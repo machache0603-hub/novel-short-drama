@@ -12,13 +12,14 @@ interface AttachMentionMenuProps {
 // 跟随光标定位,↑↓ 选择,Enter/点击插入引用;上游图片带来源标注
 export default function AttachMentionMenu({ items, active, setMenuEl, onPick, onHover }: AttachMentionMenuProps) {
   return (
-    <div className={styles.menu} ref={setMenuEl} role="listbox" aria-label="选择要引用的附件或上游图片">
-      <div className={styles.tip}>@ 引用附件 / 上游图片 · ↑↓ 选择 · Enter 确认 · Esc 关闭</div>
+    <div className={styles.menu} ref={setMenuEl} role="listbox" aria-label="选择要引用的附件、上游任务或图片">
+      <div className={styles.tip}>@ 引用附件 / 上游任务 / 图片 · ↑↓ 选择 · Enter 确认 · Esc 关闭</div>
       {items.map((m, i) => (
         <button
           key={`${m.assetId}-${m.source ?? ''}`}
           role="option"
           aria-selected={i === active}
+          title={m.name}
           className={`${styles.item} ${i === active ? styles.active : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onMouseEnter={() => onHover(i)}

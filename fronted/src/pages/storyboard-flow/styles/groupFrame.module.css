@@ -1,0 +1,10 @@
+.frame { fill: color-mix(in srgb, var(--accent-weak) 26%, transparent); stroke: color-mix(in srgb, var(--accent) 42%, var(--line)); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+.frame[data-collapsed='true'] { fill: var(--surface); stroke-dasharray: none; }
+.header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; padding: 3px; color: var(--accent-ink); cursor: grab; pointer-events: auto; }
+.header:active { cursor: grabbing; }
+.grip { font-size: 22px; width: 20px; text-align: center; }
+.header input { min-width: 0; flex: 1; width: 40px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 600; }
+.header input:hover, .header input:focus { background: var(--surface); }
+.header button { width: 26px; height: 26px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line); }
+.header button:hover { background: var(--accent-weak); }
+.summary { width: 100%; padding: 4px 0 0 29px; color: var(--ink-2); font-size: 11px; }

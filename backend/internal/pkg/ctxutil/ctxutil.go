@@ -6,6 +6,7 @@ import "context"
 // SessionCookieName 是浏览器会话使用的 HttpOnly Cookie 名称。
 // 放在通用 context 包中，避免 user handler 与鉴权中间件互相依赖。
 const SessionCookieName = "qzt_session"
+const AdminSessionCookieName = "qzt_admin_session"
 
 type ctxKey int
 
@@ -13,11 +14,24 @@ const (
 	requestIDKey ctxKey = iota
 	currentUserKey
 	authTokenKey
+	readOnlyKey
 )
 
 // WithRequestID 将请求 id 写入 context。
 func WithRequestID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, requestIDKey, id)
+}
+
+// WithReadOnly marks a request as an administrator's read-only view of a user.
+// Services may use this marker to skip migrations or other persistence that a
+// normal GET is allowed to perform.
+func WithReadOnly(ctx context.Context, value bool) context.Context {
+	return context.WithValue(ctx, readOnlyKey, value)
+}
+
+func IsReadOnly(ctx context.Context) bool {
+	v, _ := ctx.Value(readOnlyKey).(bool)
+	return v
 }
 
 // RequestID 从 context 读取请求 id,不存在时返回空串。

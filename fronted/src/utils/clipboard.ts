@@ -1,5 +1,5 @@
 // 系统剪贴板封装:文本在非安全 HTTP 环境下回落到 execCommand;
-// 媒体优先按二进制写入,图片统一转成浏览器普遍支持的 PNG。
+// 图片提供通用 PNG 预览，同时用富文本携带原文件名、MIME 与字节供本站还原。
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
@@ -27,12 +27,23 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export async function copyMediaToSystemClipboard(url: string, mime: string): Promise<boolean> {
+export async function copyMediaToSystemClipboard(url: string, mime: string, name: string): Promise<boolean> {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false
   try {
     const response = await fetch(url)
     if (!response.ok) return false
-    let blob = await response.blob()
+    const downloaded = await response.blob()
+    const original = downloaded.type ? downloaded : new Blob([downloaded], { type: mime })
+    const dataUrl = await blobDataUrl(original)
+    const exactName = escapeHtml(name)
+    const mediaHtml = (original.type || mime).startsWith('image/')
+      ? `<img data-mojian-file="1" data-filename="${exactName}" src="${dataUrl}" alt="${exactName}" title="${exactName}" />`
+      : `<a data-mojian-file="1" data-filename="${exactName}" href="${dataUrl}" download="${exactName}">${exactName}</a>`
+    const representations = {
+      'text/html': new Blob([mediaHtml], { type: 'text/html' }),
+      'text/plain': new Blob([name], { type: 'text/plain' }),
+    }
+    let blob = original
     let outputMime = blob.type || mime || 'application/octet-stream'
     if (outputMime.startsWith('image/')) {
       if (outputMime !== 'image/png') blob = await toPngBlob(blob)
@@ -41,11 +52,11 @@ export async function copyMediaToSystemClipboard(url: string, mime: string): Pro
     const clipboardType = ClipboardItem as unknown as { supports?: (type: string) => boolean }
     // Chromium 可用「web MIME」写入音频等自定义二进制格式。先尝试原生 MIME，
     // 不支持或写入失败时再试自定义格式；粘回本站会去掉 web 前缀还原真实 MIME。
-    const candidates = outputMime.startsWith('image/') ? [outputMime] : [outputMime, `web ${outputMime}`]
+    const candidates = outputMime.startsWith('image/') ? [outputMime, ''] : [outputMime, `web ${outputMime}`, '']
     for (const candidate of candidates) {
-      if (clipboardType.supports && !clipboardType.supports(candidate)) continue
+      if (candidate && clipboardType.supports && !clipboardType.supports(candidate)) continue
       try {
-        await navigator.clipboard.write([new ClipboardItem({ [candidate]: blob })])
+        await navigator.clipboard.write([new ClipboardItem(candidate ? { ...representations, [candidate]: blob } : representations)])
         return true
       } catch {
         // 某些浏览器 supports 返回 true 但实际写入仍会失败，继续尝试下一种格式。
@@ -57,8 +68,8 @@ export async function copyMediaToSystemClipboard(url: string, mime: string): Pro
   }
 }
 
-export function copyImageToSystemClipboard(url: string): Promise<boolean> {
-  return copyMediaToSystemClipboard(url, 'image/png')
+export function copyImageToSystemClipboard(url: string, name: string): Promise<boolean> {
+  return copyMediaToSystemClipboard(url, 'image/png', name)
 }
 
 export interface CharacterCardClipboardMedia {
@@ -165,7 +176,7 @@ function characterCardsHtml(
           const exactName = escapeHtml(item.name)
           const dataUrl = loadedImages.get(item)
           const preview = dataUrl
-            ? `<img src="${dataUrl}" alt="${exactName}" title="${exactName}" data-filename="${exactName}" style="display:block;max-width:320px;max-height:320px;object-fit:contain" />`
+            ? `<img data-mojian-file="1" src="${dataUrl}" alt="${exactName}" title="${exactName}" data-filename="${exactName}" style="display:block;max-width:320px;max-height:320px;object-fit:contain" />`
             : ''
           return `<figure data-filename="${exactName}" style="margin:12px 0">${preview}<figcaption>${item.isPrimary ? '★ ' : ''}${exactName}（${mediaKindLabel(item.kind)}${item.note ? `；${escapeHtml(item.note)}` : ''}）</figcaption></figure>`
         }).join('')}</div>`

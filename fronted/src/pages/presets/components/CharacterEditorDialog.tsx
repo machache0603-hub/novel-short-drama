@@ -189,12 +189,12 @@ function CharacterEditorContent({ p, d }: EditorProps) {
                     上传媒体
                   </button>
                   <button className={styles.ghost} disabled={p.busy} onClick={p.pasteMediaFromClipboard}>
-                    粘贴图片 / 音频
+                    粘贴媒体
                   </button>
                   <p>
-                    支持图片、音频、视频多选，也可粘贴图片或音频；
+                    支持上传或粘贴图片、音频、视频；
                     <br />
-                    存入该分类设定的目录
+                    存入分类目录，保留文件名
                   </p>
                 </div>
               </div>

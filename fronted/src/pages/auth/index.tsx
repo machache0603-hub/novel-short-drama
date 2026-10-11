@@ -35,13 +35,13 @@ export default function AuthPage({ onAuthed }: AuthPageProps) {
         <span className={styles.hudMid}>
           坐标 <b>RA 11h03m · DEC +61°45'</b>(天枢)
         </span>
-        <span>© 2026 穹智堂</span>
+        <span>© 2026 漫剧造梦场</span>
       </div>
 
       <div className={styles.stage}>
         <section className={styles.brand}>
           <p className={styles.brandEyebrow}>智能创作工作站</p>
-          <h1 className={styles.brandName}>穹智堂</h1>
+          <h1 className={styles.brandName}>漫剧造梦场</h1>
           <p className={styles.brandLine}>
             笔落星河起,<em>文成万镜开</em>
           </p>
@@ -49,7 +49,7 @@ export default function AuthPage({ onAuthed }: AuthPageProps) {
           <div className={styles.sysRows} aria-hidden="true">
             <div className={styles.sysRow}>
               <i />
-              <span>穹智堂编辑器 · 灵文高亮</span>
+              <span>漫剧造梦场编辑器 · 灵文高亮</span>
               <span className={styles.sysBar}>
                 <b className={styles.barA} />
               </span>
@@ -77,7 +77,7 @@ export default function AuthPage({ onAuthed }: AuthPageProps) {
             <span className={`${styles.corner} ${styles.tr}`} />
             <span className={`${styles.corner} ${styles.bl}`} />
             <span className={`${styles.corner} ${styles.br}`} />
-            <div className={styles.gateTag}>穹 门 认 证</div>
+            <div className={styles.gateTag}>账 号 认 证</div>
 
             {auth.panel !== 'forgot' && (
               <div className={styles.tabs} role="tablist" aria-label="登录或注册">

@@ -4,7 +4,9 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--surface);
+  background: var(--studio-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--studio-radius);
 }
 
 .sheet {
@@ -313,7 +315,8 @@
 
 .empty {
   max-width: 768px;
-  margin: 80px auto 0;
+  margin: clamp(60px, 18vh, 160px) auto 0;
+  padding: 0 20px;
   text-align: center;
   color: var(--ink-2);
 }
@@ -592,4 +595,10 @@
 
 .editor.codeMode.lineNums > *::before {
   line-height: 1.97; /* 12px × 1.97 ≈ 代码行高(13.5px × 1.75) */
+}
+
+@media (max-width: 600px) {
+  .editor { padding: 24px 32px 35vh; }
+  .miles { display: none; }
+  .editor.lineNums > *::before { left: -30px; width: 24px; }
 }

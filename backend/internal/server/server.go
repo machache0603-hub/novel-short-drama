@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 )
@@ -16,10 +17,10 @@ type Server struct {
 }
 
 // New 创建服务实例。
-func New(port string, handler http.Handler, logger *slog.Logger) *Server {
+func New(host, port string, handler http.Handler, logger *slog.Logger) *Server {
 	return &Server{
 		http: &http.Server{
-			Addr:              ":" + port,
+			Addr:              net.JoinHostPort(host, port),
 			Handler:           handler,
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       10 * time.Minute,

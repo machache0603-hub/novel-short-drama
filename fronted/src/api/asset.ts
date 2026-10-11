@@ -1,5 +1,6 @@
 // asset 模块接口封装,对应后端 /api/assets/*。
 import { request } from './http'
+import { adminViewAPIPath } from '../utils/adminView'
 
 export type AssetKind = 'img' | 'audio' | 'video' | 'doc'
 
@@ -107,5 +108,5 @@ export function deleteAsset(id: string) {
 }
 
 export function assetRawUrl(id: string): string {
-  return `/api/assets/${encodeURIComponent(id)}/raw`
+	return adminViewAPIPath(`/api/assets/${encodeURIComponent(id)}/raw`)
 }

@@ -203,7 +203,7 @@ func (r *fsRepository) ListCharacterCategories(_ context.Context, userID int64, 
 	defer r.mu.Unlock()
 	out := []characterCategoryEntity{}
 	for _, item := range r.data.Categories {
-		if item.UserID == userID && item.LibraryScope == libraryScope {
+		if item.UserID == userID && (libraryScope == "*" || item.LibraryScope == libraryScope) {
 			out = append(out, item)
 		}
 	}
@@ -370,7 +370,7 @@ func (r *fsRepository) ListCanvasImages(_ context.Context, userID int64, library
 	defer r.mu.Unlock()
 	out := []canvasImageEntity{}
 	for _, e := range r.data.CanvasImages {
-		if e.UserID == userID && e.LibraryScope == libraryScope {
+		if e.UserID == userID && (libraryScope == "*" || e.LibraryScope == libraryScope) {
 			out = append(out, e)
 		}
 	}

@@ -1,0 +1,56 @@
+.control { position: relative; min-width: 0; }
+.control + .control::before { content: ''; position: absolute; left: -1px; top: 11px; bottom: 11px; width: 1px; background: color-mix(in srgb, var(--ink-3) 24%, transparent); pointer-events: none; transition: opacity 160ms ease; }
+.control:hover::before, .control[data-open='true']::before { opacity: 0; }
+.control[data-state='closing'] { z-index: 3; }
+.control[data-open='true'] { z-index: 4; }
+.trigger { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 36px; padding: 7px 4px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); font-family: var(--sans); text-align: center; cursor: pointer; transition: background 180ms ease, color 180ms ease, box-shadow 180ms ease; }
+.value { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.015em; line-height: 1.5; }
+.trigger[data-default='true'] { color: var(--ink-2); }
+.trigger:disabled { color: var(--ink-3); cursor: not-allowed; opacity: .72; }
+.control .trigger:disabled:hover { color: var(--ink-3); background: transparent; box-shadow: none; }
+.control:first-child .trigger { color: var(--accent-ink); background: var(--surface); box-shadow: 0 1px 3px rgb(8 24 31 / 9%), 0 0 0 1px color-mix(in srgb, var(--line) 45%, transparent); }
+.control:first-child .value { font-weight: 600; }
+.control .trigger:hover { color: var(--accent-ink); background: var(--surface); box-shadow: 0 2px 6px rgb(8 24 31 / 8%); }
+.control[data-open='true'] .trigger { background: var(--accent-weak); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent), 0 2px 4px rgb(8 24 31 / 4%); }
+.control[data-open='true'] .value { color: var(--accent-ink); }
+.trigger[aria-invalid='true'] .value { color: var(--red); }
+
+/* 保留退场阶段，避免 hidden 立即移除菜单而看不到收起动画。 */
+.menu { --menu-shift: -5px; --menu-origin-x: 0%; --menu-origin-y: 0%; position: absolute; left: 0; top: calc(100% + 10px); width: max-content; max-width: calc(100vw - 32px); max-height: min(224px, calc((100dvh - 220px) / 2)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid color-mix(in srgb, var(--line) 88%, var(--accent-weak)); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 42px -12px rgb(8 24 31 / 28%), 0 4px 10px -4px rgb(8 24 31 / 12%); scrollbar-width: thin; scrollbar-color: var(--line) transparent; transform-origin: var(--menu-origin-x) var(--menu-origin-y); }
+.menu[hidden] { display: none; }
+.control[data-open='true'] .menu { animation: menuEnter 200ms cubic-bezier(.16, 1, .3, 1) both; }
+.control[data-state='closing'] .menu { pointer-events: none; animation: menuExit 140ms cubic-bezier(.4, 0, 1, 1) both; }
+.control[data-align='center'] .menu { --menu-origin-x: 50%; left: 50%; translate: -50% 0; }
+.control[data-align='end'] .menu { --menu-origin-x: 100%; left: auto; right: 0; }
+.control[data-side='top'] .menu { --menu-shift: 5px; --menu-origin-y: 100%; top: auto; bottom: calc(100% + 10px); }
+.option { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 36px; padding: 7px 26px; border: 1px solid transparent; border-radius: 9px; text-align: center; font-family: var(--sans); font-size: 12px; font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--ink-2); background: transparent; transition: background 140ms ease, color 140ms ease, border-color 140ms ease; }
+.option + .option { margin-top: 2px; }
+.option > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.option[data-active='true']:not(:disabled) { color: var(--ink); border-color: var(--line); background: var(--paper); }
+.option[aria-selected='true'] { color: var(--accent-ink); font-weight: 600; background: var(--accent-weak); }
+.option[aria-selected='true'][data-active='true'] { border-color: color-mix(in srgb, var(--accent) 20%, transparent); background: var(--accent-weak); }
+.check { position: absolute; top: 50%; right: 9px; width: 16px; height: 16px; padding: 2px; border-radius: 50%; opacity: 0; color: var(--on-accent); background: var(--accent); transform: translateY(-50%); }
+.option[aria-selected='true'] .check { opacity: 1; }
+.control .trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 9px; }
+@keyframes menuEnter { from { opacity: 0; transform: translateY(var(--menu-shift)) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes menuExit { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(var(--menu-shift)) scale(.96); } }
+@media (pointer: coarse) { .option { min-height: 40px; } }
+@media (prefers-reduced-motion: reduce) {
+  .trigger, .option, .control::before { transition: none; }
+  .control .menu { animation: none; }
+}
+
+.control[data-canvas=true] { flex: none; width: auto; }
+.control[data-canvas=true] .trigger { width: auto; height: 32px; min-height: 32px; padding: 4px 8px 4px 10px; border: 0; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 20px; }
+.control[data-canvas=true] .menu { min-width: 144px; width: 144px; max-width: calc(100vw - 96px); padding: 4px; border: 0; border-radius: 12px; background: var(--media-menu-bg, var(--surface)); box-shadow: 0 8px 56px #0000003d; left: 50%; right: auto; margin-left: -100px; }
+.control[data-canvas=true] .option { justify-content: flex-start; min-height: 36px; height: 36px; padding: 9px 12px; gap: 8px; border: 0; border-radius: 8px; font-size: 13px; line-height: 20px; text-align: left; font-weight: 400; }
+.control[data-canvas=true] .option > span { text-align: left; }
+.control[data-canvas=true] .option[aria-selected=true], .control[data-canvas=true] .option[data-active=true]:not(:disabled) { background: var(--media-hover, var(--surface-2)); color: var(--ink); }
+.control[data-canvas=true] .check { color: var(--ink); }
+.control[data-canvas=true] .menu { max-height: min(280px, var(--canvas-menu-room, 280px)); }
+
+.control[data-canvas=true] .menu { margin-left: 0; translate: -50% 0; }
+.control[data-canvas=true] .option[aria-selected=true] { background: var(--media-selected, var(--accent-weak)); }
+.control[data-canvas=true] .option:hover:not(:disabled) { background: var(--media-hover, var(--surface-2)); }
+.control[data-canvas=true] .option[aria-selected=true]:hover, .control[data-canvas=true] .option[aria-selected=true][data-active=true] { background: var(--media-selected, var(--accent-weak)); box-shadow: inset 0 0 0 1px var(--line); }
+.control[data-canvas=true] .check { background: transparent; border-radius: 0; padding: 0; }

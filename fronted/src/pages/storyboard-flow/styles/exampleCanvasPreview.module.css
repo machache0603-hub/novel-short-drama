@@ -1,0 +1,25 @@
+.page { height: 100%; min-height: 0; display: flex; flex-direction: column; color: var(--ink); background: var(--paper); }
+.header { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.header h1 { margin: 0 0 5px; font-size: 17px; }.header span { font-size: 12px; color: var(--ink-3); }
+.actions { display: flex; gap: 12px; }.page button, .page select { border: 1px solid var(--line); padding: 9px 14px; border-radius: 8px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.actions > button { background: var(--ink); color: var(--paper); }.page button:disabled { opacity: .5; cursor: wait; }
+.notice { padding: 10px 24px; margin: 0; font-size: 12px; color: var(--ink-3); }.notice button { margin-left: 12px; }
+.canvas { position: relative; flex: 1; min-height: 220px; overflow: hidden; background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 20px 20px; }
+.graph { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }.graph:active { cursor: grabbing; }
+.edge, .versionEdge { fill: none; stroke: var(--ink-3); stroke-width: 2; }.versionEdge { stroke-dasharray: 8 6; }
+.page .node { padding: 0; width: 236px; height: 178px; text-align: left; overflow: hidden; border-radius: 14px; background: var(--surface); box-shadow: 0 4px 18px #00000008; }
+.node strong { display: block; padding: 10px 12px; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.content { height: 133px; overflow: hidden; background: linear-gradient(135deg, var(--surface), var(--paper)); }
+.content img,.content video { width: 100%; height: 100%; object-fit: contain; }.content p { padding: 12px; margin: 0; line-height: 1.65; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.controls { position: absolute; bottom: 20px; right: 20px; display: flex; align-items: center; gap: 8px; background: var(--surface); padding: 6px; border-radius: 12px; border: 1px solid var(--line); }.controls span { font-size: 12px; min-width: 42px; text-align: center; }
+.overlay { position: fixed; inset: 0; z-index: 120; background: #0008; display: grid; place-items: center; padding: 24px; }.dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 24px; width: min(760px,100%); max-height: 85vh; overflow: auto; }.dialog header { display: flex; justify-content: space-between; gap: 16px; align-items: center; }.dialog h2 { font-size: 18px; }.dialog h3 { font-size: 13px; margin-top: 24px; }.dialog pre { font: inherit; font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }.dialog img,.dialog video { display: block; max-width: 100%; max-height: 50vh; margin: 16px auto; }.dialog audio { max-width: 100%; }.loading { padding: 40px; color: var(--ink-3); }
+@media(max-width:640px) { .header { align-items: stretch; flex-direction: column; padding: 14px; gap: 14px; }.actions { justify-content: space-between; }.actions select { max-width: 60%; }.notice { padding: 10px 14px; }.controls { right: 10px; bottom: 10px; }.overlay { padding: 12px; }.dialog { padding: 16px; } }
+
+.header { padding-right: 224px; }
+@media(max-width:900px) { .header { padding: 60px 14px 14px; flex-direction: column; align-items: stretch; } }
+
+.group { fill: var(--surface-2); fill-opacity: .5; stroke: var(--line); stroke-width: 1; }
+.groupLabel { fill: var(--ink-2); font-size: 12px; }
+
+/* The example graph is a navigation surface; selectable text lives in its details dialog. */
+.graph, .graph *, .controls, .controls * { -webkit-user-select: none; user-select: none; }
+.dialog pre { -webkit-user-select: text; user-select: text; }

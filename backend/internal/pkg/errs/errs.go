@@ -15,6 +15,8 @@
 //	10xxxx admin 模块(管理后台聚合接口)
 //	11xxxx 已废弃(原 community 模块,分段保留不复用)
 //	12xxxx preset 模块(锦囊:预设提示词与角色卡)
+//	14xxxx wallet 模块（用户余额与流水）
+//	13xxxx mailsettings 模块（平台邮件配置）
 package errs
 
 import "net/http"

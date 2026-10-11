@@ -6,6 +6,7 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -48,11 +49,24 @@ func (m *Module) Service() Service { return m.svc }
 // RegisterRoutes 注册本模块全部路由。
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/users/registration-options", m.h.registrationOptions)
-	mux.HandleFunc("POST /api/users/register/invite", m.h.registerWithInvite)
 	mux.HandleFunc("POST /api/users/code", m.h.sendCode)
 	mux.HandleFunc("POST /api/users/register", m.h.register)
 	mux.HandleFunc("POST /api/users/login", m.h.login)
+	mux.HandleFunc("POST /api/admin/login", m.h.login)
+	mux.HandleFunc("GET /api/admin/me", m.h.adminMe)
+	mux.HandleFunc("POST /api/admin/logout", m.h.logout)
 	mux.HandleFunc("POST /api/users/password/reset", m.h.resetPassword)
 	mux.HandleFunc("GET /api/users/me", m.h.me)
 	mux.HandleFunc("POST /api/users/logout", m.h.logout)
+}
+
+// RequireExistingUser is used by account services at the composition boundary.
+func (m *Module) RequireExistingUser(ctx context.Context, id int64) error {
+	if _, err := m.svc.repo.UserByID(ctx, id); err != nil {
+		if errors.Is(err, errRepoNotFound) {
+			return ErrUserNotFound
+		}
+		return err
+	}
+	return nil
 }

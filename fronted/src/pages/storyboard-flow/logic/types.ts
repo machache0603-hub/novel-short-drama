@@ -1,6 +1,22 @@
+import type { Usage } from '../../../api/wallet'
 // storyboard-flow 页面的公共类型定义。
 
+import type { ApiImageConfig, ApiImageVersion } from '../../../api/workflow'
+
 export interface FlowNode {
+  canvasActionFor?: string
+  autoOutputFor?: string // 后端为文本任务自动创建的右侧只读输出展示块来源节点
+  resultCurrentId?: string
+  resultHistory?: { id: string; runId: string; createdAt: string; state: NodeRun; editBase?: string }[]
+  imageGeneration?: { id: string; status: string; error?: string; usage?: Usage }
+  imageDisplayOnly?: boolean
+  mediaDisplayOnly?: boolean
+  image?: ApiImageConfig
+  imageHistory?: ApiImageVersion[]
+  imageCurrentId?: string
+  videoPreferred?: boolean // 同一版本系列中最终采用的版本，仅用于编辑展示
+  inputs?: NodePort[] | null
+  outputs?: NodePort[] | null
   id: string
   title: string
   icon: string
@@ -8,10 +24,11 @@ export interface FlowNode {
   x: number
   y: number
   model: string
-  instructions: string // 本任务的指令(仅对本任务生效,任务之间只共享记忆池)
-  instr: string // 本任务的提示词
+  instructions: string // 隐藏的任务级 system/project 指令，不显示在正文输入框
+  instr: string // 兼容旧正文字段；仅在 input 为空时作为正文回落
   input: string
-  inputMode?: 'auto' | 'override' // 旧数据无此字段时按 auto 处理
+  inputMode?: 'auto' | 'override' // 兼容旧数据；不控制连线输入
+  videoInputOverride?: string | null // 视频块独立输入；缺省跟随上游，空字符串表示主动清空
   reads: string[]
   writes: string[]
   attachments?: NodeAttachment[] // 附件:引用资产库文件,运行时由后端注入任务输入
@@ -19,8 +36,14 @@ export interface FlowNode {
   video?: VideoParams // 视频生成参数(仅 role=video;此时 model 存视频模型引用)
 }
 
+export interface FlowGroup { id: string; name: string; nodeIds: string[]; collapsed: boolean }
+
 // 视频生成参数;空值表示厂商默认,不支持的参数由后端 driver 忽略
 export interface VideoParams {
+	mode?: 'text' | 'omni' | 'frames' | 'first'
+	seed?: number | null
+	firstFrameAssetId?: string
+	lastFrameAssetId?: string
   durationSec?: number
   aspectRatio?: string
   resolution?: string
@@ -40,13 +63,29 @@ export interface NodeAttachment {
 }
 
 export interface FlowEdge {
+  kind?: 'version' // 视频版本关联，不消费原视频产物、不扩大执行范围
   from: string
   to: string
+  fromPort?: string
+  toPort?: string
+  fromSide?: 'left' | 'right'
+  toSide?: 'left' | 'right'
 }
+
+export type PortDirection = 'input' | 'output'
+export type PortSide = 'left' | 'right' | 'top' | 'bottom'
+export interface NodePort { id: string; name: string; side?: PortSide }
+export interface NodePortView extends NodePort { side: PortSide; offset: number; connections: string[] }
 
 export type NodeStatus = 'idle' | 'queued' | 'running' | 'done' | 'failed'
 
 export interface NodeRun {
+  generationId?: string
+  inputSnapshot?: { prompt: string; model: string }
+ usage?: Usage
+  videoSnapshot?: VideoSnapshot
+  snapshotTruncated?: boolean
+  outputTruncated?: boolean
   status: string
   output: string
   outputAssetId?: string // 媒体产物(视频等)的资产库 id
@@ -55,6 +94,8 @@ export interface NodeRun {
   durationMs: number
   error?: string
 }
+
+export interface VideoSnapshot { prompt: string; model: string; params: VideoParams; references: string[] }
 
 export interface LogEntry {
   time: string
@@ -72,8 +113,32 @@ export interface MemoryEntry {
 
 export type RunStatus = 'idle' | 'running' | 'done' | 'failed' | 'stopped'
 
+export interface NodeMedia {
+  assetId: string
+  name: string
+  url: string
+  kind: 'image' | 'video' | 'audio'
+  source: 'attachment' | 'output'
+}
+
 // 画布节点的展示数据(由主 hook 派生,组件只负责渲染)
 export interface NodeView {
+  autoOutputFor?: string
+  resultCount?: number
+ usage?: Usage
+  imageError?: string
+  imageDisplayOnly?: boolean
+  mediaDisplayOnly?: boolean
+  imageHistoryCount?: number
+  videoPreferred?: boolean
+  canvasPorts: NodePortView[]
+  inputPorts: NodePortView[]
+  outputPorts: NodePortView[]
+  width: number
+  height: number
+  inputLoading: boolean
+  x: number
+  y: number
   id: string
   title: string
   icon: string
@@ -83,11 +148,14 @@ export interface NodeView {
   preview: string // 卡片中的有效任务内容:IO 节点显示输入,AI 节点优先提示词并回落任务指令
   previewLabel: string // 卡片任务内容的实际来源:内容 / 提示词 / 指令
   instructionPreview: string // 已配置任务指令的紧凑预览
-  inputSourceText: string // 当前输入来源:本任务输入或直接上游任务
-  inputPreview: string // 当前任务实际输入预览(本任务附加输入 + 已有上游输出)
+  inputReadOnly: boolean // 输入/输出直通连线只读；普通/万能文字任务与视频保留本块编辑
+  hasUpstreamInput: boolean
+  inputOverridden: boolean
+  inputPreview: string // 当前任务实际输入预览，不添加来源或分隔标题
   inputContent: string // 编辑面板中展示的完整当前输入
-  automaticInputContent: string // 恢复自动模式后的完整上游输入
-  inputMode: 'auto' | 'override' // 当前输入是自动汇聚还是人工覆盖
+  automaticInputContent: string // 按连线汇聚的上游输入；无连线时为起始内容
+  upstreamTextReferences?: UpstreamTextReference[] // 直接文字上游,在正文输入框上方以引用卡片展示
+  inputMode: 'auto' | 'override' // auto 跟随上游；override 为本块输入
   statusCls: 'stIdle' | 'stQueued' | 'stRunning' | 'stDone' | 'stFailed'
   statusText: string
   selected: boolean
@@ -95,12 +163,17 @@ export interface NodeView {
   output: string
   outputUrl: string // 媒体产物(视频等)的预览地址;无产物为空串
   outputMime: string
+  error: string // 最近一次执行失败的原因，媒体编辑器可直接查看
   role?: NodeRole
   imageThumbs: { assetId: string; name: string; thumb: string }[] // 图片块卡片上的缩略图
+  mediaItems: NodeMedia[] // 画布与查看窗口共用的媒体，视频生成结果排在上传文件前
+  mediaEmptyText: string
+  mediaNotice: string
   settingsOpen: boolean
   renaming: boolean // 是否正在画布上重命名(标题变为输入框)
   hasInstr: boolean // 本任务是否已配置任务指令(决定按钮文案「添加指令/编辑指令」)
   attachCount: number // 节点附件数(卡片上以 📎n 提示)
+  attachments: NodeAttachment[]
   roleText: string // 块类型徽标文案(输入/输出/万能;工作块不显示)
   canResume: boolean // 是否可「从此节点续跑」(有上次运行且当前未在运行)
   runDisabled: boolean // 卡片运行按钮是否禁用(工作流正在运行时)
@@ -109,6 +182,15 @@ export interface NodeView {
   extraPromptPreview: string // 视频块的补充提示词预览(卡片次要区展示;非视频块为空串)
   readsText: string // 读取/写入记忆池的键(逗号分隔的展示文本)
   writesText: string
+}
+
+export interface UpstreamTextReference {
+  id: string
+  title: string
+  text: string
+  status: string
+  ready: boolean
+  truncated: boolean
 }
 
 // 模型设置表单
@@ -131,29 +213,42 @@ export interface VideoModelForm {
 }
 
 export interface EdgeView {
+  hidden?: boolean
+  version?: boolean
+  bounds?: { left: number; right: number; top: number; bottom: number }
   d: string
   kind: '' | 'active' | 'done'
   selected: boolean
 }
 
-export type DrawerTab = 'mem' | 'log' | 'history'
+export type DrawerTab = 'log' | 'history'
 
 // 画布右键菜单状态(x/y 为屏幕坐标,worldX/worldY 为画布世界坐标)
 export interface CtxMenuState {
   x: number
   y: number
-  kind: 'canvas' | 'node'
+  kind: 'canvas' | 'node' | 'template' | 'port' | 'edge'
+  edge?: FlowEdge
+  edgeAction?: 'cut' | 'menu'
+  title: string
   nodeId?: string
+  nodeRole?: NodeRole
+  imageDisplayOnly?: boolean
+  mediaDisplayOnly?: boolean
+  port?: { id: string; direction: PortDirection; connectionCount: number }
+  templateId?: string
   worldX: number
   worldY: number
 }
 
 // AI 提示框状态
 export interface AiDialogState {
-  mode: 'node' | 'polish'
+  mode: 'node' | 'create-nodes' | 'polish'
+  model: string
+  error?: string
   nodeId?: string
   worldX?: number
   worldY?: number
   loading: boolean
-  result: { title?: string; instr: string } | null
+  result: { title?: string; instr: string; nodes?: { role: 'image' | 'video' | 'work' | 'universal'; title: string; prompt: string; instructions?: string }[] } | null
 }

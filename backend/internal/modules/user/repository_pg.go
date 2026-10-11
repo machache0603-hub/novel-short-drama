@@ -20,20 +20,20 @@ func newPGRepository(pool *pgxpool.Pool) *pgRepository {
 	return &pgRepository{pool: pool}
 }
 
-const userCols = `id, COALESCE(phone, ''), COALESCE(email, ''), nickname, password_hash, role, status, created_at`
+const userCols = `id, COALESCE(phone, ''), COALESCE(email, ''), nickname, password_hash, role, status, created_at, COALESCE(invited_by, 0)`
 
 func scanUser(row pgx.Row) (userEntity, error) {
 	var u userEntity
-	err := row.Scan(&u.ID, &u.Phone, &u.Email, &u.Nickname, &u.PasswordHash, &u.Role, &u.Status, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Phone, &u.Email, &u.Nickname, &u.PasswordHash, &u.Role, &u.Status, &u.CreatedAt, &u.InvitedBy)
 	return u, err
 }
 
 func (r *pgRepository) CreateUser(ctx context.Context, u userEntity) (userEntity, error) {
 	row := r.pool.QueryRow(ctx, `
-		INSERT INTO users (phone, email, nickname, password_hash, role, status)
-		VALUES (NULLIF($1, ''), NULLIF($2, ''), $3, $4, $5, $6)
+		INSERT INTO users (phone, email, nickname, password_hash, role, status, invited_by)
+		VALUES (NULLIF($1, ''), NULLIF($2, ''), $3, $4, $5, $6, NULLIF($7, 0))
 		RETURNING `+userCols,
-		u.Phone, u.Email, u.Nickname, u.PasswordHash, u.Role, u.Status)
+		u.Phone, u.Email, u.Nickname, u.PasswordHash, u.Role, u.Status, u.InvitedBy)
 	created, err := scanUser(row)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -120,12 +120,12 @@ func (r *pgRepository) SessionUser(ctx context.Context, tokenHash string) (sessi
 	var u userEntity
 	err := r.pool.QueryRow(ctx, `
 		SELECT s.token_hash, s.user_id, s.expires_at,
-		       u.id, COALESCE(u.phone, ''), COALESCE(u.email, ''), u.nickname, u.password_hash, u.role, u.status, u.created_at
+		       u.id, COALESCE(u.phone, ''), COALESCE(u.email, ''), u.nickname, u.password_hash, u.role, u.status, u.created_at, COALESCE(u.invited_by, 0)
 		FROM user_sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1`, tokenHash).
 		Scan(&s.TokenHash, &s.UserID, &s.ExpiresAt,
-			&u.ID, &u.Phone, &u.Email, &u.Nickname, &u.PasswordHash, &u.Role, &u.Status, &u.CreatedAt)
+			&u.ID, &u.Phone, &u.Email, &u.Nickname, &u.PasswordHash, &u.Role, &u.Status, &u.CreatedAt, &u.InvitedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sessionEntity{}, userEntity{}, errRepoNotFound
 	}

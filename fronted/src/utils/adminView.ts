@@ -1,0 +1,22 @@
+// Administrator preview mode is deliberately URL-scoped. The normal user
+// application keeps its full layout while API calls are routed to a server
+// namespace that swaps in the selected user's context.
+export function adminViewUserID(): number | null {
+  if (typeof window === 'undefined') return null
+  const value = Number(new URLSearchParams(window.location.search).get('adminView'))
+  return Number.isSafeInteger(value) && value > 0 ? value : null
+}
+
+export function isAdminView(): boolean {
+  return adminViewUserID() !== null
+}
+
+export function adminViewAPIPath(input: string): string {
+  const id = adminViewUserID()
+  if (!id || !input.startsWith('/api/')) return input
+  return `/api/admin/users/${id}/view/${input.slice('/api/'.length)}`
+}
+
+export function isAllowedAdminViewMutation(path: string, method: string): boolean {
+  return method.toUpperCase() === 'POST' && /^\/api\/workflows\/[^/]+\/runs\/[^/]+\/outputs(?:\?|$)/.test(path)
+}

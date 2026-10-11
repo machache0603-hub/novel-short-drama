@@ -21,11 +21,8 @@ func validInviteCode(code string) bool {
 }
 
 func (s *service) RegistrationOptions(ctx context.Context) (RegistrationOptionsDTO, error) {
-	settings, err := s.repo.RegistrationSettings(ctx)
-	if err != nil {
-		return RegistrationOptionsDTO{}, fmt.Errorf("get registration options: %w", err)
-	}
-	return RegistrationOptionsDTO{InviteEnabled: settings.InviteEnabled}, nil
+	_, err := s.repo.RegistrationSettings(ctx)
+	return RegistrationOptionsDTO{InviteEnabled: false}, err
 }
 
 func registrationSettingsDTO(settings registrationSettingsEntity) RegistrationSettingsDTO {

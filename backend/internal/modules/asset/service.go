@@ -11,6 +11,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"backend/internal/pkg/ctxutil"
@@ -63,7 +64,8 @@ type orderPair struct {
 }
 
 type service struct {
-	repo Repository
+	uploadMu sync.Mutex // serialize collision detection and file creation across generated/uploaded media
+	repo     Repository
 }
 
 func newService(repo Repository) *service {
@@ -278,6 +280,8 @@ func (s *service) DeleteDir(ctx context.Context, p string) error {
 /* ---------- 文件 ---------- */
 
 func (s *service) Upload(ctx context.Context, dir string, files []UploadFile, conflict string) (out []AssetDTO, retErr error) {
+	s.uploadMu.Lock()
+	defer s.uploadMu.Unlock()
 	if err := requireAssetOwner(ctx); err != nil {
 		return nil, err
 	}

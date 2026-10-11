@@ -68,7 +68,7 @@ export default function AssetToolbar({ as }: AssetToolbarProps) {
               <path d="M5 3.5h9M5 8h9M5 12.5h9M2 3.5h.01M2 8h.01M2 12.5h.01" />
             </svg>
           </button>
-          <button className={styles.viewBtn} aria-pressed={as.view === 'gallery'} title="查看全部 · 大图(每行 6 列)" onClick={() => as.setView('gallery')}>
+          <button className={styles.viewBtn} aria-pressed={as.view === 'gallery'} title="查看全部 · 大图" onClick={() => as.setView('gallery')}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
               <rect x="2" y="2.5" width="5.4" height="11" rx="1" /><rect x="8.6" y="2.5" width="5.4" height="11" rx="1" />
             </svg>

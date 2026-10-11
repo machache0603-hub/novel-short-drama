@@ -19,6 +19,8 @@ export function useSession(): SessionController {
 	useEffect(() => {
 		clearToken()
     let alive = true
+    const expire = () => { setUser(null); setStatus('guest') }
+    window.addEventListener('admin-session-expired', expire)
     fetchMe()
       .then((u) => {
         if (!alive) return
@@ -38,6 +40,7 @@ export function useSession(): SessionController {
       })
     return () => {
       alive = false
+      window.removeEventListener('admin-session-expired', expire)
     }
   }, [])
 

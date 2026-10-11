@@ -1,0 +1,88 @@
+import { memo } from 'react'
+import { FlowIcon } from './FlowIcons'
+import { equalNodeCard, useNodeCard, type NodeCardProps } from '../logic/useNodeCard'
+import styles from '../styles/canvas.module.css'
+import ImageReferenceContent from './ImageReferenceContent'
+import MediaNodeContent from './MediaNodeContent'
+import NodePort from './NodePort'
+import ImageNodeActions from './ImageNodeActions'
+import resultStyles from '../styles/nodeResults.module.css'
+
+export default memo(function NodeCard({ node, actions, compact }: NodeCardProps) {
+  const { onRenameKey, onRenameStart, setNodeEl, mediaNode, onMediaKeyDown, onNaturalSize } = useNodeCard(node, actions)
+  return (
+            <div
+              key={node.id}
+              ref={setNodeEl}
+              data-node-id={node.id}
+              data-node-role={node.role}
+              data-node-selected={node.selected}
+              data-image-display-only={(node.imageDisplayOnly || node.mediaDisplayOnly) || undefined}
+              className={[
+                styles.node,
+                compact ? styles.compact : '',
+                styles[node.statusCls],
+                node.io && !mediaNode ? styles.io : '',
+                mediaNode ? styles.mediaNode : '',
+                node.selected ? styles.selected : '',
+              ].join(' ')}
+              onMouseDown={(e) => actions.onNodeMouseDown(e, node.id)}
+              onDoubleClick={() => actions.onNodeDoubleClick(node.id)}
+              onContextMenu={(e) => actions.onNodeContextMenu(e, node.id)}
+              role={mediaNode ? 'button' : undefined}
+              tabIndex={0}
+              aria-label={(node.imageDisplayOnly || node.mediaDisplayOnly) ? `媒体 ${node.title}` : mediaNode ? `编辑${node.role === 'image' ? '图片' : '视频'}任务 ${node.title}` : `任务 ${node.title}`}
+              onKeyDown={onMediaKeyDown}
+            >
+              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && (node.resultCount ?? 0) > 1 && <button className={resultStyles.trigger} aria-label={`查看生成结果 ${node.resultCount} 个`} title="查看已保存的生成结果" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>actions.onNodeImageHistory(e,node.id)}>{node.resultCount} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>}
+              {node.role === 'image' && node.selected && <ImageNodeActions node={node} actions={actions} />}
+              {(node.imageDisplayOnly || node.mediaDisplayOnly) ? <ImageReferenceContent node={node} onNaturalSize={onNaturalSize} /> : mediaNode ? <MediaNodeContent node={node} onNaturalSize={onNaturalSize} /> : <>
+              <div className={styles.head}>
+                <span className={styles.headIcon}>
+                  <FlowIcon name={node.icon} />
+                </span>
+                {node.renaming ? (
+                  <input
+                    className={styles.titleInput}
+                    defaultValue={node.title}
+                    autoFocus
+                    aria-label="重命名任务块"
+                    onFocus={(e) => e.currentTarget.select()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onKeyDown={onRenameKey}
+                    onBlur={(e) => actions.onNodeRenameCommit(node.id, e.currentTarget.value)}
+                  />
+                ) : (
+                  <span
+                    className={styles.title}
+                    data-node-title="true"
+                    title={`${node.title}(双击重命名)`}
+                    onDoubleClick={onRenameStart}
+                  >
+                    {node.title}
+                  </span>
+                )}
+                {(node.statusCls === 'stRunning' || node.statusCls === 'stFailed') && <span className={styles.stateTag}>{node.statusText}</span>}
+              </div>
+              <div className={styles.body}>
+                {!compact && <>
+                {node.imageThumbs.length > 0 && (
+                  <div className={styles.thumbRow}>
+                    {node.imageThumbs.slice(0, 4).map((t) => (
+                      <img key={t.assetId} src={t.thumb} alt={t.name} title={t.name} loading="lazy" />
+                    ))}
+                    {node.imageThumbs.length > 4 && <span className={styles.thumbMore}>+{node.imageThumbs.length - 4}</span>}
+                  </div>
+                )}
+                <div className={styles.taskPreview}>
+                  <div className={styles.instr}>{node.inputPreview || <span className={styles.emptyTaskIcon}><FlowIcon name={node.icon} /></span>}</div>
+                </div>
+                </>}
+              </div>
+              </>}
+              {node.videoPreferred && <span className={styles.preferredBadge}>✓ 已采用</span>}
+              {node.canvasPorts.map((port) => <NodePort key={port.id} nodeId={node.id} port={port} direction={port.side === 'left' ? 'input' : 'output'} onStart={actions.onPortMouseDown} onOpenMenu={actions.onPortContextMenu} />)}
+            </div>
+  )
+}, equalNodeCard)

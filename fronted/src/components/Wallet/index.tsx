@@ -1,0 +1,22 @@
+import { createPortal } from 'react-dom'
+import { useWallet, displayMoney, walletDate } from './logic/useWallet'
+import styles from './styles/wallet.module.css'
+export default function Wallet() {
+ const ui = useWallet()
+ const { setPanelEl } = ui
+ return <><button className={styles.badge} onClick={ui.show} aria-label="我的余额" title={ui.syncError ? '余额同步失败，显示上次余额，点击重试' : `余额自动更新 · 可用 ${ui.account ? displayMoney(ui.account.available ?? ui.account.balance) : '加载中'}`}>
+ <span className={styles.badgeIcon}><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6V4.5A1.5 1.5 0 0 1 4.5 3H14v3M15 17H5a2 2 0 0 1-2-2V6h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2Z"/><path d="M17 9h-4a2.5 2.5 0 0 0 0 5h4"/><path d="m12.5 10.3 2 1.2-2 1.2Z" fill="currentColor" stroke="none"/></svg></span>
+ <span className={styles.balanceText}><span className={styles.balanceLabel}>余额</span><span className={styles.amount}>{ui.account ? displayMoney(ui.account.balance) : '—'}</span></span>
+ <span className={styles.badgeAction}>{ui.syncError ? '重试' : '充值'}</span>
+ </button>
+ {ui.open && createPortal(<div className={styles.backdrop} onKeyDown={ui.onKeyDown}><section ref={setPanelEl} className={styles.panel} role="dialog" aria-modal="true" aria-label="我的余额"><header><h2>我的余额</h2><button disabled={ui.busy} onClick={ui.close} aria-label="关闭余额面板">×</button></header>
+ <div className={styles.balance}>{ui.account ? displayMoney(ui.account.balance) : '加载中…'}<button disabled={ui.busy} onClick={ui.load}>刷新</button></div>
+ {ui.account && <p>可用余额 {displayMoney(ui.account.available ?? ui.account.balance)} · 生成中或待核对的消费会占用余额</p>}
+ <p>通过管理员充值或兑换码增加余额。图片、视频按服务商实际费用结算，余额不足时不能提交新的生成任务。</p>
+ <div className={styles.redeem}><input aria-label="兑换码" placeholder="输入兑换码" value={ui.code} disabled={ui.busy} onChange={e => ui.setCode(e.target.value)} autoComplete="off"/><button disabled={ui.busy || !ui.code.trim()} onClick={ui.redeem}>兑换</button></div>
+ {ui.message && <p role="status">{ui.message}</p>}
+ <h3>最近消费</h3><p>接口未返回的费用显示待核对；已提交任务的最终费用可能超过余额，差额需要补充充值。</p>
+ <div className={styles.list}>{ui.account?.charges.map(item => <article key={item.id}><div><b>{item.label}</b><small>{walletDate(item.createdAt)}</small></div><span>{item.usage.settled ? displayMoney(item.usage.actualCost || '0') : '待结算 / 待核对'}{item.usage.tokens != null && <small>{item.usage.tokens} token</small>}</span></article>)}{ui.account?.charges.length === 0 && <p>暂无生成消费</p>}</div>
+ <h3>余额流水 · 最近 100 条</h3><div className={styles.list}>{ui.account?.entries.map(item => <article key={item.id}><div><b>{item.kind}</b><small>{item.reason} · {walletDate(item.createdAt)}</small></div><span>{displayMoney(item.amount)}<small>余额 {displayMoney(item.balance)}</small></span></article>)}{ui.account?.entries.length === 0 && <p>暂无余额流水</p>}</div>
+ </section></div>, document.body)}</>
+}

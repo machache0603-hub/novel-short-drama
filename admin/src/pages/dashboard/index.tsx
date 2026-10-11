@@ -4,6 +4,9 @@ import DashboardSidebar from './components/DashboardSidebar'
 import OverviewPanel from './components/OverviewPanel'
 import UsersPanel from './components/UsersPanel'
 import SettingsPage from './settings'
+import SystemMonitorPage from './system-monitor'
+import AccountSettingsPage from './account-settings'
+import ModelRoutesPage from './model-routes'
 import { useDashboard } from './logic/useDashboard'
 import styles from './styles/dashboard.module.css'
 
@@ -26,7 +29,10 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
       <main className={styles.main}>
         {dashboard.tab === 'overview' && <OverviewPanel dashboard={dashboard} />}
         {dashboard.tab === 'users' && <UsersPanel dashboard={dashboard} currentUserID={user.id} />}
+        {dashboard.tab === 'system-monitor' && <SystemMonitorPage />}
         {dashboard.tab === 'settings' && <SettingsPage />}
+        {dashboard.tab === 'account-settings' && <AccountSettingsPage />}
+        {dashboard.tab === 'model-routes' && <ModelRoutesPage />}
       </main>
       {dashboard.confirm && (
         <ConfirmDialog

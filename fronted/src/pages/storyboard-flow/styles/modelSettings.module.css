@@ -56,11 +56,28 @@
 }
 
 .desc code {
+  overflow-wrap: anywhere;
   font-family: var(--mono);
   font-size: 10.5px;
   background: var(--surface-2);
   padding: 1px 5px;
   border-radius: 4px;
+}
+
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > span { font-size: 11px; color: var(--ink-2); }
+.field .input { width: 100%; min-width: 0; }
+.btn:disabled { opacity: 0.55; cursor: wait; }
+.rowBtn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.systemNotice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-size: 12px;
+  line-height: 1.7;
 }
 
 .list {
@@ -115,8 +132,17 @@
   white-space: nowrap;
 }
 
+.rowMain .credentialNotice {
+  color: var(--accent-ink);
+  font-family: inherit;
+  white-space: normal;
+}
+
 .rowBtns {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 132px;
   gap: 4px;
   flex: none;
 }

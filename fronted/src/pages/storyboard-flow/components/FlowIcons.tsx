@@ -24,6 +24,7 @@ function Base({ className, children }: IconProps & { children: ReactNode }) {
 }
 
 const SHAPES: Record<string, ReactNode> = {
+  audio: <><path d="M6 11V3l7-1v8M6 5l7-1" /><ellipse cx="4" cy="12" rx="2" ry="1.5" /><ellipse cx="11" cy="11" rx="2" ry="1.5" /></>,
   input: (
     <>
       <path d="M4 2.5h5l3 3v8H4z" />
@@ -86,12 +87,27 @@ export function IconPlay({ className }: IconProps) {
   )
 }
 
+export function IconArrange({ className }: IconProps) {
+  return (
+    <Base className={className}>
+      <rect x="1" y="5.5" width="4" height="5" rx="1" />
+      <rect x="11" y="1.5" width="4" height="5" rx="1" />
+      <rect x="11" y="9.5" width="4" height="5" rx="1" />
+      <path d="M5 8h3M8 4v8M8 4h3M8 12h3" />
+    </Base>
+  )
+}
+
 export function IconStop({ className }: IconProps) {
   return (
     <Base className={className}>
       <rect x="4" y="4" width="8" height="8" rx="1.5" />
     </Base>
   )
+}
+
+export function IconRegenerate({ className }: IconProps) {
+  return <Base className={className}><path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v3h3" /></Base>
 }
 
 export function IconSave({ className }: IconProps) {
@@ -140,6 +156,14 @@ export function IconLog({ className }: IconProps) {
   return (
     <Base className={className}>
       <path d="M3 4h10M3 8h7M3 12h9" />
+    </Base>
+  )
+}
+
+export function IconHistory({ className }: IconProps) {
+  return (
+    <Base className={className}>
+      <path d="M2 7a6 6 0 1 1 1.5 5M2 3v4h4M8 4.5V8l2.5 1.5" />
     </Base>
   )
 }

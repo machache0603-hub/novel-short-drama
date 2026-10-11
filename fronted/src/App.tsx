@@ -1,10 +1,12 @@
 import { Suspense } from 'react'
+import studioStyles from './styles/studioTheme.module.css'
 import NavRail from './components/NavRail'
+import Wallet from './components/Wallet'
 import { useHashRoute } from './hooks/useHashRoute'
 import { useSession } from './hooks/useSession'
 import { useTheme } from './hooks/useTheme'
 import AuthPage from './pages/auth'
-import { AssetsPage, CharactersPage, PresetsPage, StoryboardFlowPage, WorkbenchPage } from './utils/lazyPages'
+import { AssetsPage, CharactersPage, DocsPage, PresetsPage, StoryboardFlowPage, WorkbenchPage } from './utils/lazyPages'
 
 function App() {
   const [route, navigate] = useHashRoute()
@@ -13,7 +15,7 @@ function App() {
 
   // 本地令牌校验中:避免闪烁,先展示引导页
   if (session.status === 'checking') {
-    return <div className="app-boot">正在进入穹智堂…</div>
+    return <div className="app-boot">正在进入漫剧造梦场…</div>
   }
   // 未登录(或主动访问 #/auth)统一进入星穹门户
   if (session.status === 'guest' || route === 'auth') {
@@ -22,15 +24,16 @@ function App() {
 
   return (
     <div className="app-shell">
-      <NavRail
+      {route !== 'storyboard-flow' && <NavRail
         active={route}
         onNavigate={navigate}
         theme={theme}
         onToggleTheme={toggleTheme}
         user={session.user}
         onLogout={session.logout}
-      />
-      <div className="app-page">
+      />}
+      {route === 'storyboard-flow' && <Wallet key={session.user?.id} />}
+      <div className={`app-page ${route === 'storyboard-flow' ? 'app-page-canvas' : 'app-page-content'} ${route !== 'storyboard-flow' ? studioStyles.studio : ''}`}>
         <Suspense fallback={<div className="app-boot">正在打开工作区…</div>}>
           {route === 'workbench' ? (
             <WorkbenchPage />
@@ -40,8 +43,10 @@ function App() {
             <PresetsPage />
           ) : route === 'characters' ? (
             <CharactersPage />
+          ) : route === 'docs' ? (
+            <DocsPage />
           ) : (
-            <StoryboardFlowPage />
+            <StoryboardFlowPage key={session.user?.id} userId={session.user?.id} />
           )}
         </Suspense>
       </div>

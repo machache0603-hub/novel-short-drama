@@ -10,6 +10,7 @@ type registrationSettingsEntity struct {
 // userEntity 用户数据库实体,不导出到模块外。
 // json 标签仅供文件回落仓库(repository_fs)序列化使用。
 type userEntity struct {
+	InvitedBy    int64     `json:"invitedBy,omitempty"`
 	ID           int64     `json:"id"`
 	Phone        string    `json:"phone"` // 空串表示未绑定
 	Email        string    `json:"email"` // 空串表示未绑定

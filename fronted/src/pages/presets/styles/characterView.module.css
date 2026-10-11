@@ -7,7 +7,7 @@
   padding: 24px;
   overflow: auto;
   box-sizing: border-box;
-  background: rgba(17, 25, 29, 0.54);
+  background: rgb(0 0 0 / 55%);
   backdrop-filter: blur(3px);
 }
 
@@ -43,7 +43,7 @@
   border-radius: 14px;
   background: var(--accent-weak);
   color: var(--accent-ink);
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 22px;
   font-weight: 700;
 }
@@ -61,7 +61,7 @@
 
 .identity h3 {
   margin: 0;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 20px;
 }
 

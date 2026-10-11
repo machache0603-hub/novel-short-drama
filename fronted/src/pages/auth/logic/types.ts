@@ -2,7 +2,7 @@
 export type AuthPanel = 'login' | 'register' | 'forgot'
 export type LoginMode = 'password' | 'code'
 export type AccountKind = 'phone' | 'email'
-export type RegisterKind = AccountKind | 'invite'
+export type RegisterKind = AccountKind
 export type CodeScene = 'login' | 'register' | 'reset'
 export type ForgotStep = 1 | 2 | 3
 

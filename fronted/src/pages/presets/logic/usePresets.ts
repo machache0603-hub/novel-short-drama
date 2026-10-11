@@ -1,5 +1,6 @@
 // 锦囊页主 hook:预设提示词 + 角色卡的状态与全部回调。
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePointerDrag } from '../../../hooks/usePointerDrag'
 import type {
   ChangeEvent as ReactChangeEvent,
   ClipboardEvent as ReactClipboardEvent,
@@ -23,6 +24,8 @@ import {
   copyMediaToSystemClipboard,
   copyTextToClipboard,
 } from '../../../utils/clipboard'
+import { clipboardFiles, readClipboardFiles } from '../../../utils/clipboardFiles'
+import { prepareFileCopies } from '../../../utils/fileCopies'
 import {
   claimLegacyCharacterLibrary,
   clearCharacterPosition,
@@ -83,6 +86,7 @@ import {
   kindOfName,
 } from './localSave'
 import type { AssetDirBinding } from './localSave'
+import { isAdminView } from '../../../utils/adminView'
 
 // 角色形象上传的落盘目录(资产库内);各分类的默认目录见 DEFAULT_KIND_DIRS,可在「分类目录」里改
 const CHARACTER_IMG_DIR = '角色形象'
@@ -351,21 +355,6 @@ const MEDIA_FILE_LABEL: Record<AssetKind, string> = {
   doc: '资料',
 }
 
-const EXT_BY_MIME: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/gif': 'gif',
-  'image/webp': 'webp',
-  'image/svg+xml': 'svg',
-  'audio/mpeg': 'mp3',
-  'audio/wav': 'wav',
-  'audio/ogg': 'ogg',
-  'audio/mp4': 'm4a',
-  'video/mp4': 'mp4',
-  'video/webm': 'webm',
-  'video/quicktime': 'mov',
-}
-
 function isCharacterMediaKind(kind: AssetKind): boolean {
   return kind === 'img' || kind === 'audio' || kind === 'video'
 }
@@ -375,40 +364,6 @@ function mediaKindOfFile(file: File): AssetKind {
   if (file.type.startsWith('audio/')) return 'audio'
   if (file.type.startsWith('video/')) return 'video'
   return kindOfName(file.name)
-}
-
-function safeFilePart(value: string, fallback: string): string {
-  const printable = Array.from(value).filter((char) => char.charCodeAt(0) > 31).join('')
-  const cleaned = printable.trim().replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ')
-  return Array.from(cleaned || fallback).slice(0, 60).join('').replace(/[. ]+$/g, '') || fallback
-}
-
-function fileExtension(file: File): string {
-  const raw = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase() : ''
-  if (/^[a-z0-9]{1,8}$/.test(raw)) return raw === 'jpeg' ? 'jpg' : raw
-  return EXT_BY_MIME[file.type.toLowerCase()] ?? 'bin'
-}
-
-// 角色媒体的资产库文件名只由角色资料决定,不再沿用上传端的随机文件名。
-// 已命名形象使用「角色名-形象名」;未命名时使用「角色名-形象一/音频一…」。
-function canonicalMediaFile(target: ApiCharacter, file: File, index: number, note = ''): File {
-  const kind = mediaKindOfFile(file)
-  const number = SHAPE_NUMBERS[index + 1] || String(index + 1)
-  const roleName = safeFilePart(target.name, '未命名角色')
-  const mediaName = safeFilePart(note, `${MEDIA_FILE_LABEL[kind]}${number}`)
-  const name = `${roleName}-${mediaName}.${fileExtension(file)}`
-  return name === file.name ? file : new File([file], name, { type: file.type || 'application/octet-stream' })
-}
-
-function sameCanonicalFileName(actual: string, expected: string): boolean {
-  if (actual === expected) return true
-  const dot = expected.lastIndexOf('.')
-  const stem = dot > 0 ? expected.slice(0, dot) : expected
-  const ext = dot > 0 ? expected.slice(dot) : ''
-  if (ext && !actual.endsWith(ext)) return false
-  const actualStem = ext ? actual.slice(0, -ext.length) : actual
-  if (!actualStem.startsWith(`${stem} (`) || !actualStem.endsWith(')')) return false
-  return /^\d+$/.test(actualStem.slice(stem.length + 2, -1))
 }
 
 function descriptionShapeCount(description: string): number {
@@ -481,6 +436,7 @@ function flattenAssetDirs(nodes: ApiDirNode[], depth: number): { path: string; l
 export type PresetsController = ReturnType<typeof usePresets>
 
 export function usePresets(section: PresetTab = 'prompts') {
+  const { trackDrag } = usePointerDrag()
   const [loading, setLoading] = useState(true)
   const [toast, setToastText] = useState('')
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -565,7 +521,7 @@ export function usePresets(section: PresetTab = 'prompts') {
   const [dirSettingsOpen, setDirSettingsOpen] = useState(false)
 
   // 本地目录(File System Access):与资产页共用同一个本机根句柄
-  const localSupported = isLocalAssetsSupported()
+  const localSupported = !isAdminView() && isLocalAssetsSupported()
   const localRootRef = useRef<FileSystemDirectoryHandle | null>(null)
   const localProviderRef = useRef<LocalAssetProvider | null>(null)
   const localRootChangeRef = useRef<(binding: AssetDirBinding) => Promise<void>>(async () => {})
@@ -1066,6 +1022,7 @@ export function usePresets(section: PresetTab = 'prompts') {
       }
     }
     const scope = activeBinding?.scopeId ?? ''
+    const inspectAll = isAdminView()
     const currentRoot = localRootRef.current
     if (
       activeBinding && !activeBinding.legacyUnscoped && characterLibraryScopeRef.current === scope &&
@@ -1107,10 +1064,10 @@ export function usePresets(section: PresetTab = 'prompts') {
     }
 
     const [nextCharacters, nextCollections, nextRelations, nextCanvasImages] = await Promise.all([
-      prefetchedCharacters ?? listCharacters(scope),
-      listCharacterCategories(scope),
-      listRelations(scope),
-      listCanvasImages(scope),
+      prefetchedCharacters ?? (inspectAll ? listCharacters() : listCharacters(scope)),
+      inspectAll ? listCharacterCategories('*') : listCharacterCategories(scope),
+      inspectAll ? listRelations() : listRelations(scope),
+      inspectAll ? listCanvasImages('*') : listCanvasImages(scope),
     ])
     if (sequence !== characterLibraryLoadSeqRef.current) return
 
@@ -1842,7 +1799,7 @@ export function usePresets(section: PresetTab = 'prompts') {
     setCharEditorOpen(false)
     setCharacterMediaAssetId(null)
     setCharacterViewId(id)
-    // 查看角色时也同步真实资产名称,保证随后进入资产库看到的是角色卡里的名字。
+    // 查看角色时同步分类目录，保留资产现有文件名。
     void syncCharacterMediaFor(id, false)
   }
 
@@ -1880,8 +1837,8 @@ export function usePresets(section: PresetTab = 'prompts') {
 
   async function copyCharacterMediaItem(media: NonNullable<typeof characterMediaView>) {
     if (!media.url) return
-    if (await copyMediaToSystemClipboard(media.url, media.mime)) {
-      showToast(`${media.kindText}已复制到系统剪贴板`)
+    if (await copyMediaToSystemClipboard(media.url, media.mime, media.assetName)) {
+      showToast(`${media.kindText}已复制，保留文件名「${media.assetName}」`)
       return
     }
     const fallback = media.source === 'local'
@@ -2338,7 +2295,8 @@ export function usePresets(section: PresetTab = 'prompts') {
   // 连线模式下点空白 = 取消连线
   function onGraphCanvasMouseDown(e: ReactMouseEvent) {
     if (e.button !== 0) return
-    if ((e.target as HTMLElement).closest('[data-rel-node], [data-ref-img], button')) return
+    if ((e.target as HTMLElement).closest('[data-rel-node], [data-ref-img], button, input, textarea, select, a, [contenteditable], [role="dialog"]')) return
+    e.preventDefault()
     if (pendingLinkFrom !== null) {
       setPendingLinkFrom(null)
       showToast('已取消连线')
@@ -2355,12 +2313,12 @@ export function usePresets(section: PresetTab = 'prompts') {
       applyGraphView()
     }
     function up() {
-      window.removeEventListener('mousemove', mv)
-      window.removeEventListener('mouseup', up)
       if (moved) persistGraphView()
     }
-    window.addEventListener('mousemove', mv)
-    window.addEventListener('mouseup', up)
+    trackDrag(mv, up, () => {
+      graphPanRef.current = { x: ox, y: oy }
+      applyGraphView()
+    })
   }
 
   function setGhostLinkEl(el: SVGLineElement | null) {
@@ -2535,8 +2493,6 @@ export function usePresets(section: PresetTab = 'prompts') {
       syncGraphGeometry()
     }
     function up() {
-      window.removeEventListener('mousemove', mv)
-      window.removeEventListener('mouseup', up)
       if (!moved) {
         // 单击:连线模式下完成连线,否则进入角色编辑
         if (pendingLinkFrom !== null) {
@@ -2550,8 +2506,13 @@ export function usePresets(section: PresetTab = 'prompts') {
       applyNodePos(id, nx, ny)
       setCharacterPosition(id, nx, ny).catch(() => showToast('保存位置失败'))
     }
-    window.addEventListener('mousemove', mv)
-    window.addEventListener('mouseup', up)
+    trackDrag(mv, up, () => {
+      if (el) {
+        el.style.left = `${ox}px`
+        el.style.top = `${oy}px`
+      }
+      syncGraphGeometry()
+    })
   }
 
   /* ---------- 画布参考图节点 ---------- */
@@ -2606,14 +2567,16 @@ export function usePresets(section: PresetTab = 'prompts') {
       }
     }
     function up() {
-      window.removeEventListener('mousemove', mv)
-      window.removeEventListener('mouseup', up)
       if (!moved) return
       setCanvasImages((prev) => prev.map((x) => (x.id === id ? { ...x, x: nx, y: ny } : x)))
       setCanvasImagePosition(id, nx, ny).catch(() => showToast('保存位置失败'))
     }
-    window.addEventListener('mousemove', mv)
-    window.addEventListener('mouseup', up)
+    trackDrag(mv, up, () => {
+      if (el) {
+        el.style.left = `${ri.x}px`
+        el.style.top = `${ri.y}px`
+      }
+    })
   }
 
   // 从节点的连线柄拖到另一个节点上,松开即打开称谓编辑
@@ -2638,16 +2601,13 @@ export function usePresets(section: PresetTab = 'prompts') {
       ghost.setAttribute('y2', String((ev.clientY - rect.top) / z))
     }
     function up(ev: MouseEvent) {
-      window.removeEventListener('mousemove', mv)
-      window.removeEventListener('mouseup', up)
       ghost?.setAttribute('visibility', 'hidden')
       const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-rel-node]') as HTMLElement | null
       const targetId = hit ? Number(hit.dataset.relNode) : 0
       if (!targetId || targetId === id) return
       openRelationEditor(id, targetId)
     }
-    window.addEventListener('mousemove', mv)
-    window.addEventListener('mouseup', up)
+    trackDrag(mv, up, () => ghost?.setAttribute('visibility', 'hidden'))
   }
 
   /* ---------- 画布右键菜单与插入 ---------- */
@@ -3067,7 +3027,7 @@ export function usePresets(section: PresetTab = 'prompts') {
       characterId,
       (images) => {
         const seen = new Set(images.map((im) => im.assetId))
-        const fresh = assetIds.filter((id) => !seen.has(id)).map((assetId) => ({ assetId, note: '', isPrimary: false }))
+        const fresh = [...new Set(assetIds)].filter((id) => !seen.has(id)).map((assetId) => ({ assetId, note: '', isPrimary: false }))
         if (fresh.length === 0) {
           showToast('所选媒体已在角色资料里')
           return null
@@ -3088,36 +3048,6 @@ export function usePresets(section: PresetTab = 'prompts') {
     document.getElementById('presetImgInput')?.click()
   }
 
-  // 同名防覆盖(仅本地目录用):与目录已有文件重名的上传文件自动加序号改名
-  // (格式与后端一致:名 (2).png)。平台上传的冲突处理由后端 conflict=rename 承担:
-  // 不撞名不改名,同名同内容复用已有资产(名字也不变),同名不同内容才加序号。
-  function freeNames(files: File[], taken: Set<string>): File[] {
-    const used = new Set(taken)
-    return files.map((f) => {
-      let name = f.name
-      if (used.has(name)) {
-        const dot = name.lastIndexOf('.')
-        const stem = dot > 0 ? name.slice(0, dot) : name
-        const ext = dot > 0 ? name.slice(dot) : ''
-        for (let i = 2; used.has(name); i++) name = `${stem} (${i})${ext}`
-      }
-      used.add(name)
-      return name === f.name ? f : new File([f], name, { type: f.type })
-    })
-  }
-
-  // 本机目录下已有的文件名;目录不存在(首次上传)视为空
-  async function takenNamesLocal(dir: string): Promise<Set<string>> {
-    const provider = localProviderRef.current
-    if (!provider) return new Set()
-    try {
-      const items = await provider.list(dir)
-      return new Set(items.map((a) => a.name))
-    } catch {
-      return new Set()
-    }
-  }
-
   // 本地上传角色媒体:写入本机分类目录并返回 local: id(仅锦囊内可看,不进服务器工作流)。
   async function uploadCharacterMediaLocal(dir: string, files: File[]): Promise<string[]> {
     const provider = localProviderRef.current
@@ -3125,29 +3055,32 @@ export function usePresets(section: PresetTab = 'prompts') {
     if (!provider || !root) {
       throw new Error('该分类保存到本地目录,请先在「分类目录」里连接本机目录')
     }
-    // 本机 getFileHandle(create) 对同名文件是直接覆盖,先改名规避
-    const safe = freeNames(files, await takenNamesLocal(dir))
-    await provider.upload(dir, safe.map((f) => ({ rel: f.name, file: f })))
-    const ids: string[] = []
-    for (const f of safe) {
-      const path = dir ? `${dir}/${f.name}` : f.name
-      const id = localAssetId(path)
-      localUrlsRef.current.set(id, URL.createObjectURL(f))
-      ids.push(id)
-    }
+    const copies = await prepareFileCopies(files, async (name) => {
+      try {
+        return await readLocalFile(root, dir ? `${dir}/${name}` : name)
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'NotFoundError') return null
+        throw error
+      }
+    })
+    if (copies.writes.length) await provider.upload(dir, copies.writes.map((file) => ({ rel: file.name, file })))
+    const ids = copies.names.map((name, index) => {
+      const id = localAssetId(dir ? `${dir}/${name}` : name)
+      const previous = localUrlsRef.current.get(id)
+      if (previous) URL.revokeObjectURL(previous)
+      localUrlsRef.current.set(id, URL.createObjectURL(files[index]))
+      return id
+    })
     setLocalUrls(new Map(localUrlsRef.current))
     void refreshLocalDirs()
     void refreshLocalAssetPanels()
     return ids
   }
 
-  type CharacterMediaInput = { file: File; index: number; note?: string }
-
-  // 所有角色媒体入口的唯一落盘点:目录取角色分类设置,文件名取角色名 + 形象名/媒体序号。
-  async function storeCharacterMedia(target: ApiCharacter, inputs: CharacterMediaInput[]): Promise<string[]> {
-    if (inputs.length === 0) return []
+  // 所有角色媒体入口按分类目录归档，保留上传/剪贴板携带的文件原名。
+  async function storeCharacterMedia(target: ApiCharacter, files: File[]): Promise<string[]> {
+    if (files.length === 0) return []
     const t = targetForKind(toKind(target.kind, 'character'))
-    const files = inputs.map(({ file, index, note }) => canonicalMediaFile(target, file, index, note))
     if (t.source === 'local') {
       return uploadCharacterMediaLocal(t.dir, files)
     }
@@ -3177,21 +3110,7 @@ export function usePresets(section: PresetTab = 'prompts') {
   // 给某角色加一批文件:上传、剪贴板、资产库选择/拖拽最终都走同一归档规则。
   async function addMediaFilesToCharacter(target: ApiCharacter, files: File[]) {
     const latest = charactersRef.current.find((character) => character.id === target.id) ?? target
-    const nextIndex: Record<AssetKind, number> = {
-      img: latest.images.filter((media) => kindOfAssetId(media.assetId) === 'img').length,
-      audio: latest.images.filter((media) => kindOfAssetId(media.assetId) === 'audio').length,
-      video: latest.images.filter((media) => kindOfAssetId(media.assetId) === 'video').length,
-      doc: 0,
-    }
-    const ids = await storeCharacterMedia(
-      latest,
-      files.map((file) => {
-        const kind = mediaKindOfFile(file)
-        const index = nextIndex[kind]
-        nextIndex[kind] += 1
-        return { file, index }
-      }),
-    )
+    const ids = await storeCharacterMedia(latest, files)
     await appendImagesTo(latest.id, ids)
   }
 
@@ -3215,23 +3134,8 @@ export function usePresets(section: PresetTab = 'prompts') {
     }
   }
 
-  function reservePlatformName(expected: string, used: Set<string>): string {
-    if (!used.has(expected)) {
-      used.add(expected)
-      return expected
-    }
-    const dot = expected.lastIndexOf('.')
-    const stem = dot > 0 ? expected.slice(0, dot) : expected
-    const ext = dot > 0 ? expected.slice(dot) : ''
-    let index = 2
-    let name = `${stem} (${index})${ext}`
-    while (used.has(name)) name = `${stem} (${++index})${ext}`
-    used.add(name)
-    return name
-  }
-
-  // 整理历史数据。平台→平台时直接移动并重命名原资产,资产库页面会立刻看到正确名字,
-  // 且资产 id 不变;跨平台/本地来源时才复制并替换角色引用。
+  // 整理历史媒体只同步分类目录，不根据角色名或形象备注改写文件名。
+  // 平台内移动保留资产 id；跨来源复制成功、角色引用保存成功后再清理旧文件。
   async function syncCharacterMediaFor(characterId: number, notify: boolean, manageBusy = true) {
     const target = charactersRef.current.find((character) => character.id === characterId)
     if (!target || target.images.length === 0) {
@@ -3248,15 +3152,11 @@ export function usePresets(section: PresetTab = 'prompts') {
         setAssetItems(platformAssets)
       }
       const replacements = new Map<string, string>()
-      const pending: CharacterMediaInput[] = []
+      const pending: File[] = []
       const pendingImages: ApiCharacterImage[] = []
       const localCopies: { source: AssetItem; sourceId: string; targetPath: string; targetId: string }[] = []
-      const usedNames = new Set(
-        platformAssets.filter((asset) => asset.dir === destination.dir).map((asset) => asset.name),
-      )
-      let movedOrRenamed = 0
+      let moved = 0
       let localRelocated = 0
-      const mediaIndex: Record<AssetKind, number> = { img: 0, audio: 0, video: 0, doc: 0 }
       for (let index = 0; index < target.images.length; index++) {
         const image = target.images[index]
         const local = isLocalAsset(image.assetId)
@@ -3271,17 +3171,10 @@ export function usePresets(section: PresetTab = 'prompts') {
           ? (localPath.includes('/') ? localPath.slice(0, localPath.lastIndexOf('/')) : '')
           : (meta?.dir ?? '')
         const actualName = local ? localPath.split('/').pop() || '' : meta?.name || `素材-${image.assetId}`
-        // 先仅用元数据规划名字,平台内移动/重命名无需下载大图、音频或视频。
-        const plannedFile = new File([], actualName, { type: meta?.mime || 'application/octet-stream' })
-        const plannedKind = mediaKindOfFile(plannedFile)
-        const kindIndex = mediaIndex[plannedKind]
-        mediaIndex[plannedKind] += 1
-        const expected = canonicalMediaFile(target, plannedFile, kindIndex, image.note)
         const sourceMatches = destination.source === (local ? 'local' : 'platform')
-        if (sourceMatches && actualDir === destination.dir && sameCanonicalFileName(actualName, expected.name)) continue
+        if (sourceMatches && actualDir === destination.dir) continue
 
-        // 本地→本地直接在资产库当前根目录内移动并重命名，随后更新 local: 引用。
-        // 旧实现走“复制上传”但不删源文件，正是历史随机文件名残留的原因。
+        // 本地目录间迁移保留文件名；同名冲突仍由存储层保护，避免覆盖旧资料。
         if (local && destination.source === 'local') {
           const provider = localProviderRef.current
           const root = localRootRef.current
@@ -3289,7 +3182,7 @@ export function usePresets(section: PresetTab = 'prompts') {
           const item = (await provider.list(actualDir)).find((asset) => asset.path === localPath)
           if (!item) throw new Error(`本地素材 ${localPath} 不存在或已被移动`)
           // 先复制，角色引用保存成功后再删源文件；接口失败时可安全回滚新副本。
-          const nextPath = await provider.copyAs(item, destination.dir, expected.name)
+          const nextPath = await provider.copyAs(item, destination.dir, actualName)
           const nextId = localAssetId(nextPath)
           replacements.set(image.assetId, nextId)
           localUrlsRef.current.set(nextId, await readLocalUrl(root, nextPath))
@@ -3298,18 +3191,13 @@ export function usePresets(section: PresetTab = 'prompts') {
           continue
         }
 
-        // 平台资产移动/重命名不改变 id,工作流等既有引用仍然有效,同时不会在资产库留下旧文件名。
+        // 平台资产移动不改变 id，工作流等既有引用仍然有效。
         if (!local && destination.source === 'platform') {
-          let saved = meta
-          if (saved?.dir === destination.dir) usedNames.delete(saved.name)
-          if (!saved || saved.dir !== destination.dir) saved = await moveAsset(image.assetId, destination.dir)
-          const wanted = reservePlatformName(expected.name, usedNames)
-          if (saved.name !== wanted) saved = await updateAsset(saved.id, { name: wanted, tags: saved.tags })
-          movedOrRenamed++
+          await moveAsset(image.assetId, destination.dir)
+          moved++
           continue
         }
-        const file = await fileOfCharacterAsset(image.assetId)
-        pending.push({ file, index: kindIndex, note: image.note })
+        pending.push(await fileOfCharacterAsset(image.assetId))
         pendingImages.push(image)
       }
 
@@ -3324,7 +3212,7 @@ export function usePresets(section: PresetTab = 'prompts') {
         await enqueueImageSave(
           target.id,
           (images) => images.map((image) => ({ ...image, assetId: replacements.get(image.assetId) ?? image.assetId })),
-          notify ? `已整理 ${movedOrRenamed + replacements.size} 个媒体到「${destination.dir || '根目录'}」` : null,
+          notify ? `已整理 ${moved + replacements.size} 个媒体到「${destination.dir || '根目录'}」` : null,
         )
         const saved = charactersRef.current.find((character) => character.id === target.id)
         const committed = saved !== undefined && [...replacements.entries()].every(([before, after]) =>
@@ -3366,15 +3254,15 @@ export function usePresets(section: PresetTab = 'prompts') {
           }
         }
       }
-      if (movedOrRenamed > 0) void refreshAssetPanels()
+      if (moved > 0) void refreshAssetPanels()
       if (localRelocated > 0) {
         setLocalUrls(new Map(localUrlsRef.current))
         void refreshLocalDirs()
       }
-      const changed = movedOrRenamed + replacements.size
-      if (notify && changed === 0) showToast('媒体目录和文件名已经与角色分类一致')
+      const changed = moved + replacements.size
+      if (notify && changed === 0) showToast('媒体目录已经与角色分类一致')
       if (notify && changed > 0 && replacements.size === 0) {
-        showToast(`已修正资产库中的 ${changed} 个文件名/目录`)
+        showToast(`已整理 ${changed} 个媒体到分类目录`)
       }
       return changed
     } catch (err) {
@@ -3400,8 +3288,8 @@ export function usePresets(section: PresetTab = 'prompts') {
       await refreshAssetPanels()
       if (notify) {
         showToast(changed > 0
-          ? `已按角色卡名称整理 ${changed} 个素材`
-          : '全部素材的名称和分类目录已经一致')
+          ? `已按分类目录整理 ${changed} 个素材`
+          : '全部素材的分类目录已经一致')
       }
     } finally {
       setBusy(false)
@@ -3421,7 +3309,7 @@ export function usePresets(section: PresetTab = 'prompts') {
     if (intent.kind === 'char-images' && !current) return
     setBusy(true)
     try {
-      // 给角色加媒体:按分类目录归档并使用角色资料生成文件名。
+      // 给角色加媒体:按分类目录归档，保留文件原名。
       if (intent.kind === 'char-images' && current) {
         await addMediaFilesToCharacter(current, files)
         return
@@ -3454,26 +3342,7 @@ export function usePresets(section: PresetTab = 'prompts') {
     }
   }
 
-  /* ---------- 从剪贴板粘贴图片/音频(编辑弹窗内 Ctrl+V,或主动读取按钮) ---------- */
-
-  const pasteSeqRef = useRef(0)
-  const [pasteSessionId] = useState(() => crypto.randomUUID())
-
-  // 剪贴板媒体常无文件名或名称固定,生成跨会话唯一的临时文件名。
-  // 会话内序号在页面刷新后会归零,曾因此与上一次粘贴重名 → 后端按「同名=更新」
-  // 就地覆盖旧资产,把其他形象的图片换掉;改用会话唯一 id + 序号避免。
-  function uniqueClipboardMediaFile(blob: Blob, index: number, clipboardType = blob.type): File {
-    pasteSeqRef.current += 1
-    const mime = clipboardType.startsWith('web ') ? clipboardType.slice(4) : (blob.type || clipboardType)
-    const ext = EXT_BY_MIME[mime.toLowerCase()] ?? (mime.split('/')[1] || 'bin').replace('jpeg', 'jpg')
-    const name = `粘贴-${pasteSessionId}-${pasteSeqRef.current}-${index + 1}.${ext}`
-    return new File([blob], name, { type: mime || 'application/octet-stream' })
-  }
-
-  function isClipboardMediaType(type: string): boolean {
-    const mime = type.startsWith('web ') ? type.slice(4) : type
-    return mime.startsWith('image/') || mime.startsWith('audio/')
-  }
+  /* ---------- 从剪贴板粘贴媒体(编辑弹窗内 Ctrl+V,或主动读取按钮) ---------- */
 
   async function addPastedFiles(files: File[]) {
     if (!current || files.length === 0) return
@@ -3487,19 +3356,10 @@ export function usePresets(section: PresetTab = 'prompts') {
     }
   }
 
-  // 编辑弹窗内的粘贴事件:仅当剪贴板含图片/音频时接管,普通文本仍可粘贴到输入框。
+  // 编辑弹窗内的粘贴事件:仅当剪贴板含媒体文件时接管,普通文本仍可粘贴到输入框。
   function onEditorPaste(e: ReactClipboardEvent) {
     if (!current) return
-    const items = e.clipboardData?.items
-    if (!items) return
-    const files: File[] = []
-    let i = 0
-    for (const it of Array.from(items)) {
-      if (it.kind === 'file' && isClipboardMediaType(it.type)) {
-        const f = it.getAsFile()
-        if (f) files.push(uniqueClipboardMediaFile(f, i++, it.type))
-      }
-    }
+    const files = clipboardFiles(e.clipboardData).filter((file) => isCharacterMediaKind(mediaKindOfFile(file)))
     if (files.length === 0) return // 非媒体(如文本)不拦截
     e.preventDefault()
     void addPastedFiles(files)
@@ -3514,16 +3374,10 @@ export function usePresets(section: PresetTab = 'prompts') {
     }
     setBusy(true)
     try {
-      const items = await navigator.clipboard.read()
-      const files: File[] = []
-      let i = 0
-      for (const it of items) {
-        const type = it.types.find(isClipboardMediaType)
-        if (!type) continue
-        files.push(uniqueClipboardMediaFile(await it.getType(type), i++, type))
-      }
+      const files = (await readClipboardFiles(await navigator.clipboard.read()))
+        .filter((file) => isCharacterMediaKind(mediaKindOfFile(file)))
       if (files.length === 0) {
-        showToast('剪贴板里没有图片或音频')
+        showToast('剪贴板里没有图片、音频或视频')
         return
       }
       await addMediaFilesToCharacter(current, files)
@@ -3934,7 +3788,7 @@ export function usePresets(section: PresetTab = 'prompts') {
     addLibImage(id)
   }
 
-  // 点击资产库媒体:先复制进角色分类目录并规范文件名,再挂到角色资料。
+  // 点击资产库媒体:先按原文件名复制进角色分类目录,再挂到角色资料。
   function addLibImage(assetId: string) {
     if (charEditorOpen && current) {
       void attachAssetsToCharacter(current.id, [assetId])
@@ -3966,7 +3820,7 @@ export function usePresets(section: PresetTab = 'prompts') {
     setCharacterMediaAssetId(null)
     setCharacterViewId(null)
     setCharEditorOpen(true)
-    // 进入编辑页即静默校正历史资产的真实目录/文件名;无需再到资产库手工重命名。
+    // 进入编辑页时同步历史资产的分类目录，保留现有文件名。
     void syncCharacterMediaFor(id, false)
   }
 

@@ -1,8 +1,10 @@
 .side {
   width: 236px;
   flex: none;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
+  background: var(--studio-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--studio-radius);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -14,7 +16,7 @@
 
 .brand h1 {
   margin: 0;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 18px;
   letter-spacing: 0.04em;
 }
@@ -283,3 +285,11 @@
   color: var(--red);
   background: var(--red-weak);
 }
+
+@media (max-width: 700px) {
+  .side { width: 100%; min-width: 100%; max-width: 100%; flex: 0 0 200px; max-height: 200px; }
+  .brand { padding: 10px 12px; }
+  .brand small { display: none; }
+}
+
+.brand { padding-left: calc(16px + var(--nav-restore-inset, 0px)); }

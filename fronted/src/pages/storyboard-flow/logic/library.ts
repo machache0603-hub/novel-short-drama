@@ -18,7 +18,7 @@ export const ROLE_SEEDS: Record<NodeRole, NodeSeed> = {
   input: { title: '输入', icon: 'input', io: true, role: 'input', instr: '' },
   output: { title: '输出', icon: 'output', io: true, role: 'output', instr: '' },
   work: { title: '新任务', icon: 'custom', role: 'work' },
-  universal: { title: '万能任务', icon: 'custom', role: 'universal', instr: '(万能块)可直接粘贴输入、编写提示词调用 AI,输出可再连给下游…' },
+  universal: { title: '万能任务', icon: 'custom', role: 'universal', instr: '' },
   image: { title: '图片', icon: 'image', io: true, role: 'image', instr: '' },
   video: { title: '视频生成', icon: 'shot', role: 'video', instr: '' },
 }

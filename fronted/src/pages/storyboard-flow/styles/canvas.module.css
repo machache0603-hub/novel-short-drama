@@ -6,10 +6,11 @@
   background-color: var(--paper);
   /* 点阵画在视口层,随视图偏移(见 applyView),无边界 */
   background-image: radial-gradient(var(--line) 1.2px, transparent 1.2px);
-  background-size: 22px 22px;
+  background-size: 12px 12px;
 }
 
 .world {
+  will-change: transform;
   position: absolute;
   left: 0;
   top: 0;
@@ -28,13 +29,38 @@
   pointer-events: none;
 }
 
+.alignmentSvg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.alignmentGuide {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
 .edgeHit {
   fill: none;
   stroke: transparent;
   stroke-width: 14;
+  vector-effect: non-scaling-stroke;
   pointer-events: stroke;
   cursor: pointer;
 }
+
+.edgeSvg g:focus,
+.edgeSvg g:focus-visible { outline: none; }
+.edgeSvg g:focus-visible .edge { stroke: var(--red); stroke-width: 2.4; opacity: 1; }
 
 .edge {
   fill: none;
@@ -46,12 +72,20 @@
   marker-end: url('#flowArrowDefault');
 }
 
+.edgeVersion { stroke-dasharray: 4 4; }
 .edgeActive {
   stroke: var(--amber);
   stroke-dasharray: 7 5;
   animation: flow 0.6s linear infinite;
   opacity: 1;
   marker-end: url('#flowArrowActive');
+}
+
+/* 低倍率只保留标题、状态与操作，减少缩小时不可读的文字和绘制。 */
+.compact .body { visibility: hidden; }
+.compact { box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  .edgeActive, .arrowActive, .node::after { animation: none; }
 }
 
 .edgeDone {
@@ -118,9 +152,11 @@
   marker-end: url('#flowArrowGhost');
 }
 
-/* 节点卡片:固定尺寸,连线锚点据此计算(graph.ts 的 NODE_W/NODE_H) */
+/* 普通节点默认尺寸；图片加载后由 hook 按原图比例更新高度，连线使用实际尺寸。 */
 .node {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 204px;
   height: 160px;
   background: var(--surface);
@@ -136,6 +172,24 @@
   cursor: grabbing;
 }
 
+.node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.node:hover, .node:has(:focus-visible) { z-index: 11; }
+.node:hover [data-port-add-side], .node:focus-visible [data-port-add-side], .node:has(:focus-visible) [data-port-add-side], .node [data-port-add-side]:has([aria-expanded='true']) {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* 与 graph.ts 的 IMAGE_BORDER_W 保持一致，图片区域不留固定高度的空白。 */
+.mediaNode[data-node-role='image'] { border-width: 1px; }
+.mediaNode[data-node-role='video'] { border-width: 0; }
+
+.mediaNode.stRunning::after { bottom: 4px; }
+
 .selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-weak), var(--shadow);
@@ -145,6 +199,8 @@
 .io {
   border-style: dashed;
 }
+
+/* 输入与编辑合并成画布上的横向文本容器，正文区域不参与拖拽。 */
 
 .head {
   display: flex;
@@ -334,100 +390,6 @@
   word-break: break-all;
 }
 
-.foot {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 5px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 8px 0 10px;
-  font-size: 10px;
-  color: var(--ink-3);
-  font-family: var(--mono);
-}
-
-.stats {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.footBtns {
-  display: flex;
-  gap: 2px;
-  flex: none;
-}
-
-.footBtn {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  display: grid;
-  place-items: center;
-  color: var(--ink-3);
-}
-
-/* 卡片右下角的「仅运行当前任务块」按钮:强调色区分于其他操作 */
-.footBtnRun {
-  color: var(--accent-ink, var(--ink));
-}
-
-.footBtnRun:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.footBtn svg {
-  width: 12px;
-  height: 12px;
-}
-
-.footBtn:hover {
-  background: var(--accent-weak);
-  color: var(--accent-ink);
-}
-
-.footBtnDanger:hover {
-  background: var(--red-weak);
-  color: var(--red);
-}
-
-.footBtn[aria-pressed='true'] {
-  background: var(--accent-weak);
-  color: var(--accent-ink);
-}
-
-.portIn,
-.portOut {
-  position: absolute;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 2px solid var(--ink-3);
-  top: 50%;
-  transform: translateY(-50%);
-  cursor: crosshair;
-  z-index: 2;
-}
-
-.portIn:hover,
-.portOut:hover {
-  border-color: var(--accent);
-  background: var(--accent-weak);
-}
-
-.portIn {
-  left: -7px;
-}
-
-.portOut {
-  right: -7px;
-}
-
-
 .loading {
   position: absolute;
   left: 50%;
@@ -535,3 +497,37 @@
   font-size: 10px;
   color: var(--ink-3);
 }
+.groupSvg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.preferredBadge { position: absolute; left: 9px; top: 9px; z-index: 2; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: 6px; background: var(--accent-weak); color: var(--accent-ink); font-size: 10px; pointer-events: none; }
+
+/* 媒体卡片沿用尺寸和接口语义，外观贴合紧凑画布。 */
+.mediaNode { border-radius: 5px; box-shadow: none; }
+.mediaNode.selected { outline: 1px solid var(--ink-3); outline-offset: 2px; box-shadow: none; border-color: var(--line); }
+:global(:root[data-theme='dark']) .mediaNode { --surface: #1e1e1e; --surface-2: #202020; --line: #2c2c2c; --ink-2: #aaa; --ink-3: #777; }
+:global(:root[data-theme='dark']) .wrap { background-color: #0e0e0e; background-image: none; }
+
+/* Text tasks share the media card shell while retaining their text summary. */
+.node:not(.mediaNode) { border:1px solid var(--line); border-radius:5px; box-shadow:none; }
+.node:not(.mediaNode).selected { outline:1px solid var(--ink-3); outline-offset:2px; box-shadow:none; }
+.node:not(.mediaNode) .head { position:absolute; bottom:calc(100% + 7px); left:0; right:0; height:18px; padding:0 3px; border:0; gap:5px; }
+.node:not(.mediaNode) .headIcon { width:14px; height:14px; border-radius:0; background:transparent; color:var(--ink-3); }
+.node:not(.mediaNode) .title { font-size:11px; font-weight:400; color:var(--ink-2); }
+.node:not(.mediaNode) .stateTag { font-size:9px; }
+:global(:root[data-theme='dark']) .node:not(.mediaNode) { --surface:#1e1e1e; --surface-2:#202020; --line:#2c2c2c; --ink-2:#aaa; --ink-3:#777; }
+:global(:root[data-theme='dark']) .wrap { background-image:radial-gradient(#ffffff16 .65px,transparent .8px); }
+.tools { left:16px; bottom:16px; border-radius:10px; background:var(--surface); box-shadow:none; padding:3px; }
+.tools button { width:30px; height:30px; }
+.hint { border:0; background:transparent; color:var(--ink-3); font-size:10px; }
+.edge { stroke:var(--ink-3); stroke-width:1; opacity:.55; }
+.edgeSelected,.edgeActive { opacity:1; }
+
+/* Every task uses the media card shell; text content keeps a compact preview. */
+.node:not(.mediaNode) { background: linear-gradient(135deg, var(--surface-2), var(--surface)); }
+.node:not(.mediaNode) .head { top: -24px; bottom: auto; height: 20px; padding: 0; gap: 6px; }
+.node:not(.mediaNode) .headIcon { width: 12px; height: 12px; }
+.node:not(.mediaNode) .title { font-size: 10px; }
+.node:not(.mediaNode) .body { height: 100%; padding: 12px; overflow: hidden; }
+.node:not(.mediaNode) .taskPreview { height: 100%; display: flex; align-items: center; }
+.node:not(.mediaNode) .instr { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 1.5; }
+.emptyTaskIcon { display: flex; align-items: center; justify-content: center; width: 100%; color: var(--ink-3); }
+.emptyTaskIcon svg { width: 10px; height: 10px; }

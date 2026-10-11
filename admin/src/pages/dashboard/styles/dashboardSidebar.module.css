@@ -131,3 +131,12 @@
 .logout:hover {
   background: var(--surface-2);
 }
+
+@media (max-width: 640px) {
+  .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; gap: 4px; padding: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .brand, .group, .spacer { display: none; }
+  .item { width: auto; flex: 1; justify-content: center; padding: 8px 5px; white-space: nowrap; font-size: 12px; gap: 4px; }
+  .account { display: contents; }
+  .account > i, .account > div { display: none; }
+  .logout { margin-left: 0; }
+}

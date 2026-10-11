@@ -1,0 +1,237 @@
+import { currentTextResult } from './resultTextEditing'
+import { selectedResultState } from './nodeResultSelection'
+import { assetRawUrl } from '../../../api/asset'
+import { fmtDuration, fmtTokens, imageNodeSize, type Size } from './graph'
+import { STATE_TEXT } from './library'
+import { mediaEmptyText, mediaNotice, nodeMediaItems } from './nodeMedia'
+import { nodePortViews, portConnections } from './nodePorts'
+import type { FlowEdge, FlowNode, NodeRun, NodeView, RunStatus } from './types'
+import { canEditConnectedText, hasVideoInputOverride, standaloneInput } from './taskInput'
+import { upstreamTextReferences } from './upstreamTextReferences'
+
+function compactPreview(text: string, max = 180): string {
+  // 只清理有限长度的头部,避免画布每次渲染都扫描数万字的完整提示词。
+  const sample = text.slice(0, Math.max(max * 4, 320))
+  const value = sample.replace(/\s+/g, ' ').trim()
+  if (text.length <= sample.length && value.length <= max) return value
+  return `${value.slice(0, max)}…`
+}
+
+function statusClsOf(status: string): NodeView['statusCls'] {
+  switch (status) {
+    case 'queued':
+      return 'stQueued'
+    case 'running':
+      return 'stRunning'
+    case 'done':
+      return 'stDone'
+    case 'failed':
+      return 'stFailed'
+    default:
+      return 'stIdle'
+  }
+}
+
+export function assembleAutomaticInput(node: FlowNode, nodeById: Map<string, FlowNode>, upstreamIdsByNode: Map<string, string[]>, runStates: Record<string, NodeRun>, limit = Infinity): string {
+  const upstreamIds = (upstreamIdsByNode.get(node.id) ?? []).filter(id => nodeById.get(id)?.role !== 'image' && !nodeById.get(id)?.mediaDisplayOnly)
+  if (!upstreamIds.length) return standaloneInput(node).slice(0, limit)
+  let text = ''
+  for (const upstreamId of new Set(upstreamIds)) {
+    if (text.length >= limit) break
+    if (!nodeById.has(upstreamId)) continue
+    const source = nodeById.get(upstreamId)!
+    const output = source.mediaDisplayOnly ? `【素材】${source.attachments?.[0]?.name ?? ''}` : source.role === 'image' ? (source.attachments?.[0] ? `【图片】${source.attachments[0].name}` : '') : (selectedResultState(source, nodeById.values()) ?? runStates[upstreamId])?.output ?? ''
+    if (!output) continue
+    const separator = text ? '\n\n' : ''
+    text += (separator + output.slice(0, limit - text.length)).slice(0, limit - text.length)
+  }
+  return text
+}
+
+
+export function assembleEffectiveInput(node: FlowNode, nodeById: Map<string, FlowNode>, upstreamIdsByNode: Map<string, string[]>, runStates: Record<string, NodeRun>, limit = Infinity): string {
+  return hasVideoInputOverride(node) ? node.videoInputOverride!.slice(0, limit) : assembleAutomaticInput(node, nodeById, upstreamIdsByNode, runStates, limit)
+}
+
+export interface NodeViewOptions {
+  nodes: FlowNode[]
+  nodeById: Map<string, FlowNode>
+  upstreamIdsByNode: Map<string, string[]>
+  runStates: Record<string, NodeRun>
+  runStatus: RunStatus
+  selected: string | null
+  multiSelected: ReadonlySet<string>
+  settingsOpen: boolean
+  instrNodeId: string | null
+  inputNodeId: string | null
+  renamingNodeId: string | null
+  modelNames: Map<string, string>
+  videoModelNames: Map<string, string>
+  imageSizes?: ReadonlyMap<string, Size>
+  edges?: FlowEdge[]
+}
+
+// 纯函数，供显式 useMemo 缓存与大图回归测试共同使用。
+export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges = [] }: NodeViewOptions): NodeView[] {
+  const canResume = Object.keys(runStates).length > 0 && runStatus !== 'running'
+  const connections = portConnections(nodeById, edges)
+  return nodes.map((n) => {
+    const rs = runStates[n.id]?.status === 'running' || runStates[n.id]?.status === 'queued' ? runStates[n.id] : selectedResultState(n, nodes) ?? runStates[n.id]
+    const imageStatus = n.role === 'image' ? n.imageGeneration?.status : undefined
+    const status = imageStatus === 'succeeded' ? 'done' : imageStatus === 'running' || imageStatus === 'failed' ? imageStatus : rs?.status ?? 'idle'
+    const upstreamNodes = (upstreamIdsByNode.get(n.id) ?? [])
+      .map((id) => nodeById.get(id))
+      .filter((candidate): candidate is FlowNode => candidate !== undefined)
+    const upstreamTextRefs = upstreamTextReferences(n, upstreamNodes, runStates)
+    const hasUpstreamInput = upstreamTextRefs.length > 0
+    const inputOverridden = hasVideoInputOverride(n)
+    // 对文字任务来说，空的本地正文表示“没有额外补充”，仍跟随上游上下文。
+    // 历史数据里的 inputMode=override 不能单独把空正文当成覆盖，否则画布会显示
+    // 已经遮住上游的假象，而运行时实际仍会合并上游输出。
+    const localInputOverridden = hasUpstreamInput && canEditConnectedText(n) && n.input !== ''
+    // 普通/万能文字任务保留一段可编辑的本块正文；输入/输出和图片等直通节点
+    // 仍然只读。视频虽有文字上游，但由视频编辑器处理本块覆盖，因此也保持可编辑。
+    const inputReadOnly = hasUpstreamInput && n.role !== 'video' && !canEditConnectedText(n)
+    const inputMode = hasUpstreamInput && !inputOverridden && !localInputOverridden ? 'auto' : 'override'
+    // 文字任务的上游输出现在以顶部卡片展示，不应因为等待完整上游正文而锁住
+    // 本块正文编辑器；只有直通/视频任务仍需要完整输入时才进入加载态。
+    const resultEditor = !!n.autoOutputFor || inputReadOnly
+    const inputLoading = resultEditor ? upstreamNodes.some(source => {
+      if (source.role === 'image' || source.role === 'video' || source.mediaDisplayOnly) return false
+      const result = currentTextResult(source, runStates[source.id])
+      return result ? !!result.state.outputTruncated : runStates[source.id]?.status === 'done'
+    }) : !inputOverridden && !localInputOverridden && !canEditConnectedText(n) && upstreamTextRefs.some((item) => item.truncated)
+    const needsFullInput = (settingsOpen && selected === n.id) || instrNodeId === n.id || inputNodeId === n.id
+    const automaticInput = assembleAutomaticInput(n, nodeById, upstreamIdsByNode, runStates, needsFullInput ? Infinity : 420)
+    const connectedTextInput = localInputOverridden ? (n.input ?? '') : ''
+    const actualInput = inputOverridden
+      ? n.videoInputOverride!.slice(0, needsFullInput ? Infinity : 420)
+      : localInputOverridden
+        ? connectedTextInput.slice(0, needsFullInput ? Infinity : 420)
+        : automaticInput
+    const inputPreview = actualInput
+      ? compactPreview(actualInput, 104)
+      : ''
+    // connected text 的上游正文只作为运行时上下文和顶部引用卡片，编辑器本身
+    // 只承载当前节点保存的本地正文，避免把不可编辑的上游内容重复塞进输入框。
+    const editorInput = hasUpstreamInput && canEditConnectedText(n) ? (n.input ?? '') : actualInput
+    const imageThumbs =
+      n.role === 'image'
+        ? (n.attachments ?? [])
+            .filter((a) => a.kind === 'img')
+            .map((a) => ({ assetId: a.assetId, name: a.name, thumb: assetRawUrl(a.assetId) }))
+        : []
+    const previewSource =
+      n.role === 'image'
+        ? imageThumbs.length > 0
+          ? `${imageThumbs.length} 张图片,下游任务输入 @ 可引用`
+          : '(空)打开任务编辑器,上传或从资产库选择图片…'
+        : n.role === 'video'
+          ? // 视频块:上方展示来自上游的提示词正文
+            actualInput
+          : actualInput
+    const preview = compactPreview(previewSource, 104)
+    const previewLabel =
+      n.role === 'image'
+        ? '图片'
+        : n.role === 'video'
+          ? '输入'
+          : '输入'
+    const stat1 = n.io ? (status === 'done' ? '直通' : '—') : fmtTokens(rs?.tokens ?? 0)
+    const stat2 = fmtDuration(rs?.durationMs ?? 0)
+    const mediaItems = nodeMediaItems(n, rs)
+    const naturalImage = n.role === 'image' ? imageSizes?.get(mediaItems[0]?.assetId ?? '') : undefined
+    const imageSize = imageNodeSize(naturalImage)
+    const size = { width: 236, height: naturalImage ? (imageSize.height - 2) * 234 / (imageSize.width - 2) + 2 : 236 * 9 / 16 }
+    const reportedUsage = n.role === 'image' ? n.imageGeneration?.usage : rs?.usage
+    const isTextTask = n.role == null || n.role === 'work' || n.role === 'universal'
+    const fallbackTokens = isTextTask && rs && rs.tokens > 0 ? rs.tokens : undefined
+    const usage = reportedUsage
+      ? reportedUsage.tokens != null || fallbackTokens == null
+        ? reportedUsage
+        : { ...reportedUsage, tokens: fallbackTokens }
+      : fallbackTokens != null
+        ? { tokens: fallbackTokens, settled: false }
+        : undefined
+    // Older workflow JSON may contain null for optional memory declarations.
+    // Keep the canvas render path tolerant so one legacy node cannot crash the
+    // whole page before the workflow is saved back in the current shape.
+    const reads = Array.isArray(n.reads) ? n.reads : []
+    const writes = Array.isArray(n.writes) ? n.writes : []
+    return {
+      autoOutputFor: n.autoOutputFor,
+      usage,
+      imageError: n.role === 'image' && n.imageGeneration?.status === 'failed' ? n.imageGeneration.error || '图片生成失败，请重试' : undefined,
+      imageHistoryCount: n.role === 'image' ? n.imageHistory?.length ?? (n.attachments?.length ?? 0) : 0,
+      videoPreferred: n.videoPreferred,
+      ...size,
+      ...nodePortViews(n, size, connections.inputs.get(n.id), connections.outputs.get(n.id)),
+      inputLoading,
+      id: n.id,
+      x: n.x,
+      y: n.y,
+      title: n.title,
+      icon: n.icon,
+      io: n.io,
+      model: n.model
+        ? ((n.role === 'video' ? videoModelNames : modelNames).get(n.model) ?? n.model)
+        : '',
+      modelRef: n.model,
+      video: n.video ?? {},
+      extraPromptPreview: '',
+      instr: n.instr,
+      preview,
+      previewLabel,
+      instructionPreview: '',
+      inputReadOnly,
+      hasUpstreamInput,
+      inputOverridden: inputOverridden || localInputOverridden,
+      inputPreview,
+      // 画布卡片只保留短摘要，打开编辑器时才展示完整正文。
+      inputContent:
+        needsFullInput
+          ? inputLoading ? '' : editorInput
+          : compactPreview(editorInput, 104),
+      automaticInputContent: settingsOpen && selected === n.id ? automaticInput : compactPreview(automaticInput, 104),
+      upstreamTextReferences: upstreamTextRefs,
+      inputMode,
+      statusCls: statusClsOf(status),
+      statusText: STATE_TEXT[status] ?? status,
+      selected: selected === n.id || multiSelected.has(n.id),
+      statText: stat1 === '—' && stat2 === '—' ? '—' : `${stat1} · ${stat2}`,
+      output: rs?.output ?? '',
+      outputUrl: rs?.outputAssetId ? assetRawUrl(rs.outputAssetId) : '',
+      outputMime: rs?.outputMime ?? '',
+      error: rs?.error ?? '',
+      role: n.role,
+      imageDisplayOnly: n.imageDisplayOnly,
+      mediaDisplayOnly: n.mediaDisplayOnly,
+      imageThumbs,
+      mediaItems,
+      mediaEmptyText: mediaEmptyText(n.role, status),
+      mediaNotice: mediaNotice(n, rs),
+      settingsOpen: selected === n.id && settingsOpen,
+      renaming: renamingNodeId === n.id,
+      hasInstr: false,
+      attachCount: n.attachments?.length ?? 0,
+      attachments: n.attachments ?? [],
+      roleText:
+        n.role === 'input'
+          ? '输入'
+          : n.role === 'output'
+            ? '输出'
+            : n.role === 'universal'
+              ? '万能'
+              : n.role === 'image'
+                ? '图片'
+                : n.role === 'video'
+                  ? '视频'
+                  : '',
+      canResume,
+      runDisabled: runStatus === 'running',
+      readsText: reads.join(', '),
+      writesText: writes.join(', '),
+    }
+  })
+
+}

@@ -224,7 +224,7 @@ func (r *pgRepository) UpdateCharacter(ctx context.Context, c characterEntity) e
 func (r *pgRepository) ListCharacterCategories(ctx context.Context, userID int64, libraryScope string) ([]characterCategoryEntity, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, user_id, library_scope, name, created_at, updated_at
-		FROM character_categories WHERE user_id = $1 AND library_scope = $2 ORDER BY created_at, id`, userID, libraryScope)
+		FROM character_categories WHERE user_id = $1 AND ($2 = '*' OR library_scope = $2) ORDER BY created_at, id`, userID, libraryScope)
 	if err != nil {
 		return nil, fmt.Errorf("query character categories: %w", err)
 	}
@@ -396,7 +396,7 @@ func (r *pgRepository) ClearCharacterPos(ctx context.Context, userID, id int64) 
 func (r *pgRepository) ListCanvasImages(ctx context.Context, userID int64, libraryScope string) ([]canvasImageEntity, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, user_id, library_scope, asset_id, collection, x, y, created_at, updated_at
-		FROM preset_canvas_images WHERE user_id = $1 AND library_scope = $2 ORDER BY id`, userID, libraryScope)
+		FROM preset_canvas_images WHERE user_id = $1 AND ($2 = '*' OR library_scope = $2) ORDER BY id`, userID, libraryScope)
 	if err != nil {
 		return nil, fmt.Errorf("query canvas images: %w", err)
 	}

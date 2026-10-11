@@ -1,0 +1,29 @@
+/* 设置入口放入标题栏，菜单覆盖内容区，不改变创作区与底部操作栏。 */
+.tools { position: relative; display: flex; align-items: center; gap: 8px; flex: none; margin-inline: 8px; z-index: 2; }
+.tool { min-width: 0; }
+.trigger { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 112px; min-height: 38px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink-2); font-size: 11px; white-space: nowrap; transition: border-color 140ms ease, background 140ms ease; }
+.trigger > svg { width: 14px; height: 14px; flex: none; color: var(--accent-ink); }
+.trigger .chevron { width: 11px; height: 11px; transform: rotate(180deg); transition: transform 140ms ease; }
+.trigger:hover, .trigger[aria-expanded='true'] { border-color: var(--accent); background: var(--accent-weak); color: var(--accent-ink); }
+.trigger[aria-expanded='true'] .chevron { transform: rotate(0); }
+.dropdown { position: absolute; top: calc(100% + 12px); right: 0; width: min(400px, calc(100vw - 80px)); max-height: calc(var(--video-editor-height) - 184px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); border-radius: 14px; background: var(--surface); box-shadow: 0 16px 48px rgb(8 24 31 / 24%); z-index: 3; animation: unfold 140ms ease-out; }
+.dropdown[hidden] { display: none; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; padding: 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 65%, var(--surface)); }
+.heading h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.heading p { margin: 6px 0 0; color: var(--ink-3); font-size: 10px; line-height: 1.6; }
+.content { min-height: 0; padding: 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.close { composes: iconButton from './videoPrompt.module.css'; }
+.button { composes: button from './videoPrompt.module.css'; }
+.attachments { composes: attachments from './videoPrompt.module.css'; flex-direction: column; }
+.attachment { composes: attachment from './videoPrompt.module.css'; justify-content: space-between; }
+.attachmentPick { composes: attachmentPick from './videoPrompt.module.css'; }
+.empty { margin: 0 0 16px; padding: 16px 12px; border: 1px dashed var(--line); border-radius: 9px; background: var(--paper); color: var(--ink-3); font-size: 11px; line-height: 1.8; }
+@keyframes unfold { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 640px) {
+  .tools { grid-column: 1 / -1; grid-row: 2; justify-content: flex-end; width: 100%; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+  .dropdown { width: min(400px, 100%); max-height: calc(var(--video-editor-height) - 264px); }
+}
+@media (max-width: 480px) {
+  .heading, .content { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .dropdown { animation: none; } }
