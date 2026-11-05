@@ -54,10 +54,12 @@ test('open page repairs an unsubmitted legacy entry and preserves submitted conv
   assert.equal(created.length, before, 'no fresh task is opened after uncertain submission')
   assert.ok((await message({ type: 'bind-canvas', url: 'https://www.doubao.com/chat/new-canvas' })).error)
   values.currentJob = null; values.local = null
-  assert.equal((await message({ type: 'bind-canvas', url: 'https://www.doubao.com/chat/my-canvas' })).ok, true)
+  assert.match((await message({ type: 'bind-canvas', url: 'https://www.doubao.com/chat/my-canvas' })).error, /网站视频任务块/)
+  // Previously recorded canvas URLs remain inspectable after upgrading.
+  values.canvasURL = 'https://www.doubao.com/chat/my-canvas'
   tabs.set(99, { id: 99, url: values.canvasURL, active: true })
   await open()
-  assert.equal(created.length, before, 'binding reuses the exact existing canvas tab')
+  assert.equal(created.length, before, 'inspection reuses the exact recorded canvas tab')
   assert.equal(values.landingTabId, 99)
   assert.ok((await message({ type: 'bind-canvas', url: 'https://other.example/chat/123' })).error)
 })

@@ -50,5 +50,33 @@ try {
   await page.locator('#draft').fill('')
   await page.evaluate(() => { const login = document.createElement('button'); login.textContent = '登录'; document.body.append(login) })
   const blocked = await call('prepare-work', { sessionURL: '' }); assert.equal(blocked.code, 'login'); assert.equal(blocked.acted, false)
+
+  // Match the alternate textarea composer in the user's layout report. Work
+  // can expose a text-only Skills button without the previous data-testid.
+  await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
+  await page.evaluate(() => {
+    const composer = document.querySelector('#input-engine-container')
+    composer.removeAttribute('id')
+    document.querySelector('#draft').outerHTML = '<textarea data-testid="chat_input_input"></textarea>'
+    for (const testId of ['upload_file_button', 'chat_input_action_mode', 'chat_input_action_model']) {
+      const button = document.createElement('button'); button.dataset.testid = testId; composer.append(button)
+    }
+    document.querySelector('#new-work').onclick = () => {
+      const skills = document.createElement('button'); skills.textContent = '技能'; composer.append(skills)
+      skills.onclick = () => {
+        const menu = document.createElement('div'); menu.setAttribute('role', 'listbox')
+        const item = document.createElement('div'); item.setAttribute('role', 'option'); item.textContent = '创建画布'
+        menu.append(item); document.body.append(menu)
+      }
+    }
+  })
+  const alternate = await call('prepare-work', { sessionURL: '' })
+  assert.equal(alternate.ok, true, JSON.stringify(alternate))
+  assert.equal(await page.getByRole('option', { name: '创建画布', exact: true }).isVisible(), true)
+  assert.equal(await page.evaluate(() => window.submits), 0)
+  await page.locator('textarea[data-testid="chat_input_input"]').fill('原有提示词\n保留换行')
+  const preserved = await call('prepare-work', { sessionURL: '' })
+  assert.equal(preserved.ok, false); assert.equal(preserved.step, 'composer')
+  assert.equal(await page.locator('textarea').inputValue(), '原有提示词\n保留换行')
   console.log('PASS: Work > Skills > Create canvas, preserved skill chip, one request, dynamic session ID, readiness wait, exact-session recovery, user draft and login guards')
 } finally { await browser.close() }

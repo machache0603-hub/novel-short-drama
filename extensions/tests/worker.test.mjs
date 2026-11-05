@@ -4,7 +4,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 test('worker resumes existing videos and automatically prepares a Work canvas for new tasks', async () => {
   const values = {}; let listener, alarm; let job = null; let submits = 0, downloads = 0, hasDocument = false
-  let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0
+  let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0, canvasSubmitted = false, openedTabs = 0
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
@@ -13,13 +13,13 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     permissions: { contains: async () => true },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async () => {} },
-    tabs: { create: async ({ url }) => { tabURL = url; return { id: 1 } }, get: async () => ({ id: 1, status: 'complete', url: tabURL }), sendMessage: async (_, message) => {
+    tabs: { create: async ({ url }) => { openedTabs++; tabURL = url; return { id: 1 } }, get: async () => ({ id: 1, status: 'complete', url: tabURL }), sendMessage: async (_, message) => {
       if (message.channel === 'mojian-canvas') {
-        if (message.command === 'prepare-work') return { ok: true, pageURL: tabURL }
+        if (message.command === 'prepare-work') { canvasSubmitted = false; return { ok: true, pageURL: tabURL } }
         if (message.command === 'select-canvas') return { ok: true }
         if (message.command === 'prepare-canvas-submit') return { ok: true, draft: 'create a canvas' }
-        if (message.command === 'submit-canvas') { canvasSubmits++; tabURL = 'https://www.doubao.com/chat/987654321'; return { ok: true } }
-        return canvasSubmits ? { ok: true, ready: true, sessionURL: tabURL } : { ok: true, needsSubmit: true }
+        if (message.command === 'submit-canvas') { canvasSubmits++; canvasSubmitted = true; tabURL = 'https://www.doubao.com/chat/987654321'; return { ok: true } }
+        return canvasSubmitted ? { ok: true, ready: true, sessionURL: tabURL } : { ok: true, needsSubmit: true }
       }
       if (['enter', 'prepare'].includes(message.command)) return { ok: true }
       if (message.command === 'commit') { submits++; return { ok: true, sessionURL: 'https://www.doubao.com/chat/session' } }
@@ -38,6 +38,12 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   const message = value => new Promise(resolve => listener(value, { id: 'fixture', url: 'chrome-extension://fixture/popup.html' }, resolve))
   const tick = async () => { alarm({ name: 'video-queue' }); await wait(20) }
   await message({ type: 'pair', origin: 'https://canvas.example', code: 'one', name: 'test' }); await wait(20)
+  values.canvasCreation = { id: 'legacy-standalone', phase: 'opening' }
+  await tick(); await tick()
+  assert.equal(openedTabs, 0, 'idle polling never starts a standalone canvas')
+  assert.match((await message({ type: 'create-canvas' })).error, /网站视频任务块/)
+  assert.match((await message({ type: 'bind-canvas', url: 'https://www.doubao.com/chat/123' })).error, /网站视频任务块/)
+  assert.equal(openedTabs, 0)
   job = { id: 'br_test', phase: 'accepted', sessionUrl: 'https://www.doubao.com/chat/session', references: [], prompt: 'line one\nline two', params: { durationSec: 15, resolution: '720p', aspectRatio: '16:9' } }
   values.local = { jobId: job.id, intent: true, sessionURL: job.sessionUrl, tabId: 1 }
   await tick(); await tick(); await tick()
@@ -54,6 +60,19 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(canvasSubmits, 1)
   assert.equal(values.canvasURL, 'https://www.doubao.com/chat/987654321')
   assert.equal(submits, 0, 'a work canvas must not be sent to the surrounding chat editor')
+  const previousCreation = values.canvasCreation.id
+  job = { ...job, id: 'br_second', phase: 'queued', sessionUrl: undefined }
+  for (let i = 0; i < 10; i++) await tick()
+  assert.equal(values.canvasCreation.jobId, job.id)
+  assert.notEqual(values.canvasCreation.id, previousCreation)
+  assert.equal(canvasSubmits, 2, 'a later website job gets its own canvas')
+  assert.equal(submits, 0)
+  job = { ...job, id: 'br_stopping', phase: 'queued' }
+  await tick()
+  const beforeStop = structuredClone(values.canvasCreation)
+  job = null
+  await tick(); await tick()
+  assert.deepEqual(values.canvasCreation, beforeStop, 'stopped website tasks do not advance canvas creation')
   // A message originating in a provider tab cannot change site credentials.
   assert.equal(listener({ type: 'pair' }, { id: 'fixture', url: 'https://www.doubao.com/chat/session' }, () => assert.fail('untrusted sender')), false)
 })

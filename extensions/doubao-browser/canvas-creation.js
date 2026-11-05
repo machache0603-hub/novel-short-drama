@@ -10,7 +10,7 @@ export const canvasPending = state => !!state && state.phase !== 'ready'
 export async function advanceCanvasCreation(initial, io) {
   let state = initial
   const save = async patch => { state = { ...state, ...patch }; await io.save(state); return state }
-  const attention = code => save({ errorCode: code })
+  const attention = (code, step = '') => save({ errorCode: code, errorStep: step })
   const call = (command, extra = {}) => io.call(state.tabId, command, { id: state.id, initialURL: state.initialURL, sessionURL: state.sessionURL, request: CANVAS_REQUEST, draft: state.draft, ...extra })
   if (state.errorCode || state.phase === 'ready') return state
   try {
@@ -25,29 +25,29 @@ export async function advanceCanvasCreation(initial, io) {
     if (state.startedAt && io.now() - state.startedAt > WAIT_LIMIT) return attention('canvas_timeout')
     if (state.phase === 'opening') {
       const result = await call('prepare-work')
-      if (!result.ok) return attention(result.code)
+      if (!result.ok) return attention(result.code, result.step)
       return save({ phase: 'menu', initialURL: result.pageURL })
     }
     if (state.phase === 'menu') {
       await save({ phase: 'selecting', selectIntent: true, startedAt: io.now() })
       const result = await call('select-canvas')
-      if (!result.ok && result.acted === false) return save({ phase: 'opening', selectIntent: false, errorCode: result.code })
+      if (!result.ok && result.acted === false) return save({ phase: 'opening', selectIntent: false, errorCode: result.code, errorStep: result.step || '' })
       // Even a rejected/lost reply may follow a successful click. Observe next.
       return state
     }
     if (state.phase === 'prepare-submit') {
       const result = await call('prepare-canvas-submit')
-      if (!result.ok) return attention(result.code)
+      if (!result.ok) return attention(result.code, result.step)
       return save({ phase: 'submit-ready', draft: result.draft })
     }
     if (state.phase === 'submit-ready') {
       await save({ phase: 'waiting', submitIntent: true })
       const result = await call('submit-canvas')
-      if (!result.ok && result.acted === false) return save({ phase: 'submit-ready', submitIntent: false, errorCode: result.code })
+      if (!result.ok && result.acted === false) return save({ phase: 'submit-ready', submitIntent: false, errorCode: result.code, errorStep: result.step || '' })
       return state
     }
     const result = await call('observe-canvas')
-    if (!result.ok) return attention(result.code)
+    if (!result.ok) return attention(result.code, result.step)
     const observedURL = sessionURL(result.sessionURL)
     if (result.sessionURL && !observedURL || state.sessionURL && observedURL && state.sessionURL !== observedURL) return attention('canvas_uncertain')
     if (observedURL && !state.sessionURL) await save({ sessionURL: observedURL })

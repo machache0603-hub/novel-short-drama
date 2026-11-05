@@ -10,7 +10,7 @@ export default function BrowserVideoDialog({ onClose }: Props) {
       <ol className={styles.steps}>
         <li><a href="/extensions/doubao-browser.zip" download>下载浏览器扩展</a>，解压后在 Chrome / Edge 的扩展管理页开启开发者模式，选择“加载已解压的扩展”。</li>
         <li>在同一浏览器登录豆包。点击下方“创建连接码”，将连接信息粘贴到扩展。</li>
-        <li>在扩展点击“自动创建豆包画布”，无需填写会话网址。首次发送个人账号任务也会自动创建。</li>
+        <li>回到网站视频任务块，选择个人账号模型后点击发送；扩展随任务创建豆包画布，无需单独创建或填写网址。</li>
         <li>当前为接入测试：自动创建仍需真实账号验证，画布内的视频生成和回传尚未接通。</li>
       </ol>
       <div className={styles.note}>生成使用个人账号额度，本站不扣模型费用。浏览器需保持运行；登录或验证需在豆包页面完成。网页不支持的参数会暂停提交。</div>

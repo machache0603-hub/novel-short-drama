@@ -14,13 +14,18 @@ const api = async (config, path, body = {}, method = 'POST') => {
   return envelope.data
 }
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra })
-async function canvasStep(jobId = '') {
+async function canvasStep(jobId) {
+  if (!jobId) throw new Error('请从网站视频任务块发送任务')
   const { canvasCreation: saved } = await storage.get('canvasCreation')
-  const initial = saved || { id: crypto.randomUUID(), jobId, phase: 'opening' }
-  if (saved?.jobId && saved.jobId !== jobId && canvasPending(saved)) {
+  if (saved?.jobId && saved.jobId !== jobId && canvasPending(saved) && saved.selectIntent) {
     const paused = { ...saved, errorCode: 'canvas_stopped' }; await storage.set({ canvasCreation: paused }); return paused
   }
-  if (!saved) await storage.set({ canvasCreation: initial })
+  // A canvas belongs to the website job that requested it. A later job starts
+  // its own canvas; upgrading an in-flight legacy creation preserves its intent.
+  const initial = saved?.jobId === jobId || saved && !saved.jobId && saved.selectIntent
+    ? { ...saved, jobId }
+    : { id: crypto.randomUUID(), jobId, phase: 'opening' }
+  await storage.set({ canvasCreation: initial })
   const state = await advanceCanvasCreation(initial, {
     now: Date.now,
     save: canvasCreation => storage.set({ canvasCreation }),
@@ -99,11 +104,11 @@ async function tick() {
   if (working) return
   working = true
   try {
-    const { config, local: stored, canvasURL, canvasMode, canvasCreation } = await storage.get(['config', 'local', 'canvasURL', 'canvasMode', 'canvasCreation'])
+    const { config, local: stored } = await storage.get(['config', 'local'])
     if (!config?.token) return
     const job = await api(config, '/claim')
     await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
-    if (!job) { if (canvasMode !== 'manual' && canvasPending(canvasCreation) && !canvasCreation.errorCode) await canvasStep(); return }
+    if (!job) return
     let local = stored?.jobId === job.id ? stored : { jobId: job.id }
     const action = actionFor(job, local)
     if (action === 'reconcile') {
@@ -114,18 +119,14 @@ async function tick() {
     if (action === 'prepare') {
       // Default: create the Work canvas automatically and discover its new URL.
       // Old chat-video submission is intentionally not a fallback for a canvas.
-      if (canvasMode === 'manual' && sessionURL(canvasURL)) {
-        if (!local.tabId) { const tab = await chrome.tabs.create({ url: canvasURL, active: false }); local.tabId = tab.id }
-      } else {
-        const creation = await canvasStep(job.id)
-        local = { ...local, tabId: creation.tabId }
-        await saveLocal(local)
-        if (creation.errorCode) {
-          await failAttention(config, job, local, ['login', 'verification'].includes(creation.errorCode) ? creation.errorCode : 'page_changed')
-          await saveLocal({ ...local, errorCode: creation.errorCode }); return
-        }
-        if (creation.phase !== 'ready') return
+      const creation = await canvasStep(job.id)
+      local = { ...local, tabId: creation.tabId }
+      await saveLocal(local)
+      if (creation.errorCode) {
+        await failAttention(config, job, local, ['login', 'verification'].includes(creation.errorCode) ? creation.errorCode : 'page_changed')
+        await saveLocal({ ...local, errorCode: creation.errorCode }); return
       }
+      if (creation.phase !== 'ready') return
       // Creation completion is separate from video generation. Never submit into
       // the outer work chat while the canvas node adapter is unverified.
       await failAttention(config, job, local, 'page_changed')
@@ -156,8 +157,8 @@ async function tick() {
   } catch { await storage.set({ connectionError: '连接暂时中断，系统保留原任务，请检查网页或网络。不会自动重复生成。' }) }
   finally {
     working = false
-    const { config, canvasCreation } = await storage.get(['config', 'canvasCreation'])
-    if (config?.token && canvasPending(canvasCreation) && !canvasCreation.errorCode) {
+    const { config, currentJob, canvasCreation } = await storage.get(['config', 'currentJob', 'canvasCreation'])
+    if (config?.token && currentJob?.phase === 'preparing' && canvasCreation?.jobId === currentJob.id && canvasPending(canvasCreation) && !canvasCreation.errorCode) {
       clearTimeout(canvasTimer)
       canvasTimer = setTimeout(() => { void tick() }, 5000)
       canvasTimer.unref?.()
@@ -184,32 +185,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     }
     if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL', 'canvasCreation', 'canvasMode']); return { origin: config?.origin, job: currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } }
     if (message.type === 'open-page') return openTaskPage()
-    if (message.type === 'create-canvas') {
-      if (working) throw new Error('正在同步任务，请稍后重试')
-      working = true
-      try {
-        const { config, currentJob, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
-        if (!config?.token) throw new Error('请先连接画布网站')
-        const activeJob = currentJob && !['done', 'failed', 'stopped'].includes(currentJob.phase) ? currentJob : null
-        if (activeJob && submissionStarted(activeJob, local?.jobId === activeJob.id ? local : null)) throw new Error('请先完成或停止当前视频任务')
-        if (canvasPending(canvasCreation)) throw new Error('已有画布正在创建，请打开原页面或继续检查')
-        await storage.set({ canvasMode: 'auto', canvasURL: '', canvasCreation: { id: crypto.randomUUID(), jobId: activeJob?.id || '', phase: 'opening' } })
-        if (activeJob?.phase === 'attention') { await report(config, activeJob, 'preparing'); await saveLocal({ jobId: activeJob.id }) }
-      } finally { working = false }
-      void tick(); return { ok: true }
-    }
-    if (message.type === 'bind-canvas') {
-      if (working) throw new Error('正在同步任务，请稍后再绑定画布')
-      working = true
-      try {
-        const url = sessionURL(message.url)
-        if (!url) throw new Error('请填写已创建完成的豆包画布所在会话网址')
-        const { currentJob, local, canvasCreation } = await storage.get(['currentJob', 'local', 'canvasCreation'])
-        if (canvasPending(canvasCreation)) throw new Error('画布正在创建，请保留原任务并继续检查')
-        if (currentJob && !['done', 'failed', 'stopped'].includes(currentJob.phase) && submissionStarted(currentJob, local?.jobId === currentJob.id ? local : null)) throw new Error('当前任务已经提交，请先完成或停止该任务，再更换画布')
-        await storage.set({ canvasURL: url, canvasMode: 'manual', canvasCreation: null }); return { ok: true }
-      } finally { working = false }
-    }
+    if (['create-canvas', 'bind-canvas'].includes(message.type)) throw new Error('请在网站视频任务块点击发送，扩展会跟随该任务创建画布，无需单独创建或绑定。')
     if (message.type === 'inspect-page') {
       const { canvasURL, canvasCreation } = await storage.get(['canvasURL', 'canvasCreation'])
       const url = sessionURL(canvasCreation?.sessionURL) || sessionURL(canvasURL)
@@ -222,7 +198,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     }
     if (message.type === 'continue') {
       const { config, currentJob: job, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
-      if (canvasCreation?.errorCode) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job?.id || '' } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
+      if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
       if (job?.phase === 'attention' && !submissionStarted(job, local)) { await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '' }) }
       if (local && (local.transferring || ['download', 'result_parameters'].includes(local.errorCode))) await saveLocal({ ...local, errorCode: '', transferring: false })
       void tick(); return { ok: true }

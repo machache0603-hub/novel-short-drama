@@ -11,12 +11,26 @@
   const one = values => { if (values.length !== 1) throw new Error('page_changed'); return values[0] }
   const home = () => ['/', '/chat', '/chat/'].includes(location.pathname) && !location.search && !location.hash
   const currentSession = () => /^\/chat\/\d+$/.test(location.pathname) && !location.search && !location.hash ? location.origin + location.pathname : ''
-  const root = () => one([...document.querySelectorAll('#input-engine-container')].filter(visible))
+  function root() {
+    const roots = [...document.querySelectorAll('#input-engine-container')].filter(visible)
+    if (roots.length) return one(roots)
+    // The alternate composer uses the observed chat_input_input textarea.
+    // Scope to its closest toolbar, never the whole page or conversation.
+    const input = one([...document.querySelectorAll('textarea[data-testid="chat_input_input"]')].filter(visible))
+    for (let el = input.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (['upload_file_button', 'chat_input_action_mode', 'chat_input_action_model'].every(id => [...el.querySelectorAll(`[data-testid="${id}"]`)].some(visible))) {
+        if (el.querySelector('[data-testid="send_message"],[data-testid="receive_message"],[data-message-author-role]')) break
+        return el
+      }
+    }
+    throw new Error('page_changed')
+  }
   const editor = () => one([...root().querySelectorAll('textarea,[contenteditable="true"]')].filter(visible))
   const editorText = el => el instanceof HTMLTextAreaElement ? el.value : el.innerText
   const userMessages = () => [...document.querySelectorAll('[data-testid="send_message"],[data-message-author-role="user"]')].filter(visible)
   const replies = () => [...document.querySelectorAll('[data-testid="receive_message"],[data-message-author-role="assistant"]')].filter(visible)
   let acted = false
+  let step = ''
   function guard(payload) {
     if (location.origin !== 'https://www.doubao.com' || !(home() || currentSession())) throw new Error('page_changed')
     if (payload.sessionURL && location.href !== payload.sessionURL) throw new Error('canvas_uncertain')
@@ -56,17 +70,28 @@
   async function prepareWork(payload) {
     guard(payload)
     if (!home() && location.href !== payload.initialURL) throw new Error('page_changed')
+    step = 'composer'
     await waitFor(editor, payload)
     requireEmpty()
-    let skills = [...document.querySelectorAll('[data-testid="general-agent-skill-button"]')].filter(visible)
-    if (!skills.length) {
+    const findSkills = () => {
+      const exact = [...root().querySelectorAll('[data-testid="general-agent-skill-button"]')].filter(visible)
+      return one(exact.length ? exact : controls(root()).filter(el => text(el) === '技能'))
+    }
+    let skills
+    try { skills = findSkills() } catch { /* The Work composer may not be open yet. */ }
+    if (!skills) {
+      step = 'work-entry'
       const start = controls(document).filter(el => /^新工作任务(?:\s|$)/.test(text(el)))
       const work = start.length ? start : controls(document).filter(el => text(el) === '工作')
-      click(one(work)); await waitFor(() => one([...document.querySelectorAll('[data-testid="general-agent-skill-button"]')].filter(visible)), payload); requireEmpty()
-      skills = [...document.querySelectorAll('[data-testid="general-agent-skill-button"]')].filter(visible)
+      click(one(work))
+      step = 'skills-button'
+      skills = await waitFor(findSkills, payload)
+      requireEmpty()
     }
-    if (!skills.length) skills = controls(root()).filter(el => text(el) === '技能')
-    click(one(skills)); await waitFor(skillEntry, payload)
+    step = 'skills-menu'
+    click(skills)
+    step = 'canvas-skill'
+    await waitFor(skillEntry, payload)
     return { ok: true, pageURL: location.href }
   }
   async function selectCanvas(payload) {
@@ -148,7 +173,8 @@
     const handler = handlers[message.command]
     if (!handler) return false
     acted = false
-    Promise.resolve().then(() => handler(message.payload)).then(reply).catch(error => reply({ ok: false, acted, code: ['login', 'verification', 'canvas_uncertain'].includes(error.message) ? error.message : 'page_changed' }))
+    step = message.command
+    Promise.resolve().then(() => handler(message.payload)).then(reply).catch(error => reply({ ok: false, acted, step, code: ['login', 'verification', 'canvas_uncertain'].includes(error.message) ? error.message : 'page_changed' }))
     return true
   })
 })()
