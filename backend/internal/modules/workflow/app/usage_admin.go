@@ -39,6 +39,10 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 			response.Error(w, err)
 			return
 		}
+		if err := m.svc.reconcileBrowserUsage(r.Context()); err != nil {
+			response.Error(w, err)
+			return
+		}
 		out, err := m.svc.usage.List(r.Context(), f)
 		if err != nil {
 			response.Error(w, err)
@@ -48,6 +52,10 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/admin/usage-records/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
+			return
+		}
+		if err := m.svc.reconcileBrowserUsage(r.Context()); err != nil {
+			response.Error(w, err)
 			return
 		}
 		out, err := m.svc.usage.Get(r.Context(), r.PathValue("id"))
@@ -66,7 +74,7 @@ func parseUsageFilter(r *http.Request) (domain.UsageFilter, error) {
 	q := r.URL.Query()
 	f := domain.UsageFilter{Query: strings.TrimSpace(q.Get("q")), Kind: q.Get("kind"), Status: q.Get("status"), From: q.Get("from"), To: q.Get("to"), Page: 1, PageSize: 20}
 	bad := errs.InvalidParam(10001, "筛选条件不合法，请检查类型、状态、用户 ID、日期和页码")
-	if len([]rune(f.Query)) > 200 || !slices.Contains([]string{"", "text", "image", "video", "assist", "workflow"}, f.Kind) || !slices.Contains([]string{"", "queued", "running", "succeeded", "failed", "rejected", "cancelled", "interrupted", "skipped"}, f.Status) {
+	if len([]rune(f.Query)) > 200 || !slices.Contains([]string{"", "text", "image", "video", "assist", "workflow"}, f.Kind) || !slices.Contains([]string{"", "queued", "running", "paused", "succeeded", "failed", "rejected", "cancelled", "interrupted", "skipped"}, f.Status) {
 		return f, bad
 	}
 	for name, target := range map[string]*int{"page": &f.Page, "pageSize": &f.PageSize} {

@@ -48,7 +48,7 @@ func (s *service) UpdateBrowserCanvas(ctx context.Context, token string, req dom
 			return empty, browserError("画布记录已更新，请重新同步任务")
 		}
 		d.CanvasCache = domain.BrowserVideoCanvasCache{URL: req.URL, Revision: d.CanvasCache.Revision + 1, UpdatedAt: time.Now().UTC().Format(time.RFC3339)}
-		if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+		if err := s.saveBrowserState(ctx, owner, state); err != nil {
 			return empty, err
 		}
 		return d.CanvasCache, nil

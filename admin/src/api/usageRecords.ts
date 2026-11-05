@@ -41,6 +41,9 @@ export interface UsageRecord {
   walletTracked: boolean
   historical?: boolean
   events?: { time: string; level: string; message: string }[]
+  executionMode?: string
+  progress?: { phase: string; label: string; percent?: number; updatedAt: string; queue?: { position: number; total: number } }
+  browser?: { connectionName: string; lastSeen?: string; canvasSaved: boolean; submissionStarted: boolean; referenceCount: number }
 }
 
 export interface UsageFilters {

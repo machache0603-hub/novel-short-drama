@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 // Updates are serialized by the application's browser-video mutex. Production
@@ -21,6 +23,54 @@ type BrowserVideoStore struct {
 
 func NewBrowserVideoStore(root string, pool *pgxpool.Pool) *BrowserVideoStore {
 	return &BrowserVideoStore{root: root, pool: pool}
+}
+
+// List is for startup recovery and administrator auditing only. Worker routes
+// must continue to authenticate and Load a single owner.
+func (s *BrowserVideoStore) List(ctx context.Context) (map[int64]domain.BrowserVideoState, error) {
+	out := map[int64]domain.BrowserVideoState{}
+	if s.pool != nil {
+		rows, err := s.pool.Query(ctx, "SELECT user_id,payload FROM workflow_browser_video")
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var owner int64
+			var data []byte
+			var state domain.BrowserVideoState
+			if err := rows.Scan(&owner, &data); err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(data, &state); err != nil {
+				return nil, err
+			}
+			out[owner] = state
+		}
+		return out, rows.Err()
+	}
+	entries, err := os.ReadDir(s.root)
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		owner, err := strconv.ParseInt(strings.TrimSuffix(entry.Name(), ".json"), 10, 64)
+		if err != nil || owner <= 0 {
+			continue
+		}
+		state, err := s.Load(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		out[owner] = state
+	}
+	return out, nil
 }
 
 func (s *BrowserVideoStore) Load(ctx context.Context, owner int64) (domain.BrowserVideoState, error) {

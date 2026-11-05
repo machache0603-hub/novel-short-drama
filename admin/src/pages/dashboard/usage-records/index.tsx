@@ -1,4 +1,5 @@
 import UsageDetail from './components/UsageDetail'
+import UsageProgress from './components/UsageProgress'
 import { useUsageRecords } from './logic/useUsageRecords'
 import { kindLabel, money, statusLabel, usageCost, usageDuration, usageKinds, usageStatuses, usageTime } from './logic/format'
 import styles from './styles/usageRecords.module.css'
@@ -28,7 +29,7 @@ export default function UsageRecordsPage() {
             <tbody>{view.data?.list.map(record => <tr key={record.id}>
               <td><time>{usageTime(record.createdAt)}</time><small>{record.userName || '未命名用户'} · #{record.userId}</small></td>
               <td className={styles.modelCell}><strong title={record.title}>{record.title}</strong><small title={record.model}>{kindLabel(record.kind)} · {record.model || '未选择模型'}</small>{record.historical && <span className={styles.history}>历史导入</span>}</td>
-              <td><span className={styles.status} data-status={record.status}>{statusLabel(record.status)}</span>{record.error && <small className={styles.reason} title={record.error}>{record.error}</small>}</td>
+              <td><span className={styles.status} data-status={record.status}>{statusLabel(record.status)}</span>{record.progress ? <UsageProgress record={record} checkedAt={view.checkedAt} /> : record.error && <small className={styles.reason} title={record.error}>{record.error}</small>}</td>
               <td className={styles.amount}>{usageCost(record)}{record.usage?.refundedCost && <small>已退 {money(record.usage.refundedCost)}</small>}</td>
               <td>{usageDuration(record)}</td>
               <td><button className={styles.detailButton} aria-label={`查看 ${record.title} 的日志`} onClick={() => view.openDetail(record.id)}>查看日志 <span aria-hidden="true">↗</span></button></td>
@@ -39,7 +40,7 @@ export default function UsageRecordsPage() {
         <footer className={styles.pagination}><span>第 {view.data?.page ?? 1} / {view.totalPages} 页 · 每页 20 条</span><div><button disabled={view.busy || !view.data || view.data.page <= 1} onClick={() => view.goPage((view.data?.page ?? 1) - 1)}>上一页</button><button disabled={view.busy || !view.data || view.data.page >= view.totalPages} onClick={() => view.goPage((view.data?.page ?? 1) + 1)}>下一页</button></div></footer>
       </section>
       <p className={styles.footnote}>覆盖文本、图片、视频及 AI 辅助请求。新请求独立保存执行日志；历史导入仅显示已有数据。金额为费用回执，实际收支以钱包流水为准。</p>
-      {view.selected && <UsageDetail record={view.detail} busy={view.detailBusy} error={view.detailError} copied={view.copied} setDialogEl={view.setDialogEl} onClose={view.closeDetail} onRefresh={view.refreshDetail} onCopy={view.copyID} />}
+      {view.selected && <UsageDetail record={view.detail} busy={view.detailBusy} error={view.detailError} copied={view.copied} checkedAt={view.checkedAt} setDialogEl={view.setDialogEl} onClose={view.closeDetail} onRefresh={view.refreshDetail} onCopy={view.copyID} />}
     </div>
   )
 }

@@ -131,6 +131,13 @@ func legacyUsage(f repository.WorkflowFile, n NodeDTO, nodeID, runID, created st
 }
 
 func (s *service) saveLegacyUsage(ctx context.Context, r domain.UsageRecord) error {
+	if strings.HasPrefix(r.RunID, "br_") {
+		if _, err := s.usage.Get(ctx, browserUsageID(r.UserID, r.RunID)); err == nil {
+			return nil
+		} else if !errors.Is(err, repository.ErrUsageNotFound) {
+			return err
+		}
+	}
 	_, err := s.usage.Get(ctx, r.ID)
 	if err == nil {
 		return nil

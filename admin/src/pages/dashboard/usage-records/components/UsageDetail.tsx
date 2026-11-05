@@ -1,19 +1,21 @@
 import type { UsageRecord } from '../../../../api/usageRecords'
 import { kindLabel, receiptFields, statusLabel, usageDuration, usageTime } from '../logic/format'
 import styles from '../styles/usageRecords.module.css'
+import UsageProgress from './UsageProgress'
 
 interface Props {
   record: UsageRecord | null
   busy: boolean
   error: string
   copied: string
+  checkedAt: number
   setDialogEl: (el: HTMLDialogElement | null) => void
   onClose: () => void
   onRefresh: () => void
   onCopy: () => void
 }
 
-export default function UsageDetail({ record, busy, error, copied, setDialogEl, onClose, onRefresh, onCopy }: Props) {
+export default function UsageDetail({ record, busy, error, copied, checkedAt, setDialogEl, onClose, onRefresh, onCopy }: Props) {
   return (
     <dialog className={styles.dialog} ref={setDialogEl} onCancel={onClose} aria-labelledby="usage-detail-title">
       <header className={styles.detailHeader}>
@@ -27,7 +29,8 @@ export default function UsageDetail({ record, busy, error, copied, setDialogEl, 
           <div className={styles.requestHeading}><span className={styles.status} data-status={record.status}>{statusLabel(record.status)}</span><span>{kindLabel(record.kind)}</span><h3>{record.title}</h3></div>
           <div className={styles.copyRow}><code>{record.id}</code><button onClick={onCopy}>复制编号</button><span role="status">{copied}</span></div>
           {record.historical && <p className={styles.notice}>历史导入记录：仅包含当时保存的数据，部分时间、费用和日志可能缺失。</p>}
-          {record.error && <section className={styles.failure}><h3>失败 / 中断原因</h3><p>{record.error}</p></section>}
+          {record.progress && <section className={styles.detailSection}><h3>当前进度</h3><UsageProgress record={record} checkedAt={checkedAt} expanded /></section>}
+          {record.error && !record.progress && <section className={styles.failure}><h3>失败 / 中断原因</h3><p>{record.error}</p></section>}
           <dl className={styles.facts}>
             <div><dt>请求用户</dt><dd>{record.userName || '未命名用户'} · #{record.userId}</dd></div>
             <div><dt>模型</dt><dd>{record.model || '未选择'}</dd></div>
@@ -42,7 +45,7 @@ export default function UsageDetail({ record, busy, error, copied, setDialogEl, 
             {record.runId && <div><dt>运行编号</dt><dd>{record.runId}</dd></div>}
           </dl>
           <section className={styles.detailSection}><h3>费用与用量</h3>
-            {record.usage ? <dl className={styles.facts}>{receiptFields(record).map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl> : <p className={styles.muted}>没有费用回执。未记录不等于免费，请以钱包流水为准。</p>}
+            {record.executionMode === 'personal_browser' ? <p className={styles.muted}>使用个人账号网页额度，本站不扣模型费用；不记录或推算个人账号的费用回执。</p> : record.usage ? <dl className={styles.facts}>{receiptFields(record).map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl> : <p className={styles.muted}>没有费用回执。未记录不等于免费，请以钱包流水为准。</p>}
           </section>
           <section className={styles.detailSection}><h3>执行日志 <span>{record.events?.length ?? 0} 条</span></h3>
             {record.events?.length ? <ol className={styles.timeline}>{record.events.map((event, index) => <li key={`${event.time}-${index}`} data-level={event.level}><time>{usageTime(event.time)}</time><p>{event.message}</p></li>)}</ol> : <p className={styles.muted}>这条历史记录没有保存详细日志。</p>}

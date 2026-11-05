@@ -8,6 +8,7 @@ export const usageKinds = [
 export const usageStatuses = [
   { value: '', label: '全部状态' }, { value: 'queued', label: '排队中' },
   { value: 'running', label: '执行中' }, { value: 'succeeded', label: '成功' },
+  { value: 'paused', label: '已暂停 / 待处理' },
   { value: 'failed', label: '失败' }, { value: 'rejected', label: '提交被拒绝' },
   { value: 'cancelled', label: '已取消' }, { value: 'interrupted', label: '已中断' },
   { value: 'skipped', label: '已跳过' },
@@ -20,6 +21,7 @@ export function usageTime(value?: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 export function usageDuration(record: UsageRecord) {
+  if (record.status === 'paused') return '已暂停'
   if (record.status === 'queued') return '等待执行'
   if (record.status === 'running') return '执行中'
   if (record.durationMs === 0 && record.historical) return '未记录'
@@ -32,9 +34,24 @@ export function money(value?: string) {
   return Number.isFinite(n) ? `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 6 })}` : '未记录'
 }
 export function usageCost(record: UsageRecord) {
+  if (record.executionMode === 'personal_browser') return '个人账号 · 本站不计费'
   if (record.usage?.actualCost !== undefined && record.usage.settled) return money(record.usage.actualCost)
   if (record.usage?.estimatedCost) return `预估 ${money(record.usage.estimatedCost)}`
   return '未记录'
+}
+
+export function useUsageProgress(record: UsageRecord, checkedAt: number) {
+  const value = record.progress?.percent
+  const percent = ['paused', 'failed', 'cancelled', 'rejected', 'interrupted'].includes(record.status) || typeof value !== 'number' || !Number.isFinite(value) ? undefined : Math.max(0, Math.min(100, value))
+  const browser = record.browser
+  const elapsed = browser?.lastSeen ? checkedAt - Date.parse(browser.lastSeen) : NaN
+  return {
+    label: record.progress?.label || statusLabel(record.status), percent,
+    queue: record.progress?.queue ? `${record.progress.queue.position} / ${record.progress.queue.total}` : '',
+    updatedAt: usageTime(record.progress?.updatedAt),
+    connection: browser ? Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 90000 ? '浏览器在线' : '浏览器离线或未更新' : '',
+    submitted: browser?.submissionStarted ? '已记录提交意图；不代表已生成成功' : '尚未提交到网页生成',
+  }
 }
 export function receiptFields(record: UsageRecord) {
   const u = record.usage

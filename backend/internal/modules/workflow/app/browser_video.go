@@ -74,7 +74,7 @@ func (s *service) BrowserPairing(ctx context.Context) (domain.BrowserVideoPairin
 	}
 	p := domain.BrowserVideoPairing{Code: fmt.Sprintf("%d.%s", u.ID, randHex(24)), ExpiresAt: time.Now().Add(5 * time.Minute)}
 	state.PairHash, state.PairExpires = browserHash(p.Code), p.ExpiresAt
-	return p, s.browserVideos.Save(ctx, u.ID, state)
+	return p, s.saveBrowserState(ctx, u.ID, state)
 }
 
 func (s *service) BrowserPair(ctx context.Context, code, name string) (map[string]string, error) {
@@ -109,7 +109,7 @@ func (s *service) BrowserPair(ctx context.Context, code, name string) (map[strin
 	}
 	state.Devices = append(state.Devices, domain.BrowserVideoDevice{ID: id, Name: name, TokenHash: browserHash(token), LastSeen: time.Now()})
 	state.PairHash = ""
-	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+	if err := s.saveBrowserState(ctx, owner, state); err != nil {
 		return nil, err
 	}
 	return map[string]string{"token": token, "deviceId": id}, nil
@@ -159,7 +159,7 @@ func (s *service) RevokeBrowser(ctx context.Context, id string) error {
 		}
 	}
 	state.Devices = slices.DeleteFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == id })
-	return s.browserVideos.Save(ctx, u.ID, state)
+	return s.saveBrowserState(ctx, u.ID, state)
 }
 
 func (s *service) browserModels(ctx context.Context) ([]VideoModelDTO, error) {
@@ -230,6 +230,11 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 		return "", ErrAlreadyRun
 	}
 	if len(state.Jobs) >= 100 {
+		// Never discard the only durable audit checkpoint if the usage store
+		// was temporarily unavailable during an earlier task completion.
+		if err := s.syncBrowserUsage(ctx, state); err != nil {
+			return "", browserError("使用记录正在恢复，请稍后重试")
+		}
 		state.Jobs = slices.DeleteFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return browserTerminal(j) && j.Published })
 		if len(state.Jobs) >= 100 {
 			return "", browserError("未完成任务过多，请先处理已有任务")
@@ -299,7 +304,7 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: contract.VideoStage("queued"), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
 	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
 	state.Jobs = append(state.Jobs, j)
-	return id, s.browserVideos.Save(ctx, u.ID, state)
+	return id, s.saveBrowserState(ctx, u.ID, state)
 }
 
 func browserJobIndex(state domain.BrowserVideoState, id, device string) int {
@@ -400,12 +405,13 @@ func validBrowserSession(raw string) bool {
 }
 
 var browserMessages = map[string]string{
-	"login":        "请在豆包网页完成登录，再在浏览器扩展中继续任务",
-	"verification": "请在豆包网页完成验证，再在浏览器扩展中继续任务",
-	"parameters":   "网页未提供所选参数，已停止自动提交，请在网页核对",
-	"page_changed": "网页结构发生变化，已停止自动操作，请检查个人账号页面",
-	"uncertain":    "提交结果待确认，请在原网页核对；系统不会自动重复生成",
-	"download":     "视频已生成，回传失败；请在扩展中重试回传，无需重新生成",
-	"generation":   "个人账号视频生成失败，请在原网页查看任务",
-	"disconnected": "浏览器暂时离线，等待重新连接",
+	"canvas_adapter": "画布已就绪，但视频节点提交与回传尚未接通，任务已暂停",
+	"login":          "请在豆包网页完成登录，再在浏览器扩展中继续任务",
+	"verification":   "请在豆包网页完成验证，再在浏览器扩展中继续任务",
+	"parameters":     "网页未提供所选参数，已停止自动提交，请在网页核对",
+	"page_changed":   "网页结构发生变化，已停止自动操作，请检查个人账号页面",
+	"uncertain":      "提交结果待确认，请在原网页核对；系统不会自动重复生成",
+	"download":       "视频已生成，回传失败；请在扩展中重试回传，无需重新生成",
+	"generation":     "个人账号视频生成失败，请在原网页查看任务",
+	"disconnected":   "浏览器暂时离线，等待重新连接",
 }

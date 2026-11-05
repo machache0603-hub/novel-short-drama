@@ -52,6 +52,8 @@ type BrowserVideoJob struct {
 	ResultAssetID     string                  `json:"resultAssetId,omitempty"`
 	ResultName        string                  `json:"resultName,omitempty"`
 	Published         bool                    `json:"published,omitempty"`
+	// Server-only durable audit checkpoint, omitted from worker claim responses.
+	UsageRecord *UsageRecord `json:"usageRecord,omitempty"`
 	// Populated only in the claim response; persisted on the device, not the job.
 	CanvasCache *BrowserVideoCanvasCache `json:"canvasCache,omitempty"`
 }

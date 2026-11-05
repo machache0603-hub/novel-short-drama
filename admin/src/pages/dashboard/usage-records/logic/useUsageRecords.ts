@@ -8,18 +8,19 @@ export function useUsageRecords() {
   const [data, setData] = useState<UsagePage | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
-  const [automatic, setAutomatic] = useState(false)
+  const [automatic, setAutomatic] = useState(true)
   const [selected, setSelected] = useState<string | null>(null)
   const [detail, setDetail] = useState<UsageRecord | null>(null)
   const [detailBusy, setDetailBusy] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [copied, setCopied] = useState('')
   const [updated, setUpdated] = useState('')
+  const [checkedAt, setCheckedAt] = useState(0)
   const applied = useRef({ filters: emptyFilters, page: 1 })
   const listController = useRef<AbortController | null>(null)
   const detailController = useRef<AbortController | null>(null)
   const detailID = useRef<string | null>(null)
-  const automaticRef = useRef(false)
+  const automaticRef = useRef(true)
   const listPending = useRef(false)
   const detailPending = useRef(false)
 
@@ -36,6 +37,7 @@ export function useUsageRecords() {
       const result = await fetchUsageRecords(next, page, controller.signal)
       if (controller.signal.aborted) return
       setData(result)
+      setCheckedAt(Date.now())
       setUpdated(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
     } catch (err) {
       if (!controller.signal.aborted || controller.signal.reason === 'timeout') setError(controller.signal.reason === 'timeout' ? '读取超时，请重试' : err instanceof Error ? err.message : '读取使用记录失败')
@@ -55,7 +57,7 @@ export function useUsageRecords() {
     const timer = window.setTimeout(() => controller.abort('timeout'), 20000)
     try {
       const result = await fetchUsageDetail(id, controller.signal)
-      if (!controller.signal.aborted && detailID.current === id) setDetail(result)
+      if (!controller.signal.aborted && detailID.current === id) { setDetail(result); setCheckedAt(Date.now()) }
     } catch (err) {
       if ((!controller.signal.aborted || controller.signal.reason === 'timeout') && detailID.current === id) setDetailError(controller.signal.reason === 'timeout' ? '详情读取超时，请重试' : err instanceof Error ? err.message : '详情读取失败')
     } finally {
@@ -94,7 +96,7 @@ export function useUsageRecords() {
     if (!detailID.current) return
     try { await navigator.clipboard.writeText(detailID.current); setCopied('已复制') } catch { setCopied('复制失败，请手动选择编号') }
   }
-  return { filters, data, busy, error, automatic, updated, selected, detail, detailBusy, detailError, copied,
+  return { filters, data, busy, error, automatic, updated, checkedAt, selected, detail, detailBusy, detailError, copied,
     totalPages: Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 20))),
     changeFilter, search, reset, refresh, goPage, toggleAutomatic, openDetail, closeDetail, refreshDetail, setDialogEl, copyID }
 }

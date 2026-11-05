@@ -4,27 +4,48 @@ import "backend/internal/pkg/meter"
 
 // UsageRecord 独立于画布历史保存，每次实际执行或提交拒绝对应一条记录。
 type UsageRecord struct {
-	ID            string       `json:"id"`
-	RequestID     string       `json:"requestId,omitempty"`
-	UserID        int64        `json:"userId"`
-	UserName      string       `json:"userName"`
-	Kind          string       `json:"kind"`
-	Title         string       `json:"title"`
-	Model         string       `json:"model,omitempty"`
-	Provider      string       `json:"provider,omitempty"`
-	WorkflowID    string       `json:"workflowId,omitempty"`
-	NodeID        string       `json:"nodeId,omitempty"`
-	RunID         string       `json:"runId,omitempty"`
-	Status        string       `json:"status"`
-	CreatedAt     string       `json:"createdAt"`
-	StartedAt     string       `json:"startedAt,omitempty"`
-	FinishedAt    string       `json:"finishedAt,omitempty"`
-	DurationMs    int64        `json:"durationMs"`
-	Error         string       `json:"error,omitempty"`
-	Usage         *meter.Usage `json:"usage,omitempty"`
-	WalletTracked bool         `json:"walletTracked"`
-	Historical    bool         `json:"historical,omitempty"`
-	Events        []UsageEvent `json:"events,omitempty"`
+	ID            string         `json:"id"`
+	RequestID     string         `json:"requestId,omitempty"`
+	UserID        int64          `json:"userId"`
+	UserName      string         `json:"userName"`
+	Kind          string         `json:"kind"`
+	Title         string         `json:"title"`
+	Model         string         `json:"model,omitempty"`
+	Provider      string         `json:"provider,omitempty"`
+	WorkflowID    string         `json:"workflowId,omitempty"`
+	NodeID        string         `json:"nodeId,omitempty"`
+	RunID         string         `json:"runId,omitempty"`
+	Status        string         `json:"status"`
+	CreatedAt     string         `json:"createdAt"`
+	StartedAt     string         `json:"startedAt,omitempty"`
+	FinishedAt    string         `json:"finishedAt,omitempty"`
+	DurationMs    int64          `json:"durationMs"`
+	Error         string         `json:"error,omitempty"`
+	Usage         *meter.Usage   `json:"usage,omitempty"`
+	WalletTracked bool           `json:"walletTracked"`
+	Historical    bool           `json:"historical,omitempty"`
+	Events        []UsageEvent   `json:"events,omitempty"`
+	ExecutionMode string         `json:"executionMode,omitempty"`
+	Progress      *UsageProgress `json:"progress,omitempty"`
+	Browser       *BrowserUsage  `json:"browser,omitempty"`
+}
+
+// Percent is a pipeline milestone, never estimated browser rendering progress.
+// Paused/failed/cancelled records omit it entirely.
+type UsageProgress struct {
+	Phase     string          `json:"phase"`
+	Label     string          `json:"label"`
+	Percent   *int            `json:"percent,omitempty"`
+	Queue     *QueueStatusDTO `json:"queue,omitempty"`
+	UpdatedAt string          `json:"updatedAt"`
+}
+
+type BrowserUsage struct {
+	ConnectionName    string `json:"connectionName"`
+	LastSeen          string `json:"lastSeen,omitempty"`
+	CanvasSaved       bool   `json:"canvasSaved"`
+	SubmissionStarted bool   `json:"submissionStarted"`
+	ReferenceCount    int    `json:"referenceCount"`
 }
 
 type UsageEvent struct {

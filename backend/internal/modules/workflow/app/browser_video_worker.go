@@ -44,7 +44,7 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 			}
 		}
 	}
-	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+	if err := s.saveBrowserState(ctx, owner, state); err != nil {
 		return nil, err
 	}
 	if selected < 0 {
@@ -52,6 +52,7 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	}
 	j := state.Jobs[selected]
 	j.Run = RunDTO{}
+	j.UsageRecord = nil
 	for _, d := range state.Devices {
 		if d.ID == device {
 			cache := d.CanvasCache
@@ -82,7 +83,7 @@ func (s *service) repairBrowserPublication(ctx context.Context, token string) er
 			if i >= 0 {
 				loadErr = s.publishBrowserVideo(ownerCtx, &latest.Jobs[i])
 				if loadErr == nil {
-					loadErr = s.browserVideos.Save(ctx, owner, latest)
+					loadErr = s.saveBrowserState(ctx, owner, latest)
 				}
 			}
 		}
@@ -225,14 +226,14 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		j.Run.FinishedAt = nowStr()
 	}
 	j.Run.States[j.NodeID] = st
-	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+	if err := s.saveBrowserState(ctx, owner, state); err != nil {
 		return err
 	}
 	if browserTerminal(*j) {
 		if err := s.publishBrowserVideo(ctx, j); err != nil {
 			return err
 		}
-		return s.browserVideos.Save(ctx, owner, state)
+		return s.saveBrowserState(ctx, owner, state)
 	}
 	return nil
 }
@@ -272,7 +273,7 @@ func (s *service) CompleteBrowserVideo(ctx context.Context, token, id string, da
 		}
 		j.Phase = "saving"
 		j.Revision++
-		if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+		if err := s.saveBrowserState(ctx, owner, state); err != nil {
 			return err
 		}
 		name := contract.GeneratedAssetName(j.Title, "video/mp4", "result.mp4")
@@ -281,7 +282,7 @@ func (s *service) CompleteBrowserVideo(ctx context.Context, token, id string, da
 			return err
 		}
 		j.ResultAssetID, j.ResultName = assetID, savedName
-		if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+		if err := s.saveBrowserState(ctx, owner, state); err != nil {
 			return err
 		}
 	}
@@ -303,13 +304,13 @@ func (s *service) CompleteBrowserVideo(ctx context.Context, token, id string, da
 	j.Phase = "done"
 	j.ErrorCode = ""
 	j.Revision++
-	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+	if err := s.saveBrowserState(ctx, owner, state); err != nil {
 		return err
 	}
 	if err := s.publishBrowserVideo(ctx, j); err != nil {
 		return err
 	}
-	return s.browserVideos.Save(ctx, owner, state)
+	return s.saveBrowserState(ctx, owner, state)
 }
 
 func (s *service) BrowserUploadCheck(ctx context.Context, token, id string) error {
@@ -396,11 +397,11 @@ func (s *service) stopBrowserVideo(ctx context.Context, wf, id string) error {
 	st.Error = ""
 	j.Run.States[j.NodeID] = st
 	j.Run.Logs = append(j.Run.Logs, LogEntry{Time: time.Now().Format("15:04:05"), Level: "info", Message: "已停止本站等待；已提交的个人账号任务请在原网页取消"})
-	if err := s.browserVideos.Save(ctx, u.ID, state); err != nil {
+	if err := s.saveBrowserState(ctx, u.ID, state); err != nil {
 		return err
 	}
 	if err := s.publishBrowserVideo(ctx, j); err != nil {
 		return fmt.Errorf("保存停止状态: %w", err)
 	}
-	return s.browserVideos.Save(ctx, u.ID, state)
+	return s.saveBrowserState(ctx, u.ID, state)
 }

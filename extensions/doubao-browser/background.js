@@ -141,7 +141,7 @@ async function tick() {
       if (creation.phase !== 'ready') return
       // Creation completion is separate from video generation. Never submit into
       // the outer work chat while the canvas node adapter is unverified.
-      await failAttention(config, job, local, 'page_changed')
+      await failAttention(config, job, local, 'canvas_adapter')
       await saveLocal({ ...local, errorCode: 'canvas_adapter' }); return
     }
     if (action === 'observe') {

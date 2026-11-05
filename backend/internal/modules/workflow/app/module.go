@@ -117,9 +117,23 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 		resumableUsage = append(resumableUsage, r.Delivery.UsageID)
 		svc.resumableImageCharges[r.Delivery.ID] = r.Delivery.OwnerID
 	}
+	browserStates, err := svc.browserVideos.List(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("load browser jobs: %w", err)
+	}
+	for owner, state := range browserStates {
+		for _, job := range state.Jobs {
+			if browserPending(job) {
+				resumableUsage = append(resumableUsage, browserUsageID(owner, job.ID))
+			}
+		}
+	}
 	svc.usage, err = repository.NewUsageStore(context.Background(), filepath.Join(fsRepo.Root(), "usage-records"), pool, resumableUsage...)
 	if err != nil {
 		return nil, fmt.Errorf("init usage records: %w", err)
+	}
+	if err := svc.reconcileBrowserUsage(context.Background()); err != nil {
+		return nil, fmt.Errorf("recover browser usage records: %w", err)
 	}
 
 	svc.textProviders = textRegistry

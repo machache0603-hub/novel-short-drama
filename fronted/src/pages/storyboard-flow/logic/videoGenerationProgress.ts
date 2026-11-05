@@ -5,6 +5,7 @@ const stages: Record<string, string> = {
   submitting: '正在提交请求', accepted: '排队中', generating: '生成中',
   downloading: '正在下载成片', saving: '正在保存视频', done: '视频已完成',
   browser_attention: '等待浏览器确认',
+  browser_canvas_adapter: '视频提交尚未接通，已暂停',
   browser_login: '请在豆包网页登录', browser_verification: '请在豆包网页完成验证',
   browser_parameters: '网页参数不匹配，请核对', browser_page_changed: '请检查个人账号页面',
   browser_uncertain: '提交待确认，请勿重复生成', browser_download: '视频回传待重试',
