@@ -13,7 +13,8 @@ const script = await readFile(new URL('../doubao-browser/adapter.js', import.met
 const job = { id: 'one', model: 'seedance-2.0-fast', prompt: '人物参考：图片1 林昭\n镜头一：林昭坐在营地。\n& <标签> “引号”', params: { durationSec: 15, aspectRatio: '16:9', resolution: '720p' } }
 async function call(command, payload) { return page.evaluate(({ command, payload }) => new Promise(resolve => window.listener({ channel: 'mojian-video', command, payload }, { id: 'test' }, resolve)), { command, payload }) }
 try {
-  await page.goto('https://www.doubao.com/chat/create-video'); await page.addScriptTag({ content: script })
+  await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
+  assert.equal((await call('enter', {})).ok, true)
   const preparation = await call('prepare', { job, images: [] }); assert.equal(preparation.ok, true, JSON.stringify(preparation))
   assert.equal(await page.locator('textarea').inputValue(), job.prompt)
   assert.equal((await call('commit', { job })).ok, true)
@@ -26,8 +27,27 @@ try {
   assert.equal((await call('observe', { job, sessionURL: 'https://www.doubao.com/chat/other' })).ok, false)
   await page.reload(); await page.addScriptTag({ content: script })
   assert.equal((await call('commit', { job })).ok, false)
-  await page.goto('https://www.doubao.com/chat/create-video'); await page.addScriptTag({ content: script })
+  await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
   assert.equal((await call('prepare', { job: { ...job, params: { ...job.params, durationSec: 10 } }, images: [] })).ok, false)
   assert.equal(await page.evaluate(() => window.clicks), 0)
-  console.log('PASS: prompt preservation, one submit, old-video exclusion, exact session, reload guard, unsupported-parameter guard')
+  await page.goto('https://www.doubao.com/chat/create-video'); await page.addScriptTag({ content: script })
+  assert.equal((await call('enter', {})).ok, false)
+  assert.equal((await call('prepare', { job, images: [] })).ok, false)
+  assert.equal(await page.evaluate(() => window.clicks), 0)
+
+  for (const viaMenu of [false, true]) {
+    await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
+    await page.evaluate(viaMenu => {
+      const container = document.querySelector('#input-engine-container'); const original = container.innerHTML
+      container.innerHTML = '<textarea></textarea>'
+      const skill = document.createElement('button'); skill.textContent = '视频生成'; skill.hidden = viaMenu
+      skill.onclick = () => { window.entries = (window.entries || 0) + 1; container.innerHTML = original }
+      container.append(skill)
+      if (viaMenu) { const more = document.createElement('button'); more.dataset.testid = 'skill_bar_button_more'; more.textContent = '技能'; more.onclick = () => { skill.hidden = false; more.remove() }; container.append(more) }
+    }, viaMenu)
+    assert.equal((await call('enter', {})).ok, true)
+    assert.equal(await page.evaluate(() => window.entries), 1)
+    assert.equal(await page.evaluate(() => window.clicks), 0)
+  }
+  console.log('PASS: homepage entry, skills menu, obsolete-route rejection, prompt preservation, one submit, old-video exclusion, exact session, reload guard, unsupported-parameter guard')
 } finally { await browser.close() }

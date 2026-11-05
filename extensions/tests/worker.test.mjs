@@ -12,8 +12,8 @@ test('worker submits once and pauses failed media transfers until explicit retry
     permissions: { contains: async () => true },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async () => {} },
-    tabs: { create: async () => ({ id: 1 }), get: async () => ({ status: 'complete', url: job?.phase === 'preparing' ? 'https://www.doubao.com/chat/create-video' : 'https://www.doubao.com/chat/session' }), sendMessage: async (_, message) => {
-      if (message.command === 'prepare') return { ok: true }
+    tabs: { create: async () => ({ id: 1 }), get: async () => ({ id: 1, status: 'complete', url: job?.phase === 'preparing' ? 'https://www.doubao.com/chat/' : 'https://www.doubao.com/chat/session' }), sendMessage: async (_, message) => {
+      if (['enter', 'prepare'].includes(message.command)) return { ok: true }
       if (message.command === 'commit') { submits++; return { ok: true, sessionURL: 'https://www.doubao.com/chat/session' } }
       return { ok: true, sessionURL: 'https://www.doubao.com/chat/session', videoURL: 'https://media.example/result.mp4' }
     } },
@@ -38,6 +38,12 @@ test('worker submits once and pauses failed media transfers until explicit retry
   await tick(); await tick(); assert.equal(downloads, 1); assert.equal(submits, 1)
   await message({ type: 'continue' }); await wait(20); await tick()
   assert.equal(downloads, 2); assert.equal(submits, 1)
+  values.canvasURL = 'https://www.doubao.com/chat/work-canvas'
+  job = { ...job, id: 'br_canvas', phase: 'queued', sessionUrl: undefined }
+  await tick(); await tick()
+  assert.equal(job.phase, 'attention')
+  assert.equal(values.local.errorCode, 'canvas_adapter')
+  assert.equal(submits, 1, 'a work canvas must not be sent to the surrounding chat editor')
   // A message originating in a provider tab cannot change site credentials.
   assert.equal(listener({ type: 'pair' }, { id: 'fixture', url: 'https://www.doubao.com/chat/session' }, () => assert.fail('untrusted sender')), false)
 })

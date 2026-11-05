@@ -1,4 +1,5 @@
-import { VIDEO_PAGE, actionFor, mediaOrigin, sessionURL, siteOrigin } from './core.js'
+import { VIDEO_PAGE, actionFor, entryURL, legacyVideoPage, mediaOrigin, sessionURL, siteOrigin, submissionStarted } from './core.js'
+import { pageStructure } from './diagnostics.js'
 
 let working = false
 const storage = chrome.storage.local
@@ -13,13 +14,47 @@ const api = async (config, path, body = {}, method = 'POST') => {
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra })
 async function tabCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
-  if (!tab.url?.startsWith('https://www.doubao.com/chat/')) throw new Error('任务页面已关闭或切换')
+  if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('任务页面已关闭或切换')
   await chrome.scripting.executeScript({ target: { tabId }, files: ['adapter.js'] })
   return chrome.tabs.sendMessage(tabId, { channel: 'mojian-video', command, payload })
 }
 async function failAttention(config, job, local, code) {
   await saveLocal({ ...local, errorCode: code })
   await report(config, job, 'attention', { errorCode: code })
+}
+async function openTaskPage() {
+  // Serialize with preparation so opening the popup cannot replace an in-flight
+  // intent snapshot or create a second task tab while the worker is submitting.
+  if (working) throw new Error('正在同步任务页面，请稍后再打开')
+  working = true
+  try {
+    const { currentJob: current, local: stored, landingTabId, canvasURL } = await storage.get(['currentJob', 'local', 'landingTabId', 'canvasURL'])
+    const job = current && !['done', 'failed', 'stopped'].includes(current.phase) ? current : null
+    const local = job ? stored?.jobId === job.id ? stored : { jobId: job.id } : null
+    const started = job && submissionStarted(job, local)
+    const pinned = job ? sessionURL(job.sessionUrl || local.sessionURL) : ''
+    const entry = sessionURL(canvasURL) || VIDEO_PAGE
+    const tabId = job ? local.tabId : landingTabId
+    let tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null
+    if (!started && entry !== VIDEO_PAGE && tab?.url !== entry) {
+      // Reuse an exact user-bound canvas, without selecting another conversation.
+      const matches = await chrome.tabs.query({ url: 'https://www.doubao.com/*' })
+      tab = matches.find(candidate => candidate.url === entry) || null
+    }
+    if (started) {
+      // Never turn an uncertain submission into a fresh chat. Restore only an
+      // already recorded conversation, or focus the original tab for inspection.
+      if (!tab && !pinned) throw new Error('提交结果待确认，请保留或找回原豆包对话。不会打开新任务重复发送。')
+      tab = tab ? await chrome.tabs.update(tab.id, { active: true, ...(pinned && tab.url !== pinned ? { url: pinned } : {}) }) : await chrome.tabs.create({ url: pinned, active: true })
+    } else if (tab && (tab.url === entry || entry === VIDEO_PAGE && (entryURL(tab.url) || legacyVideoPage(tab.url)))) {
+      tab = await chrome.tabs.update(tab.id, { active: true, ...(legacyVideoPage(tab.url) ? { url: entry } : {}) })
+    } else {
+      tab = await chrome.tabs.create({ url: entry, active: true })
+    }
+    if (job) await saveLocal({ ...local, ...(started ? { intent: true } : {}), ...(pinned ? { sessionURL: pinned } : {}), tabId: tab.id })
+    else await storage.set({ landingTabId: tab.id })
+    return { ok: true }
+  } finally { working = false }
 }
 async function references(config, job) {
   const result = []
@@ -47,7 +82,7 @@ async function tick() {
   if (working) return
   working = true
   try {
-    const { config, local: stored } = await storage.get(['config', 'local'])
+    const { config, local: stored, canvasURL } = await storage.get(['config', 'local', 'canvasURL'])
     if (!config?.token) return
     const job = await api(config, '/claim')
     await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
@@ -60,10 +95,22 @@ async function tick() {
     }
     if (action === 'attention') return
     if (action === 'prepare') {
+      // Work canvases have their own node editor. The chat adapter must never
+      // submit a canvas request to the surrounding work conversation.
+      if (sessionURL(canvasURL)) {
+        if (!local.tabId) { const tab = await chrome.tabs.create({ url: canvasURL, active: false }); local.tabId = tab.id }
+        await failAttention(config, job, local, 'page_changed')
+        await saveLocal({ ...local, errorCode: 'canvas_adapter' }); return
+      }
       if (!local.tabId) { const tab = await chrome.tabs.create({ url: VIDEO_PAGE, active: false }); local.tabId = tab.id; await saveLocal(local); return }
       const tab = await chrome.tabs.get(local.tabId).catch(() => null)
-      if (!tab || tab.status !== 'complete') return
-      if (tab.url !== VIDEO_PAGE) { await failAttention(config, job, local, 'page_changed'); return }
+      if (!tab) { local.tabId = null; await saveLocal(local); return }
+      if (tab.status !== 'complete') return
+      if (legacyVideoPage(tab.url)) { await chrome.tabs.update(tab.id, { url: VIDEO_PAGE }); return }
+      if (!entryURL(tab.url)) { await failAttention(config, job, local, 'page_changed'); return }
+      // Resolve the current site's visible video skill before reading attachments.
+      const entered = await tabCall(local.tabId, 'enter', {})
+      if (!entered.ok) { await failAttention(config, job, local, entered.code || 'page_changed'); return }
       const prepared = await tabCall(local.tabId, 'prepare', { job, images: await references(config, job) })
       if (!prepared.ok) { await failAttention(config, job, local, prepared.code || 'page_changed'); return }
       // Persist intent on both sides BEFORE the only click. Neither timeout nor
@@ -121,10 +168,33 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const paired = await api({ origin }, '/pair', { code: message.code, name: message.name })
       await storage.set({ config: { origin, ...paired }, local: null, currentJob: null }); void tick(); return { ok: true }
     }
-    if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync']); return { origin: config?.origin, job: currentJob, local, connectionError, lastSync } }
+    if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL']); return { origin: config?.origin, job: currentJob, local, connectionError, lastSync, canvasURL } }
+    if (message.type === 'open-page') return openTaskPage()
+    if (message.type === 'bind-canvas') {
+      if (working) throw new Error('正在同步任务，请稍后再绑定画布')
+      working = true
+      try {
+        const url = sessionURL(message.url)
+        if (!url) throw new Error('请填写已创建完成的豆包画布所在会话网址')
+        const { currentJob, local } = await storage.get(['currentJob', 'local'])
+        if (currentJob && !['done', 'failed', 'stopped'].includes(currentJob.phase) && submissionStarted(currentJob, local?.jobId === currentJob.id ? local : null)) throw new Error('当前任务已经提交，请先完成或停止该任务，再更换画布')
+        await storage.set({ canvasURL: url }); return { ok: true }
+      } finally { working = false }
+    }
+    if (message.type === 'inspect-page') {
+      const { canvasURL } = await storage.get('canvasURL')
+      const url = sessionURL(canvasURL)
+      if (!url) throw new Error('请先绑定已创建的豆包画布网址')
+      const tabs = await chrome.tabs.query({ url: 'https://www.doubao.com/*' })
+      const matches = tabs.filter(tab => tab.url === url && tab.status === 'complete')
+      const tab = matches.find(tab => tab.active) || matches[0]
+      if (!tab) throw new Error('请先打开已绑定画布，等待画布加载完成后再检查')
+      const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageStructure })
+      return { report: results[0]?.result }
+    }
     if (message.type === 'continue') {
       const { config, currentJob: job, local } = await storage.get(['config', 'currentJob', 'local'])
-      if (job?.phase === 'attention' && !local?.intent) { await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '' }) }
+      if (job?.phase === 'attention' && !submissionStarted(job, local)) { await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '' }) }
       if (local && (local.transferring || ['download', 'result_parameters'].includes(local.errorCode))) await saveLocal({ ...local, errorCode: '', transferring: false })
       void tick(); return { ok: true }
     }

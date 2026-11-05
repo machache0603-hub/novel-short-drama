@@ -9,17 +9,52 @@
   const visible = el => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'
   const compact = value => (value || '').replace(/\s+/g, '').toLowerCase()
   const label = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '').trim()
-  const root = () => document.querySelector('#input-engine-container')
+  const root = () => { const list = [...document.querySelectorAll('#input-engine-container')].filter(visible); return list.length === 1 ? list[0] : null }
   const controls = container => [...container.querySelectorAll('button,[role="button"],[role="combobox"],select')].filter(visible)
   const one = list => { if (list.length !== 1) throw new Error('page_changed'); return list[0] }
   function guard() {
-    if (location.origin !== 'https://www.doubao.com' || !location.pathname.startsWith('/chat/')) throw new Error('page_changed')
+    if (location.origin !== 'https://www.doubao.com' || !(location.pathname === '/' || /^\/chat(?:\/|$)/.test(location.pathname))) throw new Error('page_changed')
     if ([...document.querySelectorAll('[class*="captcha"],[data-testid*="safety_authorization_dialog"]')].some(visible)) throw new Error('verification')
     if ([...document.querySelectorAll('button,[role="button"]')].some(el => visible(el) && /^(登录|登录豆包|立即登录)$/.test(label(el)))) throw new Error('login')
   }
   function editor() { return one([...root().querySelectorAll('textarea,[contenteditable="true"]')].filter(visible)) }
   const editorText = el => el instanceof HTMLTextAreaElement ? el.value : el.innerText
-  const images = () => [...root().querySelectorAll('img')].filter(el => visible(el) && el.naturalWidth > 32 && !/\.svg(?:[?#]|$)|data:image\/svg/i.test(el.currentSrc || el.src))
+  const images = () => [...root().querySelectorAll('img')].filter(el => visible(el) && !el.closest('[aria-hidden="true"]') && el.naturalWidth > 32 && !/\.svg(?:[?#]|$)|data:image\/svg/i.test(el.currentSrc || el.src))
+  const entryPage = () => ['/', '/chat', '/chat/'].includes(location.pathname) && !location.search && !location.hash
+  const videoMode = () => root() && /视频/.test(root().innerText) && controls(root()).some(el => /seedance/i.test(label(el)))
+  const videoEntries = () => controls(document).filter(el => /^(视频生成|生成视频)$/.test(label(el)))
+  function clickEntry(el) {
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.getAttribute('data-disabled') === 'true') throw new Error('page_changed')
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const rect = el.getBoundingClientRect()
+    if (!el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) throw new Error('page_changed')
+    el.click()
+  }
+  async function enter() {
+    guard()
+    if (!entryPage()) throw new Error('page_changed')
+    const deadline = Date.now() + 8000
+    while (!root() && Date.now() < deadline) { await pause(200); guard() }
+    if (!root()) throw new Error('page_changed')
+    if (videoMode()) return { ok: true }
+    // An entry navigation must never overwrite a user's draft or old dialogue.
+    if (editorText(editor()).trim() || images().length || [...document.querySelectorAll('[data-testid="send_message"],[data-message-author-role="user"]')].some(visible)) throw new Error('page_changed')
+    if ([...document.querySelectorAll('[role="dialog"]')].some(visible)) throw new Error('page_changed')
+    let entries = videoEntries()
+    if (!entries.length) {
+      const more = controls(root()).filter(el => el.dataset.testid === 'skill_bar_button_more' || /^(更多技能|技能|更多)$/.test(label(el)))
+      clickEntry(one(more)); await pause(350); guard()
+      entries = videoEntries()
+    }
+    clickEntry(one(entries))
+    const videoDeadline = Date.now() + 8000
+    while (Date.now() < videoDeadline) {
+      await pause(250); guard()
+      if (!entryPage()) throw new Error('page_changed')
+      if (videoMode()) return { ok: true }
+    }
+    throw new Error('page_changed')
+  }
   async function setting(pattern, expected) {
     const control = one(controls(root()).filter(el => pattern.test(label(el))))
     if (compact(label(control)) === compact(expected)) return
@@ -38,11 +73,11 @@
   function verify(job) {
     const labels = controls(root()).map(el => compact(label(el)).replace(/s$/, '秒'))
     if (!expected(job).every(value => labels.includes(compact(value)))) throw new Error('parameters')
-    if (!/视频/.test(root().innerText) && location.pathname !== '/chat/create-video') throw new Error('parameters')
+    if (!videoMode()) throw new Error('parameters')
   }
   async function prepare({ job, images: files }) {
     guard()
-    if (location.pathname !== '/chat/create-video' || !root()) throw new Error('page_changed')
+    if (!entryPage() || !root()) throw new Error('page_changed')
     if (prepared?.id === job.id && editorText(editor()) === job.prompt) { verify(job); return { ok: true } }
     if (editorText(editor()).trim() || images().length) throw new Error('page_changed')
     try {
@@ -92,7 +127,7 @@
   function observe({ job, sessionURL }) {
     guard()
     if (sessionURL && location.href !== sessionURL) throw new Error('uncertain')
-    if (location.pathname === '/chat/create-video') throw new Error('uncertain')
+    if (!/^\/chat\/[^/]+$/.test(location.pathname) || ['/chat/create-video', '/chat/create-image', '/chat/workspace'].includes(location.pathname) || location.search || location.hash) throw new Error('uncertain')
     const result = replies(job); if (!result) throw new Error('uncertain')
     const videos = result.flatMap(el => [...el.querySelectorAll('video')]).filter(el => (el.currentSrc || el.src) && el.readyState >= 1)
     const urls = [...new Set(videos.map(el => el.currentSrc || el.src))]
@@ -117,7 +152,7 @@
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video') return false
-    const handlers = { prepare, commit, observe }
+    const handlers = { enter, prepare, commit, observe }
     if (!handlers[message.command]) return false
     Promise.resolve().then(() => handlers[message.command](message.payload)).then(reply).catch(error => reply({ ok: false, code: ['login', 'verification', 'parameters', 'page_changed', 'uncertain'].includes(error.message) ? error.message : 'page_changed' }))
     return true
