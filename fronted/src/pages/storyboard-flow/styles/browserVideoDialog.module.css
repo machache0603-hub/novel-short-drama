@@ -14,6 +14,9 @@
 .device { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line, #dce2e5); }
 .device strong, .device small { display: block; }
 .device small { margin-top: 5px; opacity: .65; }
+.deviceInfo { min-width: 0; overflow-wrap: anywhere; }
+.device > button { flex-shrink: 0; }
+.canvasLink { display: inline-block; margin-top: 9px; text-underline-offset: 3px; }
 .pairing { display: grid; gap: 10px; margin-top: 18px; font-size: 12px; }
 .pairing textarea { width: 100%; box-sizing: border-box; resize: none; padding: 10px; color: inherit; background: #8881; border: 1px solid var(--line, #dce2e5); border-radius: 8px; }
 .message { min-height: 22px; }

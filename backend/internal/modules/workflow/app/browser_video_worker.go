@@ -52,6 +52,13 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	}
 	j := state.Jobs[selected]
 	j.Run = RunDTO{}
+	for _, d := range state.Devices {
+		if d.ID == device {
+			cache := d.CanvasCache
+			j.CanvasCache = &cache
+			break
+		}
+	}
 	return &j, nil
 }
 

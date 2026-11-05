@@ -5,11 +5,26 @@ import "time"
 // Browser credentials authorize only the paired account's browser-video queue.
 // No browser cookies, passwords or provider credentials are stored here.
 type BrowserVideoDevice struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	TokenHash string    `json:"tokenHash,omitempty"`
-	LastSeen  time.Time `json:"lastSeen"`
-	Revoked   bool      `json:"revoked,omitempty"`
+	ID          string                  `json:"id"`
+	Name        string                  `json:"name"`
+	TokenHash   string                  `json:"tokenHash,omitempty"`
+	LastSeen    time.Time               `json:"lastSeen"`
+	Revoked     bool                    `json:"revoked,omitempty"`
+	CanvasCache BrowserVideoCanvasCache `json:"canvasCache"`
+}
+
+// A reusable canvas belongs to one saved connection. It is not a video
+// submission receipt, and must be checked against the browser's current login.
+type BrowserVideoCanvasCache struct {
+	URL       string `json:"url"`
+	Revision  uint64 `json:"revision"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+}
+
+type BrowserVideoCanvasUpdate struct {
+	JobID            string `json:"jobId"`
+	URL              string `json:"url"`
+	ExpectedRevision uint64 `json:"expectedRevision"`
 }
 
 type BrowserVideoReference struct {
@@ -37,6 +52,8 @@ type BrowserVideoJob struct {
 	ResultAssetID     string                  `json:"resultAssetId,omitempty"`
 	ResultName        string                  `json:"resultName,omitempty"`
 	Published         bool                    `json:"published,omitempty"`
+	// Populated only in the claim response; persisted on the device, not the job.
+	CanvasCache *BrowserVideoCanvasCache `json:"canvasCache,omitempty"`
 }
 
 type BrowserVideoState struct {

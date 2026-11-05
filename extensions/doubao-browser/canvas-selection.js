@@ -13,7 +13,7 @@ export function startCanvasPreparation(jobId, saved, preferredURL, id) {
     // Finish/reconcile the existing creation instead of starting another one.
     return { ...saved, jobId, recoveredCreation: true, ...(saved.errorCode === 'canvas_stopped' ? { errorCode: '' } : {}) }
   }
-  return { id, jobId, phase: 'discovering', preferredURL: canvasURL(preferredURL || saved?.sessionURL) }
+  return { id, jobId, phase: 'discovering', preferredURL: canvasURL(preferredURL ?? saved?.sessionURL) }
 }
 const discoveryPhases = new Set(['discovering', 'checking', 'history'])
 const usableTab = tab => tab && (entryURL(tab.url) || canvasURL(tab.url))

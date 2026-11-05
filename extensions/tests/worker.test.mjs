@@ -5,6 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 test('worker resumes existing videos and automatically prepares a Work canvas for new tasks', async () => {
   const values = {}; let listener, alarm; let job = null; let submits = 0, downloads = 0, hasDocument = false
   let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0, canvasSubmitted = false, openedTabs = 0
+  let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
@@ -31,7 +32,15 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   globalThis.fetch = async (raw, init) => {
     const path = new URL(raw).pathname; let data
     if (path.endsWith('/pair')) data = { token: 'test-token', deviceId: 'one' }
-    else if (path.endsWith('/claim')) { if (job?.phase === 'queued') job.phase = 'preparing'; data = job }
+    else if (path.endsWith('/claim')) { if (job?.phase === 'queued') job.phase = 'preparing'; data = job ? { ...job, canvasCache: cache } : null }
+    else if (path.endsWith('/canvas')) {
+      assert.equal(init.method, 'PUT')
+      const request = JSON.parse(init.body)
+      assert.equal(request.jobId, job.id)
+      assert.equal(request.expectedRevision, cache.revision)
+      cacheWrites++; cache = { url: request.url, revision: cache.revision + 1 }; data = cache
+      if (loseCacheResponse) { loseCacheResponse = false; throw new Error('response lost after server save') }
+    }
     else if (path.endsWith('/events')) { const event = JSON.parse(init.body); job.phase = event.phase; if (event.sessionUrl) job.sessionUrl = event.sessionUrl; data = null }
     else throw new Error('Unexpected network request')
     return new Response(JSON.stringify({ code: 0, data }), { headers: { 'Content-Type': 'application/json' } })
@@ -61,15 +70,28 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(values.local.errorCode, 'canvas_adapter')
   assert.equal(canvasSubmits, 1)
   assert.equal(values.canvasURL, 'https://www.doubao.com/chat/987654321')
+  assert.equal(cache.url, values.canvasURL)
+  assert.equal(cacheWrites, 1, 'a lost save response is recovered from the next claim without another write')
+  assert.equal(values.local.sessionURL, undefined, 'cache is not a video submission receipt')
   assert.equal(submits, 0, 'a work canvas must not be sent to the surrounding chat editor')
   const previousCreation = values.canvasCreation.id
+  delete values.canvasURL; delete values.canvasCreation; delete values.local
+  openedTabs = 0; tabURL = 'https://www.doubao.com/chat/'
   job = { ...job, id: 'br_second', phase: 'queued', sessionUrl: undefined }
   for (let i = 0; i < 10; i++) await tick()
   assert.equal(values.canvasCreation.jobId, job.id)
   assert.notEqual(values.canvasCreation.id, previousCreation)
   assert.equal(canvasSubmits, 1, 'a later website job reuses the verified canvas')
   assert.equal(values.canvasCreation.reused, true)
+  assert.equal(values.canvasURL, cache.url, 'cleared extension cache is restored from the server')
+  assert.equal(cacheWrites, 1)
   assert.equal(submits, 0)
+  cache = { url: 'https://www.doubao.com/chat/555666777', revision: 2 }
+  job.phase = 'preparing'
+  for (let i = 0; i < 10; i++) await tick()
+  assert.equal(values.canvasURL, cache.url, 'a newer server record supersedes an old ready selection')
+  assert.equal(cacheWrites, 1, 'resync does not overwrite the newer server record')
+  assert.equal(canvasSubmits, 1)
   job = { ...job, id: 'br_stopping', phase: 'queued' }
   await tick()
   const beforeStop = structuredClone(values.canvasCreation)

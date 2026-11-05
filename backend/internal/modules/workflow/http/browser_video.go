@@ -17,6 +17,7 @@ type browserService interface {
 	RevokeBrowser(context.Context, string) error
 	BrowserPair(context.Context, string, string) (map[string]string, error)
 	ClaimBrowserVideo(context.Context, string) (*domain.BrowserVideoJob, error)
+	UpdateBrowserCanvas(context.Context, string, domain.BrowserVideoCanvasUpdate) (domain.BrowserVideoCanvasCache, error)
 	BrowserReference(context.Context, string, string, string) (string, string, []byte, error)
 	UpdateBrowserVideo(context.Context, string, string, domain.BrowserVideoEvent) error
 	BrowserUploadCheck(context.Context, string, string) error
@@ -83,6 +84,14 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/browser-video/claim", func(w http.ResponseWriter, r *http.Request) {
 		result, err := svc.ClaimBrowserVideo(r.Context(), browserToken(r))
+		browserResponse(w, result, err)
+	})
+	mux.HandleFunc("PUT /api/browser-video/canvas", func(w http.ResponseWriter, r *http.Request) {
+		var req domain.BrowserVideoCanvasUpdate
+		if !decodeBrowser(w, r, &req) {
+			return
+		}
+		result, err := svc.UpdateBrowserCanvas(r.Context(), browserToken(r), req)
 		browserResponse(w, result, err)
 	})
 	mux.HandleFunc("GET /api/browser-video/jobs/{jobId}/references/{assetId}", func(w http.ResponseWriter, r *http.Request) {

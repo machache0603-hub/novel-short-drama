@@ -2,6 +2,7 @@ import { VIDEO_PAGE, actionFor, entryURL, legacyVideoPage, mediaOrigin, sessionU
 import { pageStructure } from './diagnostics.js'
 import { canvasPending } from './canvas-creation.js'
 import { advanceCanvasPreparation, startCanvasPreparation } from './canvas-selection.js'
+import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 
 let working = false
 let canvasTimer
@@ -15,10 +16,18 @@ const api = async (config, path, body = {}, method = 'POST') => {
   return envelope.data
 }
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra })
-async function canvasStep(jobId) {
-  if (!jobId) throw new Error('请从网站视频任务块发送任务')
+async function canvasStep(config, job) {
+  if (!job?.id) throw new Error('请从网站视频任务块发送任务')
   const { canvasCreation: saved, canvasURL } = await storage.get(['canvasCreation', 'canvasURL'])
-  const initial = startCanvasPreparation(jobId, saved, canvasURL, crypto.randomUUID())
+  const revision = job.canvasCache?.revision || 0
+  // A different worker may have changed this connection's cache. Restart only
+  // discovery, never discard an unconfirmed creation intent. A lost response to
+  // our own successful save is recognized by the already verified session URL.
+  const changed = saved?.jobId === job.id && saved.cacheRevision !== undefined && saved.cacheRevision !== revision
+  const ownSave = saved?.phase === 'ready' && saved.sessionURL === job.canvasCache?.url
+  const reset = changed && !ownSave && !(canvasPending(saved) && saved.selectIntent)
+  const initial = startCanvasPreparation(job.id, reset ? null : saved, preferredCanvas(job, canvasURL), crypto.randomUUID())
+  if (initial.cacheRevision === undefined || initial.jobId !== saved?.jobId || ownSave) initial.cacheRevision = revision
   await storage.set({ canvasCreation: initial })
   const state = await advanceCanvasPreparation(initial, {
     now: Date.now,
@@ -34,6 +43,13 @@ async function canvasStep(jobId) {
       return chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload })
     },
   })
+  const update = canvasCacheUpdate(job, state)
+  if (update) {
+    // Persist before advancing the video task. A failed response is retried on
+    // the next claim against the current revision, without recreating a canvas.
+    const cache = await api(config, '/canvas', update, 'PUT')
+    await storage.set({ currentJob: { ...job, canvasCache: cache }, canvasURL: cache.url, canvasCreation: { ...state, cacheRevision: cache.revision } })
+  }
   if (state.phase === 'ready') await storage.set({ canvasURL: state.sessionURL })
   return state
 }
@@ -115,7 +131,7 @@ async function tick() {
     if (action === 'prepare') {
       // Resolve an accessible existing canvas first; create only when absent.
       // Old chat-video submission is intentionally not a fallback for a canvas.
-      const creation = await canvasStep(job.id)
+      const creation = await canvasStep(config, job)
       local = { ...local, tabId: creation.tabId }
       await saveLocal(local)
       if (creation.errorCode) {

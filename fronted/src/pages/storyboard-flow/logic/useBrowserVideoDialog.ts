@@ -28,7 +28,10 @@ export function useBrowserVideoDialog(onClose: () => void) {
     setBusy(true); setMessage('')
     try { await revokeBrowserVideoDevice(id); setDevices(await listBrowserVideoDevices()) } catch (error) { setMessage(error instanceof Error ? error.message : '解除连接失败') } finally { setBusy(false) }
   }
-  return { devices: devices.map(d => ({ ...d, online: checkedAt - Date.parse(d.lastSeen) < 90000 })), pairing, busy, message,
+  return { devices: devices.map(d => ({ ...d, online: checkedAt - Date.parse(d.lastSeen) < 90000,
+    canvasURL: /^https:\/\/www\.doubao\.com\/chat\/[0-9]{1,64}$/.test(d.canvasCache?.url ?? '') ? d.canvasCache?.url : '',
+    canvasUpdatedAt: d.canvasCache?.updatedAt ? new Date(d.canvasCache.updatedAt).toLocaleString('zh-CN') : '',
+  })), pairing, busy, message,
     connection: pairing ? `${window.location.origin}\n${pairing.code}` : '', createPairing, copyPairing, revoke, onClose, setDialogEl,
     onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
       event.stopPropagation()
