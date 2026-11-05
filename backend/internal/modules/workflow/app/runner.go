@@ -99,6 +99,19 @@ func (s *service) startRun(ctx context.Context, id, from, mode string) (string, 
 	if s.imageJobsConflictWithRun(u.ID, id, f.Workflow.Nodes, retained) {
 		return "", ErrAlreadyRun
 	}
+	if active, err := s.browserActive(ctx, id); err != nil {
+		return "", err
+	} else if active {
+		return "", ErrAlreadyRun
+	}
+	for _, node := range f.Workflow.Nodes {
+		if _, kept := retained[node.ID]; !kept && strings.HasPrefix(node.Model, "browser:") {
+			if mode != runModeSingle || node.ID != from || node.Role != roleVideo {
+				return "", browserError("个人账号视频请在该任务块单独发送，完成后可继续运行下游")
+			}
+			return s.startBrowserVideo(ctx, f, node, retained)
+		}
+	}
 	admissions, err := s.admitRunRoutes(ctx, f.Workflow, retained)
 	if err != nil {
 		return "", err
@@ -180,6 +193,9 @@ func nodeTitle(nodes []NodeDTO, id string) string {
 }
 
 func (s *service) RunStatus(ctx context.Context, id, runID string) (RunDTO, error) {
+	if strings.HasPrefix(runID, "br_") {
+		return s.browserRun(ctx, id, runID)
+	}
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return RunDTO{}, err
@@ -194,6 +210,9 @@ func (s *service) RunStatus(ctx context.Context, id, runID string) (RunDTO, erro
 }
 
 func (s *service) StopRun(ctx context.Context, id, runID string) error {
+	if strings.HasPrefix(runID, "br_") {
+		return s.stopBrowserVideo(ctx, id, runID)
+	}
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return err

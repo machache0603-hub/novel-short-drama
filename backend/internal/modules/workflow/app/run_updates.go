@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/pkg/errs"
@@ -19,6 +20,16 @@ func (r *liveRun) touch(id string) {
 }
 
 func (s *service) RunUpdates(ctx context.Context, id, runID string, since uint64, offset int) (RunUpdateDTO, error) {
+	if strings.HasPrefix(runID, "br_") {
+		run, err := s.browserRun(ctx, id, runID)
+		if err != nil {
+			return RunUpdateDTO{}, err
+		}
+		for key, state := range run.States {
+			run.States[key] = previewState(state)
+		}
+		return RunUpdateDTO{ID: runID, Version: since + 1, Reset: true, Status: run.Status, States: run.States, Logs: run.Logs, LogOffset: len(run.Logs)}, nil
+	}
 	if offset < 0 {
 		return RunUpdateDTO{}, errs.InvalidParam(60001, "无效的运行游标")
 	}

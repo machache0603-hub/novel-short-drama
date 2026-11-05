@@ -83,18 +83,27 @@ func CORS(origins []string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
+			// Extension workers have no cookie privileges. Only the dedicated
+			// narrow-token routes accept extension origins; normal APIs retain
+			// the configured site whitelist.
+			extensionWorker := strings.HasPrefix(r.URL.Path, "/api/browser-video/") && validExtensionOrigin(origin)
 			if origin != "" {
-				if _, ok := allowed[origin]; !ok {
+				if _, ok := allowed[origin]; !ok && !extensionWorker {
 					response.Error(w, errs.Forbidden(10005, "不允许的跨域来源"))
 					return
 				} else {
 					w.Header().Set("Access-Control-Allow-Origin", origin)
-					w.Header().Set("Access-Control-Allow-Credentials", "true")
+					if !extensionWorker {
+						w.Header().Set("Access-Control-Allow-Credentials", "true")
+					}
 					w.Header().Add("Vary", "Origin")
 				}
 			}
 			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Remote-Session")
+			if extensionWorker {
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -102,6 +111,19 @@ func CORS(origins []string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func validExtensionOrigin(origin string) bool {
+	const prefix = "chrome-extension://"
+	if !strings.HasPrefix(origin, prefix) || len(origin) != len(prefix)+32 {
+		return false
+	}
+	for _, ch := range strings.TrimPrefix(origin, prefix) {
+		if ch < 'a' || ch > 'p' {
+			return false
+		}
+	}
+	return true
 }
 
 // SecurityHeaders 为所有 API 响应设置浏览器安全基线。

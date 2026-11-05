@@ -485,6 +485,7 @@ func main() {
 	workflowMod.RegisterRoutes(protected)
 	workflowMod.RegisterAdminRoutes(protected)
 	workflowMod.RegisterPublicMediaRoutes(mux)
+	workflowMod.RegisterBrowserWorkerRoutes(mux)
 	assetMod.RegisterRoutes(protected)
 	presetMod.RegisterRoutes(protected)
 	remoteMod.RegisterRoutes(protected)

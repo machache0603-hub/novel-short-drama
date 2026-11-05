@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -81,6 +82,21 @@ func (s *service) RunPreview(ctx context.Context, id, runID string) (RunDTO, err
 }
 
 func (s *service) RunOutputs(ctx context.Context, id, runID string, nodes []string) (map[string]NodeRunDTO, error) {
+	if strings.HasPrefix(runID, "br_") {
+		run, err := s.browserRun(ctx, id, runID)
+		if err == nil {
+			out := map[string]NodeRunDTO{}
+			for _, node := range nodes {
+				if st, ok := run.States[node]; ok {
+					out[node] = st
+				}
+			}
+			return out, nil
+		}
+		if err != ErrRunNotFound {
+			return nil, err
+		}
+	}
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return nil, err

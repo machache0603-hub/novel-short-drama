@@ -20,6 +20,7 @@ export default function FlowTopBar({ flow, theme, onToggleTheme }: FlowTopBarPro
         <label>工作流名称<input className={styles.name} value={flow.wfName} aria-label="工作流名称" onChange={e => flow.setWfName(e.target.value)} /></label>
         <button disabled={!flow.loaded || !flow.nodeViews.length} onClick={flow.arrangeNodes}><IconArrange />整理</button>
         <button disabled={!flow.canSetTaskDefaults} onClick={flow.openTaskDefaults}>模板设置</button>
+        <button disabled={!flow.canSetTaskDefaults} onClick={flow.openBrowserVideo}>豆包个人账号</button>
         <button disabled={!flow.hasVideoNodes} onClick={flow.compareVideos}>版本对比</button>
       </CanvasToolbarMenu>
     </div>

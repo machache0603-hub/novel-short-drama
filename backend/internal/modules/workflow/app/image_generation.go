@@ -113,6 +113,11 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 	if s.imageModels == nil {
 		return ErrImageModelUnavailable
 	}
+	if active, err := s.browserActive(ctx, id); err != nil {
+		return err
+	} else if active {
+		return ErrAlreadyRun
+	}
 	model, routed := routeModel(s.routedRef(n.Model, "image"), "image")
 	if !routed {
 		return ErrImageModelUnavailable

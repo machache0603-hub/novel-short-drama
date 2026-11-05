@@ -1,0 +1,396 @@
+package app
+
+import (
+	"backend/internal/modules/workflow/domain"
+	"backend/internal/modules/workflow/internal/task/contract"
+	"backend/internal/pkg/ctxutil"
+	"context"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Claim returns the same in-flight job after reconnection. A submitting job is
+// never put back in queued: an uncertain browser click must be reconciled.
+func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.BrowserVideoJob, error) {
+	if err := s.repairBrowserPublication(ctx, token); err != nil {
+		return nil, err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	owner, device, state, err := s.browserAuth(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	selected := -1
+	for i, j := range state.Jobs {
+		if j.DeviceID == device && !browserTerminal(j) && j.Phase != "queued" {
+			selected = i
+			break
+		}
+	}
+	if selected < 0 {
+		for i, j := range state.Jobs {
+			if j.DeviceID == device && j.Phase == "queued" {
+				selected = i
+				j.Phase = "preparing"
+				j.Revision++
+				st := j.Run.States[j.NodeID]
+				st.Status = "running"
+				st.VideoProgress = contract.VideoStage("preparing")
+				j.Run.States[j.NodeID] = st
+				state.Jobs[i] = j
+				break
+			}
+		}
+	}
+	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+		return nil, err
+	}
+	if selected < 0 {
+		return nil, nil
+	}
+	j := state.Jobs[selected]
+	j.Run = RunDTO{}
+	return &j, nil
+}
+
+func (s *service) repairBrowserPublication(ctx context.Context, token string) error {
+	s.browserMu.Lock()
+	owner, device, state, err := s.browserAuth(ctx, token)
+	s.browserMu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, job := range state.Jobs {
+		if job.DeviceID != device || !browserTerminal(job) || job.Published {
+			continue
+		}
+		ownerCtx := ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: owner})
+		unlock := s.lockWorkflow(ownerCtx, job.WorkflowID)
+		s.browserMu.Lock()
+		latest, loadErr := s.browserVideos.Load(ctx, owner)
+		if loadErr == nil {
+			i := browserJobIndex(latest, job.ID, device)
+			if i >= 0 {
+				loadErr = s.publishBrowserVideo(ownerCtx, &latest.Jobs[i])
+				if loadErr == nil {
+					loadErr = s.browserVideos.Save(ctx, owner, latest)
+				}
+			}
+		}
+		s.browserMu.Unlock()
+		unlock()
+		if loadErr != nil {
+			return loadErr
+		}
+	}
+	return nil
+}
+
+func (s *service) BrowserReference(ctx context.Context, token, id, assetID string) (string, string, []byte, error) {
+	s.browserMu.Lock()
+	owner, device, state, err := s.browserAuth(ctx, token)
+	s.browserMu.Unlock()
+	if err != nil {
+		return "", "", nil, err
+	}
+	i := browserJobIndex(state, id, device)
+	if i < 0 || browserTerminal(state.Jobs[i]) {
+		return "", "", nil, ErrRunNotFound
+	}
+	found := false
+	for _, ref := range state.Jobs[i].References {
+		if ref.AssetID == assetID {
+			found = true
+		}
+	}
+	if !found || s.assets == nil {
+		return "", "", nil, ErrUnauthorized
+	}
+	file, err := s.assets.ReadAsset(ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: owner}), assetID)
+	return file.Name, file.Mime, file.Data, err
+}
+
+// Lock order is always workflow -> browser. This also prevents a user stop
+// racing with result publication or uploading the same result twice.
+func (s *service) browserJobContext(ctx context.Context, token, id string) (context.Context, string, error) {
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	owner, device, state, err := s.browserAuth(ctx, token)
+	if err != nil {
+		return ctx, "", err
+	}
+	i := browserJobIndex(state, id, device)
+	if i < 0 {
+		return ctx, "", ErrRunNotFound
+	}
+	return ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: owner}), state.Jobs[i].WorkflowID, nil
+}
+
+func browserTransition(from, to string) bool {
+	if from == to {
+		return true
+	}
+	switch to {
+	case "submitting":
+		return from == "preparing"
+	case "accepted":
+		return from == "submitting" || from == "attention"
+	case "generating":
+		return from == "accepted"
+	case "downloading":
+		return from == "accepted" || from == "generating"
+	case "attention":
+		return from != "queued" && !strings.Contains("done failed stopped", from)
+	case "preparing":
+		return from == "attention" // allowed only with no submission intent
+	case "failed":
+		return from == "preparing" || from == "accepted" || from == "generating"
+	}
+	return false
+}
+
+func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, event domain.BrowserVideoEvent) error {
+	ctx, wf, err := s.browserJobContext(ctx, token, id)
+	if err != nil {
+		return err
+	}
+	unlock := s.lockWorkflow(ctx, wf)
+	defer unlock()
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	owner, device, state, err := s.browserAuth(ctx, token)
+	if err != nil {
+		return err
+	}
+	i := browserJobIndex(state, id, device)
+	if i < 0 {
+		return ErrRunNotFound
+	}
+	j := &state.Jobs[i]
+	if browserTerminal(*j) {
+		return browserError("任务已结束，请刷新浏览器扩展")
+	}
+	if !browserTransition(j.Phase, event.Phase) {
+		return browserError("任务状态冲突，请重新同步")
+	}
+	if event.Phase == "preparing" && (j.SubmissionStarted || j.SessionURL != "" || j.ErrorCode == "uncertain") {
+		return browserError("提交结果待确认，禁止重复提交")
+	}
+	if event.SessionURL != "" {
+		if !validBrowserSession(event.SessionURL) || (j.SessionURL != "" && j.SessionURL != event.SessionURL) {
+			return browserError("任务页面与原任务不一致")
+		}
+		j.SessionURL = event.SessionURL
+	}
+	if (event.Phase == "accepted" || event.Phase == "generating" || event.Phase == "downloading") && j.SessionURL == "" {
+		return browserError("缺少原任务页面，不能确认提交成功")
+	}
+	if event.Phase == "attention" || event.Phase == "failed" {
+		if browserMessages[event.ErrorCode] == "" {
+			return browserError("无效的任务提示")
+		}
+		j.ErrorCode = event.ErrorCode
+	} else {
+		j.ErrorCode = ""
+	}
+	j.Phase = event.Phase
+	if event.Phase == "submitting" {
+		j.SubmissionStarted = true
+	}
+	j.Revision++
+	st := j.Run.States[j.NodeID]
+	st.Error = ""
+	if j.Phase == "attention" {
+		st.VideoProgress = &contract.VideoProgressDTO{Phase: "browser_" + j.ErrorCode, Kind: "stage", Progress: 10}
+		st.Error = browserMessages[j.ErrorCode]
+	} else {
+		st.VideoProgress = contract.VideoStage(j.Phase)
+	}
+	if j.Phase == "failed" {
+		st.Status = "failed"
+		st.Error = browserMessages[j.ErrorCode]
+		j.Run.Status = "failed"
+		j.Run.FinishedAt = nowStr()
+	}
+	j.Run.States[j.NodeID] = st
+	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+		return err
+	}
+	if browserTerminal(*j) {
+		if err := s.publishBrowserVideo(ctx, j); err != nil {
+			return err
+		}
+		return s.browserVideos.Save(ctx, owner, state)
+	}
+	return nil
+}
+
+func (s *service) CompleteBrowserVideo(ctx context.Context, token, id string, data []byte) error {
+	ctx, wf, err := s.browserJobContext(ctx, token, id)
+	if err != nil {
+		return err
+	}
+	unlock := s.lockWorkflow(ctx, wf)
+	defer unlock()
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	owner, device, state, err := s.browserAuth(ctx, token)
+	if err != nil {
+		return err
+	}
+	i := browserJobIndex(state, id, device)
+	if i < 0 {
+		return ErrRunNotFound
+	}
+	j := &state.Jobs[i]
+	if j.Phase == "done" && j.Published {
+		return nil
+	}
+	if j.Phase != "downloading" && j.Phase != "saving" && j.Phase != "done" {
+		return browserError("任务尚未确认生成完成，不能回传文件")
+	}
+	if j.ResultAssetID == "" {
+		// Accept MP4 containers only. HTML error bodies and arbitrary downloads
+		// must never become a playable canvas result.
+		if len(data) < 16 || len(data) > 200<<20 || string(data[4:8]) != "ftyp" {
+			return browserError("视频文件无效，请重新回传 MP4 文件")
+		}
+		if s.assetSink == nil {
+			return browserError("视频存储暂不可用")
+		}
+		j.Phase = "saving"
+		j.Revision++
+		if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+			return err
+		}
+		name := contract.GeneratedAssetName(j.Title, "video/mp4", "result.mp4")
+		assetID, savedName, err := s.assetSink.SaveAsset(ctx, "工作流产物", name, data)
+		if err != nil {
+			return err
+		}
+		j.ResultAssetID, j.ResultName = assetID, savedName
+		if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+			return err
+		}
+	}
+	st := j.Run.States[j.NodeID]
+	st.Status = "done"
+	st.Error = ""
+	st.Output = j.ResultName
+	st.OutputAssetID = j.ResultAssetID
+	st.OutputMime = "video/mp4"
+	st.GenerationID = j.ID + ":" + j.NodeID
+	st.Queue = nil
+	st.VideoProgress = contract.VideoStage("done")
+	if started, e := time.Parse(time.RFC3339, j.Run.StartedAt); e == nil {
+		st.DurationMs = time.Since(started).Milliseconds()
+	}
+	j.Run.States[j.NodeID] = st
+	j.Run.Status = "done"
+	j.Run.FinishedAt = nowStr()
+	j.Phase = "done"
+	j.ErrorCode = ""
+	j.Revision++
+	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+		return err
+	}
+	if err := s.publishBrowserVideo(ctx, j); err != nil {
+		return err
+	}
+	return s.browserVideos.Save(ctx, owner, state)
+}
+
+func (s *service) BrowserUploadCheck(ctx context.Context, token, id string) error {
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	_, device, state, err := s.browserAuth(ctx, token)
+	if err != nil {
+		return err
+	}
+	i := browserJobIndex(state, id, device)
+	if i < 0 {
+		return ErrRunNotFound
+	}
+	phase := state.Jobs[i].Phase
+	if phase != "downloading" && phase != "saving" && phase != "done" {
+		return browserError("任务尚未准备好回传")
+	}
+	return nil
+}
+
+// Workflow lock is held. Repeated publication is safe after a lost response or
+// server restart; archiveNodeResults keys results by stable generation ID.
+func (s *service) publishBrowserVideo(ctx context.Context, j *domain.BrowserVideoJob) error {
+	if j.Published {
+		return nil
+	}
+	f, err := s.repo.Load(ctx, j.WorkflowID)
+	if err != nil {
+		return err
+	}
+	archiveNodeResults(&f.Workflow, []RunDTO{j.Run})
+	for i := range f.Workflow.Nodes {
+		if f.Workflow.Nodes[i].ID == j.NodeID && j.Phase == "done" {
+			f.Workflow.Nodes[i].ResultCurrentID = ""
+		}
+	}
+	runs := []RunDTO{j.Run}
+	for _, r := range f.Runs {
+		if r.ID != j.ID && len(runs) < maxRunHistory {
+			runs = append(runs, r)
+		}
+	}
+	f.LastRun = &j.Run
+	f.Runs = runs
+	if err := s.repo.Store(ctx, f); err != nil {
+		return err
+	}
+	j.Published = true
+	return nil
+}
+
+func (s *service) stopBrowserVideo(ctx context.Context, wf, id string) error {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return err
+	}
+	if ctxutil.IsReadOnly(ctx) {
+		return ErrUnauthorized
+	}
+	unlock := s.lockWorkflow(ctx, wf)
+	defer unlock()
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	i := browserJobIndex(state, id, "")
+	if i < 0 || state.Jobs[i].WorkflowID != wf {
+		return ErrRunNotFound
+	}
+	j := &state.Jobs[i]
+	if browserTerminal(*j) {
+		return nil
+	}
+	j.Phase = "stopped"
+	j.Revision++
+	j.Run.Status = "stopped"
+	j.Run.FinishedAt = nowStr()
+	st := j.Run.States[j.NodeID]
+	st.Status = "idle"
+	st.Queue = nil
+	st.VideoProgress = nil
+	st.Error = ""
+	j.Run.States[j.NodeID] = st
+	j.Run.Logs = append(j.Run.Logs, LogEntry{Time: time.Now().Format("15:04:05"), Level: "info", Message: "已停止本站等待；已提交的个人账号任务请在原网页取消"})
+	if err := s.browserVideos.Save(ctx, u.ID, state); err != nil {
+		return err
+	}
+	if err := s.publishBrowserVideo(ctx, j); err != nil {
+		return fmt.Errorf("保存停止状态: %w", err)
+	}
+	return s.browserVideos.Save(ctx, u.ID, state)
+}

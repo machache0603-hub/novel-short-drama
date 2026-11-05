@@ -309,7 +309,11 @@ func (s *service) VideoModels(ctx context.Context) (VideoModelsResp, error) {
 	if err != nil {
 		return VideoModelsResp{}, err
 	}
-	return VideoModelsResp{List: s.videoModels.List(u.ID), Protocols: videoProtocols()}, nil
+	personal, err := s.browserModels(ctx)
+	if err != nil {
+		return VideoModelsResp{}, err
+	}
+	return VideoModelsResp{List: append(personal, s.videoModels.List(u.ID)...), Protocols: videoProtocols()}, nil
 }
 
 func (s *service) CreateVideoModel(ctx context.Context, req UserVideoModelReq) (VideoModelDTO, error) {

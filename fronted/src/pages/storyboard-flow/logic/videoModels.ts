@@ -3,7 +3,7 @@ import { H3_MODES, collectVideoReferences, currentVideoMode, videoParameterError
 import type { FlowEdge, FlowNode, VideoParams } from './types'
 import { executionNodeIds } from './runScope'
 
-export const MODEL_SOURCE_TEXT: Record<string, string> = { builtin: '内置', platform: '平台', user: '自定义' }
+export const MODEL_SOURCE_TEXT: Record<string, string> = { builtin: '内置', platform: '平台', user: '自定义', personal: '个人账号' }
 export const SEEDANCE_PROTOCOL = 'seedance-video-tasks'
 export const H3_PROTOCOL = 'autodl-minimax-h3'
 export const H3_WORKFLOW = 'minimax_h3_lightx2v_no_pic'
@@ -25,6 +25,7 @@ export function selectableVideoProtocols(protocols: string[]) {
 
 // 展示名称与接口标识分离，不改写模型引用、工作流 ID 或用户命名。
 export function videoModelDisplayName(model: ApiVideoModel) {
+  if (model.protocol === 'doubao-browser') return model.name
   if (model.ref?.startsWith('route-video:')) return model.name
   const seedance = model.model?.replace(/^doubao-seedance-(\d+)-(\d+)/i, 'seedance-$1.$2').match(/^(?:doubao-)?seedance-(\d+(?:\.\d+)?)(?:-(fast|mini|pro|lite))?(?:-([cz]))?(?:-\d+)?$/i)
   if (seedance) return `Seedance ${seedance[1]}${seedance[2] ? ` ${seedance[2][0].toUpperCase()}${seedance[2].slice(1).toLowerCase()}` : ''}${seedance[3] ? ` · ${seedance[3].toUpperCase()} 线` : ''}`

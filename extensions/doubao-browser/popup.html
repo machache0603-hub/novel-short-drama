@@ -1,0 +1,5 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>豆包个人账号连接</title><link rel="stylesheet" href="popup.css"></head><body>
+<h1>豆包个人账号连接</h1><p>登录状态只留在浏览器，视频回传到原任务。</p>
+<form id="pair"><label>粘贴画布提供的连接信息<textarea id="connection" rows="4" required placeholder="网站地址和一次性连接码"></textarea></label><label>连接名称<input id="name" maxlength="40" value="我的浏览器"></label><button type="submit">连接画布</button></form>
+<section id="connected" hidden><p id="site"></p><strong id="title"></strong><p id="status"></p><button id="open">打开任务页面</button><button id="resume">继续检查 / 重试回传</button><button id="permission" hidden>授权此视频的下载地址</button><p class="note">提交后不会自动重发。网页需登录或验证时，请在原页面完成。停止等待请使用画布的“停止”。</p></section>
+<button id="disconnect" hidden>断开本机连接</button><p id="message" role="status"></p><script type="module" src="popup.js"></script></body></html>

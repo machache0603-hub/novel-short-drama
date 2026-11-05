@@ -102,6 +102,8 @@ type Service interface {
 }
 
 type service struct {
+	browserMu              sync.Mutex
+	browserVideos          *repository.BrowserVideoStore
 	taskDefaults           *repository.TaskDefaultsStore
 	imageSubmissions       *repository.ImageSubmissionStore
 	imageResumeTask        func(context.Context, contract.ImageTaskSubmission) (imagegen.MediaDTO, error)
@@ -327,6 +329,9 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 	s.mu.Unlock()
 	for i := range detail.Workflow.Nodes {
 		detail.Workflow.Nodes[i] = s.projectImageQueue(detail.Workflow.Nodes[i])
+	}
+	if err := s.projectBrowserRun(ctx, id, &detail); err != nil {
+		return WorkflowDetail{}, err
 	}
 	return detail, nil
 }

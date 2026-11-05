@@ -323,7 +323,7 @@ export interface ApiVideoModel {
   id?: string
   ref: string
   name: string
-  source: 'builtin' | 'platform' | 'user'
+  source: 'builtin' | 'platform' | 'user' | 'personal'
   protocol: string
   base?: string
   model?: string

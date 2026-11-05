@@ -17,3 +17,5 @@ backend/community-data/
 /backend/server
 /artifacts/
 /0
+# Generated extension archive; its reviewed source is under extensions/.
+fronted/public/extensions/doubao-browser.zip

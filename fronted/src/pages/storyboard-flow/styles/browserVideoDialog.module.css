@@ -1,0 +1,20 @@
+.overlay { position: fixed; inset: 0; z-index: 1400; display: grid; place-items: center; padding: 24px; background: #0008; }
+.dialog { width: min(620px, 100%); max-height: calc(100dvh - 48px); overflow: auto; padding: 26px; border-radius: 20px; background: var(--surface); color: var(--ink); border: 1px solid var(--line, #dce2e5); box-shadow: 0 24px 90px #0004; }
+.dialog header { display: flex; align-items: flex-start; gap: 20px; justify-content: space-between; }
+.dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.dialog p { font-size: 13px; line-height: 1.7; }
+.dialog button, .dialog a { font: inherit; font-size: 13px; color: inherit; }
+.dialog button { cursor: pointer; border: 1px solid var(--line, #dce2e5); border-radius: 8px; padding: 9px 13px; background: transparent; }
+.dialog button:hover { background: #8882; }
+.dialog button:disabled { opacity: .5; cursor: wait; }
+.steps { padding-left: 22px; font-size: 13px; line-height: 1.8; }
+.steps li { padding: 5px 0; }
+.note { background: #8881; border-radius: 10px; padding: 12px; font-size: 12px; line-height: 1.8; }
+.devices { margin-top: 16px; }
+.device { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line, #dce2e5); }
+.device strong, .device small { display: block; }
+.device small { margin-top: 5px; opacity: .65; }
+.pairing { display: grid; gap: 10px; margin-top: 18px; font-size: 12px; }
+.pairing textarea { width: 100%; box-sizing: border-box; resize: none; padding: 10px; color: inherit; background: #8881; border: 1px solid var(--line, #dce2e5); border-radius: 8px; }
+.message { min-height: 22px; }
+.dialog footer { display: flex; justify-content: flex-end; gap: 10px; }

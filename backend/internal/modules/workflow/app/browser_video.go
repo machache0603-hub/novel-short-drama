@@ -1,0 +1,405 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"backend/internal/modules/workflow/domain"
+	"backend/internal/modules/workflow/internal/task/contract"
+	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/errs"
+)
+
+func browserError(message string) error { return errs.InvalidParam(60041, message) }
+func browserHash(value string) string {
+	h := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(h[:])
+}
+func browserSame(a, b string) bool {
+	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+func browserTerminal(j domain.BrowserVideoJob) bool {
+	return j.Phase == "done" || j.Phase == "failed" || j.Phase == "stopped"
+}
+func browserPending(j domain.BrowserVideoJob) bool { return !browserTerminal(j) || !j.Published }
+
+func (s *service) BrowserDevices(ctx context.Context) ([]domain.BrowserVideoDevice, error) {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []domain.BrowserVideoDevice{}
+	for _, d := range state.Devices {
+		if !d.Revoked {
+			d.TokenHash = ""
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (s *service) BrowserPairing(ctx context.Context) (domain.BrowserVideoPairing, error) {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return domain.BrowserVideoPairing{}, err
+	}
+	if ctxutil.IsReadOnly(ctx) {
+		return domain.BrowserVideoPairing{}, ErrUnauthorized
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return domain.BrowserVideoPairing{}, err
+	}
+	p := domain.BrowserVideoPairing{Code: fmt.Sprintf("%d.%s", u.ID, randHex(24)), ExpiresAt: time.Now().Add(5 * time.Minute)}
+	state.PairHash, state.PairExpires = browserHash(p.Code), p.ExpiresAt
+	return p, s.browserVideos.Save(ctx, u.ID, state)
+}
+
+func (s *service) BrowserPair(ctx context.Context, code, name string) (map[string]string, error) {
+	parts := strings.Split(code, ".")
+	if len(parts) != 2 {
+		return nil, ErrUnauthorized
+	}
+	owner, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || owner <= 0 {
+		return nil, ErrUnauthorized
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if time.Now().After(state.PairExpires) || !browserSame(state.PairHash, browserHash(code)) {
+		return nil, ErrUnauthorized
+	}
+	if len(state.Devices) >= 16 {
+		return nil, browserError("浏览器连接数量已达上限")
+	}
+	id := randHex(12)
+	token := fmt.Sprintf("bv.%d.%s.%s", owner, id, randHex(32))
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "我的浏览器"
+	}
+	if len([]rune(name)) > 40 {
+		return nil, browserError("连接名称最多 40 字")
+	}
+	state.Devices = append(state.Devices, domain.BrowserVideoDevice{ID: id, Name: name, TokenHash: browserHash(token), LastSeen: time.Now()})
+	state.PairHash = ""
+	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
+		return nil, err
+	}
+	return map[string]string{"token": token, "deviceId": id}, nil
+}
+
+// Caller holds browserMu. An opaque token can access one device, never another
+// user's canvas, assets, API keys or ordinary authenticated site endpoints.
+func (s *service) browserAuth(ctx context.Context, token string) (int64, string, domain.BrowserVideoState, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 4 || parts[0] != "bv" {
+		return 0, "", domain.BrowserVideoState{}, ErrUnauthorized
+	}
+	owner, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || owner <= 0 {
+		return 0, "", domain.BrowserVideoState{}, ErrUnauthorized
+	}
+	state, err := s.browserVideos.Load(ctx, owner)
+	if err != nil {
+		return 0, "", state, err
+	}
+	for i, d := range state.Devices {
+		if d.ID == parts[2] && !d.Revoked && browserSame(d.TokenHash, browserHash(token)) {
+			state.Devices[i].LastSeen = time.Now()
+			return owner, d.ID, state, nil
+		}
+	}
+	return 0, "", state, ErrUnauthorized
+}
+
+func (s *service) RevokeBrowser(ctx context.Context, id string) error {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return err
+	}
+	if ctxutil.IsReadOnly(ctx) {
+		return ErrUnauthorized
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	for _, j := range state.Jobs {
+		if j.DeviceID == id && browserPending(j) {
+			return browserError("请先停止该浏览器的未完成任务，再解除连接")
+		}
+	}
+	state.Devices = slices.DeleteFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == id })
+	return s.browserVideos.Save(ctx, u.ID, state)
+}
+
+func (s *service) browserModels(ctx context.Context) ([]VideoModelDTO, error) {
+	if s.browserVideos == nil {
+		return nil, nil
+	}
+	devices, err := s.BrowserDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := []VideoModelDTO{}
+	for _, d := range devices {
+		for _, variant := range []string{"seedance-2.0", "seedance-2.0-fast"} {
+			name := "豆包个人账号 · " + d.Name + " · Seedance 2.0"
+			if strings.HasSuffix(variant, "-fast") {
+				name += " Fast"
+			}
+			list = append(list, VideoModelDTO{Ref: "browser:" + d.ID + ":" + variant, Name: name, Source: "personal", Protocol: "doubao-browser", Model: variant, Ready: true, DefaultMode: "omni", Modes: []contract.VideoModeDTO{{ID: "omni", Name: "多图参考", DurationMin: 5, DurationMax: 15, DurationOptions: []int{5, 10, 15}, DurationDefault: 15, ImageMax: 9, Resolutions: []string{"720p"}, AspectRatios: []string{"16:9", "9:16", "1:1"}}}})
+		}
+	}
+	return list, nil
+}
+
+func browserModel(ref string) (string, string, bool) {
+	p := strings.Split(ref, ":")
+	if len(p) == 3 && p[0] == "browser" && (p[2] == "seedance-2.0" || p[2] == "seedance-2.0-fast") {
+		return p[1], p[2], true
+	}
+	return "", "", false
+}
+
+// Called while holding the workflow lock, before paid route admission/billing.
+func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node NodeDTO, retained map[string]NodeRunDTO) (string, error) {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return "", err
+	}
+	if ctxutil.IsReadOnly(ctx) || s.browserVideos == nil {
+		return "", ErrUnauthorized
+	}
+	device, model, ok := browserModel(node.Model)
+	if !ok {
+		return "", browserError("个人账号模型无效，请重新选择")
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == device && !d.Revoked }) {
+		return "", browserError("请先连接个人账号浏览器")
+	}
+	for _, j := range state.Jobs {
+		if j.WorkflowID == f.Workflow.ID && browserPending(j) {
+			return "", ErrAlreadyRun
+		}
+	}
+	s.mu.Lock()
+	busy := false
+	for _, r := range s.runs {
+		r.mu.Lock()
+		busy = busy || (r.ownerID == u.ID && r.wfID == f.Workflow.ID && r.status == "running")
+		r.mu.Unlock()
+	}
+	s.mu.Unlock()
+	if busy {
+		return "", ErrAlreadyRun
+	}
+	if len(state.Jobs) >= 100 {
+		state.Jobs = slices.DeleteFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return browserTerminal(j) && j.Published })
+		if len(state.Jobs) >= 100 {
+			return "", browserError("未完成任务过多，请先处理已有任务")
+		}
+	}
+	params := VideoParamsDTO{Mode: "omni", DurationSec: 15, Resolution: "720p", AspectRatio: "16:9"}
+	if node.Video != nil {
+		params = *node.Video
+	}
+	if params.Mode == "" {
+		params.Mode = "omni"
+	}
+	if params.DurationSec == 0 {
+		params.DurationSec = 15
+	}
+	if params.Resolution == "" {
+		params.Resolution = "720p"
+	}
+	if params.AspectRatio == "" {
+		params.AspectRatio = "16:9"
+	}
+	if params.Mode != "omni" || !slices.Contains([]int{5, 10, 15}, params.DurationSec) || params.Resolution != "720p" || !slices.Contains([]string{"16:9", "9:16", "1:1"}, params.AspectRatio) || params.Seed != nil || params.GenerateAudio != nil || params.CameraMovement != "" || params.FirstFrameAssetID != "" || params.LastFrameAssetID != "" {
+		return "", browserError("个人账号参数不受支持，请重新选择；实际可用参数仍须由网页核对")
+	}
+	node.Video = &params
+	id := "br_" + randHex(16)
+	states := map[string]*NodeRunDTO{}
+	for key, value := range retained {
+		v := value
+		states[key] = &v
+	}
+	states[node.ID] = &NodeRunDTO{Status: "queued"}
+	r := &liveRun{id: id, states: states, startedAt: time.Now(), status: "running"}
+	nodes := map[string]NodeDTO{}
+	for _, n := range f.Workflow.Nodes {
+		nodes[n.ID] = n
+	}
+	up := []string{}
+	for _, edge := range f.Workflow.Edges {
+		if edge.To == node.ID && edge.Kind != "version" {
+			up = append(up, edge.From)
+		}
+	}
+	req, err := s.prepareNodeRequest(ctx, node, up, nodes, r, taskRequest(node, id), contract.MetadataDTO{StartMessage: "准备个人账号视频任务"})
+	if err != nil {
+		return "", err
+	}
+	if len(req.Audios) > 0 || len(req.Videos) > 0 {
+		return "", browserError("个人账号浏览器连接目前支持文字和参考图片，请移除音频、视频附件")
+	}
+	prompt := strings.TrimSpace(contract.BuildInstruction(req.Instructions, req.Prompt, req.ReferenceText))
+	if strings.TrimSpace(req.Input) != "" {
+		if prompt != "" {
+			prompt += "\n\n"
+		}
+		prompt += req.Input
+	}
+	if strings.TrimSpace(prompt) == "" {
+		return "", browserError("请填写视频提示词")
+	}
+	refs := []domain.BrowserVideoReference{}
+	names := []string{}
+	for _, im := range req.Images {
+		refs = append(refs, domain.BrowserVideoReference{AssetID: im.AssetID, Name: im.Name, Mime: im.Mime})
+		names = append(names, im.Name)
+	}
+	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: contract.VideoStage("queued"), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
+	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
+	state.Jobs = append(state.Jobs, j)
+	return id, s.browserVideos.Save(ctx, u.ID, state)
+}
+
+func browserJobIndex(state domain.BrowserVideoState, id, device string) int {
+	return slices.IndexFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return j.ID == id && (device == "" || j.DeviceID == device) })
+}
+
+func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) RunDTO {
+	r := j.Run
+	st := r.States[j.NodeID]
+	st.Queue = nil
+	if j.Phase == "queued" {
+		position, total := 0, 0
+		for _, other := range state.Jobs {
+			if other.DeviceID == j.DeviceID && other.Phase == "queued" {
+				total++
+				if other.ID == j.ID {
+					position = total
+				}
+			}
+		}
+		st.Queue = &domain.QueueStatusDTO{Position: position, Total: total}
+	}
+	r.States[j.NodeID] = st
+	if browserTerminal(j) && !j.Published {
+		r.Status = "running"
+		st.Status = "running"
+		st.OutputAssetID = ""
+		st.VideoProgress = contract.VideoStage("saving")
+		r.States[j.NodeID] = st
+	}
+	return r
+}
+
+func (s *service) browserRun(ctx context.Context, wf, id string) (RunDTO, error) {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return RunDTO{}, err
+	}
+	if s.browserVideos == nil {
+		return RunDTO{}, ErrRunNotFound
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return RunDTO{}, err
+	}
+	i := browserJobIndex(state, id, "")
+	if i < 0 || state.Jobs[i].WorkflowID != wf {
+		return RunDTO{}, ErrRunNotFound
+	}
+	return browserJobRun(state.Jobs[i], state), nil
+}
+
+func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *WorkflowDetail) error {
+	if s.browserVideos == nil {
+		return nil
+	}
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	for _, j := range state.Jobs {
+		if j.WorkflowID == wf && browserPending(j) {
+			r := browserJobRun(j, state)
+			detail.LastRun = &r
+		}
+	}
+	return nil
+}
+
+func (s *service) browserActive(ctx context.Context, wf string) (bool, error) {
+	if s.browserVideos == nil {
+		return false, nil
+	}
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return false, err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, u.ID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return j.WorkflowID == wf && browserPending(j) }), nil
+}
+
+func validBrowserSession(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host == "www.doubao.com" && u.User == nil && strings.HasPrefix(u.Path, "/chat/") && u.Path != "/chat/create-video" && u.RawQuery == "" && u.Fragment == ""
+}
+
+var browserMessages = map[string]string{
+	"login":        "请在豆包网页完成登录，再在浏览器扩展中继续任务",
+	"verification": "请在豆包网页完成验证，再在浏览器扩展中继续任务",
+	"parameters":   "网页未提供所选参数，已停止自动提交，请在网页核对",
+	"page_changed": "网页结构发生变化，已停止自动操作，请检查个人账号页面",
+	"uncertain":    "提交结果待确认，请在原网页核对；系统不会自动重复生成",
+	"download":     "视频已生成，回传失败；请在扩展中重试回传，无需重新生成",
+	"generation":   "个人账号视频生成失败，请在原网页查看任务",
+	"disconnected": "浏览器暂时离线，等待重新连接",
+}

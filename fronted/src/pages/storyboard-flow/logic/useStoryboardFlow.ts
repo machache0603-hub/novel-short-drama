@@ -198,6 +198,9 @@ export type FlowController = ReturnType<typeof useStoryboardFlow>
 export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const taskDefaults = useTaskDefaults(userId, isAdminView())
   const [taskDefaultsOpen, setTaskDefaultsOpen] = useState(false)
+	const [browserVideoOpen, setBrowserVideoOpen] = useState(false)
+	function openBrowserVideo() { if (userId && !isAdminView()) setBrowserVideoOpen(true) }
+	function closeBrowserVideo() { setBrowserVideoOpen(false); void listVideoModels().then(value => setVideoModels(selectableVideoModels(value.list))).catch(() => {}) }
   function openTaskDefaults() { if (userId && !isAdminView()) setTaskDefaultsOpen(true) }
   function closeTaskDefaults() { setTaskDefaultsOpen(false) }
   function savedTaskDefaults(value: TaskDefaults) { taskDefaults.accept(value) }
@@ -3889,6 +3892,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const mentionActive = Math.min(mention?.active ?? 0, Math.max(mentionItems.length - 1, 0))
 
   return {
+    browserVideoOpen, openBrowserVideo, closeBrowserVideo,
     taskDefaultsOpen, openTaskDefaults, closeTaskDefaults, savedTaskDefaults, loadedTaskDefaults: taskDefaults.accept, canSetTaskDefaults: !!userId && !isAdminView(),
     taskDefaultsValue: taskDefaults.value, loadedTaskDefaultsCatalog: taskDefaults.acceptCatalog,
     taskDefaultsCatalog: { ...(loaded ? { text: { items: models, loadedAt: 0 }, video: { items: videoModels, loadedAt: 0 } } : {}), ...taskDefaults.catalog },

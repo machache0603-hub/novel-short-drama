@@ -89,6 +89,7 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 	}
 	svc := newService(repo, registry, videoRegistry, templates, nil, assets, assetSink, chars, logger)
 	svc.taskDefaults = repository.NewTaskDefaultsStore(filepath.Join(fsRepo.Root(), "task-defaults"), pool)
+	svc.browserVideos = repository.NewBrowserVideoStore(filepath.Join(fsRepo.Root(), "browser-video"), pool)
 	svc.imageDownloadCacheRoot = filepath.Join(fsRepo.Root(), "image-download-cache")
 	svc.imageDeliveries, err = repository.NewImageDeliveryStore(context.Background(), filepath.Join(fsRepo.Root(), "image-deliveries"), pool)
 	if err != nil {
@@ -256,7 +257,12 @@ func (m *Module) Service() Service { return m.svc }
 // RegisterRoutes 注册本模块全部路由。
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	m.h.RegisterRoutes(mux)
+	m.h.RegisterBrowserRoutes(mux)
 	m.registerExampleRoutes(mux)
+}
+
+func (m *Module) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
+	m.h.RegisterBrowserWorkerRoutes(mux)
 }
 
 // SetBilling injects the wallet-facing billing sink at composition time.
