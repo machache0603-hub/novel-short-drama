@@ -12,7 +12,7 @@
   const home = () => ['/', '/chat', '/chat/'].includes(location.pathname) && !location.search && !location.hash
   const currentSession = () => /^\/chat\/\d+$/.test(location.pathname) && !location.search && !location.hash ? location.origin + location.pathname : ''
   function root() {
-    const roots = [...document.querySelectorAll('#input-engine-container')].filter(visible)
+    const roots = [...document.querySelectorAll('#input-engine-container')].filter(el => visible(el) && !el.closest('[role="application"][aria-label="无限画布"]'))
     if (roots.length) return one(roots)
     // The alternate composer uses the observed chat_input_input textarea.
     // Scope to its closest toolbar, never the whole page or conversation.
@@ -26,7 +26,13 @@
     throw new Error('page_changed')
   }
   const editor = () => one([...root().querySelectorAll('textarea,[contenteditable="true"]')].filter(visible))
-  const editorText = el => el instanceof HTMLTextAreaElement ? el.value : el.innerText
+  const editorText = el => {
+    if (el instanceof HTMLTextAreaElement) return el.value
+    // The Skills search placeholder is a ProseMirror widget, not user input.
+    const copy = el.cloneNode(true)
+    copy.querySelectorAll('[aria-hidden="true"],.input-engine-search-inline-hint').forEach(node => node.remove())
+    return copy.textContent || ''
+  }
   const userMessages = () => [...document.querySelectorAll('[data-testid="send_message"],[data-message-author-role="user"]')].filter(visible)
   const replies = () => [...document.querySelectorAll('[data-testid="receive_message"],[data-message-author-role="assistant"]')].filter(visible)
   let acted = false
@@ -43,9 +49,16 @@
     const rect = el.getBoundingClientRect()
     if (!el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) throw new Error('page_changed')
     if (consequential) acted = true
-    el.click()
+    // Current Work menus select on mouse/pointer down; click() alone does not
+    // open Radix menus or activate the Create canvas suggestion.
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      const init = { bubbles: true, cancelable: true, button: 0, buttons: type.endsWith('down') ? 1 : 0, clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2 }
+      el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, { ...init, pointerType: 'mouse', pointerId: 1, isPrimary: true }) : new MouseEvent(type, init))
+    }
   }
   function skillEntry() {
+    const exact = [...document.querySelectorAll('[role="listbox"] [data-testid="chat_input_suggestion_create-canvas"]')].filter(visible)
+    if (exact.length) return one(exact)
     const entries = controls(document).filter(el => /^创建画布(?:\s|$)/.test(text(el)))
     if (entries.length) return one(entries)
     // Some skill menus use a selectable row without an ARIA role. Match its
@@ -138,7 +151,12 @@
   }
   function creationScope(payload) {
     const messages = userMessages()
-    if (!currentSession() || messages.length !== 1 || !(compact(messages[0].innerText).includes(compact(payload.request)) || /^(创建画布|\/create-canvas)$/.test(compact(messages[0].innerText)))) return false
+    if (!currentSession() || messages.length !== 1) return false
+    // The built-in suggestion sends “创建新画布” immediately, with a timestamp
+    // outside the message body. Do not treat the timestamp as prompt content.
+    const body = messages[0].querySelector('[data-testid="message_text_content"]') || messages[0]
+    const value = compact(body.innerText)
+    if (!(value.includes(compact(payload.request)) || /^(创建新?画布|\/create-canvas)$/.test(value))) return false
     return true
   }
   function renderedCanvas() {

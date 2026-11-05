@@ -78,5 +78,40 @@ try {
   const preserved = await call('prepare-work', { sessionURL: '' })
   assert.equal(preserved.ok, false); assert.equal(preserved.step, 'composer')
   assert.equal(await page.locator('textarea').inputValue(), '原有提示词\n保留换行')
+
+  // Logged-in Work UI (2026-11-06): the search hint is a non-editable widget,
+  // suggestions select on mousedown, and selection immediately sends a built-in
+  // creation message whose timestamp lives outside message_text_content.
+  await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
+  await page.evaluate(() => {
+    document.querySelector('#new-work').onclick = () => {
+      const skills = document.createElement('button'); skills.textContent = '技能'
+      document.querySelector('#input-engine-container').append(skills)
+      skills.onclick = () => {
+        document.querySelector('#draft').innerHTML = '<span contenteditable="false" aria-hidden="true" class="input-engine-search-inline-hint">搜索...</span><br>'
+        const menu = document.createElement('div'); menu.setAttribute('role', 'listbox')
+        const item = document.createElement('div'); item.setAttribute('role', 'option'); item.dataset.testid = 'chat_input_suggestion_create-canvas'; item.textContent = '创建画布 在无限画布中自由创建图片与视频'
+        item.onmousedown = () => {
+          window.skillClicks++
+          document.querySelector('#messages').innerHTML = '<div data-testid="send_message"><div data-testid="message_text_content">创建新画布</div><time>今天 05:54</time></div><div data-testid="receive_message">现在为你创建一个新画布。</div>'
+          document.querySelector('#draft').innerHTML = ''
+          const surface = document.createElement('div'); surface.setAttribute('role', 'application'); surface.setAttribute('aria-label', '无限画布')
+          surface.innerHTML = '<canvas width="600" height="300"></canvas><div id="input-engine-container"><div contenteditable="true">已有视频草稿</div></div>'
+          document.body.append(surface); menu.remove(); history.pushState({}, '', '/chat/678901234567')
+        }
+        menu.append(item); document.body.append(menu)
+      }
+    }
+  })
+  const realEntry = await call('prepare-work', { sessionURL: '' })
+  assert.equal(realEntry.ok, true, JSON.stringify(realEntry))
+  const realSelection = await call('select-canvas', { sessionURL: '', initialURL: realEntry.pageURL })
+  assert.equal(realSelection.ok, true, JSON.stringify(realSelection))
+  assert.equal(await page.evaluate(() => window.skillClicks), 1)
+  const realObserved = await call('observe-canvas', { sessionURL: '' })
+  assert.equal(realObserved.ready, true, JSON.stringify(realObserved))
+  assert.equal(realObserved.sessionURL, 'https://www.doubao.com/chat/678901234567')
+  assert.equal(await page.evaluate(() => window.submits), 0, 'immediate canvas creation needs no second chat request')
+  assert.equal(await page.locator('[role=application] [contenteditable=true]').innerText(), '已有视频草稿')
   console.log('PASS: Work > Skills > Create canvas, preserved skill chip, one request, dynamic session ID, readiness wait, exact-session recovery, user draft and login guards')
 } finally { await browser.close() }
