@@ -19,6 +19,12 @@ import (
 )
 
 func browserError(message string) error { return errs.InvalidParam(60041, message) }
+
+// Site resource limits for the browser connector, not a declaration of the
+// Doubao web application's upload limits. The page must still accept each file.
+const browserReferenceImageBytes = 30 << 20
+const browserReferenceTotalBytes = 200 << 20
+
 func browserHash(value string) string {
 	h := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(h[:])

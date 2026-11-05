@@ -52,6 +52,7 @@ func TestPublicErrorsKeepStatusCodeAndLocalWalletMessage(t *testing.T) {
 		{errs.Conflict(140002, "可用余额不足，请充值"), 140002, 409, "可用余额不足，请充值"},
 		{domain.InvalidVideoConfiguration(errors.New("喵呜 https://private.example key=secret")), 60020, 400, publicerr.Parameters},
 		{errors.New("generate video task: 喵呜 HTTP 403：insufficient user quota"), 10000, 500, publicerr.Unavailable},
+		{errs.InvalidParam(60041, "第 1 张参考图为 31.0MB，超过本站个人账号连接的单张 30MB 上限，请压缩后重试"), 60041, 400, "第 1 张参考图为 31.0MB，超过本站个人账号连接的单张 30MB 上限，请压缩后重试"},
 	} {
 		w := httptest.NewRecorder()
 		Error(w, tc.err)

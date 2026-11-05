@@ -23,6 +23,7 @@ import (
 // 视频媒体使用独立的严格读取流程：最多 9 张；任何缺失/越权/超限均在付费请求前失败。
 // 这里只通过消费者 AssetReader 读取当前用户可访问的资产，绝不暴露公开下载路由。
 func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upstream []string, nodes map[string]NodeDTO, req *contract.RequestDTO) error {
+	_, _, browser := browserModel(node.Model)
 	seedance := s.videoModels != nil && s.videoModels.isSeedance(node.Model)
 	remoteMedia := s.videoModels != nil && s.videoModels.usesRemoteMedia(node.Model)
 	uploadedMedia := s.videoModels != nil && s.videoModels.usesUploadedMedia(node.Model)
@@ -48,6 +49,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	}
 	if uploadedMedia {
 		maxImages, maxImageBytes = 30, 25<<20
+	}
+	if browser {
+		maxImages, maxImageBytes = 9, browserReferenceImageBytes
 	}
 	aliases := followImageAssets(node, upstream, nodes)
 	// Prompt, hidden instructions, and editable input can all contain media
@@ -164,6 +168,15 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			return fmt.Errorf("读取视频参考资料失败: %w", err)
 		}
 		item := contract.MediaInputDTO{AssetID: att.AssetID, Name: att.Name, Mime: file.Mime, Data: file.Data}
+		if browser {
+			totalMediaBytes += len(file.Data)
+			if totalMediaBytes > browserReferenceTotalBytes {
+				return browserError("本次参考素材合计超过本站个人账号连接的 200MB 上限，请减少或压缩素材")
+			}
+			// The browser later fetches authorized assets one at a time. Retain
+			// only their identifiers here, not nine large image buffers.
+			item.Data = nil
+		}
 		if uploadedMedia {
 			totalMediaBytes += len(file.Data)
 			if totalMediaBytes > 250<<20 {
@@ -186,10 +199,19 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 		}
 		switch {
 		case att.Kind == "img" || strings.HasPrefix(file.Mime, "image/"):
+			if browser && len(file.Data) == 0 {
+				return browserError(fmt.Sprintf("第 %d 张参考图为空文件，请重新上传", len(req.Images)+1))
+			}
+			if browser && len(file.Data) > maxImageBytes {
+				return browserError(fmt.Sprintf("第 %d 张参考图为 %.1fMB，超过本站个人账号连接的单张 30MB 上限，请压缩后重试", len(req.Images)+1, float64(len(file.Data))/(1<<20)))
+			}
 			if len(file.Data) == 0 || len(file.Data) > maxImageBytes {
 				return fmt.Errorf("参考图片不能为空，且单张不能超过 %dMB", maxImageBytes>>20)
 			}
 			if len(req.Images) >= maxImages {
+				if browser {
+					return browserError("本站个人账号连接最多支持 9 张参考图，请移除多余图片")
+				}
 				return fmt.Errorf("视频参考图最多 %d 张，请移除多余图片", maxImages)
 			}
 			if remoteMedia && !miaowuMedia {

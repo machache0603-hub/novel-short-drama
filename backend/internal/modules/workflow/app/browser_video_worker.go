@@ -116,6 +116,9 @@ func (s *service) BrowserReference(ctx context.Context, token, id, assetID strin
 		return "", "", nil, ErrUnauthorized
 	}
 	file, err := s.assets.ReadAsset(ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: owner}), assetID)
+	if err == nil && (len(file.Data) == 0 || len(file.Data) > browserReferenceImageBytes) {
+		return "", "", nil, browserError("参考图已变更或超过本站单张 30MB 上限，请检查原任务素材")
+	}
 	return file.Name, file.Mime, file.Data, err
 }
 

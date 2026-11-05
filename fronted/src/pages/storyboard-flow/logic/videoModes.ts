@@ -3,6 +3,8 @@ import { assetPreviewUrl } from '../../../api/asset'
 import { currentImage } from './imageTask'
 import type { FlowEdge, FlowNode, NodeAttachment, VideoParams } from './types'
 
+export const BROWSER_VIDEO_REFERENCE_HINT = '最多 9 张参考图 · JPG / PNG / WebP。本站个人账号连接单张 ≤30MB、合计 ≤200MB；豆包网页是否接受仍以页面校验为准。'
+
 // 离线展示/旧服务兼容；正常由驱动 modes DTO 提供参数，避免前后端能力漂移。
 export const H3_MODES: ApiVideoMode[] = [
   { id: 'text', name: '文生视频', workflow: 'minimax_h3_lightx2v_no_pic', durationMax: 15, promptMax: 200000, imageMin: 0, imageMax: 0, resolutions: ['480p', '768p'], seed: false },
@@ -89,6 +91,7 @@ export function referenceFileError(files: File[], limits = {count: 9, bytes: 5 *
 }
 
 export function videoReferenceLimits(model?: ApiVideoModel) {
+  if (model?.protocol === 'doubao-browser') return {count: 9, bytes: 30 * 1024 * 1024}
   if (model?.protocol === 'yihong-seedance') return {count: Math.max(0, ...videoModes(model).map(mode => mode.imageMax)), bytes: 25 * 1024 * 1024}
   if (model?.protocol === 'miaowu-seedance') return {count: Math.max(0, ...videoModes(model).map(mode => mode.imageMax)), bytes: 30 * 1024 * 1024}
   return model?.protocol === 'seedance-video-tasks' ? {count: model.model?.startsWith('seedance-2.5') ? 30 : 9, bytes: 30 * 1024 * 1024} : {count: 9, bytes: 5 * 1024 * 1024}
