@@ -172,6 +172,56 @@
     return false
   }
   const openEntries = () => replies().flatMap(el => controls(el)).filter(el => /^(打开|进入|查看)画布$/.test(text(el)))
+  const existingEntries = () => replies().flatMap(el => controls(el)).filter(el => /^(打开|进入|查看)画布$/.test(text(el)) || /^新画布\s+创建时间[:：]/.test(text(el)))
+  function probeCanvas(payload) {
+    guard({})
+    if (home()) return { ok: true, unavailable: true }
+    if (location.href !== payload.sessionURL) throw new Error('page_changed')
+    const surfaces = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible)
+    if (surfaces.length > 1) throw new Error('page_changed')
+    if (surfaces.length) {
+      const surface = surfaces[0]
+      const generate = surface.querySelector('[data-canvas-bottom-toolbar="true"] button[aria-label="视频生成"]')
+      if (visible(generate) && !generate.disabled && generate.getAttribute('data-disabled') !== 'true' && !generate.closest('[aria-busy="true"]')) {
+        return { ok: true, ready: true, sessionURL: currentSession() }
+      }
+      return { ok: true, waiting: true }
+    }
+    const entries = existingEntries()
+    if (entries.length) return { ok: true, openCanvas: true }
+    if ([...document.querySelectorAll('[data-streaming="true"],[aria-busy="true"]')].some(visible)) return { ok: true, waiting: true }
+    if ([...document.querySelectorAll('canvas,.react-flow,iframe')].some(visible)) return { ok: true, waiting: true }
+    // An ordinary, fully loaded conversation is not a canvas. Inspect only its
+    // structure; do not return message contents or send anything into its draft.
+    if (userMessages().length && replies().length && !document.querySelector('[role="application"][aria-label="无限画布"]')) {
+      try { editor() } catch { return { ok: true, waiting: true } }
+      return { ok: true, notCanvas: true }
+    }
+    const pageText = document.body.innerText
+    if (!userMessages().length && !replies().length && pageText.length < 1000 && /未找到页面/.test(pageText) && /页面不存在/.test(pageText)) return { ok: true, unavailable: true }
+    return { ok: true, waiting: true }
+  }
+  function discoverCanvases() {
+    guard({})
+    // Inspect currently available account navigation, never private APIs,
+    // cookies or browser history. Candidate conversations are verified later.
+    const nav = document.querySelector('nav')
+    if (!visible(nav) || nav.querySelector('[aria-busy="true"]')) return { ok: true, ready: false }
+    try { editor() } catch { return { ok: true, ready: false } }
+    const links = [...nav.querySelectorAll('a[href]')].filter(visible).filter(el => {
+      const url = new URL(el.href, location.href)
+      return url.origin === location.origin && /^\/chat\/\d+$/.test(url.pathname) && !url.search && !url.hash
+    }).sort((a, b) => Number(/画布/.test(b.innerText)) - Number(/画布/.test(a.innerText)))
+    return { ok: true, ready: true, urls: [...new Set(links.map(el => el.href))] }
+  }
+  function openExistingCanvas(payload) {
+    guard(payload)
+    if (!currentSession()) throw new Error('page_changed')
+    const entry = existingEntries().at(-1)
+    if (!entry) throw new Error('page_changed')
+    click(entry)
+    return { ok: true }
+  }
   function observeCanvas(payload) {
     guard(payload)
     if (creationScope(payload)) return { ok: true, sessionURL: currentSession(), ready: renderedCanvas(), openCanvas: !renderedCanvas() && openEntries().length === 1 }
@@ -187,7 +237,7 @@
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-canvas') return false
-    const handlers = { 'prepare-work': prepareWork, 'select-canvas': selectCanvas, 'prepare-canvas-submit': prepareSubmit, 'submit-canvas': submitCanvas, 'observe-canvas': observeCanvas, 'open-canvas': openCanvas }
+    const handlers = { 'prepare-work': prepareWork, 'select-canvas': selectCanvas, 'prepare-canvas-submit': prepareSubmit, 'submit-canvas': submitCanvas, 'observe-canvas': observeCanvas, 'open-canvas': openCanvas, 'probe-canvas': probeCanvas, 'discover-canvases': discoverCanvases, 'open-existing-canvas': openExistingCanvas }
     const handler = handlers[message.command]
     if (!handler) return false
     acted = false

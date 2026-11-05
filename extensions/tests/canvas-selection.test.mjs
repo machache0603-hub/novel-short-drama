@@ -1,0 +1,101 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { advanceCanvasPreparation, startCanvasPreparation } from '../doubao-browser/canvas-selection.js'
+
+const home = 'https://www.doubao.com/chat/'
+const existing = 'https://www.doubao.com/chat/123456789'
+const other = 'https://www.doubao.com/chat/234567890'
+const created = 'https://www.doubao.com/chat/345678901'
+function harness({ preferred = '', tabs: initialTabs = [], pages = {}, history = [], failRead = false } = {}) {
+  let saved = startCanvasPreparation('job-one', null, preferred, 'operation-one'), sequence = 100, now = 100
+  const tabs = new Map(initialTabs.map(tab => [tab.id, { status: 'complete', ...tab }]))
+  const counts = { newTabs: 0, createCanvas: 0, openCanvas: 0, sends: 0, probes: [] }
+  const io = {
+    now: () => now,
+    save: async state => { saved = structuredClone(state) },
+    listTabs: async () => [...tabs.values()].map(tab => ({ ...tab })),
+    getTab: async id => tabs.get(id) ? { ...tabs.get(id) } : null,
+    createTab: async url => { counts.newTabs++; const tab = { id: sequence++, url, status: 'complete' }; tabs.set(tab.id, tab); return { ...tab } },
+    navigateProbe: async (id, url) => { tabs.get(id).url = url; return { ...tabs.get(id) } },
+    call: async (id, command, payload) => {
+      const tab = tabs.get(id)
+      if (command === 'probe-canvas') {
+        if (failRead) throw new Error('temporary connection failure')
+        counts.probes.push(payload.sessionURL)
+        const kind = pages[payload.sessionURL]
+        if (kind === 'login') return { ok: false, code: 'login' }
+        if (kind === 'unknown') return { ok: true, waiting: true }
+        if (kind === 'redirect') { tab.url = home; return { ok: true, unavailable: true } }
+        if (kind === 'closed') return { ok: true, openCanvas: true }
+        return { ok: true, ready: kind === 'canvas', sessionURL: tab.url, unavailable: kind === 'deleted', notCanvas: kind === 'ordinary' }
+      }
+      if (command === 'open-existing-canvas') { counts.openCanvas++; pages[payload.sessionURL] = 'canvas'; return { ok: true } }
+      if (command === 'discover-canvases') return { ok: true, ready: true, urls: history }
+      if (command === 'prepare-work') return { ok: true, pageURL: tab.url }
+      if (command === 'select-canvas') { counts.createCanvas++; tab.url = created; pages[created] = 'canvas'; return { ok: true } }
+      if (command === 'observe-canvas') return { ok: true, ready: true, sessionURL: tab.url }
+      if (command === 'submit-canvas') counts.sends++
+      assert.fail(command)
+    },
+  }
+  const tick = () => advanceCanvasPreparation(structuredClone(saved), io)
+  return { counts, tabs, state: () => saved, tick, time: n => { now = n },
+    run: async () => { for (let i = 0; i < 30 && saved.phase !== 'ready' && !saved.errorCode; i++) await tick(); return saved },
+    next: id => { saved = startCanvasPreparation(id, saved, saved.sessionURL, `operation-${id}`) },
+  }
+}
+
+test('website task uses an already open canvas without creating another', async () => {
+  const h = harness({ tabs: [{ id: 1, url: existing, active: true }], pages: { [existing]: 'canvas' } })
+  await h.run()
+  assert.equal(h.state().reused, true); assert.equal(h.state().sessionURL, existing)
+  assert.equal(h.counts.newTabs, 0); assert.equal(h.counts.createCanvas, 0); assert.equal(h.counts.sends, 0)
+})
+test('later tasks revalidate and reuse the same canvas instead of creating per task', async () => {
+  const h = harness({ tabs: [{ id: 1, url: existing }], pages: { [existing]: 'canvas' } })
+  await h.run(); h.next('job-two'); await h.run()
+  assert.equal(h.state().jobId, 'job-two'); assert.equal(h.state().sessionURL, existing)
+  assert.deepEqual(h.counts.probes, [existing, existing]); assert.equal(h.counts.createCanvas, 0)
+})
+test('closed tab reopens the recorded canvas URL; closing a tab is not deleting a canvas', async () => {
+  const h = harness({ preferred: existing, pages: { [existing]: 'canvas' } })
+  await h.run()
+  assert.equal(h.state().reused, true); assert.equal(h.counts.newTabs, 1)
+  assert.equal(h.counts.createCanvas, 0); assert.equal(h.tabs.get(h.state().tabId).url, existing)
+})
+test('first use can find a canvas in current account navigation', async () => {
+  const h = harness({ tabs: [{ id: 1, url: home }], history: [other, existing], pages: { [other]: 'ordinary', [existing]: 'canvas' } })
+  await h.run()
+  assert.equal(h.state().sessionURL, existing); assert.equal(h.state().reused, true)
+  assert.equal(h.counts.createCanvas, 0); assert.equal(h.tabs.get(1).url, home, 'user tab is never navigated for discovery')
+})
+test('only verified absence creates once, then the next website task reuses it', async () => {
+  const h = harness({ preferred: existing, pages: { [existing]: 'deleted' } })
+  await h.run(); assert.equal(h.state().sessionURL, created); assert.equal(h.state().reused, false)
+  assert.equal(h.counts.createCanvas, 1)
+  h.next('job-two'); await h.run(); assert.equal(h.state().reused, true); assert.equal(h.counts.createCanvas, 1)
+})
+test('old account URL is checked again; inaccessible cached URL does not hide another usable canvas', async () => {
+  const h = harness({ preferred: existing, tabs: [{ id: 1, url: home }], pages: { [existing]: 'redirect', [other]: 'canvas' }, history: [other] })
+  await h.run()
+  assert.equal(h.state().sessionURL, other); assert.equal(h.counts.createCanvas, 0)
+  assert.deepEqual(h.counts.probes, [existing, other])
+})
+test('closed side panel is opened once and existing contents are reused', async () => {
+  const h = harness({ preferred: existing, tabs: [{ id: 1, url: existing }], pages: { [existing]: 'closed' } })
+  await h.run(); assert.equal(h.counts.openCanvas, 1); assert.equal(h.counts.createCanvas, 0); assert.equal(h.state().reused, true)
+})
+test('login, network failures and unrecognized loading states never trigger new canvases', async () => {
+  for (const kind of ['login', 'network', 'unknown']) {
+    const h = harness({ preferred: existing, tabs: [{ id: 1, url: existing }], pages: { [existing]: kind }, failRead: kind === 'network' })
+    await h.run()
+    if (kind === 'unknown') { assert.equal(h.state().phase, 'checking'); h.time(46000); await h.tick() }
+    assert.ok(h.state().errorCode, kind); assert.equal(h.counts.createCanvas, 0, kind)
+  }
+})
+test('unconfirmed in-flight creation is reconciled and reused across jobs, never discarded', () => {
+  const saved = { id: 'original', jobId: 'stopped-job', phase: 'waiting', selectIntent: true, tabId: 9 }
+  const resumed = startCanvasPreparation('next-job', saved, '', 'new-id')
+  assert.equal(resumed.id, 'original'); assert.equal(resumed.tabId, 9); assert.equal(resumed.jobId, 'next-job')
+  assert.equal(resumed.phase, 'waiting'); assert.equal(resumed.recoveredCreation, true)
+})

@@ -5,9 +5,9 @@ let feedback = ''
 const showMessage = message => { feedback = message; $('message').textContent = message }
 const phases = { queued:'排队等待', preparing:'准备参考图和参数', submitting:'正在提交', accepted:'排队中', generating:'生成中', downloading:'下载与回传视频', saving:'保存视频', attention:'需要在网页确认', done:'已回到画布' }
 const notices = { login:'请在原页面登录豆包', verification:'请在原页面完成验证', parameters:'网页参数不匹配，请核对模型、时长、画幅与分辨率后继续', page_changed:'未能确认网页控件，请保持原任务页面并核对页面布局', uncertain:'提交结果待确认，系统不会重复点击发送。请保留原对话后继续检查', download:'回传失败，请重试回传；不会重新生成', download_permission:'需要允许访问本次视频下载地址' }
-const creationPhases = { opening: '正在打开新工作任务', menu: '正在选择创建画布技能', selecting: '正在确认画布创建方式', 'prepare-submit': '正在准备画布创建请求', 'submit-ready': '准备提交画布创建请求', waiting: '等待豆包创建画布', ready: '画布已创建，实际会话地址已记录。视频节点适配仍待完成。' }
+const creationPhases = { discovering: '正在查找可用的豆包画布', checking: '正在检查已有画布', history: '正在检查账号中的已有会话', opening: '没有找到可用画布，正在打开新工作任务', menu: '正在选择创建画布技能', selecting: '正在确认画布创建方式', 'prepare-submit': '正在准备画布创建请求', 'submit-ready': '准备提交画布创建请求', waiting: '等待豆包创建画布', ready: '画布已就绪。视频节点适配仍待完成。' }
 const creationErrors = { ...notices, canvas_uncertain: '画布创建结果待确认，请保留原任务页面后继续检查，不会重复创建。', canvas_timeout: '画布创建仍未确认完成。可打开原页面查看，再继续检查原任务。', canvas_stopped: '原视频任务已停止，画布等待已暂停。可继续检查原画布，不会重复创建。' }
-const creationSteps = { composer: '任务输入框', 'work-entry': '新工作任务入口', 'skills-button': '技能按钮', 'skills-menu': '技能菜单', 'canvas-skill': '创建画布技能', 'select-canvas': '选择画布技能', 'prepare-canvas-submit': '准备画布创建请求', 'submit-canvas': '提交画布创建请求', 'observe-canvas': '确认画布就绪', 'open-canvas': '进入已创建画布' }
+const creationSteps = { composer: '任务输入框', 'work-entry': '新工作任务入口', 'skills-button': '技能按钮', 'skills-menu': '技能菜单', 'canvas-skill': '创建画布技能', 'select-canvas': '选择画布技能', 'prepare-canvas-submit': '准备画布创建请求', 'submit-canvas': '提交画布创建请求', 'observe-canvas': '确认画布就绪', 'open-canvas': '进入已创建画布', 'check-existing-canvas': '已有画布的可用状态' }
 async function send(message) { const result = await chrome.runtime.sendMessage(message); if (result?.error) throw new Error(result.error); return result }
 async function refresh() {
   state = await send({ type: 'status' })
@@ -20,7 +20,7 @@ async function refresh() {
   $('canvas-progress').hidden = !creation
   $('canvas-progress').textContent = creation?.errorCode === 'page_changed' && creationSteps[creation.errorStep]
     ? `未能确认${creationSteps[creation.errorStep]}，请保留原任务页面以便检查。`
-    : creationErrors[creation?.errorCode] || creationPhases[creation?.phase] || ''
+    : creationErrors[creation?.errorCode] || (creation?.phase === 'ready' && creation.reused ? '已复用现有画布，没有新建。视频节点适配仍待完成。' : creationPhases[creation?.phase]) || ''
   $('site').textContent = state.origin || ''
   $('title').textContent = state.job?.title || '等待画布任务'
   $('status').textContent = state.local?.errorCode === 'result_parameters' ? '成片时长、画幅或分辨率与请求不一致，已暂停回传，请核对原视频' : notices[state.local?.errorCode] || phases[state.job?.phase] || '浏览器已连接，等待网站视频任务'

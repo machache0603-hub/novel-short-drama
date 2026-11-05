@@ -13,8 +13,10 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     permissions: { contains: async () => true },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async () => {} },
-    tabs: { create: async ({ url }) => { openedTabs++; tabURL = url; return { id: 1 } }, get: async () => ({ id: 1, status: 'complete', url: tabURL }), sendMessage: async (_, message) => {
+    tabs: { query: async () => openedTabs ? [{ id: 1, status: 'complete', url: tabURL }] : [], update: async (_, { url }) => { tabURL = url; return { id: 1, url, status: 'complete' } }, create: async ({ url }) => { openedTabs++; tabURL = url; return { id: 1 } }, get: async () => ({ id: 1, status: 'complete', url: tabURL }), sendMessage: async (_, message) => {
       if (message.channel === 'mojian-canvas') {
+        if (message.command === 'discover-canvases') return { ok: true, ready: true, urls: [] }
+        if (message.command === 'probe-canvas') return { ok: true, ready: canvasSubmitted, sessionURL: tabURL, notCanvas: !canvasSubmitted }
         if (message.command === 'prepare-work') { canvasSubmitted = false; return { ok: true, pageURL: tabURL } }
         if (message.command === 'select-canvas') return { ok: true }
         if (message.command === 'prepare-canvas-submit') return { ok: true, draft: 'create a canvas' }
@@ -54,7 +56,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   await message({ type: 'continue' }); await wait(20); await tick()
   assert.equal(downloads, 2); assert.equal(submits, 0)
   job = { ...job, id: 'br_canvas', phase: 'queued', sessionUrl: undefined }
-  for (let i = 0; i < 10; i++) await tick()
+  for (let i = 0; i < 20; i++) await tick()
   assert.equal(job.phase, 'attention')
   assert.equal(values.local.errorCode, 'canvas_adapter')
   assert.equal(canvasSubmits, 1)
@@ -65,7 +67,8 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   for (let i = 0; i < 10; i++) await tick()
   assert.equal(values.canvasCreation.jobId, job.id)
   assert.notEqual(values.canvasCreation.id, previousCreation)
-  assert.equal(canvasSubmits, 2, 'a later website job gets its own canvas')
+  assert.equal(canvasSubmits, 1, 'a later website job reuses the verified canvas')
+  assert.equal(values.canvasCreation.reused, true)
   assert.equal(submits, 0)
   job = { ...job, id: 'br_stopping', phase: 'queued' }
   await tick()

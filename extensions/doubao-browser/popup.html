@@ -3,11 +3,11 @@
 <form id="pair"><label>粘贴画布提供的连接信息<textarea id="connection" rows="4" required placeholder="网站地址和一次性连接码"></textarea></label><label>连接名称<input id="name" maxlength="40" value="我的浏览器"></label><button type="submit">连接画布</button></form>
 <section id="connected" hidden>
 <p id="site"></p><strong id="title"></strong><p id="status"></p>
-<p class="note">从网站的视频任务块点击发送，扩展跟随该任务自动创建豆包画布。无需在这里创建画布或填写会话网址。</p>
+<p class="note">从网站的视频任务块点击发送，扩展自动复用可用的豆包画布；没有时才创建。无需在这里创建画布或填写会话网址。</p>
 <p id="canvas-progress" role="status"></p>
 <button id="open">打开任务页面</button><button id="resume">继续检查 / 重试回传</button><button id="permission" hidden>授权此视频的下载地址</button>
 <details><summary>页面检查</summary>
-<p class="note">自动创建画布仍需真实账号验证；画布内的视频节点适配尚未完成，创建完成后暂不自动提交视频。</p>
+<p class="note">画布复用与按需创建已加入扩展。画布内的视频节点适配尚未完成，画布就绪后暂不自动提交视频。</p>
 <button id="inspect">检查画布页面</button><section id="diagnostics" hidden><p class="note">包含控件文字与页面结构，不读取输入框内容、Cookie 或文件，不会自动上传。</p><textarea id="report" rows="7" readonly aria-label="页面检查结果"></textarea><button id="copy-report">复制检查结果</button></section>
 </details><p class="note">画布与视频的提交分别记录。登录或验证请在原页面完成；等待中断后继续检查原任务，不自动重复创建或发送。</p>
 </section>

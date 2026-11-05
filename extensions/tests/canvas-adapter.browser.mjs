@@ -113,5 +113,38 @@ try {
   assert.equal(realObserved.sessionURL, 'https://www.doubao.com/chat/678901234567')
   assert.equal(await page.evaluate(() => window.submits), 0, 'immediate canvas creation needs no second chat request')
   assert.equal(await page.locator('[role=application] [contenteditable=true]').innerText(), '已有视频草稿')
+  const existingURL = realObserved.sessionURL
+  await page.evaluate(() => {
+    const app = document.querySelector('[role=application]')
+    app.insertAdjacentHTML('beforeend', '<div data-canvas-bottom-toolbar="true"><button aria-label="视频生成">视频生成</button></div>')
+    const nav = document.createElement('nav')
+    nav.innerHTML = '<a href="/chat/678901234567">我的画布</a><a href="/chat/987654321">其他会话</a><a href="https://other.example/chat/1">外部地址</a><a href="/chat/skills">技能</a>'
+    document.body.prepend(nav)
+  })
+  const reused = await call('probe-canvas', { sessionURL: existingURL })
+  assert.equal(reused.ready, true); assert.equal(reused.sessionURL, existingURL)
+  assert.equal(await page.locator('[role=application] [contenteditable=true]').innerText(), '已有视频草稿', 'reuse never edits an existing node')
+  const candidates = await call('discover-canvases', { sessionURL: '' })
+  assert.deepEqual(candidates.urls, [existingURL, 'https://www.doubao.com/chat/987654321'])
+  assert.equal(await page.evaluate(() => window.skillClicks), 1)
+  await page.evaluate(() => {
+    const app = document.querySelector('[role=application]'); app.remove()
+    const open = document.createElement('button'); open.textContent = '新画布 创建时间：11-06 05:54'
+    window.reopenCount = 0
+    open.onmousedown = () => { window.reopenCount++; document.body.append(app) }
+    document.querySelector('[data-testid=receive_message]').append(open)
+  })
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL })).openCanvas, true)
+  assert.equal((await call('open-existing-canvas', { sessionURL: existingURL })).ok, true)
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL })).ready, true)
+  assert.equal(await page.evaluate(() => window.reopenCount), 1)
+  assert.equal(await page.evaluate(() => window.skillClicks), 1, 'opening a saved canvas does not create a new one')
+  await page.evaluate(() => {
+    document.querySelector('[role=application]').remove()
+    document.querySelector('[data-testid=receive_message] button').remove()
+  })
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL })).notCanvas, true)
+  await page.setContent('<h1>未找到页面</h1><p>页面不存在，请确认网址是否正确。</p>')
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL })).unavailable, true)
   console.log('PASS: Work > Skills > Create canvas, preserved skill chip, one request, dynamic session ID, readiness wait, exact-session recovery, user draft and login guards')
 } finally { await browser.close() }
