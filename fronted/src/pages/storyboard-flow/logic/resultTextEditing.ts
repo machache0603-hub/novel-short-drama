@@ -28,7 +28,7 @@ export function currentResultStates(nodes: FlowNode[], states: Record<string, No
   const next = { ...states }
   for (const node of nodes) {
     const result = node.resultHistory?.find(item => item.id === node.resultCurrentId)
-    if (result && next[node.id]?.status !== 'running' && next[node.id]?.status !== 'queued') next[node.id] = result.state
+    if (result && next[node.id]?.status !== 'running' && next[node.id]?.status !== 'queued' && !(node.role === 'video' && next[node.id]?.status === 'failed')) next[node.id] = result.state
   }
   for (const node of nodes) if (node.autoOutputFor && next[node.autoOutputFor]?.status === 'done') next[node.id] = next[node.autoOutputFor]
   return next

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { getWallet, redeemWallet, type WalletAccount } from '../../../api/wallet'
+import { getWallet, redeemWallet, type Usage, type WalletAccount } from '../../../api/wallet'
+import { refundLabel } from '../../../utils/billing'
 export function useWallet() {
  const [open, setOpen] = useState(false)
  const [account, setAccount] = useState<WalletAccount | null>(null)
@@ -77,3 +78,7 @@ export function displayMoney(value: string) {
  return `${match[1]}¥${whole}.${fraction}`
 }
 export const walletDate = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
+
+export function walletChargeStatus(usage: Usage) {
+ return refundLabel(usage, displayMoney) ?? (usage.settled ? displayMoney(usage.actualCost || '0') : '待结算 / 待核对')
+}

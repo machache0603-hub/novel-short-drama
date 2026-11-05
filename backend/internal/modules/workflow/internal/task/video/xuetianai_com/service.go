@@ -123,6 +123,15 @@ func (s *service) request(ctx context.Context, method, path string, body []byte,
 }
 
 var taskID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+var statusName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,47}$`)
+
+func (s *service) unknownStatus(status string) string {
+	// Do not echo arbitrary upstream values: they may contain credentials or signed URLs.
+	if !statusName.MatchString(status) || strings.Contains(status, s.key) {
+		return "（格式异常，已隐藏）"
+	}
+	return fmt.Sprintf("%q", status)
+}
 
 func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDTO) (contract.VideoMediaDTO, int, error) {
 	empty := contract.VideoMediaDTO{}
@@ -145,9 +154,13 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 	if strings.HasSuffix(s.base, "/api/v1") {
 		postPath = "/video-tasks"
 	}
+	contract.ReportVideoStage(ctx, "submitting")
 	result, err := s.request(ctx, "POST", postPath, data, key)
 	if err != nil {
 		return empty, 0, err
+	}
+	if result.ID != "" && result.TaskID != "" && result.ID != result.TaskID {
+		return empty, 0, fmt.Errorf("提交响应的任务 ID 冲突，请先检查服务商任务记录再重试")
 	}
 	id := result.ID
 	if id == "" {
@@ -156,10 +169,16 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 	if !taskID.MatchString(id) {
 		return empty, 0, fmt.Errorf("未返回有效任务 ID，请先检查服务商任务记录再重试")
 	}
+	isSubmission := true
 	for {
 		if err := meter.Report(ctx, id, result.Status, result.Billing, result.Usage); err != nil {
 			return empty, 0, err
 		}
+		if isSubmission && result.Status != "failed" && (result.Error.Code != "" || result.Error.Message != "") {
+			return empty, 0, fmt.Errorf("视频任务 %s 提交响应包含错误，请先检查服务商任务记录再重试", id)
+		}
+		contract.ReportVideoStage(ctx, "accepted")
+		contract.ReportVideoStatus(ctx, result.Status)
 		switch result.Status {
 		case "succeeded":
 			url := result.Content.URL
@@ -168,11 +187,20 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 			}
 			media, err := s.fetch(ctx, url)
 			return media, 0, err
-		case "failed", "expired", "succeeded_storage_failed":
+		case "failed", "expired", "succeeded_storage_failed", "cancelled":
 			return empty, 0, fmt.Errorf("视频任务 %s 状态 %s，请查看服务商任务记录", id, result.Status)
 		case "queued", "running":
+		case "":
+			// Ark-compatible v3 creation returns only an ID; status belongs to the GET response.
+			// Keep the actual empty submission status in usage records instead of inventing queued.
+			if !isSubmission {
+				return empty, 0, fmt.Errorf("视频任务 %s 查询响应缺少 status，请先检查服务商任务记录再重试", id)
+			}
+			if !strings.HasSuffix(s.base, "/api/v3") {
+				return empty, 0, fmt.Errorf("视频任务 %s 提交响应缺少 status，请先检查服务商任务记录再重试", id)
+			}
 		default:
-			return empty, 0, fmt.Errorf("视频任务 %s 返回未知状态", id)
+			return empty, 0, fmt.Errorf("视频任务 %s 返回未知状态 %s，请先检查服务商任务记录再重试", id, s.unknownStatus(result.Status))
 		}
 		timer := time.NewTimer(s.interval)
 		select {
@@ -189,9 +217,10 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 		if err != nil {
 			return empty, 0, fmt.Errorf("视频任务 %s 查询失败: %w", id, err)
 		}
-		if result.ID != "" && result.ID != id {
+		if (result.ID != "" && result.ID != id) || (result.TaskID != "" && result.TaskID != id) {
 			return empty, 0, fmt.Errorf("查询任务 ID 不匹配")
 		}
+		isSubmission = false
 	}
 }
 func (s *service) fetch(ctx context.Context, raw string) (contract.VideoMediaDTO, error) {

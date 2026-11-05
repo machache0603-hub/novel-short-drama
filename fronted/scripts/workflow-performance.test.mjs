@@ -19,7 +19,7 @@ function load(path) {
   const module = { exports: {} }; cache.set(path, module)
   const js = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText
   const localRequire = (name) => {
-    if (name.endsWith('/api/asset')) return { assetRawUrl: (id) => '/asset/' + id }
+    if (name.endsWith('/api/asset')) return { assetRawUrl: (id) => '/asset/' + id, assetPreviewUrl: (id) => '/asset/' + id + '/preview?size=512' }
     if (name.endsWith('/api/workflow')) return { fetchRunUpdates: (...args) => fetchUpdates(...args) }
     if (name.endsWith('.ico')) return { default: name }
     if (name.endsWith('.css')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : String(key) })
@@ -31,6 +31,871 @@ function load(path) {
   return module.exports
 }
 const logic = (name) => load(resolve(root, 'src/pages/storyboard-flow/logic', name + '.ts'))
+
+test('画布折叠分组路由隐藏内部边且保留外部平行边与原索引', () => {
+  const { routeCanvasEdges } = logic('canvasEdgeRouting')
+  const boxes = new Map([
+    ['root', { x: 0, y: 100, width: 236, height: 133 }],
+    ['a', { x: 400, y: 0, width: 236, height: 133 }],
+    ['b', { x: 400, y: 220, width: 236, height: 133 }],
+  ])
+  const edges = [{ from: 'a', to: 'b' }, { from: 'root', to: 'a' }, { from: 'root', to: 'b' }]
+  const groups = [{ id: 'folded', name: '组', nodeIds: ['a', 'b'], collapsed: true }]
+  const before = structuredClone({ boxes, edges, groups })
+  const routes = routeCanvasEdges(edges, boxes, groups)
+  assert.equal(routes.length, 3)
+  assert.equal(routes[0].hidden, true)
+  assert.equal(routes[0].d, '')
+  assert.equal(routes[0].bounds, undefined)
+  assert.ok(routes[1].d && routes[2].d)
+  assert.notEqual(routes[1].d, routes[2].d)
+  assert.deepEqual(routes.slice(1).map(route => route.d), routeCanvasEdges(edges.slice(1), boxes, groups).map(route => route.d))
+  assert.deepEqual({ boxes, edges, groups }, before)
+})
+
+test('整理居中适配包含跨层连线和反向端口曲线的完整边界', () => {
+  const { canvasFitBoxes, routeCanvasEdges } = logic('canvasEdgeRouting')
+  const { fitCanvasViewport } = logic('canvasViewport')
+  const boxes = new Map(['a', 'b', 'c'].map((id, i) => [id, { x: i * 376, y: 80, width: 236, height: 133 }]))
+  const routes = routeCanvasEdges([{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'a', to: 'c' }, { from: 'a', to: 'c', fromSide: 'left', toSide: 'right' }], boxes)
+  assert.ok(routes[3].bounds.left < 0 && routes[3].bounds.right > 988)
+  const viewport = { width: 1200, height: 800 }
+  const { pan, zoom } = fitCanvasViewport(canvasFitBoxes(boxes, routes), viewport)
+  for (const { bounds } of routes) {
+    assert.ok(bounds.left * zoom + pan.x >= 0)
+    assert.ok(bounds.right * zoom + pan.x <= viewport.width)
+    assert.ok(bounds.top * zoom + pan.y >= 0)
+    assert.ok(bounds.bottom * zoom + pan.y <= viewport.height)
+  }
+})
+
+test('路由卡片几何按当前图片比例和统一文字卡片尺寸派生', () => {
+  const { canvasNodeBoxes } = logic('canvasEdgeRouting')
+  const nodes = [{ id: 'text', role: 'work', x: 0, y: 0 }, {
+    id: 'image', role: 'image', x: 400, y: 0, imageCurrentId: 'portrait',
+    attachments: [{ kind: 'img', assetId: 'old' }],
+    imageHistory: [{ id: 'old', attachment: { kind: 'img', assetId: 'old' } }, { id: 'portrait', attachment: { kind: 'img', assetId: 'new' } }],
+  }]
+  const sizes = new Map([['old', { width: 1600, height: 900 }], ['new', { width: 900, height: 1600 }]])
+  const boxes = canvasNodeBoxes(nodes, sizes)
+  assert.equal(boxes.get('text').width, 236)
+  assert.equal(boxes.get('text').height, 236 * 9 / 16)
+  assert.equal(boxes.get('image').height, 234 * 1600 / 900 + 2)
+  assert.equal(boxes.get('image').outputPorts[0].offset, boxes.get('image').height / 2)
+})
+
+test('图片短标题识别场景人物道具声明，优先生成主体并跳过补充资料', () => {
+  const { imagePromptTitle } = logic('imageTaskTitle')
+  const examples = [
+    ['这个场景是青阳镇，白天', '青阳镇'],
+    ['这个人物是林天，身穿青衣', '林天'],
+    ['这个道具是灵石袋，用于装灵石', '灵石袋'],
+    ['该场景为珍宝阁大厅。古风，静态。', '珍宝阁大厅'],
+    ['这位角色叫做苏晚，年轻药师。', '苏晚'],
+    ['这件道具名为“玄铁剑”，剑身黑色。', '玄铁剑'],
+    ['人物姓名是：林天，表情自然', '林天'],
+    ['场景名称为青阳镇药铺，柔和日光', '青阳镇药铺'],
+    ['本次生成的道具是一个药瓶，古朴陶瓷。', '药瓶'],
+    ['画面中的人物名叫林天，身穿长袍。', '林天'],
+    ['16:9，国风；这个道具是一把青铜长剑，白色背景。', '青铜长剑'],
+    ['道具名称：灵石袋，用于装灵石', '灵石袋'],
+    ['物品名：琉璃灯', '琉璃灯'],
+    ['【道具设定】\n灵石袋：青布缝制，金线纹饰。', '灵石袋'],
+    ['【物品名称】琉璃灯', '琉璃灯'],
+    ['生成灵石袋的道具三视图。这个人物是林天，这个场景是珍宝阁。', '灵石袋'],
+    ['这个场景是珍宝阁。绘制道具青铜剑三视图。', '青铜剑'],
+    ['生成一件道具：玄铁剑。人物名称：林天。', '玄铁剑'],
+    ['这个道具是玄铁剑。生成林天人物肖像。', '林天'],
+    ['不要在画面中生成林天肖像。这个场景是珍宝阁。', '珍宝阁'],
+    ['人物是无，道具是灵石袋', '灵石袋'],
+    ['参考图中的人物是林天，本次生成灵石袋的道具三视图', '灵石袋'],
+    ['这个道具是灵石袋，场景是珍宝阁大厅', '灵石袋'],
+    ['场景名称：道具店，温暖光线。', '道具店'],
+    ['人物名称：林天，年轻剑客，青衣。', '林天'],
+    ['【人物名称】林天', '林天'],
+    ['【场景名称】青阳镇珍宝阁大厅', '青阳镇珍宝阁大厅'],
+    ['场景名称：青阳镇珍宝阁大厅，白日，内。', '青阳镇珍宝阁大厅'],
+    [`【画质与风格】\n${'16:9 横屏，东方唯美国风，柔和光线。'.repeat(8)}\n【场景设定】\n青阳镇珍宝阁大堂，白日，内，古风，静态。`, '青阳镇珍宝阁大堂'],
+    ['生成林天的人物三视图。场景：珍宝阁。角色资料：林天与掌柜仅供参考。', '林天'],
+    ['生成人物林天三视图。场景：珍宝阁。', '林天'],
+    ['古风少女全身立绘，青衣，柔和光线', '古风少女'],
+    ['请不要再生成林天的人物肖像。场景名称：青阳镇大堂', '青阳镇大堂'],
+    ['不再生成林天肖像。场景名称：青阳镇大堂', '青阳镇大堂'],
+    ['绘制青阳镇空镜，不要人物、人像、路人；角色资料：林天仅供风格参考。', '青阳镇'],
+    ['{{图片:node-private:林天.png}}，生成无人的青阳镇街道场景', '青阳镇街道'],
+    ['{{参考图：private-asset-id}}，场景名称：青阳镇珍宝阁大堂', '青阳镇珍宝阁大堂'],
+    ['【角色设定】\n林天：年轻剑客，身穿青衣。', '林天'],
+    ['林天站在竹林中，手持长剑。不要人物文字水印。', '林天'],
+    ['雨夜的古镇街道，地面倒映灯光。', '雨夜的古镇街道'],
+    ['绘制雨夜古镇街景', '雨夜古镇街景'],
+    ['生成古风药铺内景', '古风药铺内景'],
+    ['江南小镇，白日', '江南小镇'],
+    ['人物：无；场景：珍宝阁大厅', '珍宝阁大厅'],
+    [`${'超高清，柔和灯光，电影质感。'.repeat(20)}\n人物名称：苏晚`, '苏晚'],
+  ]
+  for (const [prompt, title] of examples) assert.equal(imagePromptTitle(prompt), title, prompt)
+  for (const prompt of ['{{参考图：a1b2c3d4e5f6}}，生成90度俯视场景图', '16:9，4K，国风，柔和光线。', '角色资料：林天站在店门，掌柜坐在柜台。', '场景名称：https://private.example/image.png', '人物名称：asset_001234567890', '场景：4K 超高清', '场景：3D 国风', '生成图片，不要生成人物肖像', '橘猫坐在窗台', '列车正在行驶', '汽车正在驶过街道', '林间小道', '白色长袍', '白云', '不要生成道具青铜剑三视图', '这个人物不是林天', '参考图中的人物是林天', '背景中的道具是玄铁剑', '道具资料：这个道具是灵石袋', '这个道具是{{参考图:private-id}}', '这个道具是asset_private_reference', '这个场景是https://private.example/photo.png', '这个人物是参考图中的少女', '这个道具是未知', '生成场景图', '生成道具三视图']) assert.equal(imagePromptTitle(prompt), '', prompt)
+  const title = imagePromptTitle('场景名称：青阳镇山间连绵起伏的群山与云雾缭绕的古老城堡庭院')
+  for (const prompt of ['这个人物是谁？', '这个道具是什么？', '这个人物是不是林天？', '这个场景是哪里？', '道具名称：待确认']) assert.equal(imagePromptTitle(prompt), '', prompt)
+  assert.ok(Array.from(title).length <= 19)
+  assert.ok(title.endsWith('…'))
+})
+
+test('人物命名跳过肖像立绘等图片类型，读取正文明确姓名而不猜作品角色', () => {
+  const { imagePromptTitle } = logic('imageTaskTitle')
+  const formats = ['人物肖像图', '角色肖像图', '角色的肖像图', '角色半身肖像图', '全身人物肖像图', '精细人物肖像图', '写实的人物肖像图', '人物立绘图', '角色全身立绘图', '人物三视图']
+  for (const format of formats) {
+    assert.equal(imagePromptTitle(`生成${format}，电影光影。\n这个人叫“孟文景”，是一位中年男人。`), '孟文景', format)
+    assert.equal(imagePromptTitle(`生成${format}，电影光影。`), '', format)
+  }
+  const examples = [
+    ['参考图一{{图片:sample:参考风格}}的风格，生成角色肖像图，超高细节。\n这个人叫“柳玉柔”，是一位中年女人。', '柳玉柔'],
+    ['生成人物肖像图。人物名称：林天', '林天'],
+    ['生成角色半身肖像图。姓名：苏晚', '苏晚'],
+    ['生成角色肖像图。场景名称：珍宝阁。这个人叫“林天”。', '林天'],
+    ['生成角色肖像图。场景名称：珍宝阁。人物名称：苏晚。', '苏晚'],
+    ['生成全身立绘图。【场景设定】\n珍宝阁大厅\n【人物设定】\n林天：青衣剑客', '林天'],
+    ['生成角色肖像图，此人名叫林天，身穿青衣', '林天'],
+    ['这个人的名字是“孟文景”，中年男人', '孟文景'],
+    ['此人的姓名为柳玉柔，端庄神态', '柳玉柔'],
+    ['这位女子叫做苏晚，温柔药师', '苏晚'],
+    ['这个人叫肖战', '肖战'],
+    ['这个角色叫立夏', '立夏'],
+    ['生成这个人的肖像图。这个人叫孟文景。', '孟文景'],
+    ['生成他的半身肖像图。人物姓名：林天', '林天'],
+    ['生成图中人物的肖像图。人物姓名：林天', '林天'],
+    ['生成林天的人物肖像图。这个人叫孟文景', '林天'],
+    ['生成人物林天肖像图。这个人叫孟文景', '林天'],
+    ['生成角色苏晚半身肖像图', '苏晚'],
+    ['生成苏晚全身肖像图', '苏晚'],
+    ['《某部小说》的人物设定，生成角色肖像图。人物名称：林天', '林天'],
+  ]
+  for (const [prompt, expected] of examples) assert.equal(imagePromptTitle(prompt), expected, prompt)
+  for (const prompt of ['人物：肖像图', '角色：全身立绘', '这个人叫谁？', '这个人不叫林天', '参考图中的这个人叫林天', '角色资料：这个人叫林天', '《某部小说》的人物，生成角色肖像图', '生成角色肖像图。场景名称：珍宝阁。', '生成角色肖像图。【场景设定】\n珍宝阁大厅', '生成这个人的肖像图', '生成他的半身肖像图', '生成图中人物的肖像图']) assert.equal(imagePromptTitle(prompt), '', prompt)
+})
+
+test('图片自动命名只处理严格占位名称，保护手工名、素材和已生成历史', () => {
+  const { imageTaskTitle } = logic('imageTaskTitle')
+  for (const title of ['', '图片', '图片块', '图片 1', '图片 12']) assert.equal(imageTaskTitle({ role: 'image', title }, '人物名称：林天'), '林天')
+  for (const title of ['图片1', '图片里的小女孩', '人物 苏晚', '人物 · 苏晚', '道具 灵石袋', '智能改图', '青阳镇大厅', '上传原图.png']) assert.equal(imageTaskTitle({ role: 'image', title }, '人物名称：林天'), '')
+  for (const node of [{ role: 'image', title: '图片', imageDisplayOnly: true }, { role: 'image', title: '图片', mediaDisplayOnly: true }, { role: 'video', title: '图片' }]) assert.equal(imageTaskTitle(node, '人物名称：林天'), '')
+  const node = { role: 'image', title: '图片', attachments: [{ assetId: 'old', name: '图片.png' }], imageHistory: [{ id: 'old', attachment: { assetId: 'old', name: '图片.png' } }] }
+  const before = JSON.stringify(node)
+  assert.equal(imageTaskTitle(node, '人物名称：林天'), '林天')
+  assert.equal(JSON.stringify(node), before)
+})
+
+test('任务模型偏好按账号与图片视频文本隔离，刷新及禁用存储仍可沿用', () => {
+  const { createTaskModelPreferences } = logic('taskModelPreferences')
+  const original = globalThis.localStorage, values = new Map()
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
+  try {
+    const preferences = createTaskModelPreferences()
+    preferences.remember(11, 'image', 'image-B')
+    preferences.remember(11, 'video', 'video-B')
+    preferences.remember(11, 'text', 'text-B')
+    assert.deepEqual(createTaskModelPreferences().read(11), { image: 'image-B', video: 'video-B', text: 'text-B' })
+    assert.deepEqual(preferences.read(12), {})
+    preferences.remember(undefined, 'image', 'anonymous')
+    assert.deepEqual(preferences.read(undefined), {})
+    globalThis.localStorage.setItem = () => { throw new Error('storage blocked') }
+    preferences.remember(12, 'image', 'session-image')
+    assert.equal(preferences.read(12).image, 'session-image')
+    preferences.remember(11, 'image', 'session-replacement')
+    assert.equal(preferences.read(11).image, 'session-replacement')
+    globalThis.localStorage.getItem = () => { throw new Error('storage blocked') }
+    assert.equal(preferences.read(12).image, 'session-image')
+    assert.equal(preferences.read(11).image, 'session-replacement')
+  } finally { globalThis.localStorage = original }
+})
+
+test('新任务只沿用同类模型，复制模板和失效选择不被默认付费模型替换', () => {
+  const { newTaskModel, taskModelKind } = logic('taskModelPreferences')
+  const nodes = [
+    { role: 'image', io: true, model: 'image-A' },
+    { role: 'video', model: 'video-A' },
+    { role: 'work', model: 'text-A' },
+    { role: 'universal', model: 'text-B' },
+    { role: 'image', model: 'not-a-generation-model', imageDisplayOnly: true },
+    { role: 'video', model: 'not-a-video-model', mediaDisplayOnly: true },
+    { role: 'output', model: 'not-a-text-model' },
+  ]
+  assert.equal(newTaskModel({ role: 'image', io: true }, nodes, {}, 'text-default'), 'image-A')
+  assert.equal(newTaskModel({ role: 'video' }, nodes, {}, 'text-default'), 'video-A')
+  assert.equal(newTaskModel({ role: 'work' }, nodes, {}, 'text-default'), 'text-B')
+  assert.equal(newTaskModel({ role: 'universal' }, nodes, {}, 'text-default'), 'text-B')
+  assert.equal(newTaskModel({}, [], {}, 'text-default'), 'text-default')
+  assert.equal(newTaskModel({ role: 'image' }, [], { text: 'text-B' }, 'text-default'), '')
+  assert.equal(newTaskModel({ role: 'image' }, nodes, { image: 'removed-image-B' }), 'removed-image-B')
+  assert.equal(newTaskModel({ role: 'video' }, nodes, { video: 'removed-video-B' }), 'removed-video-B')
+  assert.equal(newTaskModel({ role: 'image', model: 'explicit-template-A' }, nodes, { image: 'image-B' }), 'explicit-template-A')
+  for (const seed of [{ io: true }, { role: 'input' }, { role: 'output' }, { role: 'image', imageDisplayOnly: true }, { role: 'video', mediaDisplayOnly: true }]) {
+    assert.equal(taskModelKind(seed), null)
+    assert.equal(newTaskModel(seed, nodes, { text: 'text-B', image: 'image-B', video: 'video-B' }), '')
+  }
+})
+
+test('图片视频偏好连同生成参数按账号持久保存，提示词与素材不进入偏好', () => {
+  const { createTaskModelPreferences, newTaskSettings } = logic('taskModelPreferences')
+  const original = globalThis.localStorage, values = new Map()
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
+  try {
+    const preferences = createTaskModelPreferences()
+    preferences.rememberParameters(21, 'image', 'image-B', { aspectRatio: '3:4', resolution: '4K', quality: 'high', prompt: 'private prompt', references: [{ assetId: 'private-ref' }] })
+    preferences.rememberParameters(21, 'video', 'video-B', { mode: 'frames', durationSec: 12, aspectRatio: '9:16', resolution: '720p', generateAudio: false, seed: 123, firstFrameAssetId: 'private-first', lastFrameAssetId: 'private-last' })
+    preferences.remember(21, 'text', 'text-B')
+    const reloaded = createTaskModelPreferences().read(21)
+    assert.equal(reloaded.image, 'image-B'); assert.equal(reloaded.video, 'video-B'); assert.equal(reloaded.text, 'text-B')
+    assert.deepEqual(newTaskSettings({ role: 'image' }, [], reloaded).image, { aspectRatio: '3:4', resolution: '4K', quality: 'high' })
+    const video = newTaskSettings({ role: 'video' }, [], reloaded).video
+    assert.equal(video.durationSec, 12); assert.equal(video.mode, 'frames'); assert.equal(video.generateAudio, false)
+    assert.equal(video.firstFrameAssetId, undefined); assert.equal(video.lastFrameAssetId, undefined)
+    assert.deepEqual(createTaskModelPreferences().read(22), {})
+    assert.doesNotMatch([...values.values()].join(''), /private-/)
+    assert.doesNotMatch([...values.values()].join(''), /private prompt/)
+    preferences.rememberParameters(undefined, 'image', 'anonymous', { resolution: '4K' })
+    assert.deepEqual(preferences.read(undefined), {})
+  } finally { globalThis.localStorage = original }
+})
+
+test('手动恢复自动参数会覆盖旧快照，浏览器存储写入失败仍沿用本次设置', () => {
+  const { createTaskModelPreferences, newTaskSettings } = logic('taskModelPreferences')
+  const original = globalThis.localStorage, values = new Map()
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
+  try {
+    const preferences = createTaskModelPreferences()
+    preferences.rememberParameters(31, 'image', 'image-A', { resolution: '4K', quality: 'high' })
+    preferences.rememberParameters(31, 'image', 'image-A', { resolution: '1K', quality: undefined })
+    assert.equal(newTaskSettings({ role: 'image' }, [], createTaskModelPreferences().read(31)).image.quality, undefined)
+    preferences.rememberParameters(31, 'image', 'image-A', {})
+    assert.deepEqual(newTaskSettings({ role: 'image' }, [{ role: 'image', model: 'image-A', image: { resolution: '4K', quality: 'high' } }], createTaskModelPreferences().read(31)).image, {})
+    preferences.rememberParameters(31, 'video', 'video-A', { durationSec: 15, generateAudio: false, seed: 123 })
+    preferences.rememberParameters(31, 'video', 'video-A', { durationSec: 0, generateAudio: null, seed: null })
+    const video = newTaskSettings({ role: 'video' }, [], createTaskModelPreferences().read(31)).video
+    assert.notEqual(video.durationSec, 15); assert.notEqual(video.generateAudio, false); assert.notEqual(video.seed, 123)
+    globalThis.localStorage.setItem = () => { throw new Error('blocked') }
+    preferences.rememberParameters(31, 'image', 'image-B', { aspectRatio: '16:9', resolution: '2K', quality: 'auto' })
+    assert.deepEqual(newTaskSettings({ role: 'image' }, [], preferences.read(31)), { model: 'image-B', image: { aspectRatio: '16:9', resolution: '2K', quality: 'auto' } })
+  } finally { globalThis.localStorage = original }
+})
+
+test('历史画布回落参数只取相同模型的生成任务，保持原节点和参考资料不变', () => {
+  const { newTaskSettings } = logic('taskModelPreferences')
+  const nodes = [
+    { role: 'image', model: 'image-A', image: { resolution: '2K', aspectRatio: '16:9', quality: 'medium', prompt: 'old', references: [{ assetId: 'old-ref' }] } },
+    { role: 'image', model: 'image-B', image: { resolution: '4K', aspectRatio: '9:16', quality: 'high' } },
+    { role: 'image', model: 'image-A', imageDisplayOnly: true, image: { resolution: '4K' } },
+    { role: 'video', model: 'video-A', video: { durationSec: 8, mode: 'frames', firstFrameAssetId: 'old-first', lastFrameAssetId: 'old-last' } },
+  ]
+  const before = JSON.stringify(nodes)
+  assert.deepEqual(newTaskSettings({ role: 'image' }, nodes, {}), { model: 'image-B', image: { resolution: '4K', aspectRatio: '9:16', quality: 'high' } })
+  assert.deepEqual(newTaskSettings({ role: 'image' }, nodes, { image: 'image-A' }).image, { resolution: '2K', aspectRatio: '16:9', quality: 'medium' })
+  const video = newTaskSettings({ role: 'video' }, nodes, {}).video
+  assert.equal(video.durationSec, 8); assert.equal(video.firstFrameAssetId, undefined); assert.equal(video.lastFrameAssetId, undefined)
+  const unconfigured = newTaskSettings({ role: 'image' }, nodes, { image: 'removed-model' })
+  assert.equal(unconfigured.model, 'removed-model'); assert.equal(unconfigured.image?.resolution, undefined)
+  assert.equal(JSON.stringify(nodes), before)
+})
+
+test('明确模板模型及参数不被偏好覆盖，纯素材和直通任务不继承生成参数', () => {
+  const { newTaskSettings } = logic('taskModelPreferences')
+  const preferences = { image: 'image-B', imageSettings: { model: 'image-B', params: { resolution: '4K', quality: 'high' } }, video: 'video-B', videoSettings: { model: 'video-B', params: { durationSec: 15 } } }
+  const explicit = { role: 'image', model: 'image-A', image: { resolution: '1K', quality: 'auto', references: [{ assetId: 'template-ref' }], prompt: 'template' } }
+  const saved = JSON.stringify(explicit)
+  const result = newTaskSettings(explicit, [], preferences)
+  assert.equal(result.model, 'image-A'); assert.deepEqual(result.image, explicit.image)
+  result.image.references[0].assetId = 'independent-copy'
+  assert.equal(explicit.image.references[0].assetId, 'template-ref')
+  assert.equal(JSON.stringify(explicit), saved)
+  assert.equal(newTaskSettings({ role: 'image', model: 'image-B' }, [], preferences).image?.resolution, undefined)
+  for (const seed of [{ role: 'input' }, { role: 'output' }, { role: 'image', imageDisplayOnly: true }, { role: 'video', mediaDisplayOnly: true }]) {
+    const settings = newTaskSettings(seed, [], preferences)
+    assert.equal(settings.model, ''); assert.equal(settings.image, undefined); assert.equal(settings.video, undefined)
+  }
+})
+
+test('模型能力约束新视频任务默认值，移除过期分辨率时长与未开放扩展参数', () => {
+  const { newTaskSettings } = logic('taskModelPreferences')
+  const { videoParameterError } = logic('videoModes')
+  const model = { ref: 'video-A', source: 'platform', protocol: 'yihong-seedance', defaultMode: 'text', modes: [{ id: 'text', name: '文生视频', workflow: 'fixed', durationMin: 5, durationMax: 15, durationOptions: [5, 10, 15], durationDefault: 5, aspectRatios: ['16:9', '9:16'], resolutions: ['720p'], seed: false }] }
+  const preferences = { video: 'video-A', videoSettings: { model: 'video-A', params: { mode: 'frames', durationSec: 12.5, resolution: '4k', aspectRatio: '21:9', seed: 5, generateAudio: false, cameraMovement: 'fixed', firstFrameAssetId: 'stale' } } }
+  const before = JSON.stringify(preferences)
+  const settings = newTaskSettings({ role: 'video' }, [], preferences, '', [model])
+  assert.equal(settings.model, 'video-A')
+  assert.equal(videoParameterError(model, settings.video), '')
+  assert.equal(settings.video.mode, 'text'); assert.notEqual(settings.video.durationSec, 12.5)
+  assert.equal(settings.video.firstFrameAssetId, undefined)
+  assert.equal(JSON.stringify(preferences), before)
+  const unavailable = newTaskSettings({ role: 'video' }, [], { ...preferences, video: 'removed' }, '', [model])
+  assert.equal(unavailable.model, 'removed'); assert.equal(unavailable.video?.durationSec, undefined)
+})
+
+test('图片参数仅保存当前模型支持的值，不把前一个模型的高规格绑定到新模型', () => {
+  const { createTaskModelPreferences, newTaskSettings } = logic('taskModelPreferences')
+  const original = globalThis.localStorage, values = new Map()
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
+  try {
+    const model = { ref: 'image-lite', ready: true, capabilities: { resolutions: ['1K'], aspectRatios: ['1:1', '16:9'], qualities: [], maxReferences: 1, defaultResolution: '1K' } }
+    const preferences = createTaskModelPreferences()
+    preferences.rememberParameters(41, 'image', model.ref, { resolution: '4K', aspectRatio: '9:16', quality: 'high' }, model)
+    const image = newTaskSettings({ role: 'image' }, [], preferences.read(41)).image
+    assert.ok(!image.resolution || model.capabilities.resolutions.includes(image.resolution))
+    assert.ok(!image.aspectRatio || model.capabilities.aspectRatios.includes(image.aspectRatio))
+    assert.equal(image.quality, undefined)
+    const stale = { image: model.ref, imageSettings: { model: model.ref, params: { resolution: '4K', aspectRatio: '9:16', quality: 'high' } } }
+    const refreshed = newTaskSettings({ role: 'image' }, [], stale, '', [], [model]).image
+    assert.ok(!refreshed.resolution || model.capabilities.resolutions.includes(refreshed.resolution))
+    assert.ok(!refreshed.aspectRatio || model.capabilities.aspectRatios.includes(refreshed.aspectRatio))
+    assert.equal(refreshed.quality, undefined)
+    preferences.rememberParameters(41, 'image', 'image-A', { resolution: '4K', quality: 'high' })
+    preferences.remember(41, 'image', 'image-B')
+    assert.equal(newTaskSettings({ role: 'image' }, [], preferences.read(41)).image?.resolution, undefined)
+  } finally { globalThis.localStorage = original }
+})
+
+test('损坏或旧版偏好安全读取，快照型号不匹配时不沿用错误参数', () => {
+  const { createTaskModelPreferences, newTaskSettings } = logic('taskModelPreferences')
+  const original = globalThis.localStorage, values = new Map()
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
+  try {
+    const key = 'mojian-flow-task-models:v1:user:51'
+    values.set(key, '{broken')
+    assert.deepEqual(createTaskModelPreferences().read(51), {})
+    values.set(key, JSON.stringify({ image: 'image-A', video: 'video-A', text: 'text-A' }))
+    const legacy = createTaskModelPreferences().read(51)
+    assert.equal(newTaskSettings({ role: 'image' }, [], legacy).model, 'image-A')
+    values.set(key, JSON.stringify({ image: 'image-A', imageSettings: { model: 'different-image', params: { resolution: '4K' } }, video: 'video-A', videoSettings: { model: 'video-A', params: { durationSec: '15', firstFrameAssetId: 'private' } } }))
+    const snapshot = createTaskModelPreferences().read(51)
+    assert.equal(newTaskSettings({ role: 'image' }, [], snapshot).image?.resolution, undefined)
+    const video = newTaskSettings({ role: 'video' }, [], snapshot).video
+    assert.notEqual(video?.durationSec, '15'); assert.equal(video?.firstFrameAssetId, undefined)
+  } finally { globalThis.localStorage = original }
+})
+
+test('图片参考汇总保留全部选择和直连图片，去重且不暗中把自身历史当参考', () => {
+  const { collectImageReferences } = logic('imageReferences')
+  const image = assetId => ({ assetId, kind: 'img', name: `${assetId}.png` })
+  const current = image('current-result')
+  const target = { id: 'target', role: 'image', attachments: [current], imageCurrentId: 'current', imageHistory: [{ id: 'current', attachment: current }], image: { prompt: '没有 @ 记号也参考所有选择', references: [image('upload-1'), image('upload-2'), image('asset-1'), image('canvas-1'), image('upload-1')] } }
+  const source = { id: 'source', title: '连线素材', role: 'image', attachments: [image('canvas-1'), image('ignored-old')], imageCurrentId: 'chosen', imageHistory: [{ id: 'chosen', attachment: image('linked-current') }] }
+  const snapshot = JSON.stringify(target)
+  assert.deepEqual(collectImageReferences(target, [target, source], [{ from: 'source', to: 'target' }]).map(item => item.assetId), ['upload-1', 'upload-2', 'asset-1', 'canvas-1', 'linked-current'])
+  assert.equal(JSON.stringify(target), snapshot)
+})
+
+test('素材另存为保留中文和真实格式，净化文件名但不修改资产', () => {
+  const { saveFileName, savePickerOptions } = logic('canvasSaveFile')
+  const image = { assetId: 'private/image', name: '原始图片.PNG', mime: 'image/png' }
+  assert.equal(saveFileName(image, '剧照'), '剧照.PNG')
+  assert.equal(saveFileName(image, '新名称.png'), '新名称.png')
+  assert.equal(saveFileName(image, '../错误\0名称.exe'), '.._错误_名称.exe.PNG')
+  assert.equal(saveFileName(image, 'CON'), '_CON.PNG')
+  assert.equal(saveFileName({ name: '镜头 · 生成结果', mime: 'video/mp4' }), '镜头 · 生成结果.mp4')
+  assert.equal(saveFileName({ name: '合法.json', mime: 'application/json' }), '合法.json')
+  assert.deepEqual(savePickerOptions(image), { id: 'canvas-media', suggestedName: '原始图片.PNG', types: [{ description: '素材文件', accept: { 'image/png': ['.PNG'] } }] })
+  assert.equal(image.name, '原始图片.PNG')
+})
+
+test('视频另存为使用当前任务名及原格式，改名立即生效且不改写资产或历史名称', () => {
+  const { taskMediaSaveTarget, savePickerOptions } = logic('canvasSaveFile')
+  const node = { role: 'video', title: '35' }
+  const result = { assetId: 'video-1', name: '旧任务 · 生成结果', mime: 'video/mp4' }
+  const before = structuredClone(result)
+  assert.equal(savePickerOptions(taskMediaSaveTarget(result, node)).suggestedName, '35.mp4')
+  node.title = '镜头 35.1'
+  assert.equal(taskMediaSaveTarget(result, node).name, '镜头 35.1.mp4')
+  assert.equal(taskMediaSaveTarget({ ...result, name: '原视频.webm', mime: 'video/webm' }, node).name, '镜头 35.1.webm')
+  node.title = '营地.mov'
+  assert.equal(taskMediaSaveTarget({ ...result, mime: 'video/quicktime' }, node).name, '营地.mov')
+  node.title = '营地/石台：日间'
+  assert.equal(taskMediaSaveTarget(result, node).name, '营地_石台：日间.mp4')
+  assert.deepEqual(result, before)
+  assert.equal(taskMediaSaveTarget(result, { ...node, title: ' ' }), result)
+  const image = { assetId: 'image-1', name: '旧图.PNG', mime: 'image/png' }
+  assert.equal(taskMediaSaveTarget(image, { role: 'image', title: '新图' }).name, '新图.PNG')
+  assert.equal(taskMediaSaveTarget(image, { role: 'image', title: '新图', imageDisplayOnly: true }), image)
+  assert.equal(taskMediaSaveTarget(result, { role: 'work', title: '文字任务' }), result)
+  assert.equal(taskMediaSaveTarget(result, { role: 'input', title: '重命名的视频素材', mediaDisplayOnly: true }).name, '重命名的视频素材.mp4')
+  const audio = { assetId: 'audio-1', name: '原声.wav', kind: 'audio', mime: 'audio/wav' }
+  assert.equal(taskMediaSaveTarget(audio, { role: 'input', title: '音频素材', mediaDisplayOnly: true }), audio)
+})
+
+test('视频版本对比分别使用所属任务当前名称，不加入生成结果或版本说明', () => {
+  const { comparisonVersion } = logic('videoComparison')
+  const nodes = [{ id: 'v1', title: '旧镜头', role: 'video', model: '', input: '' }, { id: 'v2', title: '新镜头', role: 'video', model: '', input: '' }]
+  const edges = [{ from: 'v1', to: 'v2', kind: 'version' }]
+  const states = { v1: { status: 'done', outputAssetId: 'one', outputMime: 'video/mp4' }, v2: { status: 'done', outputAssetId: 'two', outputMime: 'video/webm' } }
+  const before = structuredClone({ nodes, states })
+  assert.equal(comparisonVersion(nodes[0], nodes, edges, states).name, '旧镜头.mp4')
+  assert.equal(comparisonVersion(nodes[1], nodes, edges, states).name, '新镜头.webm')
+  assert.deepEqual({ nodes, states }, before)
+})
+
+test('素材流式保存按块写入且只有完整成功才提交文件', async () => {
+  const { writeAssetStream } = logic('canvasSaveFile')
+  const events = [], chunks = [new Uint8Array([1, 2]), new Uint8Array([3])]
+  const body = new ReadableStream({ start(controller) { chunks.forEach(chunk => controller.enqueue(chunk)); controller.close() } })
+  const handle = { createWritable: async () => new WritableStream({ write(chunk) { events.push([...chunk]) }, close() { events.push('closed') }, abort() { events.push('aborted') } }) }
+  await writeAssetStream(new Response(body), handle, new AbortController().signal)
+  assert.deepEqual(events, [[1, 2], [3], 'closed'])
+})
+
+test('素材下载中断、空内容和取消不会提交部分文件', async () => {
+  const { writeAssetStream } = logic('canvasSaveFile')
+  for (const scenario of ['source-failure', 'empty', 'cancel']) {
+    const events = [], controller = new AbortController()
+    let reads = 0
+    const response = new Response(new ReadableStream({ pull(source) {
+      if (scenario === 'empty') { source.close(); return }
+      if (reads++ === 0) source.enqueue(new Uint8Array([1]))
+      else if (scenario === 'source-failure') source.error(new Error('网络中断'))
+    } }))
+    const handle = { createWritable: async () => new WritableStream({ write() { events.push('write'); if (scenario === 'cancel') controller.abort() }, close() { events.push('closed') }, abort() { events.push('aborted') } }) }
+    await assert.rejects(writeAssetStream(response, handle, controller.signal))
+    assert.ok(events.includes('aborted'), scenario)
+    assert.ok(!events.includes('closed'), scenario)
+  }
+  let created = false
+  const controller = new AbortController(); controller.abort()
+  await assert.rejects(writeAssetStream(new Response('existing content'), { createWritable() { created = true } }, controller.signal), { name: 'AbortError' })
+  assert.equal(created, false)
+})
+
+test('本地文件写入失败不会关闭提交原文件，媒体目标保留MIME与资产身份', async () => {
+  const { writeAssetStream } = logic('canvasSaveFile')
+  let closed = false
+  const handle = { createWritable: async () => new WritableStream({ write() { throw new Error('磁盘空间不足') }, close() { closed = true } }) }
+  await assert.rejects(writeAssetStream(new Response('data'), handle, new AbortController().signal), /磁盘空间不足/)
+  assert.equal(closed, false)
+  const { nodeMediaItems } = logic('nodeMedia')
+  const media = nodeMediaItems({ id: 'video', title: '镜头', role: 'video' }, { outputAssetId: 'v-1', outputMime: 'video/mp4' })[0]
+  assert.equal(media.assetId, 'v-1'); assert.equal(media.mime, 'video/mp4')
+})
+
+test('最后一块等待写入时取消也不会提前关闭提交文件', async () => {
+  const { writeAssetStream } = logic('canvasSaveFile')
+  const controller = new AbortController()
+  let release, began, closed = false, aborted = false
+  const started = new Promise(resolve => { began = resolve })
+  const handle = { createWritable: async () => new WritableStream({ write() { began(); return new Promise(resolve => { release = resolve }) }, close() { closed = true }, abort() { aborted = true } }) }
+  const saving = writeAssetStream(new Response('last block'), handle, controller.signal)
+  const rejection = assert.rejects(saving, { name: 'AbortError' })
+  await started
+  controller.abort()
+  release()
+  await rejection
+  assert.equal(closed, false)
+  assert.equal(aborted, true)
+})
+
+test('素材响应声明长度不符时中止保存，压缩传输不误比较解压字节数', async () => {
+  const { writeAssetStream } = logic('canvasSaveFile')
+  let closed = false, aborted = false
+  const handle = { createWritable: async () => new WritableStream({ close() { closed = true }, abort() { aborted = true } }) }
+  await assert.rejects(writeAssetStream(new Response('abc', { headers: { 'Content-Length': '8' } }), handle, new AbortController().signal), /下载不完整/)
+  assert.equal(closed, false); assert.equal(aborted, true)
+  await writeAssetStream(new Response('abc', { headers: { 'Content-Length': '8', 'Content-Encoding': 'gzip' } }), handle, new AbortController().signal)
+  assert.equal(closed, true)
+})
+
+test('素材另存请求保留鉴权和管理员查看路径，错误页拒绝但合法JSON和HTML文档可下载', async () => {
+  const { openAssetContent, assetDownloadUrl } = load(resolve(root, 'src/api/asset.ts'))
+  const originalFetch = globalThis.fetch, originalWindow = globalThis.window
+  const signal = new AbortController().signal
+  try {
+    globalThis.window = { location: { search: '?adminView=42' } }
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, '/api/admin/users/42/view/assets/image%2F1/raw')
+      assert.equal(options.credentials, 'include'); assert.equal(options.redirect, 'error')
+      assert.equal(options.headers.Range, 'bytes=0-0')
+      return new Response('image', { headers: { 'Content-Type': 'image/png' } })
+    }
+    await openAssetContent('image/1', signal, true, { name: '图.png' })
+    const url = new URL(assetDownloadUrl('image/1', '中文名称.png'), 'https://local.example')
+    assert.equal(url.pathname, '/api/admin/users/42/view/assets/image%2F1/raw')
+    assert.equal(url.searchParams.get('filename'), '中文名称.png')
+    globalThis.fetch = async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } })
+    for (const target of [{ name: '图.png' }, { kind: 'video' }, { mime: 'audio/wav' }]) await assert.rejects(openAssetContent('1', signal, false, target), /错误页面/)
+    await openAssetContent('1', signal, false, { name: '合法.json', mime: 'application/json' })
+    globalThis.fetch = async () => new Response('<html>login</html>', { headers: { 'Content-Type': 'text/html' } })
+    await assert.rejects(openAssetContent('1', signal), /错误页面/)
+    await assert.rejects(openAssetContent('1', signal, false, { mime: 'application/pdf' }), /错误页面/)
+    await openAssetContent('1', signal, false, { name: '网页.html', mime: 'text/html' })
+    globalThis.fetch = async () => new Response('{}', { status: 403 })
+    await assert.rejects(openAssetContent('1', signal), /无权读取/)
+  } finally { globalThis.fetch = originalFetch; if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow }
+})
+
+test('图片生成阶段百分比来自服务端或旧阶段，不用下载文案与时间伪造进度', () => {
+  const { imageGenerationProgress } = logic('imageGenerationProgress')
+  const { mediaNotice } = logic('nodeMedia')
+  const node = { role: 'image', imageGeneration: { id: 'job', status: 'running', phase: 'downloading', notice: '图片已生成，下载保存中断，正在自动重试…' } }
+  assert.equal(imageGenerationProgress(node).value, 80)
+  assert.equal(mediaNotice(node), '生成中 · 阶段进度 80%')
+  for (const [phase, expected] of Object.entries({ queued: 0, submitting: 10, generating: 30, downloading: 80, saving: 90, publishing: 95 })) {
+    node.imageGeneration.phase = phase
+    assert.equal(imageGenerationProgress(node).value, expected)
+  }
+  node.imageGeneration.progress = 0
+  assert.equal(imageGenerationProgress(node).value, 0)
+  node.imageGeneration.progress = 100
+  assert.equal(imageGenerationProgress(node).value, 99)
+  node.imageGeneration.progress = NaN
+  assert.equal(imageGenerationProgress(node).value, 95)
+  node.imageGeneration.status = 'failed'
+  assert.equal(imageGenerationProgress(node), undefined)
+})
+
+test('图片任务暂停后保留旧图且停止进度展示，继续同任务后恢复阶段进度', () => {
+  const Content = load(resolve(root, 'src/pages/storyboard-flow/components/MediaNodeContent.tsx')).default
+  const Preview = load(resolve(root, 'src/pages/storyboard-flow/components/MediaPreview.tsx')).default
+  const { imageGenerationProgress } = logic('imageGenerationProgress')
+  const options = fixture(1), node = options.nodes[0]
+  const attachment = { assetId: 'old-image', kind: 'img', name: '已保存.png' }
+  Object.assign(node, { role: 'image', attachments: [attachment], imageCurrentId: 'previous', imageHistory: [{ id: 'previous', attachment }], imageGeneration: { id: 'pending', status: 'running', phase: 'submitting', progress: 10, paused: true, canPause: false } })
+  const before = structuredClone(node)
+  const paused = buildNodeViews(options)[0]
+  assert.equal(imageGenerationProgress(node), undefined)
+  assert.equal(paused.imagePaused, true)
+  assert.equal(paused.statusCls, 'stIdle')
+  assert.equal(paused.statusText, '已暂停')
+  assert.equal(paused.imageProgress, undefined)
+  assert.equal(paused.imageProgressCompact, false)
+  const tree = elements(Content({ node: paused }))
+  assert.equal(elementText(tree.find(element => element.props.role === 'status')), '已暂停')
+  assert.equal(tree.find(element => element.type === Preview).props.media.assetId, attachment.assetId)
+  assert.deepEqual(node, before)
+  node.imageGeneration.paused = false
+  const running = buildNodeViews(options)[0]
+  assert.equal(running.imagePaused, false)
+  assert.equal(running.statusCls, 'stRunning')
+  assert.equal(running.imageProgress, 10)
+  assert.equal(running.mediaItems[0].assetId, attachment.assetId)
+  assert.equal(node.imageGeneration.id, 'pending')
+  assert.equal(node.imageCurrentId, 'previous')
+})
+
+test('图片任务暂停权限只取后端 canPause，暂停后只能继续原任务', () => {
+  const { imageGenerationControl } = logic('imageGenerationControl')
+  for (const state of [undefined, { status: 'running' }, { status: 'failed', canPause: true }, { status: 'succeeded', paused: true, canPause: true }]) {
+    const control = imageGenerationControl(state)
+    assert.equal(control.canPause, false)
+    assert.equal(control.canResume, false)
+  }
+  const running = imageGenerationControl({ status: 'running', canPause: true })
+  assert.equal(running.canPause, true)
+  assert.equal(running.canResume, false)
+  const paused = imageGenerationControl({ status: 'running', paused: true, canPause: true })
+  assert.equal(paused.canPause, false)
+  assert.equal(paused.canResume, true)
+  assert.match(paused.pausedLabel, /原任务已保留.*不代表上游已取消/)
+})
+
+test('图片任务暂停与继续隔离旧轮询响应，操作失败也重新读取权威状态', () => {
+  const { createImageGenerationRequestGate } = logic('imageGenerationControl')
+  const gate = createImageGenerationRequestGate()
+  const oldRead = gate.read('workflow:node')
+  assert.equal(gate.current('workflow:node', oldRead), true)
+  const release = gate.begin('workflow:node')
+  assert.equal(gate.read('workflow:node'), undefined)
+  assert.equal(gate.current('workflow:node', oldRead), false)
+  assert.throws(() => gate.begin('workflow:node'), /正在处理/)
+  assert.equal(gate.current('workflow:other', gate.read('workflow:other')), true)
+  release()
+  assert.equal(gate.current('workflow:node', oldRead), false)
+  const afterPause = gate.read('workflow:node')
+  assert.equal(gate.current('workflow:node', afterPause), true)
+  const releaseResume = gate.begin('workflow:node')
+  assert.equal(gate.current('workflow:node', afterPause), false)
+  releaseResume()
+  assert.equal(gate.current('workflow:node', afterPause), false)
+  assert.equal(gate.current('workflow:node', gate.read('workflow:node')), true)
+})
+
+test('图片完成必须匹配本轮新图并已显示，旧图已加载不能提前完成，切历史无进度遮罩', () => {
+  const { imageGenerationProgress } = logic('imageGenerationProgress')
+  const old = { id: 'old', attachment: { assetId: 'old-asset', kind: 'img' }, source: 'generated' }
+  const next = { id: 'job', attachment: { assetId: 'new-asset', kind: 'img' }, source: 'generated' }
+  const node = { role: 'image', imageGeneration: { id: 'job', status: 'succeeded', progress: 100, resultAssetId: 'new-asset' }, imageHistory: [old], attachments: [old.attachment] }
+  const displayed = new Map([['old-asset', { width: 100, height: 100 }]])
+  assert.equal(imageGenerationProgress(node, displayed).value, 99)
+  node.imageHistory.push(next)
+  node.attachments = [next.attachment]
+  assert.equal(imageGenerationProgress(node, displayed).value, 99)
+  displayed.set('new-asset', { width: 100, height: 100 })
+  assert.equal(imageGenerationProgress(node, displayed), undefined)
+  displayed.delete('new-asset')
+  node.attachments = [old.attachment]
+  assert.equal(imageGenerationProgress(node, displayed), undefined)
+  delete node.imageGeneration.resultAssetId
+  node.attachments = [next.attachment]
+  assert.equal(imageGenerationProgress(node, displayed).value, 99)
+  node.imageHistory = []
+  assert.equal(imageGenerationProgress(node, displayed), undefined)
+})
+
+test('画布新图未显示时保持运行卡片，真正失败仍展示错误，下载技术文案不进title', () => {
+  const { buildNodeViews } = logic('nodeViews')
+  const node = { id: 'image', role: 'image', title: '图片', io: true, model: '', input: '', instr: '', reads: [], writes: [], attachments: [{ assetId: 'result', kind: 'img', name: 'result.png' }], imageHistory: [{ id: 'job', attachment: { assetId: 'result', kind: 'img' } }], imageGeneration: { id: 'job', status: 'succeeded', progress: 100, notice: '图片已生成，正在下载保存' } }
+  const options = { nodes: [node], nodeById: new Map([[node.id, node]]), upstreamIdsByNode: new Map(), runStates: {}, runStatus: 'idle', selected: null, multiSelected: new Set(), settingsOpen: false, instrNodeId: null, inputNodeId: null, renamingNodeId: null, modelNames: new Map(), videoModelNames: new Map(), imageSizes: new Map() }
+  let view = buildNodeViews(options)[0]
+  assert.equal(view.statusCls, 'stRunning')
+  assert.equal(view.imageProgress, 99)
+  assert.equal(view.mediaNotice, '生成中 · 阶段进度 99%')
+  options.imageSizes.set('result', { width: 1024, height: 1024 })
+  view = buildNodeViews(options)[0]
+  assert.equal(view.statusCls, 'stDone')
+  assert.equal(view.mediaNotice, '')
+  node.imageGeneration.status = 'failed'
+  node.imageGeneration.error = 'no_available_account'
+  view = buildNodeViews(options)[0]
+  assert.equal(view.statusCls, 'stFailed')
+  assert.equal(view.imageError, '本次生成未完成，请检查任务设置或联系本站客服。')
+  assert.equal(view.imageProgress, undefined)
+})
+
+test('图片重新生成时保留当前原图，仅以紧凑提示展示新任务阶段，且不改任务或版本', () => {
+  const Content = load(resolve(root, 'src/pages/storyboard-flow/components/MediaNodeContent.tsx')).default
+  const Preview = load(resolve(root, 'src/pages/storyboard-flow/components/MediaPreview.tsx')).default
+  const { equalNodeCard } = logic('useNodeCard')
+  const options = fixture(1), node = options.nodes[0]
+  const attachment = { assetId: 'saved-original', kind: 'img', name: '原图.png', mime: 'image/png' }
+  Object.assign(node, { role: 'image', imageCurrentId: 'old-job', attachments: [attachment], imageHistory: [{ id: 'old-job', attachment, source: 'generated' }] })
+  for (const [phase, progress] of Object.entries({ queued: 0, submitting: 10, generating: 30, downloading: 80, saving: 90, publishing: 95 })) {
+    node.imageGeneration = { id: 'new-job', status: 'running', phase, progress }
+    const before = structuredClone(node), view = buildNodeViews(options)[0]
+    assert.equal(view.imageProgressCompact, true)
+    assert.equal(view.statusCls, 'stRunning')
+    assert.equal(view.imageProgress, progress)
+    assert.equal(view.mediaItems[0].assetId, attachment.assetId)
+    const tree = elements(Content({ node: view, onNaturalSize: () => {} }))
+    const status = tree.find(element => element.props.role === 'status')
+    assert.match(status.props.className, /generationProgressCompact/)
+    assert.match(status.props['aria-label'], /当前保留已有图片；新图生成中/)
+    assert.match(elementText(status), /新图生成中/)
+    assert.equal(tree.find(element => element.type === Preview).props.media.assetId, attachment.assetId)
+    assert.deepEqual(node, before)
+    const props = { node: view, actions: {}, compact: false }
+    assert.equal(equalNodeCard(props, { ...props, node: { ...view, imageProgressCompact: false } }), false)
+  }
+})
+
+test('无旧图仍全幅显示进度，新图发布后的99%加载门槛不因旧图已加载而消失', () => {
+  const Content = load(resolve(root, 'src/pages/storyboard-flow/components/MediaNodeContent.tsx')).default
+  const options = fixture(1), node = options.nodes[0]
+  Object.assign(node, { role: 'image', imageGeneration: { id: 'job', status: 'running', phase: 'submitting', progress: 10 } })
+  let view = buildNodeViews(options)[0]
+  assert.equal(view.imageProgressCompact, false)
+  assert.equal(view.imageProgress, 10)
+  assert.doesNotMatch(elements(Content({ node: view })).find(element => element.props.role === 'status').props.className, /generationProgressCompact/)
+  const attachment = { assetId: 'saved-original', kind: 'img', name: '原图.png' }
+  Object.assign(node, { imageCurrentId: 'old-job', attachments: [attachment], imageHistory: [{ id: 'old-job', attachment, source: 'generated' }] })
+  options.imageSizes = new Map([[attachment.assetId, { width: 3840, height: 2160 }]])
+  node.imageGeneration = { id: 'job', status: 'succeeded', progress: 100, resultAssetId: 'new-image' }
+  view = buildNodeViews(options)[0]
+  assert.equal(view.imageProgressCompact, false)
+  assert.equal(view.imageProgress, 99)
+  assert.equal(view.statusCls, 'stRunning')
+  const next = { id: 'job', attachment: { ...attachment, assetId: 'new-image' }, source: 'generated' }
+  node.imageHistory.push(next); node.imageCurrentId = next.id; node.attachments = [next.attachment]
+  assert.equal(buildNodeViews(options)[0].imageProgress, 99)
+  options.imageSizes.set('new-image', { width: 3840, height: 2160 })
+  view = buildNodeViews(options)[0]
+  assert.equal(view.imageProgress, undefined)
+  assert.equal(view.statusCls, 'stDone')
+  node.imageGeneration.status = 'running'
+  assert.equal(buildNodeViews(options)[0].imageProgressCompact, false)
+})
+
+test('生图模型按能力限制分辨率、质量和参考图，Lite保留旧4K并阻止提交', () => {
+  const { imageParameterView, imageQualityPatch } = logic('imageParameters')
+  const base = { ref: 'route-image:gemini-3.1-flash-image-preview', name: 'Gemini Preview', ready: true, capabilities: { resolutions: ['1K', '2K', '4K'], aspectRatios: ['1:1', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4'], qualities: [], maxReferences: 14, defaultResolution: '1K' } }
+  for (const model of ['gemini-3.1-flash-image-preview', 'gemini-3-pro-image-preview', 'gemini-3.1-flash-image-preview-plus', 'gemini-3-pro-image-preview-plus']) {
+    const view = imageParameterView({ ...base, ref: `route-image:${model}` }, { resolution: '4K', aspectRatio: '9:16', quality: 'hd' }, 14, false)
+    assert.equal(view.parameterError, '')
+    assert.equal(view.resolution, '4K')
+    assert.deepEqual(view.resolutions.map(item => item.value), ['1K', '2K', '4K'])
+    assert.deepEqual(view.qualities, [])
+    assert.equal(view.quality, '')
+  }
+  const lite = { ...base, capabilities: { ...base.capabilities, resolutions: ['1K'], note: '仅支持 1K 输出' } }
+  const draft = { prompt: '保留原提示词', resolution: '4K', quality: 'hd', references: [{ assetId: 'ref' }] }
+  const liteView = imageParameterView(lite, draft, 2, false)
+  assert.equal(liteView.resolution, '4K')
+  assert.deepEqual(liteView.resolutions.filter(item => !item.disabled).map(item => item.value), ['1K'])
+  assert.match(liteView.resolutions.find(item => item.value === '4K').label, /不支持，请重选/)
+  assert.match(liteView.parameterError, /仅支持 1K.*4K.*重新选择/)
+  assert.equal(draft.resolution, '4K')
+  assert.match(imageParameterView(lite, { resolution: '1K' }, 15, false).parameterError, /最多支持 14 张.*15 张/)
+  assert.equal(imageParameterView(lite, { resolution: '1K' }, 14, false).parameterError, '')
+  const saved = JSON.parse(JSON.stringify({ ...draft, ...imageQualityPatch(base) }))
+  assert.equal('quality' in saved, false)
+  assert.equal(saved.prompt, draft.prompt)
+  assert.equal(saved.resolution, draft.resolution)
+  assert.deepEqual(saved.references, draft.references)
+  const gpt = { ...base, capabilities: { ...base.capabilities, qualities: ['standard', 'hd'], defaultQuality: 'standard' } }
+  assert.deepEqual(imageQualityPatch(gpt), { quality: 'standard' })
+  assert.equal(imageParameterView(gpt, saved, 1, false).quality, 'standard')
+  assert.equal(imageParameterView(gpt, { quality: 'hd' }, 0, false).quality, 'hd')
+  const oldServer = imageParameterView(undefined, { resolution: '2K', quality: 'hd' }, 30, false)
+  assert.equal(oldServer.parameterError, '')
+  assert.equal(oldServer.qualities.length, 2)
+  assert.equal(oldServer.resolutions.length, 3)
+  assert.deepEqual(imageQualityPatch(undefined), {})
+  assert.equal(imageParameterView(lite, {}, 0, true).resolutions.every(item => item.disabled), true)
+  const { imageModelOptions } = logic('imageModelOptions')
+  for (const name of ['gpt-image-2', 'b/gpt-image-2', 'gemini-3.1-flash-image-preview', 'gemini-3-pro-image-preview', 'gemini-3.1-flash-image-preview-plus', 'gemini-3-pro-image-preview-plus', 'gemini-3.1-flash-lite-image']) {
+    const value = `route-image:${name}`
+    assert.equal(imageModelOptions([], value, 'ready', '', false).find(item => item.value === value).label, `${name}（不可用，请重选）`)
+  }
+})
+
+test('图片质量按协议显示并保存实际参数，旧草稿兼容且历史保留原值', () => {
+  const { imageParameterView, imageQualityPatch } = logic('imageParameters')
+  const ratios = ['1:1', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4', '21:9']
+  const gpt = { ref: 'route-image:gpt', ready: true, capabilities: { resolutions: ['1K', '2K', '4K'], aspectRatios: ratios, qualities: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'], defaultQuality: 'auto', defaultResolution: '1K', maxReferences: 14 } }
+  assert.equal(imageParameterView(gpt, {}, 0, false).quality, 'auto')
+  for (const quality of gpt.capabilities.qualities) {
+    for (const aspectRatio of ratios) {
+      const draft = { prompt: '保留原提示词', quality, aspectRatio, resolution: '2K' }
+      const view = imageParameterView(gpt, draft, 2, false)
+      assert.equal(view.parameterError, '')
+      assert.equal(view.quality, quality)
+      assert.equal(view.ratio, aspectRatio)
+      assert.deepEqual(imageQualityPatch(gpt, draft), { quality })
+      assert.deepEqual(view.qualities.map(item => item.label), ['自动', '低质量', '中等质量', '高质量', '超高质量', '极致质量'])
+    }
+  }
+  assert.equal(imageParameterView(gpt, { quality: 'standard' }, 0, false).quality, 'medium')
+  assert.equal(imageParameterView(gpt, { quality: 'hd' }, 0, false).quality, 'high')
+  assert.deepEqual(imageQualityPatch(gpt, { quality: 'standard' }), { quality: 'medium' })
+  assert.deepEqual(imageQualityPatch(gpt, { quality: 'hd' }), { quality: 'high' })
+  const sync = { ...gpt, capabilities: { ...gpt.capabilities, qualities: ['auto', 'medium', 'high'] } }
+  assert.match(imageParameterView(sync, { quality: 'low' }, 0, false).parameterError, /图片质量.*重新选择/)
+  assert.deepEqual(imageQualityPatch(sync, { quality: 'low' }), { quality: 'low' })
+  const gemini = { ...gpt, capabilities: { ...gpt.capabilities, qualities: [], defaultQuality: undefined } }
+  assert.equal(imageParameterView(gemini, { quality: 'high' }, 0, false).fixedQuality, '由模型决定')
+  assert.deepEqual(imageQualityPatch(gemini, { quality: 'high' }), { quality: undefined })
+  const { resultParameters } = logic('nodeResultParameters')
+  assert.equal(resultParameters({ params: { quality: 'high', resolution: '2K', aspectRatio: '4:5' } }), '4:5 · 2K · 质量：高质量')
+  assert.equal(resultParameters({ params: { quality: 'hd', resolution: '4K' } }), '4K · 质量：高清')
+  assert.equal(resultParameters({ params: { quality: 'standard' } }), '质量：标准')
+  assert.equal(resultParameters({ params: { quality: 'auto' } }), '质量：自动')
+  assert.equal(resultParameters({ params: { quality: 'xhigh' } }), '质量：超高质量')
+  assert.equal(resultParameters({ params: { quality: 'max' } }), '质量：极致质量')
+  const { resultAdoption } = logic('nodeResultSelection')
+  const oldVersion = { id: 'old', attachment: { assetId: 'old-image', kind: 'img' }, source: 'generated', prompt: '旧结果提示词', model: gpt.ref, params: { quality: 'hd', resolution: '4K', aspectRatio: '9:16' } }
+  const node = { id: 'image', role: 'image', imageHistory: [oldVersion], image: { quality: 'low' } }
+  const adopted = resultAdoption(node, { id: 'old' })
+  assert.equal(adopted.image.quality, 'hd')
+  assert.equal(imageParameterView(gpt, adopted.image, 0, false).quality, 'high')
+  assert.equal(imageQualityPatch(gpt, adopted.image).quality, 'high')
+  assert.equal(node.imageHistory[0].params.quality, 'hd')
+})
+
+test('模型菜单显示按次、按秒和每百万 Token 输入输出价格，兼容旧列表', () => {
+  const { modelPriceLabel, modelPriceDisplay } = logic('modelPriceLabel')
+  assert.equal(modelPriceLabel({ mode: 'per_request', min: '0.650000', max: '0.65' }), '¥0.65/次')
+  assert.equal(modelPriceLabel({ mode: 'per_request', min: '0', max: '0.000000' }), '¥0/次')
+  assert.equal(modelPriceLabel({ mode: 'per_request', min: '0.000001', max: '10' }), '¥0.000001–10/次')
+  assert.equal(modelPriceLabel({ mode: 'per_second', min: '0.480000', max: '0.48' }), '¥0.48/秒')
+  assert.equal(modelPriceLabel({ mode: 'per_second', min: '0.38', max: '0.48' }), '¥0.38–0.48/秒')
+  assert.equal(modelPriceLabel(undefined, { min: '1', max: '1' }), '¥1/次')
+  assert.equal(modelPriceLabel({ mode: 'per_second', min: '0.48', max: '0.48' }, { min: '1', max: '1' }), '¥0.48/秒')
+  const tokenPrice = { mode: 'per_token', input: { min: '1.000000', max: '1' }, output: { min: '5', max: '5' } }
+  assert.equal(modelPriceLabel(tokenPrice), '输入 ¥1/M\n输出 ¥5/M')
+  assert.match(modelPriceDisplay(tokenPrice).priceTitle, /M = 100万 Token/)
+  assert.equal(modelPriceLabel({ mode: 'per_token', input: { min: '0', max: '0' }, output: { min: '0.000001', max: '10' } }), '输入 ¥0/M\n输出 ¥0.000001–10/M')
+  for (const input of [undefined, { min: '', max: '1' }, { min: '-1', max: '1' }, { min: '10', max: '2' }]) assert.equal(modelPriceLabel({ ...tokenPrice, input }), undefined)
+  assert.equal(modelPriceLabel({ ...tokenPrice, output: undefined }), undefined)
+  for (const value of [undefined, { mode: 'per_token', min: '1', max: '1' }, { mode: 'unknown', min: '1', max: '1' }, { mode: 'per_second', min: '', max: '1' }, { mode: 'per_request', min: '-1', max: '1' }, { mode: 'per_request', min: 'NaN', max: '1' }, { mode: 'per_request', min: '2', max: '1' }]) assert.equal(modelPriceLabel(value), undefined)
+  const { imageModelOptions } = logic('imageModelOptions')
+  const models = [{ ref: 'route-image:fixed', name: '按次图片', ready: true, requestPrice: { min: '0.65', max: '0.65' } }, { ref: 'route-image:token', name: 'Token 图片', ready: true, price: tokenPrice }]
+  const options = imageModelOptions(models, models[0].ref, 'ready', '', false)
+  assert.equal(options[1].priceLabel, '¥0.65/次')
+  assert.equal(options[2].priceLabel, '输入 ¥1/M\n输出 ¥5/M')
+  const { taskModelSelectOptions } = logic('flowSelect')
+  assert.equal(taskModelSelectOptions([{ ref: 'route-text:token', name: '文本模型' }], 'route-text:token')[0].priceLabel, undefined)
+  assert.equal(taskModelSelectOptions([{ ref: 'route-text:token', name: '文本模型', price: tokenPrice }], 'route-text:token')[0].priceLabel, '输入 ¥1/M\n输出 ¥5/M')
+  const opts = fixture(1)
+  opts.nodes[0] = { ...opts.nodes[0], role: 'video', model: 'route-video:fixed' }
+  const videoModels = [{ ref: 'route-video:fixed', model: 'seedance2.5 cheap', name: '视频单价', protocol: 'yihong-seedance', ready: true, price: { mode: 'per_request', min: '1', max: '1' } }, { ref: 'route-video:seconds', model: 'seedance2.5 super', name: '按秒视频', protocol: 'yihong-seedance', ready: true, price: { mode: 'per_second', min: '0.48', max: '0.48' } }]
+  const choices = logic('useVideoEditor').videoEditorView(buildNodeViews(opts)[0], videoModels).modelChoices
+  assert.equal(choices.find(item => item.value === videoModels[0].ref).priceLabel, '¥1/次')
+  assert.equal(choices.find(item => item.value === videoModels[1].ref).priceLabel, '¥0.48/秒')
+  videoModels[0].price = tokenPrice
+  assert.equal(logic('useVideoEditor').videoEditorView(buildNodeViews(opts)[0], videoModels).modelChoices.find(item => item.value === videoModels[0].ref).priceLabel, '输入 ¥1/M\n输出 ¥5/M')
+  const FlowSelect = load(resolve(root, 'src/pages/storyboard-flow/components/FlowSelect.tsx')).default
+  const html = renderToString(React.createElement(FlowSelect, { 'aria-label': '生图模型', value: models[0].ref, options, kind: 'model', canvas: true, onChange() {} }))
+  assert.match(html, /class="price"[^>]*>¥0\.65\/次<\/span>/)
+  assert.match(html, /class="price"[^>]*title="本站售价（M = 100万 Token）[^>]*>输入 ¥1\/M\n输出 ¥5\/M<\/span>/)
+  assert.doesNotMatch(html.match(/<button[^>]*role="combobox".*?<\/button>/s)?.[0] ?? '', /¥/)
+})
+
+test('易红 Muse 离散时长、固定 Max 时长与后台能力一致', () => {
+  const { videoParameterError, changeVideoMode, videoReferenceLimits } = logic('videoModes')
+  const { fillVideoDefaults } = logic('videoDefaults')
+  const { videoNodeOptions } = logic('videoModels')
+  const { useVideoDurationOptions } = logic('useVideoDurationOptions')
+  const mode = {id:'text',name:'文生视频',workflow:'seedance-2.5-Muse',durationMin:5,durationMax:30,durationDefault:30,durationOptions:[5,10,15,30],resolutions:['720p'],aspectRatios:['16:9','9:16'],imageMin:0,imageMax:0,seed:false}
+  const model = {ref:'route-video:seedance-2.5-Muse',model:'seedance-2.5-Muse',protocol:'yihong-seedance',ready:true,modes:[mode,{...mode,id:'omni',imageMax:9}],defaultMode:'text'}
+  assert.equal(fillVideoDefaults({},model).durationSec,30)
+  assert.equal(fillVideoDefaults({durationSec:20},model).durationSec,20)
+  assert.match(videoParameterError(model,{durationSec:20}), /5 \/ 10 \/ 15 \/ 30/)
+  assert.equal(videoParameterError(model,{durationSec:10}),'')
+  const options = videoNodeOptions([model],model.ref,{durationSec:20}).durationOptions
+  assert.deepEqual(options.filter(o=>!o.disabled).map(o=>Number(o.value)),[5,10,15,30])
+  const slider = useVideoDurationOptions(options,20)
+  assert.equal(slider.invalid,true)
+  assert.deepEqual([0,1,2,3].map(i=>slider.fromSlider(String(i))),[5,10,15,30])
+  assert.equal(changeVideoMode({durationSec:20,generateAudio:false,cameraMovement:'fixed'},mode).durationSec,0)
+  assert.equal(changeVideoMode({generateAudio:false},mode).generateAudio,null)
+  assert.equal(videoReferenceLimits(model).count,9)
+  const max = {...model,model:'seedance-2.5-max',modes:[{...mode,durationOptions:undefined,durationMin:30,durationMax:30,cameraMovements:['auto','fixed']}]}
+  assert.match(videoParameterError(max,{durationSec:15}), /30/)
+  assert.equal(videoParameterError(max,{durationSec:30,cameraMovement:'fixed'}),'')
+  const fixed = useVideoDurationOptions(videoNodeOptions([max],max.ref,{}).durationOptions,30)
+  assert.equal(fixed.sliderMin,fixed.sliderMax)
+  assert.equal(fixed.fromSlider('30'),30)
+})
+
+test('喵呜 mini 保留 15 秒和分辨率选项，Deal 限制 29 秒', () => {
+  const { fillVideoDefaults } = logic('videoDefaults')
+  const { videoParameterError, videoReferenceLimits } = logic('videoModes')
+  const { videoNodeOptions } = logic('videoModels')
+  const mode = {id:'text',name:'文生视频',workflow:'seedance-2.0-mini',durationMin:4,durationMax:15,durationDefault:5,resolutions:['480p','720p'],aspectRatios:['1:1','16:9','9:16','4:3','3:4'],imageMin:0,imageMax:0,seed:false}
+  const model = {ref:'route-video:seedance-2.0-mini',model:'seedance-2.0-mini',protocol:'miaowu-seedance',ready:true,defaultMode:'text',modes:[mode,{...mode,id:'omni',imageMax:9,audioMax:3,videoMax:0}]}
+  assert.equal(fillVideoDefaults({},model).resolution,'480p')
+  assert.equal(fillVideoDefaults({},model).durationSec,5)
+  assert.equal(videoParameterError(model,{durationSec:15,resolution:'720p'}),'')
+  assert.notEqual(videoParameterError(model,{durationSec:16}),'')
+  assert.notEqual(videoParameterError(model,{resolution:'1080p'}),'')
+  assert.equal(videoReferenceLimits(model).count,9)
+  assert.equal(videoNodeOptions([model],model.ref,{}).durationOptions.filter(o=>!o.disabled).length,12)
+  const deal = {...model,model:'seedance-2.5-deal',modes:[{...mode,durationMax:29,resolutions:['720p']}]}
+  assert.equal(videoParameterError(deal,{durationSec:29}),'')
+  assert.notEqual(videoParameterError(deal,{durationSec:30}),'')
+})
+
+test('易红 Super 费用按请求时长展示，不伪造 Token 用量', () => {
+  const { taskUsage } = logic('taskUsage')
+  const view = taskUsage({pricingMode:'per_second',unitPrice:'0.38',durationSec:15,costSource:'configured_price',actualCost:'5.700000',settled:true})
+  assert.equal(view.cost,'¥5.7')
+  assert.match(view.title,/0.38 \/ 秒 × 15 秒/)
+  assert.equal(view.tokens,'')
+})
+
+test('生成失败费用显示已退还或未扣费，退款未完成时不冒充到账', () => {
+  const { taskUsage } = logic('taskUsage')
+  const usage = { status: 'refunded', settled: true, actualCost: '0.000000', refundedCost: '1.234568', estimatedCost: '5', tokens: 123 }
+  assert.equal(taskUsage(usage).cost, '已退还 ¥1.234568')
+  assert.match(taskUsage(usage).title, /已退回余额/)
+  assert.equal(taskUsage(usage).tokens, '123 token')
+  assert.equal(taskUsage({ ...usage, status: 'not_billed', refundedCost: undefined }).cost, '未扣费')
+  assert.equal(taskUsage({ ...usage, status: '退款待处理', actualCost: '1.234568', refundedCost: undefined }).cost, '退款待处理')
+  assert.doesNotMatch(taskUsage({ ...usage, status: '退款待处理' }).title, /已退回/)
+  assert.equal(taskUsage({ status: 'succeeded', settled: true, actualCost: '1.200000' }).cost, '¥1.2')
+})
 
 test('一键整理将两个子任务纵向对齐，父任务位于两者中间的左侧', () => {
   const { layoutWorkflow } = logic('workflowLayout')
@@ -82,8 +947,7 @@ test('整理考虑图片高度和密集连接点，独立任务组不重叠，�
   }
   const centers = placed.map((node) => node.y + node.height / 2)
   assert.ok(Math.abs(centers[0] - (centers[1] + centers[2]) / 2) < 0.001)
-  assert.equal(placed[0].x, placed[3].x)
-  assert.equal(placed[0].x, placed[4].x)
+  assert.ok(new Set([placed[0].x, placed[3].x, placed[4].x]).size > 1, '独立任务与流程紧凑分区，不再强制堆成同一列')
   assert.deepEqual(layoutWorkflow(placed, edges).positions, result.positions)
   assert.equal(applyNodePositions(placed, result.positions), placed)
 })
@@ -203,7 +1067,7 @@ test('不同尺寸节点支持边缘与中心对齐，使用图片实际高度�
 test('吸附阈值在所有缩放下保持屏幕 6px，超过范围立即自由拖动', () => {
   const { alignNode } = logic('nodeAlignment')
   const target = { x: -200, y: -400, width: 4000, height: 160 }
-  for (const zoom of [0.1, 0.5, 1, 1.6]) {
+  for (const zoom of [0.1, 0.5, 1, 1.6, 4, 8]) {
     const near = { x: target.x + 5 / zoom, y: 10000, width: 4000, height: 160 }
     assert.equal(alignNode(near, [target], zoom).position.x, target.x)
     assert.equal(alignNode(near, [target], zoom).guides.length, 1)
@@ -508,11 +1372,11 @@ test('AI 润色弹窗内选择模型，处理加载、失效模型、错误及�
   assert.match(render({ aiDialog: { ...flow.aiDialog, error: '模型配置不存在' } }), /role="alert">模型配置不存在/)
 })
 
-test('画布顶部去除模型入口，保留保存和运行操作', () => {
+test('画布顶部保留保存和停止，移除整张工作流运行入口', () => {
   const TopBar = load(resolve(root, 'src/pages/storyboard-flow/components/FlowTopBar.tsx')).default
   const html = renderToString(React.createElement(TopBar, { flow: { workflowChoices: logic('flowSelect').workflowSelectOptions([]), wfId: '', wfName: '', runStatus: 'idle' } }))
   assert.doesNotMatch(html, /配置可用的 AI 模型|>模型</)
-  assert.match(html, /运行工作流/)
+  assert.doesNotMatch(html, /运行工作流/)
   assert.match(html, /保存/)
 })
 
@@ -562,6 +1426,88 @@ test('图片原名展示保留稳定资产 ID，同名与重排都不串引用',
   assert.match(html, /\{\{参考图:missing\}\}/)
   assert.doesNotMatch(html, /@图片[12]/)
   assert.equal(refTextToHtml(text, videoInputMetas([...refs].reverse(), refs)), html)
+})
+
+test('连线图片引用显示当前任务标题，旧记号和版本资产身份保持不变', () => {
+  const { collectImageReferences } = logic('imageReferences')
+  const { collectVideoReferences } = logic('videoModes')
+  const { videoInputMetas, videoInputReferences } = logic('videoInputReferences')
+  const { refTextToHtml } = logic('refInput')
+  const { videoPromptVisibleText } = logic('useVideoPromptCount')
+  const { referenceStackItems } = logic('useVideoReferenceStack')
+  const { composerMedia } = logic('composerMedia')
+  const old = { assetId: 'old', kind: 'img', name: '图片（12）.png' }
+  const selected = { assetId: 'selected', kind: 'img', name: '图片（13）.png' }
+  const source = featureNode('source', { role: 'image', title: '人物 孟文景', attachments: [old], imageCurrentId: 'current', imageHistory: [{ id: 'old', attachment: old }, { id: 'current', attachment: selected }] })
+  const image = featureNode('target', { role: 'image' })
+  const edges = [{ from: source.id, to: image.id }]
+  const before = structuredClone(source)
+  const token = '{{图片:source:图片（12）.png}}'
+  for (const collect of [() => collectImageReferences(image, [source, image], edges), () => collectVideoReferences(image.id, [source, image], edges)]) {
+    const refs = collect(), metas = videoInputMetas(refs, [])
+    assert.equal(refs[0].assetId, selected.assetId)
+    assert.equal(refs[0].name, selected.name)
+    assert.equal(refs[0].displayName, source.title)
+    assert.equal(videoInputReferences(refs, [])[0].token, '{{图片:source:图片（13）.png}}')
+    assert.equal(videoInputReferences(refs, [])[0].name, source.title)
+    const html = refTextToHtml(token, metas)
+    assert.match(html, /class="ref-name">人物 孟文景/)
+    assert.ok(html.includes(`data-token="${token}"`))
+    assert.match(html, /data-thumb="\/asset\/selected\/preview\?size=512"/)
+    assert.equal(videoPromptVisibleText(token, metas), source.title)
+    assert.equal(referenceStackItems(refs)[0].ref.name, source.title)
+    assert.equal(composerMedia(image.id, [source, image], edges, refs, 'all').items[0].name, source.title)
+    assert.equal(refs[0].name, selected.name)
+    const renamed = refs.map(ref => ({ ...ref, displayName: '人物 孟文景 <新版> {{不进入记号}}' }))
+    const renamedHtml = refTextToHtml(token, videoInputMetas(renamed, []))
+    assert.match(renamedHtml, /人物 孟文景 &lt;新版&gt; \{\{不进入记号\}\}/)
+    assert.ok(renamedHtml.includes(`data-token="${token}"`))
+    assert.equal(videoInputReferences(renamed, [])[0].token, '{{图片:source:图片（13）.png}}')
+  }
+  assert.deepEqual(source, before)
+})
+
+test('连线标题不会覆盖本任务文件名、多图附件或同名节点的引用身份', () => {
+  const { collectImageReferences } = logic('imageReferences')
+  const { videoInputMetas, videoInputReferences } = logic('videoInputReferences')
+  const { refTextToHtml } = logic('refInput')
+  const own = { assetId: 'own', name: '原始附件.png', kind: 'img' }
+  const a = { assetId: 'a', name: '同名.png', kind: 'img' }, b = { ...a, assetId: 'b' }
+  const target = featureNode('target', { role: 'image', image: { references: [own] } })
+  const sourceA = featureNode('a', { role: 'image', title: '人物 同名', attachments: [a] })
+  const sourceB = featureNode('b', { role: 'image', title: '人物 同名', attachments: [b] })
+  const text = featureNode('text', { role: 'work', title: '文字任务', attachments: [{ assetId: 't1', name: '第一张.png', kind: 'img' }, { assetId: 't2', name: '第二张.png', kind: 'img' }] })
+  const sameAsset = featureNode('own-source', { role: 'image', title: '不替换上传文件名', attachments: [own] })
+  const nodes = [target, sourceA, sourceB, text, sameAsset], edges = nodes.slice(1).map(node => ({ from: node.id, to: target.id }))
+  const refs = collectImageReferences(target, nodes, edges), references = videoInputReferences(refs, [])
+  assert.deepEqual(refs.map(ref => ref.assetId), ['own', 'a', 'b', 't1', 't2'])
+  assert.deepEqual(references.map(ref => ref.name), [own.name, sourceA.title, sourceB.title, '第一张.png', '第二张.png'])
+  assert.equal(references[0].token, '{{参考图:own}}')
+  assert.notEqual(references[1].token, references[2].token)
+  assert.equal(references[3].nodeId, undefined)
+  const metas = [...videoInputMetas(refs, []), { nodeId: 'text', name: '文字正文', kind: '任务', thumb: '', token: '{{任务:text:文字任务}}' }]
+  assert.match(refTextToHtml('{{图片:a:旧名.png}}', metas), /data-thumb="\/asset\/a\/preview\?size=512"/)
+  assert.match(refTextToHtml('{{图片:b:旧名.png}}', metas), /data-thumb="\/asset\/b\/preview\?size=512"/)
+  assert.match(refTextToHtml('{{图片:text:第二张.png}}', metas), /data-thumb="\/asset\/t2\/preview\?size=512"/)
+  assert.doesNotMatch(refTextToHtml('{{图片:text:不存在.png}}', metas), /文字正文|\/asset\/t1|\/asset\/t2/)
+})
+
+test('输入期间重命名只原位更新引用芯片，保留记号与未提交正文 DOM', () => {
+  const { refreshReferenceChips } = logic('refInput')
+  const token = '{{图片:source:图片（12）.png}}'
+  const label = { textContent: '图片（12）.png' }, image = { src: '/old', setAttribute(key, value) { this[key] = value } }
+  const chip = { title: label.textContent, dataset: { token, name: label.textContent, thumb: '/old' }, querySelector(selector) { return selector === '.ref-name' ? label : selector === 'img' ? image : null } }
+  const draft = { textContent: '正在输入的未提交草稿', caretOffset: 4 }
+  const editor = { childNodes: [draft, chip], querySelectorAll: () => [chip], set innerHTML(_) { assert.fail('元数据刷新不能替换编辑器正文或光标') } }
+  refreshReferenceChips(editor, [{ nodeId: 'source', name: '人物 孟文景', kind: 'img', token: '{{图片:source:新版本.png}}', thumb: '/current' }])
+  assert.equal(chip.dataset.token, token)
+  assert.equal(label.textContent, '人物 孟文景')
+  assert.equal(chip.title, '人物 孟文景')
+  assert.equal(chip.dataset.name, '人物 孟文景')
+  assert.equal(chip.dataset.thumb, '/current')
+  assert.equal(image.src, '/current')
+  assert.equal(editor.childNodes[0], draft)
+  assert.deepEqual(draft, { textContent: '正在输入的未提交草稿', caretOffset: 4 })
 })
 
 test('全部任务共用的引用卡片保留音频与图片原名、空格和特殊字符', () => {
@@ -701,15 +1647,18 @@ test('画布按全部节点边界居中，支持负坐标、图片尺寸和空�
 
 test('画布恢复位置及缩放优先于默认居中，窗口变化保持世界坐标中心', () => {
   const { snapshotViewport, restoreViewport, parseViewport, viewportStorageKey } = logic('canvasViewport')
-  const pan = { x: -1800, y: 327.5 }, zoom = 0.85
+  const pan = { x: -1800, y: 327.5 }
   const originalSize = { width: 1200, height: 800 }
-  const saved = snapshotViewport(pan, zoom, originalSize)
-  const decoded = parseViewport(JSON.stringify(saved))
-  assert.deepEqual(restoreViewport(decoded, originalSize), { pan, zoom })
-  const smallSize = { width: 390, height: 600 }
-  const smaller = restoreViewport(decoded, smallSize)
-  assert.deepEqual(snapshotViewport(smaller.pan, smaller.zoom, smallSize), saved)
+  for (const zoom of [0.1, 0.85, 1.6, 4, 8]) {
+    const saved = snapshotViewport(pan, zoom, originalSize)
+    const decoded = parseViewport(JSON.stringify(saved))
+    assert.deepEqual(restoreViewport(decoded, originalSize), { pan, zoom })
+    const smallSize = { width: 390, height: 600 }
+    const smaller = restoreViewport(decoded, smallSize)
+    assert.deepEqual(snapshotViewport(smaller.pan, smaller.zoom, smallSize), saved)
+  }
   assert.notEqual(viewportStorageKey('wf_a'), viewportStorageKey('wf_b'))
+  const saved = snapshotViewport(pan, 1, originalSize)
   for (const value of [null, '', 'not-json', '{}', '{"version":1,"center":{}}', JSON.stringify({ ...saved, zoom: 0 }), JSON.stringify({ ...saved, zoom: 9 }), JSON.stringify({ ...saved, center: { x: '123', y: 5 } })]) assert.equal(parseViewport(value), null)
 })
 
@@ -742,7 +1691,8 @@ test('千节点画布只挂载可见卡片，保留屏外选中节点', () => {
   assert.equal(intersects({ x: -200, y: -200 }, { x: -500, y: -500, width: 600, height: 600, zoom: 1 }), true)
   const FlowCanvas = load(resolve(root, 'src/pages/storyboard-flow/components/FlowCanvas.tsx')).default
   const noop = () => {}
-  const props = { loaded: true, allNodes: views, groups: [], selectionCount: 0, nodeViews: views, edgeViews: [], zoomPct: 100, nodeElRef: () => noop, edgeElRef: () => noop }
+  const searchIndex = logic('canvasSearch').buildCanvasSearchIndex(opts.nodes, opts.nodeById, opts.upstreamIdsByNode, opts.runStates)
+  const props = { workflowId: 'test-canvas', searchIndex, loadSearchDetails: async () => searchIndex, loaded: true, uploads: [], groups: [], selectionCount: 0, nodeViews: views, edgeViews: [], nodeElRef: () => noop, edgeElRef: () => noop }
   for (const key of ['setWrapEl','setWorldEl','setGhostEl','setMarqueeEl','onCanvasMouseDown','onNodeMouseDown','onPortMouseDown','onEdgeClick','onCanvasContextMenu','onNodeContextMenu','onNodeSettingsClick','onNodeDeleteClick','onNodeDoubleClick','onNodeRenameStart','onNodeRenameCommit','onNodeRunClick','onNodeResumeClick','zoomIn','zoomOut','zoomReset']) props[key] = noop
   const html = renderToString(React.createElement(FlowCanvas, props))
   const mounted = [...html.matchAll(/data-node-id=/g)].length
@@ -758,6 +1708,47 @@ test('卡片比较跳过未展示的长正文，保留标题/位置变化', () =
   assert.equal(equalNodeCard(before, { ...before, node: { ...node, output: '另一份很长的输出' } }), true)
   assert.equal(equalNodeCard(before, { ...before, node: { ...node, title: '新标题' } }), false)
   assert.equal(equalNodeCard(before, { ...before, node: { ...node, x: 999 } }), false)
+  assert.equal(equalNodeCard(before, { ...before, searchMatched: true }), false)
+})
+
+test('画布缓冲窗口平移复用，跨边界、快速跳转和缩放均覆盖当前视口', () => {
+  const { bufferedViewport, needsCanvasWindow, intersects } = logic('canvasWindow')
+  for (const zoom of [0.1, 0.35, 1, 4, 8]) {
+    let view = { x: -1200, y: -400, width: 1440 / zoom, height: 850 / zoom, zoom }
+    let window = bufferedViewport(view), changes = 0
+    for (let frame = 1; frame <= 120; frame++) {
+      view = { ...view, x: view.x + 4 / zoom, y: view.y + 1 / zoom }
+      if (needsCanvasWindow(window, view)) { window = bufferedViewport(view); changes++ }
+      for (const [x, y] of [[view.x, view.y], [view.x + view.width, view.y + view.height]]) {
+        assert.equal(intersects({ x, y, width: 1, height: 1 }, window, 0), true)
+      }
+    }
+    assert.ok(changes <= 2, '连续平移不应逐帧重建节点列表')
+    assert.ok((window.width - view.width) * zoom <= 640.001, '缓冲范围只占固定屏幕宽度')
+    const jump = { ...view, x: 100000, y: -50000 }
+    assert.equal(needsCanvasWindow(window, jump), true)
+    assert.equal(needsCanvasWindow(bufferedViewport(jump), jump), false)
+    const zoomOut = { ...jump, width: jump.width * 2, height: jump.height * 2, zoom: zoom / 2 }
+    assert.equal(needsCanvasWindow(bufferedViewport(jump), zoomOut), true)
+  }
+  assert.equal(needsCanvasWindow(bufferedViewport({ x: 0, y: 0, width: 100, height: 100, zoom: 0.56 }), { x: 0, y: 0, width: 100, height: 100, zoom: 0.55 }), true)
+})
+
+test('画布实时视角只通知变化，独立画布与卸载监听不会互相影响', () => {
+  const { createCanvasViewportSource, INITIAL_VIEWPORT } = logic('canvasWindow')
+  const first = createCanvasViewportSource(), second = createCanvasViewportSource()
+  const seen = []
+  const stop = first.subscribe(view => seen.push(view))
+  first.publish({ ...INITIAL_VIEWPORT })
+  assert.equal(seen.length, 0)
+  const moved = { ...INITIAL_VIEWPORT, x: -500, zoom: 2 }
+  first.publish(moved)
+  assert.deepEqual(seen, [moved])
+  assert.equal(first.read(), moved)
+  assert.equal(second.read(), INITIAL_VIEWPORT)
+  stop()
+  first.publish({ ...moved, x: 1000 })
+  assert.equal(seen.length, 1)
 })
 
 test('虚拟列表末尾和清空数据不会越界', () => {
@@ -858,46 +1849,7 @@ function elementText(tree) {
   return typeof tree === 'string' ? tree : ''
 }
 
-test('记忆池侧栏不再渲染任务库或模板，保留画布数据与折叠入口', () => {
-  const LibraryPanel = load(resolve(root, 'src/pages/storyboard-flow/components/LibraryPanel.tsx')).default
-  const opts = fixture(2)
-  const flow = { imageEdges: [], nodes: opts.nodes, nodeViews: buildNodeViews(opts), templates: [{ id: 'tpl2', title: '模板2' }], memory: [], loaded: true, sidebarOpen: true, wfId: 'a', wfName: '测试工作流', runStatus: 'idle' }
-  const html = renderToString(React.createElement(LibraryPanel, { flow }))
-  assert.match(html, /aria-label="MCP 共享记忆池"/)
-  assert.match(html, /aria-label="隐藏记忆池"/)
-  assert.match(html, /记忆池为空/)
-  assert.doesNotMatch(html, /画布上的任务|我的模板|添加空白任务|模板2|节点库/)
-  assert.equal(flow.nodes.length, 2)
-})
 
-test('共享记忆按完整内容生成上下文，区分空值，统计 Unicode 字符，使用当前读写声明', () => {
-  const { buildMemoryPool, buildMemoryContext, filterMemoryEntries, memoryCharacterCount } = logic('memoryPool')
-  const longValue = '完整设定🌙\n'.repeat(100)
-  const memory = [
-    { key: '世界观', value: longValue, by: '手动', readBy: ['已删除的任务'], updatedAt: '2026-09-09T08:00:00+08:00' },
-    { key: '待填写', value: '  \n', by: '任务 A', readBy: [], updatedAt: 'bad-time' },
-  ]
-  const nodes = [{ title: '任务 B', reads: ['世界观', '世界观', '角色'], writes: [] }, { title: '任务 C', reads: [], writes: ['世界观'] }]
-  const pool = buildMemoryPool(memory, nodes)
-  assert.equal(pool.total, 2)
-  assert.equal(pool.effective, 1)
-  assert.equal(pool.readerCount, 1)
-  assert.equal(pool.writerCount, 1)
-  assert.deepEqual(pool.entries[0].readers, ['任务 B'])
-  assert.deepEqual(pool.entries[0].writers, ['任务 C'])
-  assert.deepEqual(pool.missingKeys, ['角色'])
-  assert.ok(pool.context.includes(longValue), '预览不能使用 120 字摘要或搜索过滤后的结果')
-  assert.ok(pool.context.endsWith('- 待填写:  \n\n'), '预览保留空值与后端现有序列化语义')
-  assert.equal(pool.contextCharacters, Array.from(pool.context).length)
-  assert.equal(memoryCharacterCount('🌙中'), 2)
-  assert.equal(pool.entries[1].time.text, '时间未知')
-  assert.equal(filterMemoryEntries(pool.entries, '任务 B', 'all').length, 1)
-  assert.equal(filterMemoryEntries(pool.entries, '已删除的任务', 'all').length, 0)
-  assert.deepEqual(filterMemoryEntries(pool.entries, '', 'empty').map(e => e.key), ['待填写'])
-  assert.equal(filterMemoryEntries(pool.entries, '待填写', 'effective').length, 0)
-  assert.equal(buildMemoryContext([]), '')
-  assert.equal(buildMemoryPool([], []).updated, '暂无更新')
-})
 
 test('任务、模板与空白画布显示各自菜单，操作按钮绑定正确', () => {
   const FlowContextMenu = load(resolve(root, 'src/pages/storyboard-flow/components/FlowContextMenu.tsx')).default
@@ -959,11 +1911,36 @@ test('视频左键进入提示词、图片进入媒体设置，普通任务保�
   const { nodeClickTarget } = logic('nodeMedia')
   for (const role of ['image', 'video']) {
     assert.equal(nodeClickTarget(role, false), role === 'video' ? 'instr' : 'settings')
-    assert.equal(nodeClickTarget(role, true), role === 'video' ? 'instr' : 'settings')
+    assert.equal(nodeClickTarget(role, true), null)
   }
   for (const role of ['work', 'input', 'output', 'universal', undefined]) {
     assert.equal(nodeClickTarget(role, false), 'input')
     assert.equal(nodeClickTarget(role, true), null)
+  }
+})
+
+test('所有任务与素材共用可编辑标题，右键重命名均绑定同一入口', () => {
+  const NodeCard = load(resolve(root, 'src/pages/storyboard-flow/components/NodeCard.tsx')).default
+  const Menu = load(resolve(root, 'src/pages/storyboard-flow/components/FlowContextMenu.tsx')).default
+  const variants = ['image', 'video', 'work', 'universal', 'input', 'output'].map(role => ({ role }))
+  variants.push({ role: 'image', imageDisplayOnly: true }, ...['video', 'audio', 'doc'].map(kind => ({ role: 'work', mediaDisplayOnly: true, attachments: [{ assetId: 'material', name: `原文件.${kind}`, kind }] })))
+  for (const variant of variants) {
+    const opts = fixture(1)
+    opts.nodes[0] = { ...opts.nodes[0], ...variant, title: '当前块名称' }
+    const node = buildNodeViews(opts)[0], actions = { nodeElRef: () => () => {} }
+    const resting = renderToString(React.createElement(NodeCard, { node, actions, compact: false }))
+    assert.equal((resting.match(/data-node-title="true"/g) ?? []).length, 1)
+    assert.match(resting, /双击重命名/)
+    const editing = renderToString(React.createElement(NodeCard, { node: { ...node, renaming: true }, actions, compact: false }))
+    assert.equal((editing.match(/aria-label="重命名任务块"/g) ?? []).length, 1)
+    assert.match(editing, /value="当前块名称"/)
+    let calls = 0
+    const onRename = () => { calls++ }
+    const controls = elements(Menu({ menu: { kind: 'node', nodeRole: variant.role, imageDisplayOnly: variant.imageDisplayOnly, mediaDisplayOnly: variant.mediaDisplayOnly, title: node.title }, templates: [], onRename }))
+    const rename = controls.filter(item => item.type === 'button' && item.props.onClick === onRename)
+    assert.equal(rename.length, 1)
+    rename[0].props.onClick()
+    assert.equal(calls, 1)
   }
 })
 
@@ -985,7 +1962,7 @@ test('媒体卡片不显示普通底部工具栏，不提供添加接口入口�
       assert.match(html, /aria-label="编辑(图片|视频)任务/)
       assert.match(html, /data-canvas-port="true"/, '仍可拖出连线')
       assert.doesNotMatch(html, /class="caption"/, '媒体卡片不再显示底部文字栏')
-      assert.match(html, node.role === 'image' ? /<img\b[^>]*src="\/asset\/photo"/ : /<video\b[^>]*src="\/asset\/movie"/)
+      assert.match(html, node.role === 'image' ? /<img\b[^>]*src="\/asset\/photo\/preview\?size=512"/ : /<video\b[^>]*src="\/asset\/movie"/)
       assert.doesNotMatch(html, /controls=""|autoPlay=""/i, '画布不显示播放按钮，不自动播放所有视频')
     }
   }
@@ -1028,8 +2005,8 @@ test('重新生成位于右键菜单，绑定仅当前任务，运行期间禁�
   const menuProps = { menu: { kind: 'node', nodeRole: 'video', nodeId: 'n0', title: '视频' }, templates: [], canRun: true, videoRunLabel: videoGenerationState(view).generationLabel, onRunNode: () => calls.push('single'), onResume: () => calls.push('downstream') }
   const buttonOf = (props) => elements(Menu(props)).find((el) => el.props.role === 'menuitem' && elementText(el).includes('重新生成'))
   const button = buttonOf(menuProps)
-  assert.equal(elementText(button), '重新生成（新建视频块）')
-  assert.match(button.props.title, /保留原视频/)
+  assert.equal(elementText(button), '重新生成（仅当前任务）')
+  assert.match(button.props.title, /当前视频块.*保留已有结果.*仅运行当前任务/)
   button.props.onClick()
   assert.deepEqual(calls, ['single'])
   assert.equal(buttonOf({ ...menuProps, canRun: false }).props.disabled, true)
@@ -1197,7 +2174,8 @@ test('视频输入与参数在同一编辑器，旧参数弹窗不渲染且系�
   const prompt = renderToString(React.createElement(Prompt, { flow }))
   assert.match(prompt, /视频任务编辑器/)
   assert.match(prompt, /任务输入内容/)
-  assert.match(prompt, /测试用生成失败原因/)
+  assert.match(prompt, /本次生成未完成，请检查任务设置或联系本站客服/)
+  assert.doesNotMatch(prompt, /测试用生成失败原因/)
   assert.match(prompt, /aria-label="任务消费：—"/)
   assert.equal((prompt.match(/aria-label="任务输入内容"/g) ?? []).length, 1)
   assert.doesNotMatch(prompt, /画面描述|风格与约束|本任务提示词|视频当前输入/)
@@ -1420,7 +2398,7 @@ test('视频模型与协议移除模拟入口，旧后端响应也不能重新�
   assert.deepEqual(videoModelDialogOptions(source, [node], node.id).models.map((item) => item.ref), [real.ref])
   assert.deepEqual(selectableVideoModels(legacy), [])
   for (const model of legacy) {
-    assert.match(videoRunIssue([{ ...node, model: model.ref }], [], source, '', 'single').message, /已移除/)
+    assert.match(videoRunIssue([{ ...node, model: model.ref }], [], source, node.id, 'single').message, /已移除/)
     assert.match(videoModelFormError({ id: 'old', name: '旧模型', model: 'demo', protocol: model.protocol, key: '', base: '' }), /已移除/)
   }
   assert.equal(node.outputAssetId, 'old-gif')
@@ -1731,18 +2709,18 @@ test('独立查看窗口支持视频播放控件、图片与多媒体翻页', ()
 })
 
 test('图片节点随原图比例改变高度：横长图无上下留白，竖图和方图比例正确', () => {
-  const { imageNodeSize, NODE_W, NODE_H, IMAGE_BORDER_W } = logic('graph')
+  const { imageNodeSize, IMAGE_BORDER_W } = logic('graph')
   for (const natural of [{ width: 1400, height: 210 }, { width: 900, height: 1600 }, { width: 1000, height: 1000 }]) {
     const size = imageNodeSize(natural)
     const contentWidth = size.width - 2 * IMAGE_BORDER_W
     const contentHeight = size.height - 2 * IMAGE_BORDER_W
-    assert.equal(size.width, NODE_W)
+    assert.equal(size.width, 236)
     assert.ok(Math.abs(contentHeight / contentWidth - natural.height / natural.width) < 1e-10)
   }
   assert.ok(imageNodeSize({ width: 1400, height: 210 }).height < 60, '横长截图不应留在 160px 高的旧容器里')
   assert.ok(imageNodeSize({ width: 900, height: 1600 }).height > 360)
   for (const invalid of [undefined, { width: 0, height: 100 }, { width: -1, height: 100 }, { width: NaN, height: 100 }, { width: 100, height: Infinity }]) {
-    assert.deepEqual(imageNodeSize(invalid), { width: NODE_W, height: NODE_H })
+    assert.deepEqual(imageNodeSize(invalid), { width: 236, height: 236 * 9 / 16 })
   }
 })
 
@@ -1768,7 +2746,7 @@ test('图片加载后更新卡片几何，复制/重挂载复用尺寸，换图�
   assert.equal(buildNodeViews(opts)[0].height, 236 * 9 / 16)
 })
 
-test('图片加载回调读取原始尺寸，不读取被画布缩放的屏幕尺寸', () => {
+test('图片加载回调读取解码尺寸，不读取被画布缩放的屏幕尺寸', async () => {
   const { useMediaPreview } = logic('useMediaPreview')
   const { useNodeCard } = logic('useNodeCard')
   const opts = fixture(1)
@@ -1777,12 +2755,12 @@ test('图片加载回调读取原始尺寸，不读取被画布缩放的屏幕�
   const sizes = []
   function Probe() {
     const card = useNodeCard(buildNodeViews(opts)[0], { onImageSize: (...args) => sizes.push(args), nodeElRef: () => () => {} })
-    handlers = useMediaPreview(card.onNaturalSize)
+    handlers = useMediaPreview(card.onNaturalSize, false, { assetId: 'wide', url: '/asset/wide', name: 'wide', kind: 'image', source: 'attachment' }, true)
     return null
   }
   renderToString(React.createElement(Probe))
-  handlers.onImageLoad({ currentTarget: { naturalWidth: 1400, naturalHeight: 210, width: 303, height: 45, getBoundingClientRect: () => { throw new Error('不能按屏幕缩放后的尺寸计算') } } })
-  assert.deepEqual(sizes, [['wide', 1400, 210]])
+  await handlers.onImageLoad({ currentTarget: { decode: async () => {}, isConnected: true, naturalWidth: 512, naturalHeight: 288, width: 303, height: 170, getBoundingClientRect: () => { throw new Error('不能按屏幕缩放后的尺寸计算') } } })
+  assert.deepEqual(sizes, [['wide', 512, 288]])
 })
 
 test('变高/变矮后的图片节点连线、拖线、居中与框选使用实际尺寸', () => {
@@ -1954,7 +2932,8 @@ test('左右任意组合的连线按接口法线进出，箭头留在输入外�
     const [ax, ay] = expected(a, fromSide); const [bx, by] = expected(b, toSide)
     assert.deepEqual(portAnchor(a, 'output', 'out'), { x: ax, y: ay, nx, ny })
     const values = edgePath(a, b, 'out', 'in').match(/-?\d+(?:\.\d+)?/g).map(Number)
-    const [x1, y1, c1x, c1y, c2x, c2y, x2, y2] = values
+    const [x1, y1, c1x, c1y] = values
+    const [c2x, c2y, x2, y2] = values.slice(-4)
     assert.deepEqual([x1, y1], [ax, ay])
     assert.deepEqual([x2, y2], [bx + tx * 9, by + ty * 9])
     assert.ok((c1x - x1) * nx + (c1y - y1) * ny > 0)
@@ -1962,11 +2941,14 @@ test('左右任意组合的连线按接口法线进出，箭头留在输入外�
     assert.ok((c2x - x2) * tx + (c2y - y2) * ty > 0)
     assert.equal((c2x - x2) * ty - (c2y - y2) * tx, 0)
     const bounds = edgeBounds(a, b, 'out', 'in')
-    for (let i = 0; i <= 100; i++) {
-      const t = i / 100, u = 1 - t
-      const x = u ** 3 * x1 + 3 * u ** 2 * t * c1x + 3 * u * t ** 2 * c2x + t ** 3 * x2
-      const y = u ** 3 * y1 + 3 * u ** 2 * t * c1y + 3 * u * t ** 2 * c2y + t ** 3 * y2
-      assert.ok(x >= bounds.left - 1e-8 && x <= bounds.right + 1e-8 && y >= bounds.top - 1e-8 && y <= bounds.bottom + 1e-8)
+    for (let j = 2; j < values.length; j += 6) {
+      const [sx, sy] = values.slice(j - 2, j), [ax, ay, bx, by, ex, ey] = values.slice(j, j + 6)
+      for (let i = 0; i <= 100; i++) {
+        const t = i / 100, u = 1 - t
+        const x = u ** 3 * sx + 3 * u ** 2 * t * ax + 3 * u * t ** 2 * bx + t ** 3 * ex
+        const y = u ** 3 * sy + 3 * u ** 2 * t * ay + 3 * u * t ** 2 * by + t ** 3 * ey
+        assert.ok(x >= bounds.left - .001 && x <= bounds.right + .001 && y >= bounds.top - .001 && y <= bounds.bottom + .001)
+      }
     }
   }
 })
@@ -1984,6 +2966,45 @@ test('左右任意组合自动判断方向，补全空逻辑接口且不修改�
   }
   assert.deepEqual(nodes[0].outputs, [])
   assert.match(connectCanvasNodes(nodes, [], 'a', 'a', 'left', 'right').error, /自身/)
+})
+
+test('新拖线固定接入相反侧，快速进入右半边或经过右连接点都不会选错侧', () => {
+  const { nearbyCanvasDropTarget } = logic('canvasConnections')
+  const savedDocument = globalThis.document
+  const ports = { left: { getBoundingClientRect: () => ({ left: 500, top: 200, width: 2, height: 2 }) }, right: { getBoundingClientRect: () => ({ left: 736, top: 200, width: 2, height: 2 }) } }
+  const node = { dataset: { nodeId: 'target' }, querySelector: selector => ports[selector.includes('"left"') ? 'left' : 'right'] }
+  const hit = { closest: () => node }
+  try {
+    globalThis.document = { elementFromPoint: () => hit }
+    for (const x of [505, 620, 730, 752]) {
+      const forward = nearbyCanvasDropTarget(x, 201, 'source', 'right')
+      assert.equal(forward.side, 'left'); assert.equal(forward.port, ports.left)
+      const reverse = nearbyCanvasDropTarget(x, 201, 'source', 'left')
+      assert.equal(reverse.side, 'right'); assert.equal(reverse.port, ports.right)
+    }
+    assert.equal(nearbyCanvasDropTarget(730, 201, 'target', 'right'), null)
+    globalThis.document = { elementFromPoint: () => null }
+    assert.equal(nearbyCanvasDropTarget(400, 201, 'source', 'right'), null)
+  } finally { if (savedDocument === undefined) delete globalThis.document; else globalThis.document = savedDocument }
+})
+
+test('相反侧连接绑定上游输出与下游输入，图片和视频可引用上游当前图，旧同侧连接仍兼容', () => {
+  const { connectCanvasNodes } = logic('canvasConnections')
+  const { collectImageReferences } = logic('imageReferences')
+  const { collectVideoReferences } = logic('videoModes')
+  const { upstreamNodeIndex } = logic('nodePorts')
+  const current = { assetId: 'selected', name: '当前参考.png', kind: 'img' }
+  const source = { id: 'source', title: '上游参考', role: 'image', attachments: [current], imageCurrentId: 'current', imageHistory: [{ id: 'older', attachment: { ...current, assetId: 'older' } }, { id: 'current', attachment: current }] }
+  for (const role of ['image', 'video']) for (const [fromSide, toSide] of [['right', 'left'], ['left', 'right'], ['right', 'right']]) {
+    const target = { id: 'target', role, image: { references: [] } }, nodes = [source, target]
+    const result = connectCanvasNodes(nodes, [], source.id, target.id, fromSide, toSide)
+    const saved = JSON.parse(JSON.stringify(result))
+    assert.deepEqual(upstreamNodeIndex(saved.edges).get('target'), ['source'])
+    assert.equal(saved.edges[0].fromPort, 'output'); assert.equal(saved.edges[0].toPort, 'input')
+    const refs = role === 'image' ? collectImageReferences(saved.nodes[1], saved.nodes, saved.edges) : collectVideoReferences('target', saved.nodes, saved.edges)
+    assert.deepEqual(refs.map(ref => ref.assetId), ['selected'])
+    assert.equal(refs[0].sourceNodeId, 'source')
+  }
 })
 
 test('同侧混合接入和拖出，断开只影响此侧连线，保存快照保留侧边', () => {
@@ -2055,18 +3076,18 @@ test('视频运行预检拦截未配置、失效及未就绪模型，严格遵�
   const { videoRunIssue, H3_PROTOCOL } = logic('videoModels')
   const nodes = [{ id: 'in', role: 'input' }, { id: 'v', role: 'video', model: '' }]
   const edges = [{ from: 'in', to: 'v' }]
-  assert.equal(videoRunIssue(nodes, edges, [], '', 'downstream').nodeId, 'v')
+  assert.equal(videoRunIssue(nodes, edges, [], 'in', 'downstream').nodeId, 'v')
   assert.equal(videoRunIssue(nodes, edges, [], 'in', 'single'), null)
   assert.equal(videoRunIssue(nodes, edges, [], 'in', 'downstream').nodeId, 'v')
   assert.equal(videoRunIssue(nodes, edges, [], 'v', 'single').nodeId, 'v')
   nodes[1].model = 'user:h3'
-  assert.match(videoRunIssue(nodes, edges, [], '', 'downstream').message, /不存在/)
+  assert.match(videoRunIssue(nodes, edges, [], 'in', 'downstream').message, /不存在/)
   const models = [{ ref: 'user:h3', protocol: H3_PROTOCOL, ready: false, configError: '缺少 Token' }]
-  assert.equal(videoRunIssue(nodes, edges, models, '', 'downstream').message, '缺少 Token')
+  assert.equal(videoRunIssue(nodes, edges, models, 'in', 'downstream').message, '当前模型暂不可用，请重新选择模型或联系本站客服。')
   models[0].ready = true
-  assert.equal(videoRunIssue(nodes, edges, models, '', 'downstream'), null)
+  assert.equal(videoRunIssue(nodes, edges, models, 'in', 'downstream'), null)
   nodes[1].model = 'mock'
-  assert.match(videoRunIssue(nodes, edges, [{ ref: 'mock', ready: true }], '', 'downstream').message, /已移除/)
+  assert.match(videoRunIssue(nodes, edges, [{ ref: 'mock', ready: true }], 'in', 'downstream').message, /已移除/)
 })
 
 test('局部运行只将执行范围排队：无历史下游保持未运行，已有视频结果不丢失', () => {
@@ -2075,7 +3096,7 @@ test('局部运行只将执行范围排队：无历史下游保持未运行，�
   const edges = [{ from: 'in', to: 'video' }]
   assert.deepEqual([...executionNodeIds(nodes, edges, 'in', 'single')], ['in'])
   assert.deepEqual([...executionNodeIds(nodes, edges, 'in', 'downstream')], ['in', 'video'])
-  assert.equal(executionNodeIds(nodes, edges, '', 'downstream').size, 3)
+  assert.equal(executionNodeIds(nodes, edges, '', 'downstream').size, 0)
   const first = initialRunStates(nodes, edges, {}, 'in', 'single')
   assert.equal(first.in.status, 'queued')
   assert.equal(first.video.status, 'idle')
@@ -2237,14 +3258,14 @@ test('分组按实际节点和接口尺寸包围，折叠索引仅改变展示�
 
 const featureNode = (id, patch = {}) => ({ id, title: id, role: 'input', io: true, x: 0, y: 0, model: '', input: '正文', instr: '', instructions: '', reads: [], writes: [], ...patch })
 
-test('运行前检查一次返回多个任务的问题，完整运行不要求尚未执行的上游已有结果', () => {
+test('运行前检查仅检查当前及下游，未连接图片不会阻止运行', () => {
   const { checkWorkflow } = logic('runPreflight')
   const { H3_MODES } = logic('videoModes')
   const nodes = [featureNode('up'), featureNode('image', { role: 'image' }), featureNode('video', { role: 'video', io: false, model: 'h3', video: { mode: 'frames', durationSec: 30 } })]
   const model = { ref: 'h3', protocol: 'autodl-minimax-h3', ready: true, modes: H3_MODES }
-  const result = checkWorkflow(nodes, [{ from: 'up', to: 'video' }], {}, [], [model], { from: '', mode: 'downstream', preserveVideo: false })
-  assert.equal(result.count, 3)
-  assert.ok(result.issues.some(issue => issue.nodeId === 'image'))
+  const result = checkWorkflow(nodes, [{ from: 'up', to: 'video' }], {}, [], [model], { from: 'up', mode: 'downstream' })
+  assert.equal(result.count, 2)
+  assert.ok(!result.issues.some(issue => issue.nodeId === 'image'))
   assert.ok(result.issues.some(issue => issue.category === '参数'))
   assert.ok(result.issues.some(issue => issue.category === '参考图' && issue.nodeId === 'video'))
   assert.ok(!result.issues.some(issue => issue.category === '上游'))
@@ -2254,16 +3275,32 @@ test('局部运行检查只看执行范围，版本连线不扩展范围，边�
   const { checkWorkflow } = logic('runPreflight')
   const nodes = [featureNode('up'), featureNode('one'), featureNode('version', { role: 'video' })]
   const edges = [{ from: 'up', to: 'one' }, { from: 'one', to: 'version', kind: 'version' }]
-  const intent = { from: 'one', mode: 'downstream', preserveVideo: false }
+  const intent = { from: 'one', mode: 'downstream' }
   assert.equal(checkWorkflow(nodes, edges, {}, [], [], intent).issues[0].category, '上游')
   const checked = checkWorkflow(nodes, edges, { up: { status: 'done', output: '', outputTruncated: true } }, [], [], intent)
   assert.equal(checked.count, 1); assert.deepEqual(checked.issues, [])
 })
 
+test('视频失败只预览历史不能运行下游，显式采用成功结果可复用且尊重截断标记', () => {
+  const { checkWorkflow } = logic('runPreflight')
+  const old = { status: 'done', output: '{{附件:旧输出待展开}}', outputAssetId: 'old', outputMime: 'video/mp4', outputTruncated: true }
+  const video = featureNode('video', { role: 'video', resultHistory: [{ id: 'old', state: old }] })
+  const downstream = featureNode('down', { role: 'output' })
+  const edges = [{ from: 'video', to: 'down' }]
+  const states = { video: { status: 'failed', output: '', error: '上游新请求失败' } }
+  const intent = { from: 'down', mode: 'single' }
+  assert.ok(checkWorkflow([video, downstream], edges, states, [], [], intent).issues.some(issue => issue.category === '上游'))
+  const selected = { ...video, resultCurrentId: 'old' }
+  assert.deepEqual(checkWorkflow([selected, downstream], edges, states, [], [], intent).issues, [])
+  const complete = { ...selected, resultHistory: [{ id: 'old', state: { ...old, outputTruncated: false } }] }
+  assert.ok(checkWorkflow([complete, downstream], edges, states, [], [], intent).issues.some(issue => issue.category === '引用'))
+  assert.equal(states.video.status, 'failed')
+})
+
 test('运行检查定位缺失的图片和附件引用并拒绝循环图', () => {
   const { checkWorkflow } = logic('runPreflight')
   const nodes = [featureNode('one', { input: '{{参考图:missing}}{{图片:gone:参考.jpg}}{{附件:配音.wav}}' }), featureNode('two')]
-  const intent = { from: '', mode: 'downstream', preserveVideo: false }
+  const intent = { from: 'one', mode: 'downstream' }
   assert.equal(checkWorkflow(nodes, [], {}, [], [], intent).issues.length, 3)
   assert.ok(checkWorkflow(nodes, [{ from: 'one', to: 'two' }, { from: 'two', to: 'one' }], {}, [], [], intent).issues.some(issue => issue.category === '连线'))
 })
@@ -2374,7 +3411,7 @@ test('图片替换、历史选择和撤销快照保留单张当前输出及独�
 })
 test('图片旧名称引用卡和视频资产记号随当前图变化，运行检查允许直接消费上传图', () => {
   const { appendImage } = logic('imageTask')
-  const original = featureNode('image', { role: 'image', attachments: [{ assetId: 'old', name: '旧.png', kind: 'img' }] })
+  const original = featureNode('image', { role: 'image', title: '人物 孟文景', attachments: [{ assetId: 'old', name: '旧.png', kind: 'img' }] })
   const current = { ...original, ...appendImage(original, { assetId: 'new', name: '新.png', kind: 'img' }, 'upload', 'v2', '') }
   const work = featureNode('work', { role: 'work', model: 'mock', input: '{{图片:image:旧.png}}' })
   const edges = [{ from: 'image', to: 'work' }]
@@ -2383,7 +3420,10 @@ test('图片旧名称引用卡和视频资产记号随当前图变化，运行�
   const refs = logic('videoModes').collectVideoReferences('work', [current, work], edges)
   const metas = logic('videoInputReferences').videoInputMetas(refs, [])
   const html = logic('refInput').refTextToHtml('{{图片:image:旧.png}} {{参考图:old}}', metas)
-  assert.match(html, /新.png/)
+  assert.equal(refs[0].name, '新.png')
+  assert.equal((html.match(/class="ref-name">人物 孟文景/g) ?? []).length, 2)
+  assert.match(html, /data-token="\{\{图片:image:旧.png\}\}"/)
+  assert.match(html, /data-token="\{\{参考图:old\}\}"/)
   assert.match(html, /\/asset\/new/)
   assert.doesNotMatch(html, /\/asset\/old/)
 })
@@ -2497,7 +3537,7 @@ test('上传产生纯图像块，展示与右键均没有任务编辑入口', ()
   assert.ok(!body.includes('<input'))
   const ContextMenu = load(resolve(root, 'src/pages/storyboard-flow/components/FlowContextMenu.tsx')).default
   const menu = renderToString(React.createElement(ContextMenu, { menu: { kind: 'node', nodeRole: 'image', imageDisplayOnly: true, title: node.title }, templates: [], canViewMedia: true }))
-  assert.ok(menu.includes('下载素材'))
+  assert.ok(menu.includes('素材另存为'))
   assert.ok(menu.includes('复制副本'))
   assert.ok(menu.includes('删除素材'))
   assert.ok(!menu.includes('编辑图片'))
@@ -2566,6 +3606,55 @@ test('图片任务自动引用连线当前图，去重并排除版本连线，�
   assert.deepEqual(collectImageReferences(target, [target, source], []).map(item => item.assetId), ['own'])
 })
 
+test('三版图片的画布、图片与视频连线始终使用当前版本而非陈旧附件', () => {
+  const { nodeMediaItems } = logic('nodeMedia')
+  const { collectImageReferences } = logic('imageReferences')
+  const { collectVideoReferences } = logic('videoModes')
+  const { adoptImage } = logic('imageTask')
+  const versions = ['one', 'two', 'three'].map(id => ({ id, source: 'generated', attachment: { assetId: id, kind: 'img', name: id + '.png' } }))
+  let source = featureNode('source', { role: 'image', imageHistory: versions, imageCurrentId: 'two', attachments: [versions[2].attachment] })
+  const image = featureNode('image', { role: 'image' }), video = featureNode('video', { role: 'video' })
+  const edges = [{ from: 'source', to: 'image' }, { from: 'source', to: 'video' }]
+  for (const id of ['two', 'one', 'three']) {
+    if (id !== 'two') source = { ...source, ...adoptImage(source, id) }
+    assert.deepEqual(nodeMediaItems(source).map(item => item.assetId), [id])
+    assert.deepEqual(collectImageReferences(image, [source, image, video], edges).map(item => item.assetId), [id])
+    assert.deepEqual(collectVideoReferences(video.id, [source, image, video], edges).map(item => item.assetId), [id])
+    const refs = collectVideoReferences(video.id, [source, image, video], edges)
+    assert.deepEqual(refs[0].previousAssetIds, ['one', 'two', 'three'])
+  }
+  const legacy = { ...source, imageCurrentId: undefined, attachments: [versions[1].attachment] }
+  assert.deepEqual(nodeMediaItems(legacy).map(item => item.assetId), ['two'])
+  assert.deepEqual(collectImageReferences(image, [legacy, image], edges).map(item => item.assetId), ['two'])
+  const invalid = { ...source, imageCurrentId: 'missing-version' }
+  assert.deepEqual(nodeMediaItems(invalid), [])
+  assert.deepEqual(collectImageReferences(image, [invalid, image], edges), [])
+  assert.deepEqual(collectVideoReferences(video.id, [invalid, video], edges), [])
+})
+
+test('采用旧图片后迟到的生成查询不回滚，真正的新结果才更新当前图', () => {
+  const { generatedImagePatch, currentImage } = logic('imageTask')
+  const { resultAdoption } = logic('nodeResultSelection')
+  const versions = ['one', 'two', 'three'].map(id => ({ id, source: 'generated', prompt: 'prompt-' + id, attachment: { assetId: id, kind: 'img', name: id + '.png' } }))
+  const latest = featureNode('source', { role: 'image', imageHistory: versions, imageCurrentId: 'three', attachments: [versions[2].attachment] })
+  const adopted = { ...latest, ...resultAdoption(latest, { id: 'two' }) }
+  const before = structuredClone(adopted)
+  assert.equal(generatedImagePatch(adopted, latest), undefined)
+  assert.deepEqual(adopted, before)
+  assert.equal(currentImage(adopted).attachment.assetId, 'two')
+  const fourth = { id: 'four', source: 'generated', attachment: { assetId: 'four', kind: 'img', name: 'four.png' } }
+  const refreshed = { ...adopted, ...generatedImagePatch(adopted, { imageHistory: [...versions, fourth], imageCurrentId: 'four' }) }
+  assert.equal(currentImage(refreshed).attachment.assetId, 'four')
+  assert.equal(refreshed.attachments[0].assetId, 'four')
+  assert.equal(refreshed.imageHistory.length, 4)
+  assert.equal(generatedImagePatch(refreshed, latest), undefined)
+  const partial = { ...adopted, imageHistory: versions.slice(1) }
+  const merged = { ...partial, ...generatedImagePatch(partial, latest) }
+  assert.equal(merged.imageCurrentId, 'two', '补齐历史记录不得切换已有的当前图')
+  assert.equal(merged.attachments[0].assetId, 'two')
+  assert.equal(merged.imageHistory.length, 3)
+})
+
 test('图片引用沿用视频的资产与节点记号，旧数字引用转为文件名卡片', () => {
   const { collectImageReferences, imageReferencePrompt } = logic('imageReferences')
   const { videoInputMetas } = logic('videoInputReferences')
@@ -2613,6 +3702,80 @@ test('采用生成结果恢复快照，浏览历史不改写节点；图片和�
   assert.equal(adopted.image.references[0].assetId,'ref')
 })
 
+test('同节点视频重跑保留所有历史，失败不计结果，分页记录去重且参数独立', () => {
+  const { collectNodeResults } = logic('nodeResults')
+  const state = (id, seconds) => ({ status: 'done', generationId: id, output: id + '.mp4', outputAssetId: id, outputMime: 'video/mp4', videoSnapshot: { prompt: '提示词 ' + id, model: 'route-video:seedance', params: { durationSec: seconds }, references: [] } })
+  const history = Array.from({ length: 13 }, (_, index) => ({ id: 'r' + index + ':video', runId: 'r' + index, createdAt: String(index + 1).padStart(2, '0'), state: state('r' + index + ':video', index + 1) }))
+  const node = { id: 'video', role: 'video', resultHistory: history, videoInputOverride: '尚未生成的草稿', video: { durationSec: 30 } }
+  const original = structuredClone(node)
+  const runs = history.slice(-10).reverse().map(item => ({ id: item.runId, startedAt: item.createdAt, states: { video: item.state } }))
+  const failed = { status: 'failed', generationId: 'failed:video', output: '', error: '上游失败' }
+  const result = collectNodeResults([node], [], runs, 'failed', { video: failed }).get('video')
+  assert.equal(result.length, 13)
+  assert.deepEqual(result.map(item => item.id), history.map(item => item.id))
+  assert.deepEqual(result.map(item => item.params.durationSec), Array.from({ length: 13 }, (_, index) => index + 1))
+  assert.equal(result[0].prompt, '提示词 r0:video')
+  assert.equal(result.at(-1).url, '/asset/r12:video')
+  assert.deepEqual(node, original)
+})
+
+test('视频排队、运行及失败保留唯一成功预览，状态、错误及下游执行值不冒充成功', () => {
+  const { videoPreviewState } = logic('nodeMedia')
+  const old = { status: 'done', generationId: 'old', output: 'old.mp4', outputAssetId: 'old-video', outputMime: 'video/mp4' }
+  for (const status of ['queued', 'running', 'failed']) {
+    const opts = fixture(1)
+    const node = { ...opts.nodes[0], role: 'video', model: 'route-video:seedance', resultHistory: [{ id: 'old', runId: 'r0', createdAt: '1', state: old }] }
+    opts.nodes = [node]; opts.nodeById = new Map([[node.id, node]])
+    const current = { status, output: '', error: status === 'failed' ? '生成失败已退款' : '', tokens: 0, durationMs: 0 }
+    opts.runStates = { [node.id]: current }; opts.runStatus = status === 'failed' ? 'failed' : 'running'
+    const view = buildNodeViews(opts)[0]
+    assert.equal(view.statusCls, { queued: 'stQueued', running: 'stRunning', failed: 'stFailed' }[status])
+    assert.equal(view.error, status === 'failed' ? '本次生成未完成，请检查任务设置或联系本站客服。' : '')
+    assert.equal(view.mediaItems[0].assetId, 'old-video')
+    assert.equal(videoPreviewState(node, current), old)
+    assert.equal(node.resultCurrentId, undefined)
+    assert.deepEqual(opts.runStates[node.id], current)
+    const downstream = { id: 'down', role: 'output', input: '' }
+    assert.equal(assembleAutomaticInput(downstream, new Map([[node.id, node], ['down', downstream]]), new Map([['down', [node.id]]]), opts.runStates), '')
+  }
+})
+
+test('视频预览优先当前成功及显式采用，跳过失败记录，不以参考附件伪装生成结果', () => {
+  const { videoPreviewState } = logic('nodeMedia')
+  const old = { status: 'done', outputAssetId: 'old', outputMime: 'video/mp4' }
+  const recent = { ...old, outputAssetId: 'recent' }
+  const failed = { status: 'failed', outputAssetId: 'broken', outputMime: 'video/mp4' }
+  const node = { id: 'video', role: 'video', resultHistory: [{ state: old }, { state: failed }], attachments: [{ assetId: 'reference', kind: 'video', mime: 'video/mp4' }] }
+  assert.equal(videoPreviewState(node, recent), recent)
+  assert.equal(videoPreviewState(node, recent, old), old)
+  assert.equal(videoPreviewState(node, failed), old)
+  assert.equal(videoPreviewState({ ...node, resultHistory: [] }, failed), undefined)
+  const opts = fixture(1)
+  opts.nodes[0] = { ...opts.nodes[0], ...node, id: 'n0', resultCurrentId: 'chosen', resultHistory: [{ id: 'chosen', state: old }] }
+  opts.nodeById.set('n0', opts.nodes[0]); opts.runStates.n0 = { ...failed, error: '新请求失败' }; opts.runStatus = 'failed'
+  const view = buildNodeViews(opts)[0]
+  assert.equal(view.statusCls, 'stFailed')
+  assert.equal(view.error, '本次生成未完成，请检查任务设置或联系本站客服。')
+  assert.equal(view.mediaItems[0].assetId, 'old')
+})
+
+test('同视频单节点重跑不改变图，既有独立视频版本仍聚合且不作为执行依赖', () => {
+  const { collectNodeResults } = logic('nodeResults')
+  const { executionNodeIds, initialRunStates } = logic('runScope')
+  const state = id => ({ status: 'done', output: id, generationId: id, outputAssetId: id, outputMime: 'video/mp4' })
+  const nodes = ['up', 'video', 'down', 'legacy'].map(id => ({ id, role: ['video', 'legacy'].includes(id) ? 'video' : 'work' }))
+  const edges = [{ from: 'up', to: 'video' }, { from: 'video', to: 'down' }, { from: 'video', to: 'legacy', kind: 'version' }]
+  const original = structuredClone({ nodes, edges })
+  const states = Object.fromEntries(nodes.map(n => [n.id, state(n.id)]))
+  assert.deepEqual([...executionNodeIds(nodes, edges, 'video', 'single')], ['video'])
+  const next = initialRunStates(nodes, edges, states, 'video', 'single')
+  assert.equal(next.video.status, 'queued')
+  for (const id of ['up', 'down', 'legacy']) assert.deepEqual(next[id], states[id])
+  const results = collectNodeResults(nodes, edges, [{ id: 'old', startedAt: '1', states }], '', next)
+  assert.deepEqual(results.get('video').map(item => item.nodeId).sort(), ['legacy', 'video'])
+  assert.deepEqual({ nodes, edges }, original)
+})
+
 test('图片参考图严格限制单张小于50MB、去重汇总后合计小于80MB', () => {
  const {imageFileError,imageReferenceSizeError}=load(resolve(root,'src/pages/storyboard-flow/logic/imageTask.ts'))
  const mb=1024*1024
@@ -2646,7 +3809,6 @@ test('空工作流接口的 null 集合规范为空数组，保留已有节点�
   const detail = normalizeWorkflowDetail(raw)
   assert.deepEqual(detail.workflow.nodes, [])
   assert.deepEqual(detail.workflow.edges, [])
-  assert.deepEqual(detail.memory, [])
   assert.deepEqual(detail.lastRun.states, {})
   assert.deepEqual(detail.lastRun.logs, [])
   assert.equal(raw.workflow.nodes, null)
@@ -2657,12 +3819,13 @@ test('空工作流接口的 null 集合规范为空数组，保留已有节点�
 test('运行前检查区分图片待生成、生成中和失败，不误报缺少参考图', () => {
   const { checkWorkflow } = logic('runPreflight')
   const image = featureNode('image', { role: 'image', io: false, image: { prompt: '场景', aspectRatio: '16:9' } })
-  const intent = { from: '', mode: 'downstream', preserveVideo: false }
+  const intent = { from: 'image', mode: 'downstream' }
   const check = node => checkWorkflow([node], [], {}, [], [], intent).issues
   assert.equal(check(image)[0].category, '待生成')
   assert.match(check(image)[0].message, /不会启动生图/)
   assert.equal(check({ ...image, imageGeneration: { id: 'g', status: 'running' } })[0].category, '生成中')
-  assert.match(check({ ...image, imageGeneration: { id: 'g', status: 'failed', error: '余额不足' } })[0].message, /余额不足/)
+  assert.match(check({ ...image, imageGeneration: { id: 'g', status: 'failed', error: '可用余额不足，请充值或等待当前任务结算；待核对消费请联系管理员处理' } })[0].message, /余额不足/)
+  assert.equal(check({ ...image, imageGeneration: { id: 'g', status: 'failed', error: '喵呜 HTTP 403：insufficient user quota' } })[0].message, '本站生成服务暂不可用，请稍后重试或联系客服。')
   assert.deepEqual(check({ ...image, attachments: [{ kind: 'img', assetId: 'a', name: '场景.png' }] }), [])
 })
 
@@ -2703,4 +3866,52 @@ test('直接编辑结果保留身份并同步结果块，保存差异不会包�
  assert.equal(resultTextEdits(again,edited)[0].before,'修改')
  const partial=[{id:'a',resultHistory:[{id:'g',state:{status:'done',output:'截断',outputTruncated:true}}]}]
  assert.equal(editResultText(partial,'a','覆盖'),partial)
+})
+
+
+test('canvas previews preserve canonical original media and reference assets', () => {
+  const { mediaDisplaySource } = logic('canvasMedia')
+  const media = { assetId: 'original-v3', name: '4K.png', url: '/asset/original-v3', kind: 'image', source: 'output' }
+  const before = structuredClone(media)
+  assert.equal(mediaDisplaySource(media, true), '/asset/original-v3/preview?size=512')
+  assert.equal(mediaDisplaySource(media, false), media.url)
+  for (const kind of ['video', 'audio']) assert.equal(mediaDisplaySource({ ...media, kind }, true), media.url)
+  assert.deepEqual(media, before)
+})
+
+test('only canvas cards opt into previews; full media viewers load original files', () => {
+  const MediaPreview = load(resolve(root, 'src/pages/storyboard-flow/components/MediaPreview.tsx')).default
+  const media = { assetId: 'original-v3', name: '4K.png', url: '/asset/original-v3', kind: 'image', source: 'output' }
+  const card = renderToString(React.createElement(MediaPreview, { media, canvasPreview: true }))
+  const viewer = renderToString(React.createElement(MediaPreview, { media, controls: true }))
+  const video = renderToString(React.createElement(MediaPreview, { media: { ...media, kind: 'video' }, controls: true }))
+  assert.match(card, /src="\/asset\/original-v3\/preview\?size=512"/)
+  assert.match(viewer, /src="\/asset\/original-v3"/)
+  assert.match(video, /<video[^>]*src="\/asset\/original-v3"/)
+  assert.doesNotMatch(viewer + video, /preview\?size=/)
+})
+
+
+test('指定任务预检保留定位与运行入口', () => {
+  const Dialog = load(resolve(root, 'src/pages/storyboard-flow/components/RunCheckDialog.tsx')).default
+  const props = { onClose() {}, onRefresh() {}, onRun() {}, onLocate() {}, running: false }
+  const check = { intent: { from: 'a', mode: 'single' }, issues: [], count: 1, videoCount: 0 }
+  const html = renderToString(React.createElement(Dialog, { ...props, check }))
+  assert.match(html, /运行 1 个任务/)
+  assert.match(html, /仅当前任务/)
+  assert.doesNotMatch(html, /整个工作流/)
+})
+
+
+test('视频阶段进度依据活动运行，保存前不显示完成，停止和失败不继续生成', () => {
+  const { videoGenerationProgress: progress } = logic('videoGenerationProgress')
+  const state = { status: 'running', videoProgress: { kind: 'stage', phase: 'saving', progress: 90 } }
+  assert.deepEqual(progress(state, 'running'), { value: 90, label: '正在保存视频' })
+  assert.equal(progress({ ...state, status: 'failed' }, 'running'), undefined)
+  assert.equal(progress({ ...state, status: 'queued' }, 'stopped'), undefined)
+  assert.deepEqual(progress({ ...state, status: 'done', outputAssetId: 'asset' }, 'done'), { value: 100, label: '视频已完成' })
+  assert.equal(progress({ ...state, status: 'done' }, 'done'), undefined)
+  assert.equal(progress({ ...state, videoProgress: { ...state.videoProgress, progress: 100 } }, 'running').value, 99)
+  assert.equal(progress({ status: 'running', usage: { taskId: 'task', status: 'running' } }, 'running').value, 35)
+  assert.equal(progress({ status: 'running', usage: { taskId: 'task', status: 'succeeded' } }, 'running').value, 80)
 })

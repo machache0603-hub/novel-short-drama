@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"backend/internal/modules/workflow/providers/pricing"
 	"context"
 	"encoding/json"
 	"os"
@@ -13,12 +14,13 @@ import (
 // provider. The API key is persisted server-side and is never returned to the
 // browser; the workflow application masks it for admin responses.
 type ManagedTextProvider struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Base    string   `json:"base"`
-	Key     string   `json:"key,omitempty"`
-	Models  []string `json:"models"`
-	Enabled bool     `json:"enabled"`
+	ID      string                   `json:"id"`
+	Name    string                   `json:"name"`
+	Base    string                   `json:"base"`
+	Key     string                   `json:"key,omitempty"`
+	Models  []string                 `json:"models"`
+	Enabled bool                     `json:"enabled"`
+	Prices  map[string]pricing.Price `json:"prices,omitempty"`
 }
 
 // TextProviderStore persists administrator-managed text providers.

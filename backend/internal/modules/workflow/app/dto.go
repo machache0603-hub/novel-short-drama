@@ -19,7 +19,6 @@ type CreateReq = domain.CreateReq
 type SaveReq = domain.SaveReq
 type GroupDTO = domain.GroupDTO
 type RunReq = domain.RunReq
-type MemoryUpsertReq = domain.MemoryUpsertReq
 type ModelDTO = domain.ModelDTO
 type UserModelReq = domain.UserModelReq
 type VideoModelDTO = domain.VideoModelDTO

@@ -1,0 +1,29 @@
+.card { margin-bottom: 24px; padding: 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.header h2 { margin: 0 0 8px; font-size: 18px; }
+.header p, .help { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.7; }
+.badge { padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.effective { margin: 20px 0 0; font-size: 13px; color: var(--ink); }
+.fields { border: 0; padding: 0; margin: 20px 0; min-width: 0; }
+.legend { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.grid label { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 13px; }
+.grid input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; background: var(--surface); color: var(--ink); font: inherit; }
+.grid small { color: var(--ink-2); line-height: 1.6; }
+.grid input:focus-visible, .footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.fields:disabled { opacity: .6; }
+.footer { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.footer button { border: 1px solid var(--line); border-radius: 7px; padding: 10px 16px; font: inherit; font-size: 13px; cursor: pointer; }
+.reload { background: var(--surface); color: var(--ink); }
+.footer .save { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.footer button:disabled { opacity: .5; cursor: not-allowed; }
+.error, .message { padding: 12px; border-radius: 7px; font-size: 13px; line-height: 1.6; }
+.error { color: var(--red); background: var(--red-weak); }
+.message { color: var(--green); border: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .card { padding: 18px; }
+  .grid { grid-template-columns: 1fr; gap: 20px; }
+  .header { flex-wrap: wrap; }
+  .footer { flex-wrap: wrap; }
+  .footer button { flex: 1; }
+}

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import ts from 'typescript'
+
+const source = readFileSync('src/pages/storyboard-flow/logic/runAvailability.ts', 'utf8')
+const module = { exports: {} }
+new Function('module', 'exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module, module.exports)
+const { runActivityReason } = module.exports
+const image = (phase, paused = false) => ({ id: 'image', title: '营地', role: 'image', imageGeneration: { status: 'running', phase, paused } })
+test('all active image phases block video; finished, failed and idle images release it', () => {
+  for (const phase of ['queued', 'submitting', 'generating', 'downloading', 'saving', 'publishing']) assert.match(runActivityReason([image(phase)]), /图片任务「营地」/)
+  for (const status of ['succeeded', 'failed', 'stopped']) assert.equal(runActivityReason([{ ...image('completed'), imageGeneration: { status } }]), '')
+  assert.equal(runActivityReason([]), '')
+})
+test('paused unrelated images stay usable while paused execution targets and unfinished deliveries block', () => {
+  assert.equal(runActivityReason([image('submitting', true)], undefined, new Set(['video'])), '')
+  assert.match(runActivityReason([image('submitting', true)], undefined, new Set(['image'])), /已暂停/)
+  for (const phase of ['downloading', 'saving', 'publishing']) assert.match(runActivityReason([image(phase, true)], undefined, new Set(['video'])), /正在处理/)
+})
+test('an active run identifies the task; terminal historical running states never block', () => {
+  const nodes = [{ id: 'video', title: '镜头36' }, { id: 'other', title: '镜头35' }]
+  assert.match(runActivityReason(nodes, { status: 'running', states: { other: { status: 'running' } } }), /镜头35/)
+  assert.equal(runActivityReason(nodes, { status: 'done', states: { other: { status: 'running' } } }), '')
+})

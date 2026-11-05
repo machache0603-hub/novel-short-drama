@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/modules/workflow/internal/task/video/xuetianai_com"
 	"backend/internal/modules/workflow/providers/pricing"
 	"context"
@@ -11,15 +12,20 @@ import (
 )
 
 type ManagedVideoProvider struct {
-	Prices     map[string]pricing.Price `json:"prices,omitempty"`
-	ID         string                   `json:"id"`
-	Protocol   string                   `json:"protocol,omitempty"`
-	Name       string                   `json:"name"`
-	Base       string                   `json:"base"`
-	Key        string                   `json:"key,omitempty"`
-	PublicBase string                   `json:"publicBase"`
-	Models     []string                 `json:"models"`
-	Enabled    bool                     `json:"enabled"`
+	Catalog       []contract.CatalogVideoModel `json:"catalog,omitempty"`
+	AutoSync      *bool                        `json:"autoSync,omitempty"`
+	SyncedAt      string                       `json:"syncedAt,omitempty"`
+	SyncAttemptAt string                       `json:"syncAttemptAt,omitempty"`
+	SyncError     string                       `json:"syncError,omitempty"`
+	Prices        map[string]pricing.Price     `json:"prices,omitempty"`
+	ID            string                       `json:"id"`
+	Protocol      string                       `json:"protocol,omitempty"`
+	Name          string                       `json:"name"`
+	Base          string                       `json:"base"`
+	Key           string                       `json:"key,omitempty"`
+	PublicBase    string                       `json:"publicBase"`
+	Models        []string                     `json:"models"`
+	Enabled       bool                         `json:"enabled"`
 }
 type VideoProviderStore struct {
 	Path string

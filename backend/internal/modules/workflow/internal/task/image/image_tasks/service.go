@@ -2,20 +2,23 @@ package imagetasks
 
 import (
 	"backend/internal/modules/workflow/internal/task/contract"
+	"backend/internal/pkg/filedownload"
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/providerfail"
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,9 +29,10 @@ type MediaDTO = contract.ImageMediaDTO
 // TaskGenerator implements the unified asynchronous image task protocol.
 // Only this server holds the provider key. Reference images remain private.
 type Generator struct {
-	base, key string
-	client    *http.Client
-	interval  time.Duration
+	base, key    string
+	client       *http.Client
+	interval     time.Duration
+	downloadWait filedownload.WaitFunc
 }
 
 func New(base, key string) (*Generator, error) {
@@ -45,11 +49,30 @@ func New(base, key string) (*Generator, error) {
 
 var imageTaskID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
+const imageSubmissionTimeout = 15 * time.Minute
+const imageSubmissionHeaderTimeout = 90 * time.Second
+
+// Uploading original reference files can take several minutes. Give only the
+// submission its transfer window; polling keeps the original short deadline.
+// Clone the guarded transport without modifying it (or following redirects).
+func imageSubmissionClient(api *http.Client) *http.Client {
+	client := *api
+	client.Timeout = imageSubmissionTimeout
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if transport, ok := api.Transport.(*http.Transport); ok {
+		clone := transport.Clone()
+		clone.ResponseHeaderTimeout = imageSubmissionHeaderTimeout
+		client.Transport = clone
+	}
+	return &client
+}
+
 type taskResponse struct {
 	Billing meter.Billing    `json:"billing"`
 	Usage   meter.TokenUsage `json:"usage"`
 	ID      string           `json:"task_id"`
 	Status  string           `json:"status"`
+	Error   taskError        `json:"error"`
 	Result  struct {
 		Data []struct {
 			URL    string `json:"url"`
@@ -60,6 +83,12 @@ type taskResponse struct {
 
 func (g *Generator) request(ctx context.Context, method, path string, body []byte, key string) (taskResponse, error) {
 	var result taskResponse
+	var written atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		if info.Err == nil {
+			written.Store(true)
+		}
+	}})
 	req, err := http.NewRequestWithContext(ctx, method, g.base+path, bytes.NewReader(body))
 	if err != nil {
 		return result, err
@@ -70,155 +99,249 @@ func (g *Generator) request(ctx context.Context, method, path string, body []byt
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}
-	resp, err := g.client.Do(req)
+	client := g.client
+	if method == http.MethodPost {
+		client = imageSubmissionClient(g.client)
+		if _, cloned := client.Transport.(*http.Transport); cloned {
+			defer client.CloseIdleConnections()
+		}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return result, providerfail.Network(err, method == "POST")
+		return result, &requestFailure{err: providerfail.Network(err, method == "POST"), temporary: temporaryNetwork(err), reason: networkFailureReason(err), written: written.Load()}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if method == "POST" && (resp.StatusCode == 400 || resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode == 422) {
-			if e := meter.Report(ctx, "", "failed", meter.Billing{Status: "not_billed"}, meter.TokenUsage{}); e != nil {
-				return result, e
-			}
+		var detail struct {
+			Error   taskError `json:"error"`
+			Message string    `json:"message"`
 		}
-
-		return result, providerfail.HTTP(resp.StatusCode, method == "POST")
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&detail)
+		if detail.Error.Message == "" {
+			detail.Error.Message = detail.Message
+		}
+		if resp.StatusCode == http.StatusRequestEntityTooLarge {
+			detail.Error.Message = "参考图片请求超过上游大小限制，请减少参考图或压缩后重试"
+		}
+		failure := providerfail.HTTP(resp.StatusCode, method == "POST")
+		fault, retry := providerfail.Classify(failure)
+		return result, &requestFailure{
+			err:       &providerfail.Error{Message: fmt.Sprintf("图片 API HTTP %d：%s", resp.StatusCode, g.failureDetail(detail.Error, "请检查服务商配置或任务记录")), Fault: fault, Retry: retry},
+			temporary: resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500,
+			after:     retryAfter(resp.Header.Get("Retry-After")),
+			status:    resp.StatusCode,
+			reason:    "http_error",
+			written:   written.Load(),
+		}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 45<<20))
 	if err != nil {
-		return result, err
+		return result, &requestFailure{err: fmt.Errorf("图片 API 响应读取中断"), temporary: true, reason: "response_read", written: written.Load()}
 	}
 	if err = json.Unmarshal(data, &result); err != nil {
-		return result, fmt.Errorf("图片 API 响应无效")
+		return result, &requestFailure{err: fmt.Errorf("图片 API 响应无效"), temporary: true, reason: "response_invalid", written: written.Load()}
 	}
 	return result, nil
 }
 func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (contract.ImageMediaDTO, error) {
+	if err := ValidateParams(r); err != nil {
+		return contract.ImageMediaDTO{}, err
+	}
 	if strings.TrimSpace(r.Prompt) == "" {
 		return contract.ImageMediaDTO{}, fmt.Errorf("请填写图片提示词")
 	}
 	if len(r.References) > 14 {
 		return contract.ImageMediaDTO{}, fmt.Errorf("参考图最多 14 张")
 	}
-	size, err := ImageSize(r.AspectRatio, r.Resolution)
+	size, err := ImageSizeForModel(r.Model, r.AspectRatio, r.Resolution)
 	if err != nil {
 		return contract.ImageMediaDTO{}, err
 	}
 	if err := contract.ValidateImageReferenceSizes(r.References); err != nil {
 		return contract.ImageMediaDTO{}, err
 	}
-	images := []string{}
-	for _, ref := range r.References {
-		if len(ref.Data) == 0 || len(ref.Data) >= 50<<20 || !strings.HasPrefix(http.DetectContentType(ref.Data), "image/") {
-			return contract.ImageMediaDTO{}, fmt.Errorf("参考图无效或达到 50MB")
-		}
-		images = append(images, "data:"+http.DetectContentType(ref.Data)+";base64,"+base64.StdEncoding.EncodeToString(ref.Data))
+	images, err := referenceUploadImages(ctx, r.References)
+	if err != nil {
+		return contract.ImageMediaDTO{}, err
 	}
 	body := map[string]any{"model": r.Model, "prompt": r.Prompt, "size": size, "n": 1, "response_format": "url"}
-	if strings.TrimSpace(r.Quality) != "" {
-		body["quality"] = r.Quality
+	quality, _ := NormalizeQuality(r.Model, r.Quality) // validated before network I/O
+	if quality != "" && quality != "auto" {
+		body["quality"] = quality
 	}
 	if len(images) > 0 {
 		body["image"] = images
 	}
-	data, _ := json.Marshal(body)
+	data, err := json.Marshal(body)
+	if err != nil {
+		return contract.ImageMediaDTO{}, err
+	}
+	if len(data) > imageSubmissionMaxBytes {
+		return contract.ImageMediaDTO{}, fmt.Errorf("图片请求超过 48MB，请减少参考图或缩短提示词后重试")
+	}
 	key := make([]byte, 16)
 	if _, err = rand.Read(key); err != nil {
 		return contract.ImageMediaDTO{}, err
 	}
+	source := contract.ImageTaskSubmission{Base: g.base, Credential: g.key, IdempotencyKey: hex.EncodeToString(key), Body: data}
+	if _, err = contract.CheckpointImageTask(ctx, source); err != nil {
+		return contract.ImageMediaDTO{}, err // No generation request has been sent.
+	}
+	return g.resume(ctx, source, true)
+}
+
+// Resume uses only the original task or the original serialized submission.
+// It never creates another key or chooses a different provider/model.
+func (g *Generator) Resume(ctx context.Context, source contract.ImageTaskSubmission) (contract.ImageMediaDTO, error) {
+	return g.resume(ctx, source, false)
+}
+
+func (g *Generator) resume(ctx context.Context, source contract.ImageTaskSubmission, firstSubmission bool) (contract.ImageMediaDTO, error) {
+	pending := func(err error, delays ...time.Duration) (contract.ImageMediaDTO, error) {
+		fault, _ := providerfail.Classify(err)
+		delay := time.Duration(0)
+		var failure *requestFailure
+		if errors.As(err, &failure) {
+			delay = failure.after
+			if failure.status == http.StatusConflict {
+				delay = max(delay, 15*time.Minute)
+			}
+		}
+		for _, requested := range delays {
+			delay = max(delay, requested)
+		}
+		return contract.ImageMediaDTO{}, &contract.ImageTaskPendingError{Err: &pendingFailure{err: &providerfail.Error{Message: err.Error(), Fault: fault, Retry: false}, after: delay}}
+	}
+	if source.Base != g.base || source.Credential != g.key {
+		return pending(fmt.Errorf("图片恢复记录与服务商不匹配"))
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	result, err := g.request(ctx, "POST", "/api/v1/image-tasks", data, hex.EncodeToString(key))
-	if err != nil {
-		return contract.ImageMediaDTO{}, err
+	var result taskResponse
+	var err error
+	if source.TaskID == "" {
+		if source.IdempotencyKey == "" || strings.ContainsAny(source.IdempotencyKey, "\r\n") || !json.Valid(source.Body) {
+			return pending(fmt.Errorf("原图片提交记录不完整，不能重新提交"))
+		}
+		result, err = g.requestWithRetry(ctx, http.MethodPost, "/api/v1/image-tasks", source.Body, source.IdempotencyKey)
+		if err != nil {
+			var uncertain *uncertainSubmission
+			if firstSubmission && !errors.As(err, &uncertain) && definitiveSubmissionFailure(err) {
+				if e := meter.Report(ctx, "", "failed", meter.Billing{Status: "not_billed"}, meter.TokenUsage{}); e != nil {
+					return pending(e)
+				}
+				return contract.ImageMediaDTO{}, &contract.ImageTaskTerminalError{Err: err}
+			}
+			return pending(err)
+		}
+		if !imageTaskID.MatchString(result.ID) {
+			return pending(fmt.Errorf("未返回有效任务 ID，将使用原幂等键继续核对"))
+		}
+		source.TaskID = result.ID
+		if _, err = contract.CheckpointImageTask(ctx, source); err != nil {
+			return pending(err)
+		}
+	} else {
+		if !imageTaskID.MatchString(source.TaskID) {
+			return pending(fmt.Errorf("无效图片任务 ID"))
+		}
+		result, err = g.requestWithRetry(ctx, http.MethodGet, "/api/v1/image-tasks/"+source.TaskID, nil, "")
+		if err != nil {
+			return pending(err)
+		}
 	}
-	id := result.ID
-	if !imageTaskID.MatchString(id) {
-		return contract.ImageMediaDTO{}, fmt.Errorf("未返回有效任务 ID，请先核对服务商任务记录")
-	}
+	id := source.TaskID
 	for {
-		if err := meter.Report(ctx, id, result.Status, result.Billing, result.Usage); err != nil {
-			return contract.ImageMediaDTO{}, err
+		if result.ID != "" && result.ID != id {
+			return pending(fmt.Errorf("查询返回的图片任务 ID 不匹配，继续保留原任务"))
+		}
+		if result.Status != "succeeded" {
+			if err := meter.Report(ctx, id, result.Status, result.Billing, result.Usage); err != nil {
+				return pending(err)
+			}
 		}
 		switch result.Status {
 		case "succeeded":
 			if len(result.Result.Data) == 0 {
-				return contract.ImageMediaDTO{}, fmt.Errorf("服务商未返回图片")
+				if err := meter.Report(ctx, id, result.Status, result.Billing, result.Usage); err != nil {
+					return pending(err)
+				}
+				return pending(fmt.Errorf("服务商已生成但未返回图片，将继续获取原任务"))
 			}
 			item := result.Result.Data[0]
-			content, readErr := g.readResult(ctx, id, item.URL, item.Base64)
-			if readErr != nil {
-				return contract.ImageMediaDTO{}, readErr
+			source := contract.ImageDeliverySource{Protocol: "image-tasks", Base: g.base, TaskID: id, URL: item.URL, Inline: item.Base64, Credential: g.key}
+			// The accepted task is already durable. Persist its successful usage
+			// before handing it to delivery, so a restart cannot keep queued usage
+			// while discarding the only task-query recovery record.
+			if e := meter.Report(ctx, id, result.Status, result.Billing, result.Usage); e != nil {
+				return pending(e)
 			}
-			mime := http.DetectContentType(content)
-			ext := map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}[mime]
-			if ext == "" {
-				return contract.ImageMediaDTO{}, fmt.Errorf("服务商未返回有效图片")
+			deferred, e := contract.CheckpointImageDelivery(ctx, source)
+			if e != nil {
+				return pending(e)
 			}
-			return contract.ImageMediaDTO{Name: "生成图片." + ext, Mime: mime, Data: content}, nil
+			if deferred {
+				return contract.ImageMediaDTO{Delivery: &source}, nil
+			}
+			return g.Download(ctx, source)
 		case "failed":
-			return contract.ImageMediaDTO{}, fmt.Errorf("服务商生图失败，请检查提示词与分组权限")
+			return contract.ImageMediaDTO{}, &contract.ImageTaskTerminalError{Err: fmt.Errorf("服务商图片任务 %s 失败：%s", id, g.failureDetail(result.Error, "请检查提示词与分组权限"))}
 		case "expired":
-			return contract.ImageMediaDTO{}, fmt.Errorf("图片已在服务商过期")
+			return pending(fmt.Errorf("图片已在服务商过期，保留原任务待恢复"), 15*time.Minute)
 		case "succeeded_storage_failed":
-			return contract.ImageMediaDTO{}, fmt.Errorf("服务商已生成但保存失败，可能已扣费，请核对任务记录")
+			return pending(fmt.Errorf("服务商已生成但保存失败，保留原任务待恢复"), 15*time.Minute)
 		case "queued", "running":
 		default:
-			return contract.ImageMediaDTO{}, fmt.Errorf("未知图片任务状态，请核对服务商任务记录")
+			return pending(fmt.Errorf("未知图片任务状态，继续保留原任务待核对"), time.Minute)
 		}
 		select {
 		case <-ctx.Done():
-			return contract.ImageMediaDTO{}, fmt.Errorf("等待图片任务结束，远端任务可能仍在执行，请核对记录后再重试")
+			return pending(fmt.Errorf("图片任务查询暂时中断，将继续核对原任务"))
 		case <-time.After(g.interval):
 		}
-		result, err = g.request(ctx, "GET", "/api/v1/image-tasks/"+id, nil, "")
+		result, err = g.requestWithRetry(ctx, http.MethodGet, "/api/v1/image-tasks/"+id, nil, "")
 		if err != nil {
-			return contract.ImageMediaDTO{}, err
+			return pending(err)
 		}
 	}
 }
 
-func (g *Generator) readResult(ctx context.Context, id, rawURL, encoded string) ([]byte, error) {
-	if encoded != "" {
-		content, err := base64.StdEncoding.DecodeString(encoded)
-		if err != nil {
-			return nil, fmt.Errorf("成品读取失败")
-		}
-		return validateImageBytes(content)
-	}
-	u, err := netguard.PublicHTTPSURL(rawURL)
+func Resume(ctx context.Context, source contract.ImageTaskSubmission) (contract.ImageMediaDTO, error) {
+	g, err := New(source.Base, source.Credential)
 	if err != nil {
-		return nil, fmt.Errorf("成品下载地址无效")
+		return contract.ImageMediaDTO{}, &contract.ImageTaskPendingError{Err: err}
 	}
-	prefix := "/api/v1/image-tasks/" + id + "/files/"
-	if !strings.HasPrefix(rawURL, g.base+prefix) || !regexp.MustCompile(`^[0-9]+\.(png|jpg|jpeg|webp|gif)$`).MatchString(strings.TrimPrefix(u.Path, prefix)) {
-		return nil, fmt.Errorf("成品地址不是当前服务商任务文件")
-	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", g.base+u.RequestURI(), nil)
-	req.Header.Set("Authorization", "Bearer "+g.key)
-	resp, err := g.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("下载成品失败")
-	}
-	defer resp.Body.Close()
-	content, err := io.ReadAll(io.LimitReader(resp.Body, (64<<20)+1))
-	if err != nil {
-		return nil, fmt.Errorf("成品读取失败")
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("下载成品 HTTP %d", resp.StatusCode)
-	}
-	return validateImageBytes(content)
+	defer g.client.CloseIdleConnections()
+	return g.Resume(ctx, source)
 }
 
-func validateImageBytes(content []byte) ([]byte, error) {
-	if len(content) == 0 || len(content) > 64<<20 {
-		return nil, fmt.Errorf("成品读取失败或超过 64MB")
+func Download(ctx context.Context, source contract.ImageDeliverySource) (contract.ImageMediaDTO, error) {
+	g, err := New(source.Base, source.Credential)
+	if err != nil {
+		return contract.ImageMediaDTO{}, err
 	}
-	return content, nil
+	defer g.client.CloseIdleConnections()
+	return g.Download(ctx, source)
 }
+
+func (g *Generator) Download(ctx context.Context, source contract.ImageDeliverySource) (contract.ImageMediaDTO, error) {
+	if !imageTaskID.MatchString(source.TaskID) {
+		return contract.ImageMediaDTO{}, fmt.Errorf("无效图片任务 ID")
+	}
+	content, err := g.readResult(ctx, source.TaskID, source.URL, source.Inline)
+	if err != nil {
+		return contract.ImageMediaDTO{}, err
+	}
+	mime, ext, err := filedownload.ValidateImage(content)
+	if err != nil {
+		filedownload.DiscardCachedFile(ctx)
+		return contract.ImageMediaDTO{}, err
+	}
+	return contract.ImageMediaDTO{Name: "生成图片." + ext, Mime: mime, Data: content}, nil
+}
+
 func ImageSize(ratio, resolution string) (string, error) {
-	ratios := map[string][2]int{"1:1": {1, 1}, "16:9": {16, 9}, "9:16": {9, 16}, "3:2": {3, 2}, "2:3": {2, 3}, "4:3": {4, 3}, "3:4": {3, 4}}
+	ratios := map[string][2]int{"1:1": {1, 1}, "16:9": {16, 9}, "9:16": {9, 16}, "3:2": {3, 2}, "2:3": {2, 3}, "4:3": {4, 3}, "3:4": {3, 4}, "4:5": {4, 5}, "5:4": {5, 4}, "21:9": {21, 9}}
 	if ratio == "" {
 		ratio = "1:1"
 	}

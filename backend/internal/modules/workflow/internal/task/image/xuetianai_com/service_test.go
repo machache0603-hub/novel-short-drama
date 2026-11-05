@@ -1,6 +1,7 @@
 package xuetianai
 
 import (
+	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/providerfail"
 	"bytes"
@@ -16,6 +17,56 @@ import (
 	"testing"
 	"time"
 )
+
+func TestXuetianHandsOffOriginalBeforeDownload(t *testing.T) {
+	g, _ := New("https://xuetianai.com", "private", "0.1")
+	posts := 0
+	g.client = &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		posts++
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"url":"https://cdn.example.com/original.png?signature=original"}]}`))}, nil
+	})}
+	g.download = &http.Client{Transport: testTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("download performed during generation")
+		return nil, nil
+	})}
+	checkpointed := false
+	ctx := contract.WithImageDeliveryRecorder(context.Background(), func(source contract.ImageDeliverySource) error {
+		checkpointed = true
+		if source.URL != "https://cdn.example.com/original.png?signature=original" || source.Credential != "" {
+			t.Fatal("changed source or leaked generation key")
+		}
+		return nil
+	})
+	ctx = meter.WithObserver(ctx, func(u meter.Usage) error {
+		if u.Settled && !checkpointed {
+			t.Fatal("charged before checkpoint")
+		}
+		return nil
+	})
+	out, err := g.Generate(ctx, RequestDTO{Model: "gpt-image-2", Prompt: "test"})
+	if err != nil || out.Delivery == nil || posts != 1 || !checkpointed {
+		t.Fatal("handoff failed", err)
+	}
+	gets := 0
+	pngData := xuetianPNG(t)
+	g.download = &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		gets++
+		if r.Method != "GET" || r.Header.Get("Authorization") != "" {
+			t.Fatal("unsafe retry")
+		}
+		if gets == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(pngData))}, nil
+	})}
+	g.downloadWait = func(context.Context, time.Duration) error { return nil }
+	if _, err = g.Download(context.Background(), *out.Delivery); err != nil {
+		t.Fatal(err)
+	}
+	if posts != 1 || gets != 2 {
+		t.Fatal("regenerated on download retry")
+	}
+}
 
 type testTransport func(*http.Request) (*http.Response, error)
 

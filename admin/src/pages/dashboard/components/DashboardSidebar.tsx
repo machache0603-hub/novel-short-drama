@@ -32,6 +32,10 @@ export default function DashboardSidebar({ tab, onSelect, user, onLogout }: Prop
         数据概览
       </button>
       <p className={styles.group}>治理</p>
+      <button className={styles.item} aria-current={tab === 'usage-records'} onClick={() => onSelect('usage-records')}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5" /><path d="M5 4.5h4M5 7h4M5 9.5h2.5" /></svg>
+        使用记录
+      </button>
       <button
         className={styles.item}
         aria-current={tab === 'users'}
@@ -55,8 +59,18 @@ export default function DashboardSidebar({ tab, onSelect, user, onLogout }: Prop
         </svg>
         系统设置
       </button>
-      <button className={styles.item} aria-current={tab === 'model-routes'} onClick={() => onSelect('model-routes')}>管理分组</button>
-      <button className={styles.item} aria-current={tab === 'account-settings'} onClick={() => onSelect('account-settings')}>账号设置</button>
+      <button className={styles.item} aria-current={tab === 'model-routes'} onClick={() => onSelect('model-routes')}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="4.5" y="1" width="5" height="3.5" rx="1" /><rect x="1" y="9.5" width="4" height="3.5" rx="1" /><rect x="9" y="9.5" width="4" height="3.5" rx="1" /><path d="M7 4.5v2.5M3 9.5V7h8v2.5" /></svg>
+        管理分组
+      </button>
+      <button className={styles.item} aria-current={tab === 'video-api'} onClick={() => onSelect('video-api')}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="m4.5 3-3 4 3 4m5-8 3 4-3 4M8 1.5l-2 11" /></svg>
+        开放 API
+      </button>
+      <button className={styles.item} aria-current={tab === 'account-settings'} onClick={() => onSelect('account-settings')}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="1" y="2" width="12" height="10" rx="2" /><circle cx="5" cy="5.5" r="1.5" /><path d="M2.8 10c.3-1.5 1-2 2.2-2s1.9.5 2.2 2M9 5h2M9 8h2" /></svg>
+        账号设置
+      </button>
       <div className={styles.spacer} />
       <div className={styles.account}>
         <i>{avatarChar(user.nickname)}</i>

@@ -43,7 +43,7 @@ func TestVideoPreflightBeforeStartingRun(t *testing.T) {
 			if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "视频预检", Nodes: nodes, Edges: []EdgeDTO{{From: "text", To: "video"}}}); err != nil {
 				t.Fatal(err)
 			}
-			runID, err := svc.StartRun(ctx, detail.Workflow.ID, "", "")
+			runID, err := svc.StartRun(ctx, detail.Workflow.ID, "text", "downstream")
 			if err == nil || runID != "" || len(svc.runs) != 0 {
 				t.Fatalf("配置不完整仍启动运行: %s %v", runID, err)
 			}

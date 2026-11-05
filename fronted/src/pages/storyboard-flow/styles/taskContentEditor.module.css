@@ -78,7 +78,7 @@
 @media (max-width: 720px) { .editor { min-height: 280px; height: 44dvh; padding: 14px; } }
 
 .compact { display:flex; flex-direction:column; min-height:128px; }
-.compact.taskScroll { min-height:128px; }
+.compact.taskScroll { min-height:0; }
 .addRow { order:0; min-height:48px; margin:0 0 12px; }
 .compact .heading { order:2; margin:0; }
 .compact:not([data-output-display="true"]) .heading h3,.compact .heading button,.compact .attachHeading,.compact .attachActions { display:none; }
@@ -117,4 +117,4 @@
 .resultField > span { display: block; color: var(--ink-3); font-size: 12px; margin-bottom: 6px; }
 .compact[data-output-display="true"] .heading { order: 0; margin-bottom: 12px; padding-right: 28px; }
 .resultField { order: 1; flex: 0 0 auto; }
-.taskScroll .resultField .editor { height: var(--result-text-height, 144px) !important; min-height: 144px; overflow: hidden !important; resize: none; }
+.taskScroll .resultField .editor { height: var(--result-text-height, var(--result-text-min-height, 144px)) !important; min-height: var(--result-text-min-height, 144px); overflow: hidden !important; resize: none; }

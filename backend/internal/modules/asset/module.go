@@ -43,6 +43,8 @@ func (m *Module) Service() Service { return m.svc }
 
 // RegisterRoutes 注册本模块全部路由。
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/assets/download-states", m.h.downloadStates)
+	mux.HandleFunc("PUT /api/assets/{id}/download-state", m.h.markDownloaded)
 	mux.HandleFunc("GET /api/assets/tree", m.h.tree)
 	mux.HandleFunc("GET /api/assets", m.h.list)
 	mux.HandleFunc("GET /api/assets/tags", m.h.tags)
@@ -51,6 +53,7 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/assets/dirs", m.h.deleteDir)
 	mux.HandleFunc("POST /api/assets/upload", m.h.upload)
 	mux.HandleFunc("GET /api/assets/{id}/raw", m.h.raw)
+	mux.HandleFunc("GET /api/assets/{id}/preview", m.h.preview)
 	mux.HandleFunc("POST /api/assets/reorder", m.h.reorder)
 	mux.HandleFunc("POST /api/assets/{id}/copy", m.h.copy)
 	mux.HandleFunc("POST /api/assets/{id}/move", m.h.move)

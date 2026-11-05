@@ -1,8 +1,8 @@
-.rail { position:absolute; left:16px; top:50%; transform:translateY(-50%); z-index:6; display:flex; flex-direction:column; align-items:center; width:48px; padding:4px; border:1px solid var(--line); border-radius:16px; background:var(--surface); box-shadow:0 4px 20px #0003; }
-.rail button { display:grid; place-items:center; width:40px; height:42px; border:0; border-radius:10px; background:transparent; color:var(--ink); cursor:pointer; }
-.rail button:hover,.rail button[aria-pressed=true] { background:var(--surface-2); }
-.rail button:focus-visible { outline:2px solid var(--ink-2); outline-offset:-2px; }
+.rail { position:absolute; left:16px; top:0; bottom:0; height:max-content; margin-block:auto; z-index:6; display:flex; flex-direction:column; align-items:center; width:48px; padding:4px; border:1px solid var(--line); border-radius:16px; background:var(--surface); box-shadow:0 4px 20px #0003; }
+.rail > button { display:grid; place-items:center; width:40px; height:42px; border:0; border-radius:10px; background:transparent; color:var(--ink); cursor:pointer; }
+.rail > button:hover,.rail > button[aria-pressed=true] { background:var(--surface-2); }
+.rail > button:focus-visible { outline:2px solid var(--ink-2); outline-offset:-2px; }
 .rail svg { width:18px; height:18px; }
-.rail button > span { font:20px Georgia,serif; }
+.rail > button > span { font:20px Georgia,serif; }
 .separator { height:1px; background:var(--line); width:24px; margin:6px 0; }
-@media(max-height:560px) { .rail button { height:32px; } .separator { margin:3px 0; } }
+@media(max-height:560px) { .rail > button { height:32px; } .separator { margin:3px 0; } }

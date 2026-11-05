@@ -24,7 +24,7 @@ func (s service) Execute(ctx context.Context, req contract.RequestDTO) (contract
 	if err := ctx.Err(); err != nil {
 		return contract.ResultDTO{}, fmt.Errorf("execute universal task: %w", err)
 	}
-	instruction := contract.BuildInstruction(req.Instructions, req.Prompt, req.Memory, req.ReferenceText)
+	instruction := contract.BuildInstruction(req.Instructions, req.Prompt, req.ReferenceText)
 	result, err := s.generator.Generate(ctx, instruction, req.Input, req.Images)
 	if err != nil {
 		return result, fmt.Errorf("execute universal task: %w", err)

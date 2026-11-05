@@ -1,5 +1,6 @@
 import type { ApiVideoMode, ApiVideoModel } from '../../../api/workflow'
-import { assetRawUrl } from '../../../api/asset'
+import { assetPreviewUrl } from '../../../api/asset'
+import { currentImage } from './imageTask'
 import type { FlowEdge, FlowNode, NodeAttachment, VideoParams } from './types'
 
 // 离线展示/旧服务兼容；正常由驱动 modes DTO 提供参数，避免前后端能力漂移。
@@ -33,21 +34,26 @@ export function videoModeOptions(modes: ApiVideoMode[], value: string) {
 export function changeVideoMode(params: VideoParams, mode: ApiVideoMode): VideoParams {
   return { ...params, mode: mode.id,
     ...(mode.aspectRatios ? {aspectRatio: mode.aspectRatios.includes(params.aspectRatio ?? '') ? params.aspectRatio : mode.aspectRatios[0]} : {}),
-    durationSec: params.durationSec && params.durationSec >= (mode.durationMin ?? 1) && params.durationSec <= mode.durationMax ? params.durationSec : 0,
+    durationSec: params.durationSec && params.durationSec >= (mode.durationMin ?? 1) && params.durationSec <= mode.durationMax && (!mode.durationOptions?.length || mode.durationOptions.includes(params.durationSec)) ? params.durationSec : 0,
     resolution: params.resolution && mode.resolutions.includes(params.resolution) ? params.resolution : '',
     seed: mode.seed ? params.seed : null,
+    generateAudio: mode.generateAudio ? params.generateAudio : null,
+    cameraMovement: mode.cameraMovements?.includes(params.cameraMovement ?? '') ? params.cameraMovement : '',
   }
 }
-export interface VideoReference extends NodeAttachment { nodeId?: string; previousAssetIds?: string[]; thumb: string; source: string; own: boolean }
+export interface VideoReference extends NodeAttachment { sourceNodeId?: string; nodeId?: string; displayName?: string; previousAssetIds?: string[]; thumb: string; source: string; own: boolean }
 export function collectVideoReferences(id: string, nodes: FlowNode[], edges: FlowEdge[]): VideoReference[] {
   const own = nodes.find((n) => n.id === id)
   const refs: VideoReference[] = [], seen = new Set<string>()
   for (const node of [own, ...edges.filter((e) => e.to === id && e.kind !== 'version').map((e) => nodes.find((n) => n.id === e.from))]) {
     if (!node) continue
-    for (const att of node.attachments ?? []) {
+    const linkedImage = node.role === 'image' && node.id !== id
+    const selectedImage = linkedImage ? currentImage(node) : undefined
+    const attachments = linkedImage ? selectedImage ? [selectedImage.attachment] : [] : node.attachments ?? []
+    for (const att of attachments) {
       if (att.kind !== 'img' || seen.has(att.assetId)) continue
       seen.add(att.assetId)
-      refs.push({ ...att, thumb: assetRawUrl(att.assetId), source: node.id === id ? '已上传' : node.title, own: node.id === id, ...(node.role === 'image' && node.id !== id ? { nodeId: node.id, previousAssetIds: node.imageHistory?.map(version => version.attachment.assetId) ?? [] } : {}) })
+      refs.push({ ...att, thumb: assetPreviewUrl(att.assetId), source: node.id === id ? '已上传' : node.title, own: node.id === id, ...(node.id !== id ? { sourceNodeId: node.id } : {}), ...(linkedImage ? { nodeId: node.id, displayName: node.title, previousAssetIds: node.imageHistory?.map(version => version.attachment.assetId) ?? [] } : {}) })
     }
   }
   return refs
@@ -56,10 +62,13 @@ export function videoParameterError(model: ApiVideoModel | undefined, params: Vi
   const mode = currentVideoMode(model, params)
   if (params.mode && videoModes(model).length && !mode) return '当前模型不支持该生成模式，请重新选择。'
   const duration = params.durationSec ?? 0
+  if (duration && mode?.durationOptions?.length && !mode.durationOptions.includes(duration)) return `此模型时长只能选择 ${mode.durationOptions.join(' / ')} 秒。`
   if (!Number.isInteger(duration) || duration < 0 || (mode && (duration > mode.durationMax || (duration !== 0 && duration < (mode.durationMin ?? 1))))) return mode ? `时长请输入 ${mode.durationMin ?? 1}～${mode.durationMax} 的整数秒，留空使用默认值。` : '时长请输入正整数秒。'
   if (mode && params.resolution && !mode.resolutions.includes(params.resolution)) return '当前模式不支持已保存的分辨率，请重新选择。'
   if (params.aspectRatio && !(mode?.aspectRatios ?? ['9:16', '16:9', '1:1']).includes(params.aspectRatio)) return '请选择支持的画面比例。'
   if (params.seed != null && (!mode?.seed || !Number.isSafeInteger(params.seed) || params.seed < 1 || params.seed > 999999999999999)) return mode?.seed ? '随机种子需为 1～999999999999999 的整数。' : '当前模式未开放随机种子参数。'
+  if (params.generateAudio != null && !mode?.generateAudio) return '当前模型不支持声音开关，请重新选择模型参数。'
+  if (params.cameraMovement && !mode?.cameraMovements?.includes(params.cameraMovement)) return '当前模型不支持所选运镜方式。'
   return ''
 }
 export function videoReferenceError(mode: ApiVideoMode | undefined, params: VideoParams, refs: VideoReference[]) {
@@ -79,4 +88,8 @@ export function referenceFileError(files: File[], limits = {count: 9, bytes: 5 *
   return ''
 }
 
-export function videoReferenceLimits(model?: ApiVideoModel) { return model?.protocol === 'seedance-video-tasks' ? {count: model.model?.startsWith('seedance-2.5') ? 30 : 9, bytes: 30 * 1024 * 1024} : {count: 9, bytes: 5 * 1024 * 1024} }
+export function videoReferenceLimits(model?: ApiVideoModel) {
+  if (model?.protocol === 'yihong-seedance') return {count: Math.max(0, ...videoModes(model).map(mode => mode.imageMax)), bytes: 25 * 1024 * 1024}
+  if (model?.protocol === 'miaowu-seedance') return {count: Math.max(0, ...videoModes(model).map(mode => mode.imageMax)), bytes: 30 * 1024 * 1024}
+  return model?.protocol === 'seedance-video-tasks' ? {count: model.model?.startsWith('seedance-2.5') ? 30 : 9, bytes: 30 * 1024 * 1024} : {count: 9, bytes: 5 * 1024 * 1024}
+}

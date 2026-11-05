@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react'
 import type { ChangeEvent, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent } from 'react'
 import type { NodeView, NodeAttachment } from './types'
 import type { VideoReference } from './videoModes'
-import { chipHtml, mentionQueryInEditor, placeCaretAtEnd, refHtmlToText, refTextToHtml, selectMentionRange } from './refInput'
+import { chipHtml, mentionQueryInEditor, placeCaretAtEnd, refHtmlToText, refTextToHtml, refreshReferenceChips, selectMentionRange } from './refInput'
 import { videoInputMetas, videoInputReferences } from './videoInputReferences'
 import { formatTaskInput } from './formatTaskInput'
 import { useTaskInput } from './useTaskInput'
@@ -34,6 +34,11 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
   function setEditorEl(el: HTMLDivElement | null) {
     editor.current = el
     if (!el || (rendered.current.text === value && rendered.current.metas === metaKey)) return
+    if (rendered.current.metas !== metaKey) {
+      refreshReferenceChips(el, metas)
+      rendered.current.metas = metaKey
+    }
+    if (rendered.current.text === value) return
     // 输入期间由 DOM 持有光标和原子引用；仅外部正文或附件信息变化时刷新。
     if (el.dataset.imagePasting || (input.dirty && document.activeElement === el)) return
     el.innerHTML = refTextToHtml(value, metas)
@@ -145,6 +150,6 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
       if (await onRestore(node.id)) { input.discard(); setMention(null); requestAnimationFrame(() => editor.current?.focus()) }
     } finally { setRestoring(false) }
   }
-  return { formatInput, highlightMention: setActive, insertMedia: (assetId: string) => insertReference(references.find(ref => ref.assetId === assetId)), openReferences, value, initialMarkup, error: pasteError || error, pastingImages, mention: mention !== null, menuId, activeId, activeIndex, candidates, dragging, dirty: input.dirty, loading, restoring, restoreInput, setEditorEl, setFileEl, onInput, onKeyDown, insert, pickMention, onFiles, onPaste, onDrop, onDragOver, preserveCaret,
+  return { referenceMetas: metas, formatInput, highlightMention: setActive, insertMedia: (assetId: string) => insertReference(references.find(ref => ref.assetId === assetId)), openReferences, value, initialMarkup, error: pasteError || error, pastingImages, mention: mention !== null, menuId, activeId, activeIndex, candidates, dragging, dirty: input.dirty, loading, restoring, restoreInput, setEditorEl, setFileEl, onInput, onKeyDown, insert, pickMention, onFiles, onPaste, onDrop, onDragOver, preserveCaret,
     onDragLeave: () => setDragging(false), pick: () => files.current?.click(), commit, closeMention: () => setMention(null) }
 }

@@ -2,7 +2,7 @@ import type { FlowEdge, FlowNode, NodeRun } from './types'
 
 // 与服务端相同：单节点运行不能隐式扩大为付费下游运行。
 export function executionNodeIds(nodes: FlowNode[], edges: FlowEdge[], from: string, mode: 'single' | 'downstream') {
-  const execute = new Set(from ? [from] : nodes.map((node) => node.id))
+  const execute = new Set(nodes.some(node => node.id === from) ? [from] : [])
   if (from && mode === 'downstream') {
     const next = new Map<string, string[]>()
     for (const edge of edges) {

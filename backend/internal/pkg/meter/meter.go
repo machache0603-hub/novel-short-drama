@@ -7,6 +7,8 @@ import (
 )
 
 type Usage struct {
+	Resolution    string `json:"resolution,omitempty"`
+	DurationSec   int    `json:"durationSec,omitempty"`
 	InputTokens   *int   `json:"inputTokens,omitempty"`
 	OutputTokens  *int   `json:"outputTokens,omitempty"`
 	PricingMode   string `json:"pricingMode,omitempty"`
@@ -18,6 +20,7 @@ type Usage struct {
 	Status        string `json:"status,omitempty"`
 	EstimatedCost string `json:"estimatedCost,omitempty"`
 	ActualCost    string `json:"actualCost,omitempty"`
+	RefundedCost  string `json:"refundedCost,omitempty"`
 	Tokens        *int   `json:"tokens,omitempty"`
 	Settled       bool   `json:"settled"`
 }
@@ -81,6 +84,12 @@ func (t TokenUsage) Counts() (*int, *int) {
 
 // CopyPricing retains the exact tariff and real token breakdown for later reconciliation.
 func (u *Usage) CopyPricing(v Usage) {
+	if v.Resolution != "" {
+		u.Resolution = v.Resolution
+	}
+	if v.DurationSec > 0 {
+		u.DurationSec = v.DurationSec
+	}
 	if v.CostSource != "" {
 		u.CostSource = v.CostSource
 	}

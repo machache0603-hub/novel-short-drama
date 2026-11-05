@@ -1,4 +1,6 @@
 import type { FlowController } from '../logic/useStoryboardFlow'
+import TaskCardFeedbackPortal from './TaskCardFeedbackPortal'
+import TaskCardNotice from './TaskCardNotice'
 import type { NodeView } from '../logic/types'
 import { useVideoFramePicker } from '../logic/useVideoFramePicker'
 import styles from '../styles/videoFramePicker.module.css'
@@ -22,7 +24,8 @@ export default function VideoFramePicker({ flow, node }: Props) {
           {slot.id && <button disabled={flow.referenceUploading} onClick={() => select(slot.key, '')}>清除{slot.label}</button>}
         </div>
       </details>
+      {slot.image?.sourceNodeId && !slot.image.own && <button type="button" className={styles.disconnect} disabled={!flow.canDisconnectReferences || node.inputReadOnly || flow.referenceUploading} aria-label={`断开连线 ${slot.image.name}`} title="断开与当前任务的连线" onClick={() => flow.disconnectReference(node.id, slot.image!.sourceNodeId!)}>×</button>}
     </div>)}
-    {error && <span className={styles.error} role="alert">{error}</span>}
+    {error && <TaskCardFeedbackPortal nodeId={node.id}><TaskCardNotice label="首尾帧处理失败" message={error} tone="error" priority={2} /></TaskCardFeedbackPortal>}
   </section>
 }

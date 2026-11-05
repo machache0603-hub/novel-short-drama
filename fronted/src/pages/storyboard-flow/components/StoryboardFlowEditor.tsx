@@ -1,10 +1,14 @@
+import TaskDefaultsDialog from './TaskDefaultsDialog'
+import TaskCardFeedbackProvider from './TaskCardFeedbackProvider'
 import { CANVAS_MEDIA_ACCEPT } from '../logic/canvasImages'
+import type { Theme } from '../../../hooks/useTheme'
 import CanvasToolRail from './CanvasToolRail'
 import ImageTaskPanel from './ImageTaskPanel'
 import AiPromptDialog from './AiPromptDialog'
 import AssetPickerDialog from './AssetPickerDialog'
 import AttachMentionMenu from './AttachMentionMenu'
 import RefPreview from './RefPreview'
+import ReferenceImagePreview from './ReferenceImagePreview'
 import BottomDrawer from './BottomDrawer'
 import FlowCanvas from './FlowCanvas'
 import FlowContextMenu from './FlowContextMenu'
@@ -14,31 +18,41 @@ import RunCheckDialog from './RunCheckDialog'
 import FlowToast from './FlowToast'
 import FlowTopBar from './FlowTopBar'
 import TaskInstrDialog from './TaskInstrDialog'
-import LibraryPanel from './LibraryPanel'
 import ModelSettingsDialog from './ModelSettingsDialog'
 import NodeSettingsPanel from './NodeSettingsPanel'
 import MediaViewer from './MediaViewer'
 import NodeResultsPanel from './NodeResultsPanel'
+import CanvasSaveStatus from './CanvasSaveStatus'
 import { useStoryboardFlow } from '../logic/useStoryboardFlow'
 import styles from '../styles/flow.module.css'
+import { DownloadHistoryContext } from '../logic/downloadHistory'
 
-export default function StoryboardFlowEditor({ initialWorkflowId, userId }: { initialWorkflowId: string; userId?: number }) {
+interface Props { initialWorkflowId: string; userId?: number; theme: Theme; onToggleTheme: () => void }
+
+export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme, onToggleTheme }: Props) {
   const flow = useStoryboardFlow(initialWorkflowId, userId)
 
   return (
-    <div className={styles.page}>
-      <FlowTopBar flow={flow} />
-      <NodeResultsPanel history={flow.resultHistory} />
+    <TaskCardFeedbackProvider workflowId={flow.wfId}><DownloadHistoryContext value={flow.downloads.history}><div className={styles.page}>
+      <FlowTopBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} />
+      {flow.taskDefaultsOpen && <TaskDefaultsDialog key={userId} initialValue={flow.taskDefaultsValue} initialCatalog={flow.taskDefaultsCatalog} onCatalogLoaded={flow.loadedTaskDefaultsCatalog} onLoaded={flow.loadedTaskDefaults} onSaved={flow.savedTaskDefaults} onClose={flow.closeTaskDefaults} />}
+      <NodeResultsPanel history={flow.resultHistory} onDownload={flow.downloadResult} downloadBusy={flow.downloads.isBusy} />
       <div className={styles.body}>
-        <LibraryPanel flow={flow} setPanelEl={flow.setSidebarEl} />
         <FlowCanvas
+          workflowId={flow.wfId}
+          searchIndex={flow.canvasSearchIndex}
+          loadSearchDetails={flow.loadCanvasSearchDetails}
+          uploads={flow.canvasUploadPreviews}
+          uploadBusy={flow.canvasImageUploading || flow.runStatus === 'running'}
+          onUploadRetry={flow.retryCanvasUpload}
+          onUploadDismiss={flow.dismissCanvasUpload}
           onNodeImageAction={flow.onNodeImageAction}
+          downloadBusy={flow.downloads.isBusy}
           onNodeImageHistory={flow.onNodeImageHistory}
           onImageDragOver={flow.onCanvasImageDragOver}
           onImageDrop={flow.onCanvasImageDrop}
           loaded={flow.loaded}
           nodeViews={flow.canvasNodeViews}
-          allNodes={flow.nodeViews}
           groups={flow.canvasGroups}
           selectionCount={flow.selectionCount}
           onGroup={flow.createGroup}
@@ -50,7 +64,6 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId }: { in
           onNavigate={flow.navigateCanvas}
           edgeViews={flow.edgeViews}
           connecting={flow.connecting}
-          zoomPct={flow.zoomPct}
           setWrapEl={flow.setWrapEl}
           setWorldEl={flow.setWorldEl}
           setGhostEl={flow.setGhostEl}
@@ -95,11 +108,15 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId }: { in
         canResume={flow.ctxCanResume}
         canRun={flow.ctxCanRun}
         canViewMedia={flow.ctxCanViewMedia}
+        canDownloadMedia={flow.ctxCanDownloadMedia}
+        downloadBusy={flow.downloads.isBusy(flow.ctxDownloadAssetId)}
         videoRunLabel={flow.ctxVideoRunLabel}
         onViewMedia={flow.ctxViewMedia}
         onDownloadImage={flow.ctxDownloadImage}
         onRunNode={flow.ctxRunNode}
         onAddBlank={flow.ctxAddBlank}
+        imagePresets={flow.imagePresets}
+        onAddImagePreset={flow.ctxAddImagePreset}
         onResume={flow.ctxResume}
         onAddTemplate={flow.ctxAddTemplate}
         onUploadImages={flow.openCanvasImageUpload}
@@ -109,13 +126,15 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId }: { in
         onUseTemplate={flow.ctxUseTemplate}
         onDeleteTemplate={flow.ctxDeleteTemplate}
         onRename={flow.ctxRename}
+        onSmartRename={flow.ctxSmartRename}
+        canSmartRename={flow.ctxCanSmartRename}
         onSaveTemplate={flow.ctxSaveTemplate}
         onDuplicate={flow.ctxDuplicate}
         onDelete={flow.ctxDelete}
         onDeletePort={flow.ctxDeletePort}
         onDeleteEdge={flow.ctxDeleteEdge}
       />
-      {flow.mediaPreviewNode && <MediaViewer key={flow.mediaPreviewNode.id} node={flow.mediaPreviewNode} onClose={flow.closeMediaPreview} onEdit={flow.editPreviewedMedia} />}
+      {flow.mediaPreviewNode && <MediaViewer key={flow.mediaPreviewNode.id} node={flow.mediaPreviewNode} onClose={flow.closeMediaPreview} onEdit={flow.editPreviewedMedia} onDownload={flow.downloadPreviewMedia} downloadBusy={flow.downloads.isBusy} />}
       <AssetPickerDialog flow={flow} />
       <input id="wfCanvasImages" type="file" accept={CANVAS_MEDIA_ACCEPT} multiple hidden onChange={flow.onCanvasImageInput} />
       {/* 节点附件上传的隐藏文件框:任务指令弹窗与输入内容弹窗共用 */}
@@ -132,12 +151,14 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId }: { in
       )}
       {/* 引用卡片的悬浮放大预览(位置由 hook 直接写样式) */}
       <RefPreview setEl={flow.setRefPreviewEl} />
+      <ReferenceImagePreview workflowId={flow.wfId} nodeId={flow.settingsNodeView?.id} videoNodeId={flow.instrNodeView?.id} />
       <ModelSettingsDialog flow={flow} />
       <AiPromptDialog flow={flow} />
       {flow.inputSourceView && <InputSourcesDialog view={flow.inputSourceView} onClose={flow.closeInputSources} onLocate={flow.locateInputSource} onRestore={flow.restoreSourceInput} restoring={flow.sourceRestoring} />}
-      {flow.comparisonNodeId && <VideoComparisonDialog key={flow.wfId + flow.comparisonNodeId} nodes={flow.nodes} edges={flow.comparisonEdges} states={flow.comparisonStates} sourceId={flow.comparisonNodeId} onClose={flow.closeVideoComparison} onPrefer={flow.adoptVideo} />}
+      {flow.comparisonNodeId && <VideoComparisonDialog key={flow.wfId + flow.comparisonNodeId} nodes={flow.nodes} edges={flow.comparisonEdges} states={flow.comparisonStates} sourceId={flow.comparisonNodeId} onClose={flow.closeVideoComparison} onPrefer={flow.adoptVideo} onDownload={flow.downloads.start} downloadBusy={flow.downloads.isBusy} />}
       {flow.runCheck && <RunCheckDialog check={flow.runCheck} onClose={flow.closeRunCheck} onRefresh={flow.refreshRunCheck} onRun={flow.runAfterCheck} onLocate={flow.locateRunIssue} running={flow.runStatus === 'running'} />}
       {flow.toast && <FlowToast message={flow.toast} />}
-    </div>
+      <CanvasSaveStatus downloads={flow.downloads} />
+    </div></DownloadHistoryContext></TaskCardFeedbackProvider>
   )
 }

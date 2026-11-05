@@ -14,8 +14,8 @@ export function useVideoReferences(node: NodeView, flow: FlowController, filter:
   const canSwitchToReference = mode?.id === 'text' && refs.length > 0 && !!omni && !videoReferenceError(omni, node.video, refs)
   function switchToReference() { flow.setVideoMode(node.id, 'omni') }
   const slots = [
-    { key: 'firstFrameAssetId' as const, label: '首帧', id: node.video.firstFrameAssetId ?? '', image: refs.find((r) => r.assetId === node.video.firstFrameAssetId) },
-    { key: 'lastFrameAssetId' as const, label: '尾帧', id: node.video.lastFrameAssetId ?? '', image: refs.find((r) => r.assetId === node.video.lastFrameAssetId) },
+    { key: 'firstFrameAssetId' as const, label: '首帧', id: node.video.firstFrameAssetId ?? '', image: refs.find((r) => r.assetId === node.video.firstFrameAssetId || r.previousAssetIds?.includes(node.video.firstFrameAssetId ?? '')) },
+    { key: 'lastFrameAssetId' as const, label: '尾帧', id: node.video.lastFrameAssetId ?? '', image: refs.find((r) => r.assetId === node.video.lastFrameAssetId || r.previousAssetIds?.includes(node.video.lastFrameAssetId ?? '')) },
   ].filter(slot => mode?.id !== 'first' || slot.key === 'firstFrameAssetId')
   function swap() { flow.updateVideoParams(node.id, { firstFrameAssetId: node.video.lastFrameAssetId, lastFrameAssetId: node.video.firstFrameAssetId }) }
   const limits = videoReferenceLimits(flow.videoModels.find(m => m.ref === node.modelRef))

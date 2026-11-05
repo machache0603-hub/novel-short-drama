@@ -11,12 +11,10 @@ export function normalizeWorkflowDetail(detail: ApiWorkflowDetail): ApiWorkflowD
       edges: detail.workflow.edges ?? [],
       groups: detail.workflow.groups ?? [],
     },
-    memory: detail.memory ?? [],
     lastRun: detail.lastRun ? {
       ...detail.lastRun,
       states: detail.lastRun.states ?? {},
       logs: detail.lastRun.logs ?? [],
-      memory: detail.lastRun.memory ?? [],
     } : detail.lastRun,
   }
 }

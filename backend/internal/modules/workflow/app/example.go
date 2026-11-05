@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"backend/internal/modules/workflow/domain"
+	"backend/internal/modules/workflow/http/publicresponse"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
 	"backend/internal/pkg/response"
@@ -208,7 +209,7 @@ func (m *Module) registerExampleRoutes(mux *http.ServeMux) {
 		response.OK(w, struct {
 			Revision string         `json:"revision"`
 			Detail   WorkflowDetail `json:"detail"`
-		}{e.Revision, e.Detail})
+		}{e.Revision, publicresponse.Detail(e.Detail)})
 	})
 	mux.HandleFunc("GET /api/workflows/example/assets/{assetID}", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := workflowUser(r.Context()); err != nil {

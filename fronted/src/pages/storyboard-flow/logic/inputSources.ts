@@ -1,4 +1,4 @@
-import { assetRawUrl } from '../../../api/asset'
+import { assetPreviewUrl } from '../../../api/asset'
 import type { ApiCharacter } from '../../../api/preset'
 import type { FlowEdge, FlowNode, NodeAttachment, NodeRun } from './types'
 import { upstreamNodeIndex } from './nodePorts'
@@ -17,7 +17,7 @@ export function inputSources(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[
     const key = `${source.id}:${attachment.assetId}`
     if (seen.has(key)) return
     seen.add(key)
-    files.push({ ...attachment, sourceId: source.id, source: source.id === node.id ? '本任务附件' : source.title, thumb: attachment.kind === 'img' ? assetRawUrl(attachment.assetId) : '' })
+    files.push({ ...attachment, sourceId: source.id, source: source.id === node.id ? '本任务附件' : source.title, thumb: attachment.kind === 'img' ? assetPreviewUrl(attachment.assetId) : '' })
   }
   for (const attachment of node.attachments ?? []) add(node, attachment)
   if (node.role === 'video') for (const id of ids) { const source = byId.get(id); if (source) for (const attachment of source.attachments ?? []) if (attachment.kind === 'img') add(source, attachment) }
@@ -26,7 +26,7 @@ export function inputSources(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[
     if (source && attachment) add(source, attachment)
   }
   const names = new Set([...current.matchAll(/\{\{角色:([^}]+)\}\}/g)].map(match => match[1]))
-  const roles = characters.filter(character => names.has(character.name) || character.aliases.some(name => names.has(name))).map(character => ({ id: character.id, name: character.name, description: character.description, thumb: character.images.length ? assetRawUrl((character.images.find(image => image.isPrimary) ?? character.images[0]).assetId) : '' }))
+  const roles = characters.filter(character => names.has(character.name) || character.aliases.some(name => names.has(name))).map(character => ({ id: character.id, name: character.name, description: character.description, thumb: character.images.length ? assetPreviewUrl((character.images.find(image => image.isPrimary) ?? character.images[0]).assetId) : '' }))
   return { nodeId: node.id, title: node.title, texts, files, roles, automatic, current, overridden: hasVideoInputOverride(node), canRestore: node.role === 'video' && ids.length > 0 && hasVideoInputOverride(node) }
 }
 export type InputSourceView = ReturnType<typeof inputSources>

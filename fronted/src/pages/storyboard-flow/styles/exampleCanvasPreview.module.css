@@ -14,8 +14,8 @@
 .overlay { position: fixed; inset: 0; z-index: 120; background: #0008; display: grid; place-items: center; padding: 24px; }.dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 24px; width: min(760px,100%); max-height: 85vh; overflow: auto; }.dialog header { display: flex; justify-content: space-between; gap: 16px; align-items: center; }.dialog h2 { font-size: 18px; }.dialog h3 { font-size: 13px; margin-top: 24px; }.dialog pre { font: inherit; font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }.dialog img,.dialog video { display: block; max-width: 100%; max-height: 50vh; margin: 16px auto; }.dialog audio { max-width: 100%; }.loading { padding: 40px; color: var(--ink-3); }
 @media(max-width:640px) { .header { align-items: stretch; flex-direction: column; padding: 14px; gap: 14px; }.actions { justify-content: space-between; }.actions select { max-width: 60%; }.notice { padding: 10px 14px; }.controls { right: 10px; bottom: 10px; }.overlay { padding: 12px; }.dialog { padding: 16px; } }
 
-.header { padding-right: 224px; }
-@media(max-width:900px) { .header { padding: 60px 14px 14px; flex-direction: column; align-items: stretch; } }
+.header { position: relative; padding-right: 224px; }
+@media(max-width:900px) { .header { padding: 60px 14px 14px; flex-direction: column; align-items: stretch; }.themeSwitch { position: absolute; top: 8px; left: 14px; } }
 
 .group { fill: var(--surface-2); fill-opacity: .5; stroke: var(--line); stroke-width: 1; }
 .groupLabel { fill: var(--ink-2); font-size: 12px; }

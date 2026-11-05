@@ -65,12 +65,13 @@ func videoConfigError(ctx context.Context, generator videoGenerator) error {
 // 只检查本次实际执行的节点；不能因未配置视频而先消耗上游文本模型额度。
 func (s *service) validateVideoRun(ctx context.Context, nodes []NodeDTO, retained map[string]NodeRunDTO) error {
 	for _, node := range nodes {
-		if node.Role != roleVideo {
+		if node.Role != roleVideo || node.MediaDisplayOnly {
 			continue
 		}
 		if _, ok := retained[node.ID]; ok {
 			continue
 		}
+		ctx := nodeAdmissionContext(ctx, node.ID)
 		if node.Model == "" {
 			return ErrVideoModelRequired
 		}

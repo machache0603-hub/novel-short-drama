@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { ClipboardEvent } from 'react'
-import { assetRawUrl } from '../../../api/asset'
+import { assetPreviewUrl } from '../../../api/asset'
 import { captureImagePasteSelection, clipboardImageFiles, insertPastedImageRefs } from './clipboardImages'
 import { useStableEvent } from './useStableEvent'
 import type { NodeAttachment, NodeView } from './types'
@@ -27,7 +27,7 @@ export function useTaskImagePaste(node: Pick<NodeView, 'id' | 'inputReadOnly' | 
       const attachments = await onUpload(id, files)
       setPasteError('')
       if (bookmark && acceptResult(id, editor)) {
-        const text = insertPastedImageRefs(editor, bookmark, attachments.map((item) => ({ name: item.name, kind: 'img', thumb: assetRawUrl(item.assetId), token: (node.role === 'video' || node.role === 'image') ? `{{参考图:${item.assetId}}}` : undefined })))
+        const text = insertPastedImageRefs(editor, bookmark, attachments.map((item) => ({ name: item.name, kind: 'img', thumb: assetPreviewUrl(item.assetId), token: (node.role === 'video' || node.role === 'image') ? `{{参考图:${item.assetId}}}` : undefined })))
         if (text !== null) commit(id, text)
       }
     } catch (error) { setPasteError(error instanceof Error ? error.message : '图片粘贴失败，请重试。') }

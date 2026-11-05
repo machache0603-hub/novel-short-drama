@@ -29,7 +29,6 @@ type Repository interface {
 	List(context.Context) ([]WorkflowFile, error)
 	Load(context.Context, string) (WorkflowFile, error)
 	Store(context.Context, WorkflowFile) error
-	Delete(context.Context, string) error
 }
 
 type DefinitionRepository interface {

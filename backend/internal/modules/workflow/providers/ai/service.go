@@ -177,9 +177,7 @@ type chatResp struct {
 	Choices []struct {
 		Message chatMsg `json:"message"`
 	} `json:"choices"`
-	Usage struct {
-		TotalTokens *int `json:"total_tokens"`
-	} `json:"usage"`
+	Usage meter.TokenUsage `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -324,11 +322,13 @@ func (p *AnthropicProvider) doMessages(ctx context.Context, body []byte) (string
 		return "", 0, fmt.Errorf("anthropic api 响应中没有文本内容 (http %d)", resp.StatusCode)
 	}
 	tokens := 0
+	usage := meter.TokenUsage{Input: ar.Usage.InputTokens, Output: ar.Usage.OutputTokens}
 	if ar.Usage.InputTokens != nil && ar.Usage.OutputTokens != nil {
 		tokens = *ar.Usage.InputTokens + *ar.Usage.OutputTokens
-		if err := meter.Report(ctx, "", "succeeded", meter.Billing{}, meter.TokenUsage{Total: &tokens}); err != nil {
-			return "", 0, err
-		}
+		usage.Total = &tokens
+	}
+	if err := meter.Report(ctx, "", "succeeded", meter.Billing{}, usage); err != nil {
+		return "", 0, err
 	}
 	return b.String(), tokens, nil
 }
@@ -403,11 +403,14 @@ func (p *OpenAIProvider) doChat(ctx context.Context, body []byte) (string, int, 
 		return "", 0, fmt.Errorf("ai api returned no choices (http %d)", resp.StatusCode)
 	}
 	tokens := 0
-	if cr.Usage.TotalTokens != nil {
-		tokens = *cr.Usage.TotalTokens
-		if err := meter.Report(ctx, "", "succeeded", meter.Billing{}, meter.TokenUsage{Total: cr.Usage.TotalTokens}); err != nil {
-			return "", 0, err
-		}
+	if cr.Usage.Total != nil {
+		tokens = *cr.Usage.Total
+	} else if input, output := cr.Usage.Counts(); input != nil && output != nil {
+		tokens = *input + *output
+		cr.Usage.Total = &tokens
+	}
+	if err := meter.Report(ctx, "", "succeeded", meter.Billing{}, cr.Usage); err != nil {
+		return "", 0, err
 	}
 	return cr.Choices[0].Message.Content, tokens, nil
 }

@@ -1,0 +1,105 @@
+{
+  "id": "doubao-seedance-2.0",
+  "name": "doubao-seedance-2.0",
+  "display_name": "doubao-seedance-2.0",
+  "type": "video",
+  "request_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "model": {
+        "type": "string"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "audio_urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 0,
+            "minItems": 0,
+            "type": "array"
+          },
+          "image_urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 9,
+            "minItems": 0,
+            "type": "array"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "ratio": {
+            "enum": [
+              "16:9",
+              "9:16"
+            ],
+            "type": "string"
+          },
+          "seconds": {
+            "enum": [
+              "5",
+              "10",
+              "15"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "enum": [
+              "720p"
+            ],
+            "type": "string"
+          },
+          "video_urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 0,
+            "minItems": 0,
+            "type": "array"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "model",
+      "params"
+    ],
+    "type": "object",
+    "x-dream-pricing": {
+      "rules": [
+        {
+          "price": 0.31428571428571433,
+          "size": "720p"
+        }
+      ],
+      "unit": "per_call"
+    },
+    "x-dream-schema-version": 1
+  },
+  "group_ratio": {
+    "default": 1
+  },
+  "pricing_display": {
+    "currency": "CNY",
+    "symbol": "¥",
+    "usd_exchange_rate": 7,
+    "groups": {
+      "default": {
+        "unit": "per_call",
+        "rules": [
+          {
+            "size": "720p",
+            "price": 2.2
+          }
+        ]
+      }
+    }
+  }
+}

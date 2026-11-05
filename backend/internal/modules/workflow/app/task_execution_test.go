@@ -129,7 +129,7 @@ func TestLegacyPromptIsNotDuplicatedAsVisibleInput(t *testing.T) {
 	}
 }
 
-func TestExplicitTaskRolesRunAndWriteMemory(t *testing.T) {
+func TestExplicitTaskRolesRunWithoutWritingMemory(t *testing.T) {
 	ctx := testWorkflowContext()
 	svc := newTestService(t)
 	detail, err := svc.Create(ctx, "独立任务实现回归")
@@ -147,8 +147,8 @@ func TestExplicitTaskRolesRunAndWriteMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := runToEnd(t, svc, detail.Workflow.ID)
-	if run.Status != "done" || len(run.Memory) != 1 || run.Memory[0].Key != "最终产出" || !strings.Contains(run.States["out"].Output, run.States["universal"].Output) {
-		t.Fatalf("执行或记忆写入回归失败: %+v", run)
+	if run.Status != "done" || len(run.Memory) != 0 || !strings.Contains(run.States["out"].Output, run.States["universal"].Output) {
+		t.Fatalf("执行或旧记忆声明隔离回归失败: %+v", run)
 	}
 }
 
@@ -170,7 +170,7 @@ func TestTaskPackageBoundary(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			isVideoDriver := filepath.Dir(path) == filepath.Join("..", "internal", "task", "video") && (imported == "backend/internal/modules/workflow/internal/task/video/minimax_h3" || imported == "backend/internal/modules/workflow/internal/task/video/xuetianai_com" || imported == "backend/internal/modules/workflow/internal/task/video/nocannobb_com")
+			isVideoDriver := filepath.Dir(path) == filepath.Join("..", "internal", "task", "video") && (imported == "backend/internal/modules/workflow/internal/task/video/minimax_h3" || imported == "backend/internal/modules/workflow/internal/task/video/xuetianai_com" || imported == "backend/internal/modules/workflow/internal/task/video/nocannobb_com" || imported == "backend/internal/modules/workflow/internal/task/video/yihongapi_com" || imported == "backend/internal/modules/workflow/internal/task/video/miaowuai_store")
 			isImageDriver := filepath.Dir(path) == filepath.Join("..", "internal", "task", "image") && (imported == "backend/internal/modules/workflow/internal/task/image/image_tasks" || imported == "backend/internal/modules/workflow/internal/task/image/xuetianai_com")
 			if strings.HasPrefix(imported, "backend/internal/modules/") && imported != "backend/internal/modules/workflow/internal/task/contract" && !isVideoDriver && !isImageDriver {
 				t.Errorf("任务越过接口边界: %s imports %s", path, imported)

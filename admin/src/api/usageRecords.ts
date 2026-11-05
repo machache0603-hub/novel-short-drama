@@ -1,0 +1,79 @@
+import { request } from './http'
+
+export interface UsageReceipt {
+	resolution?: string
+  taskId?: string
+  status?: string
+  estimatedCost?: string
+  actualCost?: string
+  refundedCost?: string
+  settled: boolean
+  tokens?: number
+  inputTokens?: number
+  outputTokens?: number
+  durationSec?: number
+  pricingMode?: string
+  unitPrice?: string
+  inputPrice?: string
+  outputPrice?: string
+  costSource?: string
+}
+
+export interface UsageRecord {
+  id: string
+  requestId?: string
+  userId: number
+  userName: string
+  kind: string
+  title: string
+  model?: string
+  provider?: string
+  workflowId?: string
+  nodeId?: string
+  runId?: string
+  status: string
+  createdAt: string
+  startedAt?: string
+  finishedAt?: string
+  durationMs: number
+  error?: string
+  usage?: UsageReceipt
+  walletTracked: boolean
+  historical?: boolean
+  events?: { time: string; level: string; message: string }[]
+}
+
+export interface UsageFilters {
+  query: string
+  userId: string
+  kind: string
+  status: string
+  from: string
+  to: string
+}
+
+export interface UsagePage {
+  list: UsageRecord[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export function fetchUsageRecords(filters: UsageFilters, page: number, signal: AbortSignal) {
+  const params = new URLSearchParams({ page: String(page), pageSize: '20' })
+  if (filters.query.trim()) params.set('q', filters.query.trim())
+  if (filters.userId) params.set('userId', filters.userId)
+  if (filters.kind) params.set('kind', filters.kind)
+  if (filters.status) params.set('status', filters.status)
+  if (filters.from) params.set('from', new Date(`${filters.from}T00:00:00`).toISOString())
+  if (filters.to) {
+    const end = new Date(`${filters.to}T00:00:00`)
+    end.setDate(end.getDate() + 1)
+    params.set('to', end.toISOString())
+  }
+  return request<UsagePage>(`/api/admin/usage-records?${params}`, { signal })
+}
+
+export function fetchUsageDetail(id: string, signal: AbortSignal) {
+  return request<UsageRecord>(`/api/admin/usage-records/${encodeURIComponent(id)}`, { signal })
+}

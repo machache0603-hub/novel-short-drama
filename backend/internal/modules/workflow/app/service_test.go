@@ -139,7 +139,7 @@ func TestCreateEmptyAndSave(t *testing.T) {
 	}
 
 	// 空工作流直接运行应被拒绝
-	if _, err := svc.StartRun(ctx, detail.Workflow.ID, "", ""); !errors.Is(err, ErrEmptyFlow) {
+	if _, err := svc.StartRun(ctx, detail.Workflow.ID, "in", "single"); !errors.Is(err, ErrEmptyFlow) {
 		t.Fatalf("空工作流运行应返回 ErrEmptyFlow,得到 %v", err)
 	}
 
@@ -167,7 +167,17 @@ func TestCreateEmptyAndSave(t *testing.T) {
 func runToEnd(t *testing.T, svc *service, wfID string) RunDTO {
 	t.Helper()
 	ctx := testWorkflowContext()
-	runID, err := svc.StartRun(ctx, wfID, "", "")
+	detail, err := svc.Get(ctx, wfID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runScopeToEnd(t, svc, wfID, detail.Workflow.Nodes[0].ID, "downstream")
+}
+
+func runScopeToEnd(t *testing.T, svc *service, wfID, from, mode string) RunDTO {
+	t.Helper()
+	ctx := testWorkflowContext()
+	runID, err := svc.StartRun(ctx, wfID, from, mode)
 	if err != nil {
 		t.Fatalf("启动运行失败: %v", err)
 	}
@@ -208,8 +218,8 @@ func TestRunToCompletion(t *testing.T) {
 	if dto.States["out"].Output == "" {
 		t.Fatal("扇入的输出节点应有输出")
 	}
-	if len(dto.Memory) == 0 {
-		t.Fatal("声明写入的任务应产生记忆池条目")
+	if len(dto.Memory) != 0 {
+		t.Fatal("旧写入声明不应产生记忆池条目")
 	}
 	got, err := svc.Get(ctx, detail.Workflow.ID)
 	if err != nil || got.LastRun == nil || got.LastRun.Status != "done" {
@@ -364,13 +374,13 @@ func TestTemplateStore(t *testing.T) {
 
 func TestBuildSplitInstruction(t *testing.T) {
 	// 有任务指令:组装后可以完整拆回两部分
-	combined := contract.BuildInstruction("本任务专属要求", "任务提示词第一行\n第二行", "[共享记忆池](说明)\n- k:v")
+	combined := contract.BuildInstruction("本任务专属要求", "任务提示词第一行\n第二行")
 	instr, prompt := contract.SplitInstruction(combined)
 	if instr != "本任务专属要求" || prompt != "任务提示词第一行\n第二行" {
 		t.Fatalf("拆解不符: instr=%q prompt=%q", instr, prompt)
 	}
-	// 无任务指令:instr 为空,任务提示词不带记忆池后缀
-	instr, prompt = contract.SplitInstruction(contract.BuildInstruction("", "只有任务", "[共享记忆池](说明)\n- k:v"))
+	// 无任务指令:instr 为空,任务提示词保持原文
+	instr, prompt = contract.SplitInstruction(contract.BuildInstruction("", "只有任务"))
 	if instr != "" || prompt != "只有任务" {
 		t.Fatalf("无任务指令拆解不符: instr=%q prompt=%q", instr, prompt)
 	}
@@ -405,7 +415,7 @@ func TestMigrateGlobalInstr(t *testing.T) {
 	}
 }
 
-func TestMemoryIsolatedPerWorkflow(t *testing.T) {
+func TestLegacyMemoryDeclarationsIgnoredAcrossWorkflows(t *testing.T) {
 	ctx := testWorkflowContext()
 	svc := newTestService(t)
 
@@ -427,11 +437,11 @@ func TestMemoryIsolatedPerWorkflow(t *testing.T) {
 	runA := runToEnd(t, svc, wfA)
 	runB := runToEnd(t, svc, wfB)
 
-	// 两个工作流的记忆池各自独立,互不可见
-	if len(runA.Memory) != 1 || runA.Memory[0].Key != "甲的设定" {
+	// 旧记忆读写声明不再产生新数据
+	if len(runA.Memory) != 0 {
 		t.Fatalf("甲的记忆池不符: %+v", runA.Memory)
 	}
-	if len(runB.Memory) != 1 || runB.Memory[0].Key != "乙的设定" {
+	if len(runB.Memory) != 0 {
 		t.Fatalf("乙的记忆池不符: %+v", runB.Memory)
 	}
 	// 跨工作流查询运行状态应被拒绝

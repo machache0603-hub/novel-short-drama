@@ -8,6 +8,6 @@ export function useCanvasToolbarMenu() {
     return () => document.removeEventListener('pointerdown', outside)
   }, [])
   function onKeyDown(event: KeyboardEvent) { if (event.key === 'Escape' && root.current?.open) { event.preventDefault(); event.stopPropagation(); root.current.open = false; root.current.querySelector('summary')?.focus() } }
-  function onClick(event: MouseEvent) { const target = event.target as HTMLElement; if (target.closest('button') && !target.closest('[aria-label="删除工作流操作"]') && root.current) root.current.open = false }
+  function onClick(event: MouseEvent) { const target = event.target as HTMLElement; if (target.closest('button') && root.current) root.current.open = false }
   return { setMenuEl, onKeyDown, onClick }
 }

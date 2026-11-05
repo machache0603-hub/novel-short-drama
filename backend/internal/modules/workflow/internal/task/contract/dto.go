@@ -14,6 +14,8 @@ type MediaInputDTO struct {
 	Data       []byte
 }
 type VideoParamsDTO struct {
+	GenerateAudio                       *bool
+	CameraMovement                      string
 	Mode                                string
 	Seed                                *int64
 	FirstFrameAssetID, LastFrameAssetID string
@@ -23,20 +25,24 @@ type VideoParamsDTO struct {
 
 // VideoModeDTO 是驱动支持的完整参数范围，不含服务商凭据。
 type VideoModeDTO struct {
-	DurationMin   int      `json:"durationMin,omitempty"`
-	VideoMax      int      `json:"videoMax,omitempty"`
-	AudioMax      int      `json:"audioMax,omitempty"`
-	TotalMediaMax int      `json:"totalMediaMax,omitempty"`
-	AspectRatios  []string `json:"aspectRatios,omitempty"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Workflow      string   `json:"workflow"`
-	DurationMax   int      `json:"durationMax"`
-	PromptMax     int      `json:"promptMax"`
-	ImageMin      int      `json:"imageMin"`
-	ImageMax      int      `json:"imageMax"`
-	Resolutions   []string `json:"resolutions"`
-	Seed          bool     `json:"seed"`
+	DurationOptions []int    `json:"durationOptions,omitempty"`
+	DurationDefault int      `json:"durationDefault,omitempty"`
+	GenerateAudio   bool     `json:"generateAudio,omitempty"`
+	CameraMovements []string `json:"cameraMovements,omitempty"`
+	DurationMin     int      `json:"durationMin,omitempty"`
+	VideoMax        int      `json:"videoMax,omitempty"`
+	AudioMax        int      `json:"audioMax,omitempty"`
+	TotalMediaMax   int      `json:"totalMediaMax,omitempty"`
+	AspectRatios    []string `json:"aspectRatios,omitempty"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Workflow        string   `json:"workflow"`
+	DurationMax     int      `json:"durationMax"`
+	PromptMax       int      `json:"promptMax"`
+	ImageMin        int      `json:"imageMin"`
+	ImageMax        int      `json:"imageMax"`
+	Resolutions     []string `json:"resolutions"`
+	Seed            bool     `json:"seed"`
 }
 
 // VideoRequestDTO / VideoMediaDTO 由视频任务与独立厂商驱动共用，避免子包反向依赖。
@@ -60,9 +66,22 @@ type ImageRequestDTO struct {
 	References                             []ImageReferenceDTO
 }
 
+// ImageCapabilitiesDTO describes selectable site parameters without credentials.
+// Empty qualities means the upstream determines quality and no field is sent.
+type ImageCapabilitiesDTO struct {
+	Resolutions       []string `json:"resolutions"`
+	AspectRatios      []string `json:"aspectRatios"`
+	Qualities         []string `json:"qualities"`
+	MaxReferences     int      `json:"maxReferences"`
+	DefaultResolution string   `json:"defaultResolution"`
+	DefaultQuality    string   `json:"defaultQuality,omitempty"`
+	Note              string   `json:"note,omitempty"`
+}
+
 type ImageMediaDTO struct {
 	Name, Mime string
 	Data       []byte
+	Delivery   *ImageDeliverySource
 }
 
 type ImageGenerator interface {
@@ -90,14 +109,14 @@ type VideoMediaDTO struct {
 
 // RequestDTO 由调度层准备的只读快照；Input 为上游原文或视频块独立编辑的内容。
 type RequestDTO struct {
-	Title, RunID                        string
-	Instructions, Prompt, Memory, Input string
-	ReferenceText                       string // 本任务附件与角色资料，不属于连线输入
-	HasUpstream                         bool   // 空上游输出也不可回落本任务旧输入或提示词
-	IO                                  bool   // 兼容历史视频节点的附件处理标志
-	Attachments                         []AttachmentDTO
-	Images, Audios, Videos              []MediaInputDTO
-	Video                               VideoParamsDTO
+	Title, RunID                string
+	Instructions, Prompt, Input string
+	ReferenceText               string // 本任务附件与角色资料，不属于连线输入
+	HasUpstream                 bool   // 空上游输出也不可回落本任务旧输入或提示词
+	IO                          bool   // 兼容历史视频节点的附件处理标志
+	Attachments                 []AttachmentDTO
+	Images, Audios, Videos      []MediaInputDTO
+	Video                       VideoParamsDTO
 }
 
 type LogDTO struct{ Level, Message string }

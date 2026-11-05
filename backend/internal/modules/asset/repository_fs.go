@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,10 +25,12 @@ type fsRepository struct {
 }
 
 type fsMeta struct {
-	ID      string   `json:"id"`
-	OwnerID int64    `json:"ownerId"`
-	Tags    []string `json:"tags"`
-	Order   float64  `json:"order,omitempty"`
+	ContentRevision int64             `json:"contentRevision,omitempty"`
+	Download        *DownloadStateDTO `json:"download,omitempty"`
+	ID              string            `json:"id"`
+	OwnerID         int64             `json:"ownerId"`
+	Tags            []string          `json:"tags"`
+	Order           float64           `json:"order,omitempty"`
 }
 
 func newFSRepository(root string, ownerIDs ...int64) (*fsRepository, error) {
@@ -91,10 +94,23 @@ func (r *fsRepository) persistLocked() error {
 	if err != nil {
 		return fmt.Errorf("marshal assets meta: %w", err)
 	}
-	if err := os.WriteFile(r.metaPath(), data, 0o600); err != nil {
-		return fmt.Errorf("write assets meta: %w", err)
+	f, err := os.CreateTemp(r.root, ".assets-meta-*")
+	if err != nil {
+		return err
 	}
-	return nil
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), r.metaPath())
 }
 
 // metaOf 取路径对应的元数据,缺失时补建(为磁盘上已有文件生成 id)。
@@ -144,7 +160,7 @@ func (r *fsRepository) All(ctx context.Context) ([]assetEntity, error) {
 			changed = true
 		}
 		m := r.metaOf(ownerID, rel)
-		e := assetEntity{ID: m.ID, Path: rel, IsDir: d.IsDir(), Tags: m.Tags, Order: m.Order}
+		e := assetEntity{ContentVersion: strconv.FormatInt(m.ContentRevision, 10), ID: m.ID, Path: rel, IsDir: d.IsDir(), Tags: m.Tags, Order: m.Order}
 		if info, err := d.Info(); err == nil {
 			e.UpdatedAt = info.ModTime()
 			if !d.IsDir() {
@@ -234,10 +250,21 @@ func (r *fsRepository) InsertFile(ctx context.Context, e assetEntity, content []
 func (r *fsRepository) UpdateContent(ctx context.Context, id string, content []byte) error {
 	ownerID := r.ownerID(ctx)
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	p, ok := r.pathByIDLocked(ownerID, id)
-	r.mu.Unlock()
 	if !ok {
 		return ErrNotFound
+	}
+	key := r.metaKey(ownerID, p)
+	before := *r.meta[key]
+	next := before
+	next.ContentRevision++
+	next.Download = nil
+	r.meta[key] = &next
+	// Invalidate the old revision durably before changing its bytes.
+	if err := r.persistLocked(); err != nil {
+		r.meta[key] = &before
+		return err
 	}
 	if err := os.WriteFile(r.abs(ownerID, p), content, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", p, err)
@@ -265,13 +292,15 @@ func (r *fsRepository) UpdateMeta(ctx context.Context, id, newPath string, tags 
 	if !ok {
 		return ErrNotFound
 	}
+	previous := *r.meta[r.metaKey(ownerID, oldPath)]
 	if newPath != oldPath {
 		if err := os.Rename(r.abs(ownerID, oldPath), r.abs(ownerID, newPath)); err != nil {
 			return fmt.Errorf("rename %s -> %s: %w", oldPath, newPath, err)
 		}
 		delete(r.meta, r.metaKey(ownerID, oldPath))
 	}
-	r.meta[r.metaKey(ownerID, newPath)] = &fsMeta{ID: id, OwnerID: ownerID, Tags: tags}
+	previous.Tags = tags
+	r.meta[r.metaKey(ownerID, newPath)] = &previous
 	_ = os.Chtimes(r.abs(ownerID, newPath), time.Now(), time.Now())
 	return r.persistLocked()
 }

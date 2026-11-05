@@ -27,7 +27,7 @@ func TestExecute(t *testing.T) {
 	ctx := context.Background()
 	generator := &fakeGenerator{}
 	svc := New(generator)
-	req := contract.RequestDTO{Instructions: "独立指令", Prompt: "独立提示词", Input: "上游输出", Memory: "[共享记忆池]设定", Images: []contract.MediaInputDTO{{Name: "参考图", Mime: "image/png", Data: []byte{1}}}}
+	req := contract.RequestDTO{Instructions: "独立指令", Prompt: "独立提示词", Input: "上游输出", Images: []contract.MediaInputDTO{{Name: "参考图", Mime: "image/png", Data: []byte{1}}}}
 	result, err := svc.Execute(ctx, req)
 	if err != nil || result.Output != "任务产出" || result.Tokens != 19 {
 		t.Fatalf("模型结果错误: %+v %v", result, err)
@@ -35,7 +35,7 @@ func TestExecute(t *testing.T) {
 	if generator.ctx != ctx || generator.input != req.Input || !reflect.DeepEqual(generator.images, req.Images) {
 		t.Fatal("上下文、输入或参考图传递错误")
 	}
-	if generator.instruction != contract.BuildInstruction(req.Instructions, req.Prompt, req.Memory) {
+	if generator.instruction != contract.BuildInstruction(req.Instructions, req.Prompt) {
 		t.Fatal("提示词组装错误")
 	}
 	meta := svc.Metadata(ctx, contract.RequestDTO{Title: "任务"})

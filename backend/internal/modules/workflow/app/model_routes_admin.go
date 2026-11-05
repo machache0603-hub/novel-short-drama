@@ -3,6 +3,7 @@ package app
 import (
 	videotasks "backend/internal/modules/workflow/internal/task/video/nocannobb_com"
 	"backend/internal/modules/workflow/internal/task/video/xuetianai_com"
+	"backend/internal/modules/workflow/internal/task/video/yihongapi_com"
 	"backend/internal/pkg/response"
 	"encoding/json"
 	"fmt"
@@ -51,6 +52,30 @@ func (s *service) textRouteModels() []string {
 	}
 	return out
 }
+
+// Synced models are account-specific; an arbitrary ID submitted by a browser
+// must not become a supported model merely because its name contains Seedance.
+func (s *service) videoRouteModels() []string {
+	models := append(append([]string{}, seedance.SupportedModels...), videotasks.Models...)
+	models = append(models, seedance.Models...)
+	models = append(models, yihong.Models...)
+	if s.videoModels == nil {
+		return models
+	}
+	s.videoModels.mu.Lock()
+	defer s.videoModels.mu.Unlock()
+	for _, p := range s.videoModels.managed {
+		if p.SyncedAt == "" {
+			continue
+		}
+		for _, entry := range p.Catalog {
+			if entry.Error == "" && len(entry.Modes) > 0 && slices.Contains(p.Models, entry.Model) && !slices.Contains(models, entry.Model) {
+				models = append(models, entry.Model)
+			}
+		}
+	}
+	return models
+}
 func (s *service) validateRoute(g *modelRoute) error {
 	g.Name = strings.TrimSpace(g.Name)
 	if g.Name == "" || len(g.Name) > 100 {
@@ -66,12 +91,22 @@ func (s *service) validateRoute(g *modelRoute) error {
 	if g.Kind == "text" {
 		models = s.textRouteModels()
 	} else if g.Kind == "video" {
-		models = append(append([]string{}, seedance.SupportedModels...), videotasks.Models...)
-		models = append(models, seedance.Models...)
+		models = s.videoRouteModels()
 	} else if g.Kind != "image" {
 		return fmt.Errorf("不支持的任务类型")
 	}
-	if !slices.Contains(models, g.Model) {
+	// A removed upstream model stays editable in its original group so the
+	// administrator can disable it without rewriting stored task references.
+	existing := false
+	if s.routes != nil && g.ID != "" {
+		for _, old := range s.routes.List() {
+			if old.ID == g.ID && old.Kind == g.Kind && old.Model == g.Model {
+				existing = true
+				break
+			}
+		}
+	}
+	if !slices.Contains(models, g.Model) && !existing {
 		return fmt.Errorf("请选择固定型号")
 	}
 	if g.Threshold == 0 {
@@ -94,15 +129,25 @@ func (s *service) validateRoute(g *modelRoute) error {
 		for _, p := range providers {
 			if p.ID == m.Provider && p.Kind == g.Kind && slices.Contains(p.Models, g.Model) {
 				valid = true
+				if g.Kind == "video" && !existing {
+					s.videoModels.mu.Lock()
+					for _, videoProvider := range s.videoModels.managed {
+						if videoProvider.ID == p.ID && miaowuRuntimeError(videoProvider, g.Model) != nil {
+							valid = false
+						}
+					}
+					s.videoModels.mu.Unlock()
+				}
 			}
 		}
 		if !valid {
-			return fmt.Errorf("服务商不存在或未配置此型号")
+			return fmt.Errorf("服务商不存在、未配置此型号或上游模型及售价尚不可用")
 		}
 	}
 	return nil
 }
 func (m *Module) registerRouteAdmin(mux *http.ServeMux) {
+	m.registerRouteUpstream(mux)
 	m.registerModelPricing(mux)
 	guard := func(w http.ResponseWriter, r *http.Request) bool {
 		u, e := workflowUser(r.Context())
@@ -116,8 +161,8 @@ func (m *Module) registerRouteAdmin(mux *http.ServeMux) {
 		if !guard(w, r) {
 			return
 		}
-		videoModels := append(append([]string{}, seedance.SupportedModels...), videotasks.Models...)
-		response.OK(w, map[string]any{"groups": m.svc.routes.List(), "providers": m.svc.routeProviders(), "imageModels": imageModelNames, "videoModels": videoModels, "textModels": m.svc.textRouteModels()})
+		videoModels := m.svc.videoRouteModels()
+		response.OK(w, map[string]any{"groups": m.svc.routes.AdminList(), "providers": m.svc.routeProviders(), "imageModels": imageModelNames, "videoModels": videoModels, "textModels": m.svc.textRouteModels()})
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
@@ -138,10 +183,27 @@ func (m *Module) registerRouteAdmin(mux *http.ServeMux) {
 			response.Error(w, invalidImageConfiguration(e))
 			return
 		}
-		response.OK(w, v)
+		response.OK(w, m.svc.routes.AdminView(v))
 	}
 	mux.HandleFunc("POST /api/admin/model-routes", save)
 	mux.HandleFunc("PUT /api/admin/model-routes/{id}", save)
+	mux.HandleFunc("DELETE /api/admin/model-routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !guard(w, r) {
+			return
+		}
+		var p struct {
+			Revision int64 `json:"revision"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&p) != nil || p.Revision < 1 {
+			http.Error(w, "Bad Request", 400)
+			return
+		}
+		if e := m.svc.routes.Delete(r.Context(), r.PathValue("id"), p.Revision); e != nil {
+			response.Error(w, invalidImageConfiguration(e))
+			return
+		}
+		response.OK(w, nil)
+	})
 	mux.HandleFunc("POST /api/admin/model-routes/{id}/restore", func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
 			return

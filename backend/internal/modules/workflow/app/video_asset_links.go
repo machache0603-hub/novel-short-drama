@@ -16,7 +16,7 @@ import (
 )
 
 // Short-lived capabilities are created only after an authenticated asset read.
-// They grant access to one asset, expire after one hour, and expire on server restart.
+// 链接只授权一个资产，通常一小时；长时喵呜任务两小时，重启后失效。
 type videoAssetLinks struct {
 	secret [32]byte
 	assets AssetReader
@@ -40,6 +40,12 @@ func (s *videoAssetLinks) sign(value string) []byte {
 	return h.Sum(nil)
 }
 func (s *videoAssetLinks) link(ctx context.Context, base, id string) (string, error) {
+	return s.linkFor(ctx, base, id, time.Hour)
+}
+func (s *videoAssetLinks) linkFor(ctx context.Context, base, id string, lifetime time.Duration) (string, error) {
+	if lifetime <= 0 || lifetime > 2*time.Hour {
+		return "", fmt.Errorf("素材签名有效期不合法")
+	}
 	if base == "" {
 		return "", fmt.Errorf("参考素材需要管理员配置本项目的公网 HTTPS 素材地址；当前可使用文生视频")
 	}
@@ -47,7 +53,7 @@ func (s *videoAssetLinks) link(ctx context.Context, base, id string) (string, er
 	if err != nil {
 		return "", err
 	}
-	data, _ := json.Marshal(mediaGrant{u.ID, id, time.Now().Add(time.Hour).Unix()})
+	data, _ := json.Marshal(mediaGrant{u.ID, id, time.Now().Add(lifetime).Unix()})
 	payload := base64.RawURLEncoding.EncodeToString(data)
 	token := payload + "." + base64.RawURLEncoding.EncodeToString(s.sign(payload))
 	return base + "/api/video-reference/file?token=" + token, nil
@@ -69,7 +75,7 @@ func (s *videoAssetLinks) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := base64.RawURLEncoding.DecodeString(payload)
 	var g mediaGrant
-	if err != nil || json.Unmarshal(data, &g) != nil || g.User <= 0 || g.Expires <= time.Now().Unix() || g.Expires > time.Now().Add(time.Hour).Unix() || s.assets == nil {
+	if err != nil || json.Unmarshal(data, &g) != nil || g.User <= 0 || g.Expires <= time.Now().Unix() || g.Expires > time.Now().Add(2*time.Hour).Unix() || s.assets == nil {
 		http.NotFound(w, r)
 		return
 	}

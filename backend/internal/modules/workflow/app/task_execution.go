@@ -54,6 +54,7 @@ func taskRequest(node NodeDTO, runID string) contract.RequestDTO {
 	if node.Video != nil {
 		req.Video = contract.VideoParamsDTO{DurationSec: node.Video.DurationSec, AspectRatio: node.Video.AspectRatio, Resolution: node.Video.Resolution}
 		req.Video.Mode, req.Video.Seed = node.Video.Mode, node.Video.Seed
+		req.Video.GenerateAudio, req.Video.CameraMovement = node.Video.GenerateAudio, node.Video.CameraMovement
 		req.Video.FirstFrameAssetID, req.Video.LastFrameAssetID = node.Video.FirstFrameAssetID, node.Video.LastFrameAssetID
 	}
 	return req
@@ -64,7 +65,7 @@ func videoSnapshotDTO(model string, snapshot *contract.VideoSnapshotDTO) *VideoS
 		return nil
 	}
 	p := snapshot.Params
-	return &VideoSnapshotDTO{Prompt: snapshot.Prompt, Model: model, References: snapshot.References, Params: VideoParamsDTO{Mode: p.Mode, Seed: p.Seed, FirstFrameAssetID: p.FirstFrameAssetID, LastFrameAssetID: p.LastFrameAssetID, DurationSec: p.DurationSec, AspectRatio: p.AspectRatio, Resolution: p.Resolution}}
+	return &VideoSnapshotDTO{Prompt: snapshot.Prompt, Model: model, References: snapshot.References, Params: VideoParamsDTO{Mode: p.Mode, Seed: p.Seed, FirstFrameAssetID: p.FirstFrameAssetID, LastFrameAssetID: p.LastFrameAssetID, DurationSec: p.DurationSec, AspectRatio: p.AspectRatio, Resolution: p.Resolution, GenerateAudio: p.GenerateAudio, CameraMovement: p.CameraMovement}}
 }
 
 func taskImages(images []imageInput) []contract.MediaInputDTO {
@@ -92,6 +93,7 @@ type taskTextGenerator struct {
 
 func (g taskTextGenerator) Name() string { return g.provider.Name() }
 func (g taskTextGenerator) Generate(ctx context.Context, instruction, input string, images []contract.MediaInputDTO) (contract.ResultDTO, error) {
+	usageFrom(ctx).model(g.provider.Name())
 	var result contract.ResultDTO
 	var err error
 	if g.canvasRequest != "" {

@@ -77,11 +77,15 @@ func (g sceneImageGenerator) Generate(ctx context.Context, request imagegen.Requ
 func TestTextAndUniversalCreateNamedScenesAndAutoGenerate(t *testing.T) {
 	for _, role := range []string{"work", "universal"} {
 		t.Run(role, func(t *testing.T) {
+			// This planner emits only a ratio, so it uses the model's default 1K
+			// tier. The translated b/ adapter accepts 1K widescreen; direct GPT
+			// is separately tested below to reject it instead of silently upsizing.
+			const imageModel = "b/gpt-image-2"
 			p := &scenePlanner{got: make(chan string, 1)}
 			s := newTestServiceWith(t, p)
 			ctx := testWorkflowContext()
-			s.routes = &routeRegistry{Groups: []modelRoute{{Name: "图片模型", Kind: "image", Model: "gpt-image-2", Enabled: true, Members: []routeMember{{Provider: "p"}}}}}
-			s.imageModels = &imageModelRegistry{managed: []managedImageProvider{{ID: "p", Base: "https://images.example.com", Key: "test", Enabled: true, Models: []string{"gpt-image-2"}}}}
+			s.routes = &routeRegistry{Groups: []modelRoute{{Name: "图片模型", Kind: "image", Model: imageModel, Enabled: true, Members: []routeMember{{Provider: "p"}}}}}
+			s.imageModels = &imageModelRegistry{managed: []managedImageProvider{{ID: "p", Base: "https://images.example.com", Key: "test", Enabled: true, Models: []string{imageModel}}}}
 			s.assets = &imageTestAssets{}
 			s.assetSink = &versionAssetSink{}
 			requests := make(chan imagegen.RequestDTO, 4)
@@ -131,7 +135,7 @@ func TestTextAndUniversalCreateNamedScenesAndAutoGenerate(t *testing.T) {
 				t.Fatal("names lost", plans)
 			}
 			for _, n := range plans {
-				if n.Model != "route-image:gpt-image-2" || n.Image.AspectRatio != "16:9" {
+				if n.Model != "route-image:"+imageModel || n.Image.AspectRatio != "16:9" {
 					t.Fatal("image parameters missing", n)
 				}
 			}
@@ -175,6 +179,58 @@ func TestTextAndUniversalCreateNamedScenesAndAutoGenerate(t *testing.T) {
 			final, _ := s.Get(ctx, detail.Workflow.ID)
 			if len(final.Workflow.Nodes) != 3 {
 				t.Fatal("explicit deletion broken")
+			}
+		})
+	}
+}
+
+func TestGPTInvalidOneKSizesRejectBeforeBillingAndKeepPlannedNodes(t *testing.T) {
+	for _, model := range []string{"gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"} {
+		t.Run(model, func(t *testing.T) {
+			s := newTestService(t)
+			s.routes = &routeRegistry{Groups: []modelRoute{{Name: "GPT 图片", Kind: "image", Model: model, Enabled: true, Members: []routeMember{{Provider: "p"}}}}}
+			s.imageModels = &imageModelRegistry{managed: []managedImageProvider{{ID: "p", Base: "https://images.example.com", Key: "test", Enabled: true, Models: []string{model}}}}
+			s.assets, s.assetSink = &imageTestAssets{}, &versionAssetSink{}
+			billing := &recordingBilling{completed: make(chan billingCompletion, 1)}
+			s.billing = billing
+			s.imageFactory = func(string, string) (imagegen.Generator, error) {
+				t.Fatal("impossible GPT size reached upstream generator")
+				return nil, nil
+			}
+			ctx := testWorkflowContext()
+			detail, err := s.Create(ctx, "GPT 尺寸预检")
+			if err != nil {
+				t.Fatal(err)
+			}
+			prompt := "生成场景图"
+			source := NodeDTO{ID: "planner", Role: "work", Input: sceneImageRequest}
+			nodes := []NodeDTO{source}
+			for i, ratio := range []string{"16:9", "9:16", "21:9"} {
+				nodes = append(nodes, NodeDTO{ID: fmt.Sprintf("image-%d", i), Role: roleImage, IO: true, Model: "route-image:" + model, Image: &ImageConfigDTO{Prompt: &prompt, Resolution: "1K", AspectRatio: ratio}})
+			}
+			if err = s.Save(ctx, detail.Workflow.ID, SaveReq{Name: "GPT 尺寸预检", Nodes: nodes}); err != nil {
+				t.Fatal(err)
+			}
+			for _, node := range nodes[1:] {
+				if err = s.GenerateImage(ctx, detail.Workflow.ID, node.ID); err == nil || !strings.Contains(err.Error(), "2K") {
+					t.Fatal("impossible request not rejected with actionable size message", err)
+				}
+				stored, loadErr := s.ImageGeneration(ctx, detail.Workflow.ID, node.ID)
+				if loadErr != nil || billing.begun != "" || stored.ImageGeneration != nil || stored.Image.Resolution != "1K" || stored.Image.AspectRatio != node.Image.AspectRatio {
+					t.Fatal("invalid size charged, enqueued, or silently changed", stored, loadErr)
+				}
+			}
+			ids, err := s.persistCanvasNodes(ctx, detail.Workflow.ID, "size-check", source, []contract.CanvasNodeDTO{{Role: "image", Title: "旧书店", Prompt: "雨夜旧书店", AspectRatio: "16:9"}})
+			if err != nil || len(ids) != 1 {
+				t.Fatal(ids, err)
+			}
+			count, err := s.submitCanvasImages(ctx, detail.Workflow.ID, "size-check", ids)
+			if err == nil || count != 0 || !strings.Contains(err.Error(), "2K") || billing.begun != "" {
+				t.Fatal("AI plan silently submitted or upsized default 1K", count, err)
+			}
+			stored, err := s.ImageGeneration(ctx, detail.Workflow.ID, ids[0])
+			if err != nil || stored.Title != "旧书店" || stored.Image.Resolution != "" || stored.Image.AspectRatio != "16:9" || stored.ImageGeneration == nil || stored.ImageGeneration.Status != "failed" || !strings.Contains(stored.ImageGeneration.Error, "自动生成未提交") {
+				t.Fatal("rejected planned task was lost or silently changed", stored, err)
 			}
 		})
 	}

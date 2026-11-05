@@ -26,6 +26,7 @@ export default function FlowSelect({ 'aria-label': ariaLabel, value, options, on
         {canvas && !item.action && <span className={styles.modelIcon} aria-hidden="true">{item.icon ? item.icon : item.iconUrl ? <img src={item.iconUrl} alt="" /> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="5" y="5" width="14" height="14" rx="4" /><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" /></svg>}</span>}
         {item.action && <svg className={styles.plus} width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>}
         <span className={styles.optionText}><span>{item.label}</span>{item.description && <small>{item.description}</small>}</span>
+        {item.priceLabel && <span className={styles.price} title={item.priceTitle}>{item.priceLabel}</span>}
         <svg className={styles.check} width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3.5 8 3 3 6-6" /></svg>
       </button>)}
     </div>

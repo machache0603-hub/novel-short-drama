@@ -8,3 +8,4 @@
 .header button { width: 26px; height: 26px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line); }
 .header button:hover { background: var(--accent-weak); }
 .summary { width: 100%; padding: 4px 0 0 29px; color: var(--ink-2); font-size: 11px; }
+.frame[data-search-match='true'] { stroke: var(--canvas-search-color); stroke-width: 2.5; filter: drop-shadow(0 0 7px var(--canvas-search-glow)); }

@@ -116,7 +116,7 @@ func TestImageGenerationUnavailableAndOwnerChecked(t *testing.T) {
 	if err := svc.GenerateImage(context.Background(), detail.Workflow.ID, "img"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("缺少鉴权")
 	}
-	if _, err := svc.StartRun(ctx, detail.Workflow.ID, "", ""); !errors.Is(err, ErrImageModelUnavailable) {
+	if _, err := svc.StartRun(ctx, detail.Workflow.ID, "img", "single"); !errors.Is(err, ErrImageModelUnavailable) {
 		t.Fatal("空图不应伪装执行成功")
 	}
 }

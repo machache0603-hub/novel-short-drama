@@ -4,6 +4,14 @@ import { adminViewAPIPath } from '../utils/adminView'
 
 export type AssetKind = 'img' | 'audio' | 'video' | 'doc'
 
+export interface AssetDownloadState { assetId: string; version: string; status: 'saved' | 'browser'; at: string }
+export function fetchAssetDownloadStates(signal?: AbortSignal) {
+  return request<AssetDownloadState[]>('/api/assets/download-states', { signal })
+}
+export function markAssetDownloaded(assetId: string, version: string, status: AssetDownloadState['status']) {
+  return request<AssetDownloadState>(`/api/assets/${encodeURIComponent(assetId)}/download-state`, { method: 'PUT', signal: AbortSignal.timeout(10000), body: JSON.stringify({ version, status }) })
+}
+
 export interface ApiAsset {
   id: string
   name: string
@@ -14,6 +22,7 @@ export interface ApiAsset {
   size: number
   tags: string[]
   updatedAt: string
+  previewVersion?: string
 }
 
 export interface ApiDirNode {
@@ -28,8 +37,15 @@ export interface ApiTagCount {
   count: number
 }
 
-export function fetchAssetTree() {
-  return request<ApiDirNode[]>('/api/assets/tree')
+export function fetchAssetTree(signal?: AbortSignal) {
+  return request<ApiDirNode[]>('/api/assets/tree', { signal })
+}
+
+export interface ApiAssetPage { items: ApiAsset[]; total: number; next: string }
+
+export function listAssetPage(params: { dir: string; kind: string; q: string; after?: string }, signal: AbortSignal) {
+  const qs = new URLSearchParams({ ...params, limit: '40' })
+  return request<ApiAssetPage>(`/api/assets?${qs}`, { signal })
 }
 
 export function listAssets(params: { dir?: string; kind?: string; tag?: string; q?: string }) {
@@ -64,7 +80,7 @@ export function deleteAssetDir(path: string) {
 // conflict 为同名冲突策略:缺省「就地覆盖更新」(资产库重传语义);
 // 'rename' 加序号新建,绝不改动已有资产(锦囊添加形象等纯新增场景)。
 // 两种策略下同名同内容都直接复用已有资产(名字不变、不重复存储)。
-export function uploadAssets(dir: string, files: File[], rels: string[], conflict?: 'rename') {
+export function uploadAssets(dir: string, files: File[], rels: string[], conflict?: 'rename', signal?: AbortSignal) {
   const form = new FormData()
   form.set('dir', dir)
   if (conflict) form.set('conflict', conflict)
@@ -72,7 +88,7 @@ export function uploadAssets(dir: string, files: File[], rels: string[], conflic
     form.append('files', f)
     form.append('paths', rels[i] ?? f.name)
   })
-  return request<ApiAsset[]>('/api/assets/upload', { method: 'POST', body: form })
+  return request<ApiAsset[]>('/api/assets/upload', { method: 'POST', body: form, signal })
 }
 
 export function updateAsset(id: string, body: { name: string; tags: string[] }) {
@@ -109,4 +125,43 @@ export function deleteAsset(id: string) {
 
 export function assetRawUrl(id: string): string {
 	return adminViewAPIPath(`/api/assets/${encodeURIComponent(id)}/raw`)
+}
+
+// 画布和编辑器缩略图共用稳定的预览地址；原图查看、下载与模型素材读取独立处理。
+export function assetPreviewUrl(id: string, size: 256 | 512 | 1024 | 2048 = 512): string {
+  return adminViewAPIPath(`/api/assets/${encodeURIComponent(id)}/preview?size=${size}`)
+}
+
+export async function fetchAssetPreview(url: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(url, { credentials: 'include', signal, redirect: 'error' })
+  if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) {
+    await response.body?.cancel()
+    throw new Error('缩略图加载失败')
+  }
+  return response.blob()
+}
+
+export function assetDownloadUrl(id: string, filename: string): string {
+  return `${assetRawUrl(id)}?${new URLSearchParams({ download: '1', filename })}`
+}
+
+// Keep authenticated binary requests in the API layer. The save UI consumes the
+// response stream and never holds a whole generated video in a Blob.
+export async function openAssetContent(id: string, signal: AbortSignal, probe = false, expected: { mime?: string; name?: string; kind?: string } = {}): Promise<Response> {
+  const response = await fetch(assetRawUrl(id), {
+    credentials: 'include', redirect: 'error', cache: 'no-store', signal, headers: probe ? { Range: 'bytes=0-0' } : undefined,
+  })
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new Error(response.status === 401 || response.status === 403 ? '无权读取此文件，请重新登录后重试' : `文件读取失败（HTTP ${response.status}）`)
+  }
+  if (!response.body) throw new Error('浏览器未返回文件内容，请重试')
+  const receivedType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
+  const expectedHtml = /^(text\/html|application\/xhtml\+xml)$/i.test(expected.mime?.split(';')[0].trim() ?? '') || /\.(html?|xhtml)$/i.test(expected.name ?? '')
+  const expectedBinary = /^(image|video|audio)\//i.test(expected.mime ?? '') || ['img', 'image', 'video', 'audio'].includes(expected.kind ?? '') || /\.(png|jpe?g|webp|gif|bmp|tiff?|avif|svg|mp4|webm|mov|mkv|mp3|wav|ogg|m4a|aac|flac|pdf)$/i.test(expected.name ?? '') || expected.mime === 'application/pdf'
+  if ((/^(text\/html|application\/xhtml\+xml)$/.test(receivedType) && !expectedHtml) || (expectedBinary && /application\/(?:[a-z0-9.-]+\+)?json/.test(receivedType))) {
+    await response.body.cancel().catch(() => undefined)
+    throw new Error('文件服务返回了错误页面，请重试')
+  }
+  return response
 }

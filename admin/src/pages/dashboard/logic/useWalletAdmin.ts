@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
-import { adjustWallet, createWalletCodes, disableWalletCode, getUserWallet, listWalletCodes, reconcileWallet, type RedeemCode, type WalletAccount } from '../../../api/wallet'
+import { adjustWallet, createWalletCodes, disableWalletCode, getUserWallet, listWalletCodes, reconcileWallet, type RedeemCode, type Usage, type WalletAccount } from '../../../api/wallet'
 export function useWalletAdmin() {
  const [target, setTarget] = useState<{ id: number; name: string } | null>(null)
  const [account, setAccount] = useState<WalletAccount | null>(null)
@@ -67,4 +67,10 @@ export function useWalletAdmin() {
  return { setPanelEl, target, account, codesOpen, codes, created, busy, error, amount, setAmount, reason, setReason, count, setCount, expiry, setExpiry, settlement, openUser, openCodes, close, submit, create, disable, startSettlement, cancelSettlement, download, onKeyDown }
 }
 export const adminMoney = (n: string) => `¥${n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n}`
+export function adminChargeStatus(usage: Usage) {
+ if (usage.status === 'refunded') return `已退还 ${adminMoney(usage.refundedCost ?? '0')}`
+ if (usage.status === 'not_billed') return '未扣费'
+ if (usage.status === '退款待处理') return '退款待处理'
+ return usage.settled ? `已结算 ${adminMoney(usage.actualCost || '0')}` : usage.status || '待核对'
+}
 export const codeState = (c: RedeemCode) => c.usedBy ? `已兑换 · 用户 ${c.usedBy}` : c.disabled ? '已停用' : c.expiresAt && Date.parse(c.expiresAt) <= Date.now() ? '已过期' : '未使用'

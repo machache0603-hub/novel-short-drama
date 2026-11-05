@@ -1,0 +1,67 @@
+{
+  "source": "https://xuetianai.com",
+  "captured_on": "2026-10-20",
+  "pricing": {
+    "success": true,
+    "group_ratio": {
+      "codexs": 0.3,
+      "copilot": 1.2,
+      "default": 1,
+      "gemini": 1,
+      "gemini-pc": 1,
+      "grok": 1,
+      "seedance": 0.85
+    },
+    "data": [
+      {
+        "model_name": "gpt-image-2",
+        "quota_type": 1,
+        "model_price": 0.03,
+        "model_ratio": 0,
+        "completion_ratio": 0,
+        "enable_groups": [
+          "ag_xtprobe0905_images",
+          "an-op",
+          "im2.5t",
+          "image2-s",
+          "img019",
+          "特殊分组",
+          "default",
+          "img025",
+          "img2ys",
+          "svip2",
+          "vip-o"
+        ]
+      },
+      {
+        "model_name": "seedance-2.5-guanfang",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 35,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "sdx",
+          "seedance"
+        ]
+      },
+      {
+        "model_name": "seedance-2.0-guanfang",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 23,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "sdx",
+          "seedance"
+        ]
+      }
+    ]
+  },
+  "status": {
+    "success": true,
+    "data": {
+      "quota_per_unit": 500000,
+      "usd_exchange_rate": 6.8
+    }
+  }
+}

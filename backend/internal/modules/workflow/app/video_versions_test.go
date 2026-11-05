@@ -38,7 +38,8 @@ func TestVideoVersionUsesSnapshotEvenWhenParentFails(t *testing.T) {
 	if err := svc.Save(ctx, id, SaveReq{Name: "版本输入隔离", Nodes: nodes, Edges: edges}); err != nil {
 		t.Fatal(err)
 	}
-	run := runToEnd(t, svc, id)
+	runScopeToEnd(t, svc, id, "parent", "single")
+	run := runScopeToEnd(t, svc, id, "version", "single")
 	if run.States["parent"].Status != "failed" || run.States["version"].Status != "done" {
 		t.Fatalf("版本关联不应继承父版本失败状态: %+v", run.States)
 	}

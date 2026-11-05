@@ -7,6 +7,7 @@ import (
 
 // 本模块错误码使用 6xxxx 段(已在 errs 包注释中登记)。
 var (
+	ErrInvalidRunScope       = errs.InvalidParam(60028, "请选择起始任务，仅支持运行当前任务或当前任务及下游")
 	ErrImageModelUnavailable = errs.InvalidParam(60022, "请选择管理员已启用的生图模型，或先上传图片")
 	ErrInvalidImage          = errs.InvalidParam(60023, "图片块必须只有一张当前图片，历史记录及当前版本必须有效")
 	ErrInvalidGroups         = errs.InvalidParam(60021, "画布分组不合法:名称需为1–80字，任务必须存在且只能属于一个分组")
@@ -23,7 +24,6 @@ var (
 	ErrTemplateNotFound      = errs.NotFound(60011, "任务模板不存在")
 	ErrNodeNotFound          = errs.NotFound(60012, "任务节点不存在")
 	ErrNoReusableRun         = errs.InvalidParam(60013, "上游任务尚无完整输出，请先运行上游任务")
-	ErrEmptyMemoryKey        = errs.InvalidParam(60014, "记忆池键名不能为空")
 	ErrUnauthorized          = errs.Unauthorized(60015, "未登录或会话已过期")
 	ErrInvalidVideoModel     = errs.InvalidParam(60016, "视频模型配置不合法:名称、模型 id 必填,协议须为已支持的厂商,接口地址须为公网 HTTPS")
 	ErrVideoModelNotFound    = errs.NotFound(60017, "视频模型配置不存在")
@@ -38,4 +38,8 @@ func InvalidVideoConfiguration(err error) error {
 
 func InvalidImageConfiguration(err error) error {
 	return fmt.Errorf("%w: %w", errs.InvalidParam(60024, "图片生成配置不合法："+err.Error()), err)
+}
+
+func InvalidModelPricing(err error) error {
+	return fmt.Errorf("%w: %w", errs.InvalidParam(60027, "模型价格配置不合法："+err.Error()), err)
 }

@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
+	response "backend/internal/modules/workflow/http/publicresponse"
 	"backend/internal/pkg/errs"
-	"backend/internal/pkg/response"
 )
 
 const maxBodySize = 16 << 20 // 大画布包含长提示词；仍保留有界请求体，防止无限分配。
@@ -67,25 +68,17 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, nil)
 }
 
-func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
-	if err := h.svc.Delete(r.Context(), r.PathValue("id")); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, nil)
-}
-
 func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
-	// 请求体可为空(整体运行);带 from/mode 时按指定范围重跑。
+	// 必须指定起始任务；空请求不再触发整张画布运行。
 	var req RunReq
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil && err != io.EOF {
+	if err := decoder.Decode(&req); err != nil {
 		response.Error(w, errs.ErrBadRequestBody)
 		return
 	}
-	if decoder.Decode(new(any)) != io.EOF || (req.Mode != "" && req.Mode != "single" && req.Mode != "downstream") || (req.Mode != "" && req.From == "") {
+	if decoder.Decode(new(any)) != io.EOF || (req.Mode != "" && req.Mode != "single" && req.Mode != "downstream") || strings.TrimSpace(req.From) == "" {
 		response.Error(w, errs.ErrBadRequestBody)
 		return
 	}
@@ -108,28 +101,6 @@ func (h *Handler) runHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list, err := h.svc.RunHistory(r.Context(), r.PathValue("id"))
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, list)
-}
-
-func (h *Handler) upsertMemory(w http.ResponseWriter, r *http.Request) {
-	var req MemoryUpsertReq
-	if !h.decode(w, r, &req) {
-		return
-	}
-	list, err := h.svc.UpsertMemory(r.Context(), r.PathValue("id"), req.Key, req.Value)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, list)
-}
-
-func (h *Handler) deleteMemory(w http.ResponseWriter, r *http.Request) {
-	list, err := h.svc.DeleteMemory(r.Context(), r.PathValue("id"), r.PathValue("key"))
 	if err != nil {
 		response.Error(w, err)
 		return

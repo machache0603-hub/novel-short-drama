@@ -1,6 +1,7 @@
 package app
 
 import (
+	"backend/internal/modules/workflow/internal/task/contract"
 	imagegen "backend/internal/modules/workflow/internal/task/image"
 	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/response"
@@ -9,8 +10,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,6 +21,8 @@ type pricingAccount struct {
 	Base, Protocol, Key, Legacy string
 	Models                      []string
 	Prices                      map[string]modelPrice
+	Catalog                     []contract.CatalogVideoModel
+	SyncedAt                    string
 }
 
 func (p pricingAccount) revision() string {
@@ -26,12 +31,21 @@ func (p pricingAccount) revision() string {
 	return hex.EncodeToString(h[:])
 }
 func (s *service) pricingAccount(kind, id string) (pricingAccount, error) {
+	if kind == "text" && s.textProviders != nil {
+		s.textProviders.mu.Lock()
+		defer s.textProviders.mu.Unlock()
+		for _, p := range s.textProviders.managed {
+			if p.ID == id {
+				return pricingAccount{p.Base, "text", p.Key, "", p.Models, p.Prices, nil, ""}, nil
+			}
+		}
+	}
 	if kind == "image" {
 		s.imageModels.mu.Lock()
 		defer s.imageModels.mu.Unlock()
 		for _, p := range s.imageModels.managed {
 			if p.ID == id {
-				return pricingAccount{p.Base, imagegen.Protocol(p.Protocol), p.Key, p.UnitPrice, p.Models, p.Prices}, nil
+				return pricingAccount{p.Base, imagegen.Protocol(p.Protocol), p.Key, p.UnitPrice, p.Models, p.Prices, nil, ""}, nil
 			}
 		}
 	}
@@ -40,7 +54,7 @@ func (s *service) pricingAccount(kind, id string) (pricingAccount, error) {
 		defer s.videoModels.mu.Unlock()
 		for _, p := range s.videoModels.managed {
 			if p.ID == id {
-				return pricingAccount{p.Base, "video", p.Key, "", p.Models, p.Prices}, nil
+				return pricingAccount{p.Base, p.Protocol, p.Key, "", p.Models, p.Prices, p.Catalog, p.SyncedAt}, nil
 			}
 		}
 	}
@@ -48,45 +62,37 @@ func (s *service) pricingAccount(kind, id string) (pricingAccount, error) {
 }
 
 type modelPricingRow struct {
-	Model    string                `json:"model"`
-	Mode     string                `json:"mode"`
-	Upstream *upstreamModelPricing `json:"upstream,omitempty"`
-	Price    *modelPrice           `json:"price,omitempty"`
-	Notice   string                `json:"notice,omitempty"`
+	BillingModes      []string                `json:"billingModes,omitempty"`
+	UpstreamReference *upstreamPriceReference `json:"upstreamReference"`
+	Resolutions       []string                `json:"resolutions,omitempty"`
+	Model             string                  `json:"model"`
+	Mode              string                  `json:"mode"`
+	Upstream          *upstreamModelPricing   `json:"upstream,omitempty"`
+	Price             *modelPrice             `json:"price,omitempty"`
+	Notice            string                  `json:"notice,omitempty"`
 }
 
-func accountPricingRows(ctx context.Context, p pricingAccount) []modelPricingRow {
-	base, e := imageDiscoveryBase(p.Base)
-	prices := map[string]*upstreamModelPricing{}
-	if e == nil {
-		prices, e = discoverImagePricing(ctx, netguard.NewPublicHTTPClient(12*time.Second), base)
-	}
-	rows := []modelPricingRow{}
-	for _, model := range p.Models {
-		row := modelPricingRow{Model: model, Mode: "unknown", Price: priceForModel(p.Prices, model), Notice: "未获取到上游计费方式，保留现有扣费规则；暂不能设置独立售价"}
-		if upstream := prices[model]; upstream != nil {
-			row.Upstream = upstream
-			switch upstream.Mode {
-			case "per_request":
-				row.Mode = "per_request"
-			case "usage_ratio":
-				row.Mode = "per_token"
-			}
-			if row.Mode != "unknown" {
-				row.Notice = "计费方式来自上游公开计费表；上游价格和本站售价独立。"
-			}
-		} else if p.Protocol == imagegen.ProtocolXuetian && model == "gpt-image-2" {
-			row.Mode = "per_request"
-			row.Notice = "按次计费（服务商接口文档）；实时计费表未提供该型号，现有每张售价作为初始值。"
-		}
-		if row.Price == nil && p.Protocol == imagegen.ProtocolXuetian && model == "gpt-image-2" {
-			row.Price = &modelPrice{Mode: "per_request", UnitPrice: p.Legacy}
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
 func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string, prices map[string]modelPrice) error {
+	if kind == "text" && s.textProviders != nil {
+		r := s.textProviders
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		next := append([]managedTextProvider(nil), r.managed...)
+		for i, p := range next {
+			if p.ID == id {
+				old := pricingAccount{p.Base, "text", p.Key, "", p.Models, p.Prices, nil, ""}
+				if old.revision() != revision {
+					return fmt.Errorf("账号或价格已变更，请重新打开模型价格")
+				}
+				next[i].Prices = prices
+				if e := r.managedStore.Save(ctx, next); e != nil {
+					return e
+				}
+				r.managed = next
+				return nil
+			}
+		}
+	}
 	if kind == "image" {
 		r := s.imageModels
 		r.mu.Lock()
@@ -94,7 +100,7 @@ func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string
 		next := append([]managedImageProvider(nil), r.managed...)
 		for i, p := range next {
 			if p.ID == id {
-				old := pricingAccount{p.Base, imagegen.Protocol(p.Protocol), p.Key, p.UnitPrice, p.Models, p.Prices}
+				old := pricingAccount{p.Base, imagegen.Protocol(p.Protocol), p.Key, p.UnitPrice, p.Models, p.Prices, nil, ""}
 				if old.revision() != revision {
 					return fmt.Errorf("账号或价格已变更，请重新打开模型价格")
 				}
@@ -113,7 +119,7 @@ func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string
 		next := append([]managedVideoProvider(nil), r.managed...)
 		for i, p := range next {
 			if p.ID == id {
-				old := pricingAccount{p.Base, "video", p.Key, "", p.Models, p.Prices}
+				old := pricingAccount{p.Base, p.Protocol, p.Key, "", p.Models, p.Prices, p.Catalog, p.SyncedAt}
 				if old.revision() != revision {
 					return fmt.Errorf("账号或价格已变更，请重新打开模型价格")
 				}
@@ -129,6 +135,34 @@ func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string
 	return fmt.Errorf("服务商不存在")
 }
 func (m *Module) registerModelPricing(mux *http.ServeMux) {
+	m.registerUpstreamCatalog(mux)
+	m.registerModelPricingUsing(mux, func(ctx context.Context, p pricingAccount) map[string]*upstreamPriceReference {
+		var resolver netguard.Resolver
+		if m.svc.videoModels != nil {
+			resolver = m.svc.videoModels.resolver
+		}
+		return liveAccountPricingReferences(ctx, p, resolver)
+	})
+}
+
+func (m *Module) registerModelPricingUsing(mux *http.ServeMux, fetchReferences pricingReferencesFetcher) {
+	mux.HandleFunc("GET /api/admin/model-prices/{kind}/{id}/references", func(w http.ResponseWriter, r *http.Request) {
+		user, err := workflowUser(r.Context())
+		if err != nil || user.Role != "admin" {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		account, err := m.svc.pricingAccount(r.PathValue("kind"), r.PathValue("id"))
+		if err != nil {
+			response.Error(w, invalidModelPricing(err))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		references := fetchReferences(ctx, account)
+		w.Header().Set("Cache-Control", "no-store")
+		response.OK(w, map[string]any{"references": references, "fetchedAt": time.Now().UTC().Format(time.RFC3339)})
+	})
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		u, e := workflowUser(r.Context())
 		if e != nil || u.Role != "admin" {
@@ -138,7 +172,7 @@ func (m *Module) registerModelPricing(mux *http.ServeMux) {
 		kind, id := r.PathValue("kind"), r.PathValue("id")
 		p, e := m.svc.pricingAccount(kind, id)
 		if e != nil {
-			response.Error(w, invalidImageConfiguration(e))
+			response.Error(w, invalidModelPricing(e))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -156,10 +190,19 @@ func (m *Module) registerModelPricing(mux *http.ServeMux) {
 			return
 		}
 		if req.Revision != p.revision() {
-			response.Error(w, invalidImageConfiguration(fmt.Errorf("账号或价格已变更，请重新获取")))
+			response.Error(w, invalidModelPricing(fmt.Errorf("账号或价格已变更，请重新获取")))
 			return
 		}
-		rows := accountPricingRows(ctx, p)
+		// Validate only the models being changed, so an unrelated, unpriced
+		// model cannot introduce an upstream dependency into this save.
+		validationAccount := p
+		validationAccount.Models = nil
+		for model := range req.Prices {
+			if slices.Contains(p.Models, model) {
+				validationAccount.Models = append(validationAccount.Models, model)
+			}
+		}
+		rows := accountPricingRows(ctx, validationAccount)
 		// Patch only the requested models. Unknown pricing on another model does not block a valid update.
 		next := map[string]modelPrice{}
 		for model, price := range p.Prices {
@@ -170,20 +213,90 @@ func (m *Module) registerModelPricing(mux *http.ServeMux) {
 			if i < 0 {
 				e = fmt.Errorf("请选择该账号已配置的模型")
 			} else {
-				e = price.Validate(rows[i].Mode)
+				price = removeUnchangedObsoleteResolutionPrices(price, p.Prices[model], rows[i].Resolutions)
+				e = validateModelPricingRow(price, rows[i])
 			}
 			if e != nil {
-				response.Error(w, invalidImageConfiguration(e))
+				response.Error(w, invalidModelPricing(fmt.Errorf("型号 %q：%w", model, e)))
 				return
 			}
 			next[model] = price
 		}
 		if e = m.svc.saveModelPrices(ctx, kind, id, req.Revision, next); e != nil {
-			response.Error(w, invalidImageConfiguration(e))
+			response.Error(w, invalidModelPricing(e))
 			return
 		}
 		response.OK(w, map[string]bool{"saved": true})
 	}
 	mux.HandleFunc("GET /api/admin/model-prices/{kind}/{id}", handler)
 	mux.HandleFunc("PUT /api/admin/model-prices/{kind}/{id}", handler)
+}
+
+// An already-open editor can carry invisible resolution prices from its saved
+// draft. Only remove obsolete keys whose values exactly match persisted data;
+// new/changed unsupported keys must fail validation. Called only for an explicit
+// model update after checking the account revision, never from GET or execution.
+func removeUnchangedObsoleteResolutionPrices(price, saved modelPrice, resolutions []string) modelPrice {
+	price.ResolutionPrices = maps.Clone(price.ResolutionPrices)
+	for resolution, value := range price.ResolutionPrices {
+		if !slices.Contains(resolutions, resolution) {
+			if previous, exists := saved.ResolutionPrices[resolution]; exists && previous == value {
+				delete(price.ResolutionPrices, resolution)
+			}
+		}
+	}
+	return price
+}
+
+func validateModelPricingRow(price modelPrice, row modelPricingRow) error {
+	if len(row.BillingModes) > 0 {
+		if !slices.Contains(row.BillingModes, price.Mode) {
+			return fmt.Errorf("请选择该模型支持的本站计费方式")
+		}
+		if price.Mode == "per_token" {
+			// Resolution tiers apply to both flat and time-based media tariffs.
+			row.Resolutions = nil
+		}
+		row.Mode = price.Mode
+	}
+	if price.Mode != row.Mode {
+		return price.Validate(row.Mode)
+	}
+	// Check the current catalog's exact shape before numeric validation so a
+	// missing field and a hidden, obsolete field have distinct actionable errors.
+	if err := validateResolutionPrices(price, row.Resolutions); err != nil {
+		return err
+	}
+	for _, resolution := range row.Resolutions {
+		if err := (modelPrice{Mode: price.Mode, UnitPrice: price.ResolutionPrices[resolution]}).Validate(row.Mode); err != nil {
+			return fmt.Errorf("分辨率 %s 的售价无效：%w", resolution, err)
+		}
+	}
+	return price.Validate(row.Mode)
+}
+
+func validateResolutionPrices(price modelPrice, resolutions []string) error {
+	var missing, extra []string
+	for _, resolution := range resolutions {
+		if value, ok := price.ResolutionPrices[resolution]; !ok || strings.TrimSpace(value) == "" {
+			missing = append(missing, resolution)
+		}
+	}
+	for resolution := range price.ResolutionPrices {
+		if !slices.Contains(resolutions, resolution) {
+			extra = append(extra, resolution)
+		}
+	}
+	slices.Sort(extra)
+	var problems []string
+	if len(missing) > 0 {
+		problems = append(problems, "缺少分辨率价格："+strings.Join(missing, "、"))
+	}
+	if len(extra) > 0 {
+		problems = append(problems, "当前不支持的分辨率价格："+strings.Join(extra, "、")+"，请按当前分辨率重新填写")
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%s", strings.Join(problems, "；"))
+	}
+	return nil
 }

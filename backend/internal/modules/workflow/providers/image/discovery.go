@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"backend/internal/modules/workflow/internal/task/contract"
 	imagegen "backend/internal/modules/workflow/internal/task/image"
 	"backend/internal/pkg/netguard"
 )
@@ -16,9 +17,10 @@ import (
 // DiscoveredModel is a model returned by an upstream OpenAI-compatible model
 // endpoint. Supported is evaluated against the selected image driver.
 type DiscoveredModel struct {
-	ID        string           `json:"id"`
-	Supported bool             `json:"supported"`
-	Pricing   *UpstreamPricing `json:"pricing,omitempty"`
+	Capabilities *contract.ImageCapabilitiesDTO `json:"capabilities,omitempty"`
+	ID           string                         `json:"id"`
+	Supported    bool                           `json:"supported"`
+	Pricing      *UpstreamPricing               `json:"pricing,omitempty"`
 }
 
 // DiscoveryBase normalizes and validates an upstream API root.
@@ -68,7 +70,7 @@ func DiscoverModels(ctx context.Context, client *http.Client, base, key, protoco
 			continue
 		}
 		seen[model.ID] = true
-		out = append(out, DiscoveredModel{ID: model.ID, Supported: slices.Contains(imagegen.Models(protocol), model.ID)})
+		out = append(out, DiscoveredModel{ID: model.ID, Supported: slices.Contains(imagegen.Models(protocol), model.ID), Capabilities: imagegen.Capabilities(protocol, model.ID)})
 	}
 	return out, nil
 }

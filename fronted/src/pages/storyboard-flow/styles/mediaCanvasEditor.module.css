@@ -4,7 +4,11 @@
 .tools button:hover, .quiet:hover { background: var(--surface-2); color: var(--ink); }
 .tools svg { width: 13px; height: 13px; }
 .content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
-.bottom { display: flex; align-items: center; gap: 5px; min-height: 36px; padding-top: 3px; flex-shrink: 0; }
+.bottom { display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; min-height: 36px; padding-top: 3px; flex-shrink: 0; }
+.promptTools { display: flex; flex: none; align-items: center; gap: 2px; }
+.referenceButton { flex: none; width: 28px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 16px; cursor: pointer; }
+.referenceButton:hover:not(:disabled) { background: var(--surface-2); }
+.referenceButton:disabled { opacity: .45; cursor: default; }
 .model { flex: 0 1 190px; min-width: 140px; }
 .model [role=combobox] { min-height: 32px; padding: 5px 7px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; font-size: 12px; }
 .model [role=combobox] > span:first-child { display: none; }
@@ -38,7 +42,7 @@
 .disabledModel { border: 0; background: transparent; color: var(--ink-3); font: inherit; font-size: 12px; max-width: 200px; }
 .spacer { flex: 1; }
 .dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 700px) { .dock { padding: 12px; border-radius: 15px; } .bottom { flex-wrap: wrap; } .model { flex-basis: 100%; max-width: calc(100% - 40px); } .parameters { flex-basis: calc(100% - 50px); } .uploadRow { padding-right: 95px; } .prompt { height: 85px; } }
+@media (max-width: 700px) { .dock { padding: 12px; border-radius: 15px; } .bottom { flex-wrap: nowrap; } .model { flex-basis: 100%; max-width: calc(100% - 40px); } .parameters { flex-basis: calc(100% - 50px); } .uploadRow { padding-right: 95px; } .prompt { height: 85px; } }
 
 .dock[data-expanded=true] [contenteditable][role="textbox"] { height: 250px; }
 
@@ -56,8 +60,6 @@
 .parameters [role=combobox] { display: flex; gap: 5px; justify-content: center; font-size: 12px; }
 .parameters [role=combobox]::after { content: ''; width: 4px; height: 4px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-2px) rotate(45deg); flex: none; opacity: .65; }
 .send { width: 32px; height: 32px; }
-.referenceSpace { flex: 0 0 28px; }
-.referenceTrigger { position: absolute; bottom: 16px; left: 474px; width: 28px; height: 32px; border: 0; background: transparent; color: var(--ink); font-size: 16px; cursor: pointer; }
 .settingsBody { position: absolute; right: 0; bottom: 40px; width: min(420px, calc(100vw - 100px)); max-height: min(420px, 55dvh); overflow-y: auto; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px #0003; }
 .addMenu { flex: none; }
 .addMenu summary { display: grid; place-items: center; width: 48px; height: 48px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; font-size: 24px; font-weight: 300; cursor: pointer; list-style: none; }
@@ -72,9 +74,8 @@
   .bottom { gap: 4px; }
   .model { flex: 1 1 130px; max-width: none; }
   .parameters { flex: 1 1 210px; }
-  .referenceSpace { display: none; }
-  .referenceTrigger { left: auto; right: 92px; }
   .bottom > .spacer { min-width: 0; }
+  .bottom > .send { margin-left: auto; }
 }
 .sizeMenu { position: relative; flex: 0 0 126px; }
 .sizeMenu > summary { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; font-size: 12px; color: var(--ink); cursor: pointer; list-style: none; white-space: nowrap; }
@@ -99,11 +100,8 @@
 .sizeMenu > summary { padding: 4px 8px 4px 10px; border-radius: 8px; font-weight: 500; }
 .sizeMenu > summary:hover, .sizeMenu[open] > summary { background: var(--media-hover, var(--surface-2)); }
 .parameters [role=combobox]:hover, .parameters [role=combobox][aria-expanded=true] { background: var(--media-hover, var(--surface-2)) !important; }
-.referenceSpace { flex: 0 0 28px; }
 :global(:root[data-theme='dark']) .dock { --media-menu-bg: #262626; --media-size-bg: #292929; --media-hover: rgb(255 255 255 / 8%); --media-selected: rgb(255 255 255 / 12%); --surface: #212121; --ink: #fff; --ink-2: rgb(255 255 255 / 70%); --ink-3: rgb(255 255 255 / 40%); --line: rgb(255 255 255 / 8%); }
 @media (max-width: 700px) { .model { flex: 0 1 auto; } .parameters { flex: 0 1 auto; } }
-.referenceTrigger { left: var(--reference-x, 474px); }
-@media (max-width: 700px) { .referenceTrigger { left: auto; right: 92px; } }
 
 .parameters [role=combobox]::after, .sizeMenu > summary::after { transform-origin: center; transition: transform 180ms ease, opacity 180ms ease; }
 .parameters [role=combobox][aria-expanded=true]::after, .sizeMenu[open] > summary::after { transform: translateY(1px) rotate(225deg); opacity: 1; }
@@ -129,6 +127,7 @@
 .dock[data-expanded=true] .tools { top:22px; right:22px; }
 .dock[data-expanded=true] .tools svg { transform:rotate(180deg); }
 .dock[data-expanded=true] .addOptions { top:112px; }
+.dock[data-expanded=true] [data-reference-add] > div { top:calc(100% + 8px); bottom:auto; max-height:min(280px, calc(100dvh - 176px)); overflow-y:auto; }
 .addMenu summary { font-size:20px; background:rgb(255 255 255 / 3%); }
 .content:has(.addMenu[open]) { overflow:visible; }
 
@@ -139,24 +138,12 @@
 .taskBottom > .send { margin-right:-30px; }
 .taskBottom > .spacer { min-width:28px; }
 .taskBottom [aria-label='历史输出内容'] { top:auto; bottom:40px; }
-.memoryMenu { position:relative; flex:none; }
-.memoryMenu summary { padding:7px 10px; color:var(--ink-2); cursor:pointer; font-size:12px; list-style:none; }
-.memoryMenu summary::-webkit-details-marker { display:none; }
-.memoryMenu summary::after { content:'⌄'; display:inline-block; margin-left:5px; transition:transform 160ms; }
-.memoryMenu[open] summary::after { transform:rotate(180deg); }
-.memoryOptions { position:absolute; left:0; bottom:40px; z-index:8; width:260px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--media-menu-bg,var(--surface)); }
-.memoryOptions label { display:flex; flex-direction:column; gap:6px; margin-bottom:10px; font-size:12px; color:var(--ink-2); }
-.memoryOptions input { width:100%; border:1px solid var(--line); border-radius:6px; padding:8px; background:var(--surface-2); color:var(--ink); }
 .dock .content:has([aria-label='视频输入与参考图']) { display:flex; flex-direction:column; }
 
-.fixReference { margin-left: 8px; padding: 3px 6px; border: 1px solid currentColor; border-radius: 5px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
-.fixReference:hover { background: var(--surface-2); }
-.fixReference:disabled { opacity: .5; cursor: not-allowed; }
 
-/* Image prompts grow within one scrolling content area, avoiding nested bars. */
-.imageDock { min-height: min(280px, calc(100dvh - 48px)); }
+/* 图片正文沿用外层单一滚动区，短内容不强制撑高。 */
 .imageDock .content { min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.imageDock .content [contenteditable][role="textbox"] { height: auto; min-height: 144px; max-height: none; overflow: visible; flex: none; }
+.imageDock .content [contenteditable][role="textbox"] { height: auto; min-height: 68px; max-height: none; overflow: visible; flex: none; }
 .imageDock[data-expanded=true] .content [contenteditable][role="textbox"] { height: auto; min-height: 240px; max-height: none; }
 
 /* Text-task model names must stay inside their allocated footer column. */
@@ -164,27 +151,22 @@
 .taskBottom .model > [data-kind='task-model'],
 .taskBottom .model [role='combobox'] { width: 100%; max-width: 100%; min-width: 0; }
 .taskBottom .model [role='combobox'] > span:last-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.taskBottom .memoryMenu { flex-shrink: 0; }
 .instructionButton { min-height:32px; padding:4px 8px; border:0; border-radius:8px; background:transparent; color:var(--ink); font-size:12px; cursor:pointer; }
 .instructionButton:hover { background:var(--surface-2); }
 
-/* Shared video-style composition shell for every task kind. */
-.dock { min-height: min(280px, calc(100dvh - 48px)); }
+/* 共用紧凑输入器：正文自然增长，底栏常驻，短内容不额外留白。 */
+.dock[data-expanded=false] { --result-text-min-height: 68px; }
 .dock .content { min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.dock .content [aria-label='任务输入内容'] { height: auto; min-height: 144px; max-height: none; overflow: visible; flex: none; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; font-size: 14px; line-height: 24px; resize: none; }
+.dock .content [aria-label='任务输入内容'] { height: auto; min-height: 68px; max-height: none; overflow: visible; flex: none; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; font-size: 14px; line-height: 24px; resize: none; }
 .dock[data-expanded=true] .content [aria-label='任务输入内容'] { height: auto; min-height: 240px; max-height: none; }
 .dock .content [aria-label='任务输入内容']:focus-visible { outline: none; box-shadow: none; }
 .model { min-width: 0; }
 .model > [data-kind], .model [role='combobox'] { width: 100%; max-width: 100%; min-width: 0; }
 .taskBottom [aria-label='历史输出'] { min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; font-size: 12px; color: var(--ink); }
-.taskBottom [aria-label='历史输出']:hover, .taskBottom .memoryMenu summary:hover { background: var(--surface-2); }
-.memoryMenu summary { padding: 6px 8px; border-radius: 8px; font-size: 12px; color: var(--ink); }
+.taskBottom [aria-label='历史输出']:hover { background: var(--surface-2); }
 
 /* Advanced settings form is independent of the inline details layout. */
 
-/* Keep @ beside its real footer slot when consumption text wraps on narrow screens. */
-.referenceSpace { height: 32px; }
-.referenceTrigger { left: var(--reference-x, 474px); top: var(--reference-y, auto); right: auto; bottom: auto; }
 
 /* One quiet scrollbar treatment for image, video and text composers. */
 .dock {
@@ -263,3 +245,58 @@
 /* The expanded panel scrolls as one column; never shrink the prompt wrapper
    below its text and let later controls overlap the visible overflow. */
 .imageDock .content > .imagePrompt { flex: 0 0 auto; min-height: auto; }
+.imageDock[data-expanded=false] .content > .imagePrompt { margin-top: 12px; }
+.imageDock[data-expanded=true] .content > .imagePrompt { flex: 1 0 auto; }
+.imageDock[data-expanded=true] .content [contenteditable][role='textbox'] { flex: 1 0 auto; min-height: 68px; }
+
+/* 视频正文保留自然高度并由外层滚动，提示与操作栏独立占位。 */
+.videoDock .content > [aria-label='视频输入与参考图'] { flex: 0 0 auto; min-height: auto; }
+.videoDock[data-expanded=true] .content > [aria-label='视频输入与参考图'] { flex: 1 0 auto; }
+.videoDock[data-expanded=true] .content [contenteditable][role='textbox'] { flex: 1 0 auto; min-height: 68px; }
+
+/* 视频正文只由外层滚动；悬停不切回会自动加粗的浏览器原生滚动条。 */
+.videoDock .content,
+.videoDock .content:hover {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--prompt-scroll-thumb) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .videoDock .content,
+  .videoDock .content:hover { scrollbar-width: auto; scrollbar-color: auto; }
+}
+.videoDock .content::-webkit-scrollbar,
+.videoDock .content:hover::-webkit-scrollbar { width: 4px; height: 4px; }
+.videoDock .content::-webkit-scrollbar-thumb,
+.videoDock .content::-webkit-scrollbar-thumb:hover { min-height: 24px; background: var(--prompt-scroll-thumb); }
+.videoDock[data-expanded=false] .content::-webkit-scrollbar-track { margin-top: 24px; }
+.videoDock .content [contenteditable][role='textbox'],
+.videoDock .content [contenteditable][role='textbox']:hover {
+  max-height: none;
+  overflow: visible;
+  scrollbar-width: none;
+}
+.videoDock .content [contenteditable][role='textbox']::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Compact and expanded image composers show parameter values without labels. */
+.imageDock .bottom { flex-wrap: nowrap; column-gap: 6px; row-gap: 4px; }
+.imageParameter { display: flex; align-items: center; flex: none; gap: 1px; min-height: 32px; }
+.fixedQuality { padding: 4px 8px; color: var(--ink-2); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.imageDock .bottom > .model { max-width: 210px; }
+.generationControl { flex: none; min-width: 52px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.generationControl:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.generationControl:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.generationControl:disabled { color: var(--ink-3); cursor: wait; }
+
+/* 控件按自然宽度保持单行；面板由实际底栏宽度调整，屏幕不足时横向滚动。 */
+.bottom { overflow-x: auto; overflow-y: hidden; min-width: 0; max-width: 100%; min-height: 38px; padding: 2px 2px 4px; white-space: nowrap; scrollbar-width: thin; scrollbar-color: var(--line) transparent; overscroll-behavior-x: contain; }
+.bottom > :not(.spacer) { flex: none; }
+.bottom > .model { width: max-content; min-width: 0; max-width: 230px; }
+.bottom > .parameters { min-width: max-content; }
+.bottom > .spacer { flex: 1 0 0; min-width: 0; }
+.bottom > .send { margin: 0; }
+.bottom::-webkit-scrollbar { height: 4px; }
+.bottom::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+.taskBottom { padding-right: 2px; }
+.taskBottom > .send { margin-right: 0; }
+.dock .bottom [data-editor-popover][role] { position: fixed; inset: auto; left: var(--footer-menu-left, 12px); top: var(--footer-menu-top, 12px); transform: none; translate: none; width: var(--footer-menu-width, max-content); min-width: 0; max-width: calc(100vw - 24px); max-height: var(--footer-menu-room, 50dvh); overflow-y: auto; box-sizing: border-box; }

@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { assetRawUrl } from '../../../api/asset'
+import { assetPreviewUrl } from '../../../api/asset'
 import type { FlowController } from './useStoryboardFlow'
 import { currentImage } from './imageTask'
 
@@ -8,7 +8,7 @@ export function useReferenceAddMenu(flow: FlowController, nodeId: string, onUplo
   const menu = useRef<HTMLDetailsElement | null>(null)
   const candidates = flow.nodes.filter(node => node.id !== nodeId && node.role === 'image').flatMap(node => {
     const image = currentImage(node)
-    return image ? [{ nodeId: node.id, title: node.title, name: image.attachment.name, url: assetRawUrl(image.attachment.assetId) }] : []
+    return image ? [{ nodeId: node.id, title: node.title, name: image.attachment.name, url: assetPreviewUrl(image.attachment.assetId) }] : []
   })
   function setMenuEl(el: HTMLDetailsElement | null) { menu.current = el }
   function close() { if (menu.current) menu.current.open = false }

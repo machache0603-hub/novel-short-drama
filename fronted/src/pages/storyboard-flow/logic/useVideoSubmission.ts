@@ -1,0 +1,43 @@
+import type { NodeView } from './types'
+import type { videoEditorView } from './useVideoEditor'
+import type { FlowController } from './useStoryboardFlow'
+import type { useVideoComposer } from './useVideoComposer'
+
+// Autosave is deliberately absent: startRunFlow waits for the save queue and
+// persists the latest editor draft before submitting. Only a real submission
+// locks the button; its synchronous ref guard still prevents double clicks.
+export function useVideoSubmission(
+  node: Pick<NodeView, 'runDisabled' | 'statusCls' | 'error'>,
+  view: Pick<ReturnType<typeof videoEditorView>, 'canGenerate' | 'generationHint' | 'generationLabel'>,
+  flow: Pick<FlowController, 'runStarting' | 'referenceUploading' | 'runActivityHint'>,
+  composer: Pick<ReturnType<typeof useVideoComposer>, 'loading' | 'restoring' | 'pastingImages'>,
+  referenceError: string,
+) {
+  const currentRunning = node.statusCls === 'stRunning' || node.statusCls === 'stQueued'
+  const waiting = flow.runStarting ? '正在保存并提交视频任务，请稍候。'
+    : node.runDisabled ? (currentRunning
+      ? '当前视频正在生成，请等待完成。' : flow.runActivityHint || '当前画布还有任务正在运行，请等待完成后再生成。')
+    : flow.runActivityHint ? flow.runActivityHint
+    : flow.referenceUploading || composer.pastingImages ? '参考素材正在上传，请等待完成后再生成。'
+    : composer.loading ? '正在读取任务正文，请稍候。'
+    : composer.restoring ? '正在恢复任务正文，请稍候。' : ''
+  const statusLabel = flow.runStarting ? '正在提交'
+    : node.runDisabled ? currentRunning ? '生成中' : '等待其他任务'
+    : flow.runActivityHint ? '等待其他任务'
+    : flow.referenceUploading || composer.pastingImages ? '上传素材中'
+    : composer.loading ? '读取正文中'
+    : composer.restoring ? '恢复正文中' : ''
+  const blocked = referenceError || (!view.canGenerate ? view.generationHint : '')
+  const reason = waiting || blocked
+  return {
+    disabled: !!reason,
+    label: flow.runStarting ? '提交中…' : view.generationLabel,
+    hint: reason || view.generationHint,
+    notice: reason || node.error,
+    noticeKind: waiting ? 'status' as const : 'error' as const,
+    statusLabel,
+    cardMessage: flow.runStarting || currentRunning || node.statusCls === 'stFailed' && !!node.error ? '' : reason,
+    submitting: flow.runStarting,
+    canChangeMode: !flow.runStarting && !node.runDisabled && !flow.runActivityHint && !flow.referenceUploading,
+  }
+}

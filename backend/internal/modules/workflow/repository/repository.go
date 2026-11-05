@@ -174,22 +174,3 @@ func (r *fsRepository) loadForOwner(ctx context.Context, id string) (workflowFil
 func (r *fsRepository) Store(ctx context.Context, f workflowFile) error {
 	return r.StoreDefinition(ctx, f)
 }
-
-func (r *fsRepository) Delete(ctx context.Context, id string) error {
-	if !safeRunID(id) {
-		return ErrNotFound
-	}
-	if _, err := r.loadForOwner(ctx, id); err != nil {
-		return err
-	}
-	if err := os.Remove(r.path(ctx, id)); err != nil {
-		if os.IsNotExist(err) {
-			return ErrNotFound
-		}
-		return fmt.Errorf("delete workflow %s: %w", id, err)
-	}
-	if err := os.RemoveAll(r.runDir(ctx, id)); err != nil {
-		return fmt.Errorf("delete workflow archive %s: %w", id, err)
-	}
-	return nil
-}

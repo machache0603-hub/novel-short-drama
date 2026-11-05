@@ -34,7 +34,7 @@ func (r *pgRepository) ownerID(ctx context.Context) int64 {
 
 func (r *pgRepository) All(ctx context.Context) ([]assetEntity, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT asset_id, path, is_dir, kind, mime, size, tags, sort_order, updated_at FROM assets WHERE user_id = $1 ORDER BY path`, r.ownerID(ctx))
+		`SELECT asset_id, path, is_dir, kind, mime, size, tags, sort_order, updated_at, content_revision::text FROM assets WHERE user_id = $1 ORDER BY path`, r.ownerID(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list assets: %w", err)
 	}
@@ -42,7 +42,7 @@ func (r *pgRepository) All(ctx context.Context) ([]assetEntity, error) {
 	var out []assetEntity
 	for rows.Next() {
 		var e assetEntity
-		if err := rows.Scan(&e.ID, &e.Path, &e.IsDir, &e.Kind, &e.Mime, &e.Size, &e.Tags, &e.Order, &e.UpdatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.Path, &e.IsDir, &e.Kind, &e.Mime, &e.Size, &e.Tags, &e.Order, &e.UpdatedAt, &e.ContentVersion); err != nil {
 			return nil, fmt.Errorf("scan asset: %w", err)
 		}
 		out = append(out, e)
@@ -56,8 +56,8 @@ func (r *pgRepository) All(ctx context.Context) ([]assetEntity, error) {
 func (r *pgRepository) Get(ctx context.Context, id string) (assetEntity, error) {
 	var e assetEntity
 	err := r.pool.QueryRow(ctx,
-		`SELECT asset_id, path, is_dir, kind, mime, size, tags, updated_at FROM assets WHERE user_id = $1 AND asset_id = $2 AND NOT is_dir`,
-		r.ownerID(ctx), id).Scan(&e.ID, &e.Path, &e.IsDir, &e.Kind, &e.Mime, &e.Size, &e.Tags, &e.UpdatedAt)
+		`SELECT asset_id, path, is_dir, kind, mime, size, tags, updated_at, content_revision::text FROM assets WHERE user_id = $1 AND asset_id = $2 AND NOT is_dir`,
+		r.ownerID(ctx), id).Scan(&e.ID, &e.Path, &e.IsDir, &e.Kind, &e.Mime, &e.Size, &e.Tags, &e.UpdatedAt, &e.ContentVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return assetEntity{}, ErrNotFound
 	}
@@ -106,7 +106,7 @@ func (r *pgRepository) InsertFile(ctx context.Context, e assetEntity, content []
 
 func (r *pgRepository) UpdateContent(ctx context.Context, id string, content []byte) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE assets SET content = $3, size = $4, updated_at = now() WHERE user_id = $1 AND asset_id = $2 AND NOT is_dir`,
+		`UPDATE assets SET content = $3, size = $4, updated_at = now(), content_revision = content_revision + 1, download_status = '', download_at = NULL WHERE user_id = $1 AND asset_id = $2 AND NOT is_dir`,
 		r.ownerID(ctx), id, content, len(content))
 	if err != nil {
 		return fmt.Errorf("update content: %w", err)

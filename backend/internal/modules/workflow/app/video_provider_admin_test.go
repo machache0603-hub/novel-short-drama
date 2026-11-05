@@ -117,7 +117,7 @@ func TestManagedProviderValidationAndPersistenceFailure(t *testing.T) {
 
 func TestVideoAssetLinkExpiryAndRestart(t *testing.T) {
 	links := newVideoAssetLinks(&referenceAssetReader{owner: 17})
-	for _, expires := range []int64{time.Now().Add(-time.Minute).Unix(), time.Now().Add(2 * time.Hour).Unix()} {
+	for _, expires := range []int64{time.Now().Add(-time.Minute).Unix(), time.Now().Add(3 * time.Hour).Unix()} {
 		data, _ := json.Marshal(mediaGrant{User: 17, Asset: "image", Expires: expires})
 		payload := base64.RawURLEncoding.EncodeToString(data)
 		token := payload + "." + base64.RawURLEncoding.EncodeToString(links.sign(payload))

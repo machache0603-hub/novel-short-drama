@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 
+	"backend/internal/modules/workflow/execution"
 	workflowhttp "backend/internal/modules/workflow/http"
 	"backend/internal/modules/workflow/repository"
 
@@ -87,6 +88,39 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 		return nil, fmt.Errorf("load video providers: %w", err)
 	}
 	svc := newService(repo, registry, videoRegistry, templates, nil, assets, assetSink, chars, logger)
+	svc.taskDefaults = repository.NewTaskDefaultsStore(filepath.Join(fsRepo.Root(), "task-defaults"), pool)
+	svc.imageDownloadCacheRoot = filepath.Join(fsRepo.Root(), "image-download-cache")
+	svc.imageDeliveries, err = repository.NewImageDeliveryStore(context.Background(), filepath.Join(fsRepo.Root(), "image-deliveries"), pool)
+	if err != nil {
+		return nil, fmt.Errorf("init image deliveries: %w", err)
+	}
+	pending, err := svc.imageDeliveries.List(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("load image deliveries: %w", err)
+	}
+	resumableUsage := []string{}
+	svc.resumableImageCharges = map[string]int64{}
+	for _, r := range pending {
+		resumableUsage = append(resumableUsage, r.UsageID)
+		svc.resumableImageCharges[r.ID] = r.OwnerID
+	}
+	svc.imageSubmissions, err = repository.NewImageSubmissionStore(context.Background(), filepath.Join(fsRepo.Root(), "image-submissions"), pool)
+	if err != nil {
+		return nil, fmt.Errorf("init image submissions: %w", err)
+	}
+	submissions, err := svc.imageSubmissions.List(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("load image submissions: %w", err)
+	}
+	for _, r := range submissions {
+		resumableUsage = append(resumableUsage, r.Delivery.UsageID)
+		svc.resumableImageCharges[r.Delivery.ID] = r.Delivery.OwnerID
+	}
+	svc.usage, err = repository.NewUsageStore(context.Background(), filepath.Join(fsRepo.Root(), "usage-records"), pool, resumableUsage...)
+	if err != nil {
+		return nil, fmt.Errorf("init usage records: %w", err)
+	}
+
 	svc.textProviders = textRegistry
 	svc.imageModels = &imageModelRegistry{managedStore: &imageProviderStore{Path: filepath.Join(fsRepo.Root(), "platform-image-providers.json"), Pool: pool}}
 	svc.imageModels.managed, err = svc.imageModels.managedStore.Load(context.Background())
@@ -99,6 +133,23 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 	}
 	svc.videoModels.routes = svc.routes
 	svc.slots = newExecutionSlots(limits)
+	svc.slots.EnableResourceLimits(execution.HostResources)
+	if logger != nil {
+		logger.Info("workflow resource queue enabled", "initialServerLimit", svc.slots.ServerLimit())
+	}
+	initialLimits, _ := svc.slots.Snapshot()
+	svc.concurrencyDefaults = ConcurrencySettingsDTO{PerUser: initialLimits.PerUser, PerProvider: initialLimits.PerProvider}
+	svc.concurrencyStore = &repository.ConcurrencyStore{Path: filepath.Join(fsRepo.Root(), "concurrency-settings.json"), Pool: pool}
+	if _, err = svc.loadConcurrency(context.Background()); err != nil {
+		return nil, fmt.Errorf("init workflow concurrency: %w", err)
+	}
+	svc.userConcurrencyStore = &repository.UserConcurrencyStore{Path: filepath.Join(fsRepo.Root(), "user-concurrency.json"), Pool: pool}
+	if err = svc.loadUserConcurrency(context.Background()); err != nil {
+		return nil, fmt.Errorf("init user concurrency: %w", err)
+	}
+	if err = svc.importUsageHistory(context.Background(), fsRepo, pool); err != nil {
+		return nil, fmt.Errorf("import usage history: %w", err)
+	}
 	svc.videoLinks = newVideoAssetLinks(assets)
 	if pool != nil {
 		svc.withTx = database.NewTxManager(pool).WithTx
@@ -209,4 +260,29 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 }
 
 // SetBilling injects the wallet-facing billing sink at composition time.
-func (m *Module) SetBilling(b Billing) { m.svc.billing = b }
+func (m *Module) SetBilling(b Billing) {
+	m.svc.billing = b
+	deliveryPriority := m.svc.resumeImageDeliveries()
+	m.svc.resumeImageSubmissions(deliveryPriority)
+}
+
+// ResumableImageCharge is consulted once during wallet startup reconciliation.
+// A durable upstream task or local delivery protects its charge from restart refunds.
+func (m *Module) ResumableImageCharge(userID int64, id string) bool {
+	return m.svc.resumableImageCharges[id] == userID && userID > 0
+}
+
+func (m *Module) CloseImageDeliveries(ctx context.Context) error {
+	m.svc.imageDeliveryLifecycle.Lock()
+	m.svc.imageDeliveryClosing = true
+	m.svc.imageDeliveryCancel()
+	m.svc.imageDeliveryLifecycle.Unlock()
+	done := make(chan struct{})
+	go func() { m.svc.imageDeliveryWG.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

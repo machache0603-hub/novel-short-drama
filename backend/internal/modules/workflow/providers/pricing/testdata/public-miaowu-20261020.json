@@ -1,0 +1,283 @@
+{
+  "source": "https://api.miaowuai.store",
+  "captured_on": "2026-10-20",
+  "pricing": {
+    "success": true,
+    "group_ratio": {
+      "default": 1
+    },
+    "data": [
+      {
+        "model_name": "seedance-2.5-pro",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 37.5,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "特价分组",
+          "deal",
+          "default",
+          "dreamina",
+          "vip",
+          "内部"
+        ],
+        "video_api": {
+          "images_max": 30,
+          "videos_max": 10,
+          "audios_max": 10,
+          "seconds_min": 4,
+          "seconds_max": 30,
+          "sizes": [
+            "720p"
+          ],
+          "ratios": [
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "21:9",
+            "1:1"
+          ],
+          "resolutions": [
+            {
+              "size": "720p",
+              "ratio": "16:9",
+              "width": 1280,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "9:16",
+              "width": 720,
+              "height": 1280
+            },
+            {
+              "size": "720p",
+              "ratio": "4:3",
+              "width": 960,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "3:4",
+              "width": 720,
+              "height": 960
+            },
+            {
+              "size": "720p",
+              "ratio": "21:9",
+              "width": 1680,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "1:1",
+              "width": 720,
+              "height": 720
+            }
+          ],
+          "pricing": {
+            "unit": "per_call",
+            "rules": [
+              {
+                "size": "720p",
+                "price": 0.8571428571428571
+              }
+            ]
+          }
+        }
+      },
+      {
+        "model_name": "seedance-2.5-deal",
+        "quota_type": 1,
+        "model_price": 0.5,
+        "model_ratio": 0,
+        "completion_ratio": 0,
+        "enable_groups": [
+          "dreamina",
+          "vip",
+          "内部",
+          "特价分组",
+          "deal",
+          "default"
+        ],
+        "video_api": {
+          "images_max": 30,
+          "audios_max": 10,
+          "seconds_min": 4,
+          "seconds_max": 30,
+          "sizes": [
+            "720p"
+          ],
+          "ratios": [
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "1:1",
+            "21:9"
+          ],
+          "resolutions": [
+            {
+              "size": "720p",
+              "ratio": "16:9",
+              "width": 1280,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "9:16",
+              "width": 720,
+              "height": 1280
+            },
+            {
+              "size": "720p",
+              "ratio": "4:3",
+              "width": 960,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "3:4",
+              "width": 720,
+              "height": 960
+            },
+            {
+              "size": "720p",
+              "ratio": "1:1",
+              "width": 720,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "21:9",
+              "width": 1680,
+              "height": 720
+            }
+          ],
+          "pricing": {
+            "unit": "per_second",
+            "rules": [
+              {
+                "size": "720p",
+                "seconds_max": 30,
+                "price": 0.0642857142857143
+              }
+            ]
+          }
+        }
+      },
+      {
+        "model_name": "seedance-2.0-fast",
+        "quota_type": 1,
+        "model_price": 0.010714285714285714,
+        "model_ratio": 0,
+        "completion_ratio": 0,
+        "enable_groups": [
+          "default",
+          "中台调度"
+        ],
+        "video_api": {
+          "images_max": 9,
+          "audios_max": 3,
+          "seconds_min": 4,
+          "seconds_max": 15,
+          "sizes": [
+            "480p",
+            "720p"
+          ],
+          "ratios": [
+            "1:1",
+            "16:9",
+            "4:3",
+            "3:4",
+            "9:16"
+          ],
+          "resolutions": [
+            {
+              "size": "480p",
+              "ratio": "1:1",
+              "width": 480,
+              "height": 480
+            },
+            {
+              "size": "480p",
+              "ratio": "16:9",
+              "width": 854,
+              "height": 480
+            },
+            {
+              "size": "480p",
+              "ratio": "4:3",
+              "width": 640,
+              "height": 480
+            },
+            {
+              "size": "480p",
+              "ratio": "3:4",
+              "width": 480,
+              "height": 640
+            },
+            {
+              "size": "480p",
+              "ratio": "9:16",
+              "width": 480,
+              "height": 854
+            },
+            {
+              "size": "720p",
+              "ratio": "1:1",
+              "width": 720,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "16:9",
+              "width": 1280,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "4:3",
+              "width": 960,
+              "height": 720
+            },
+            {
+              "size": "720p",
+              "ratio": "3:4",
+              "width": 720,
+              "height": 960
+            },
+            {
+              "size": "720p",
+              "ratio": "9:16",
+              "width": 720,
+              "height": 1280
+            }
+          ],
+          "pricing": {
+            "unit": "per_second",
+            "rules": [
+              {
+                "size": "720p",
+                "price": 0.05714285714285715
+              },
+              {
+                "size": "480p",
+                "seconds_max": 15,
+                "price": 0.028571428571428574
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "status": {
+    "success": true,
+    "data": {
+      "quota_per_unit": 500000,
+      "usd_exchange_rate": 7
+    }
+  }
+}

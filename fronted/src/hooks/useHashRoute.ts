@@ -1,7 +1,7 @@
 // 轻量 hash 路由：当前页面均为单层入口，暂不引入 react-router。
 import { useEffect, useState } from 'react'
 
-export type Route = 'workbench' | 'storyboard-flow' | 'assets' | 'presets' | 'characters' | 'docs' | 'auth'
+export type Route = 'workbench' | 'storyboard-flow' | 'assets' | 'presets' | 'characters' | 'docs' | 'api-access' | 'auth'
 
 function parse(hash: string): Route {
   const p = hash.replace(/^#\/?/, '')
@@ -10,6 +10,7 @@ function parse(hash: string): Route {
   if (p === 'presets') return 'presets'
   if (p === 'characters') return 'characters'
   if (p.split('?')[0] === 'docs') return 'docs'
+  if (p === 'api-access') return 'api-access'
   if (p === 'auth') return 'auth'
   return 'workbench'
 }

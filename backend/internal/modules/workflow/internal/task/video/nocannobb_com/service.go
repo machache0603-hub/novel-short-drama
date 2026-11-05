@@ -121,6 +121,7 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 	}
 	idem := hex.EncodeToString(raw)
 	data, _ := json.Marshal(body)
+	contract.ReportVideoStage(ctx, "submitting")
 	result, e := s.request(ctx, "POST", "/api/v1/video-tasks", data, idem)
 	if e != nil {
 		return contract.VideoMediaDTO{}, 0, e
@@ -133,6 +134,8 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 		if e := meter.Report(ctx, id, result.Status, result.Billing, result.Usage); e != nil {
 			return contract.VideoMediaDTO{}, 0, e
 		}
+		contract.ReportVideoStage(ctx, "accepted")
+		contract.ReportVideoStatus(ctx, result.Status)
 		switch result.Status {
 		case "succeeded":
 			return s.fetch(ctx, result.Result.URL)

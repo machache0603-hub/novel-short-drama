@@ -10,15 +10,17 @@ type DirNode struct {
 
 // AssetDTO 资产条目。
 type AssetDTO struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Path      string   `json:"path"`
-	Dir       string   `json:"dir"`
-	Kind      string   `json:"kind"` // img / audio / video / doc
-	Mime      string   `json:"mime"`
-	Size      int64    `json:"size"`
-	Tags      []string `json:"tags"`
-	UpdatedAt string   `json:"updatedAt"`
+	ContentVersion string   `json:"-"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Path           string   `json:"path"`
+	Dir            string   `json:"dir"`
+	Kind           string   `json:"kind"` // img / audio / video / doc
+	Mime           string   `json:"mime"`
+	Size           int64    `json:"size"`
+	Tags           []string `json:"tags"`
+	UpdatedAt      string   `json:"updatedAt"`
+	PreviewVersion string   `json:"previewVersion"`
 }
 
 // TagCount 标签及使用次数。

@@ -43,12 +43,26 @@ func (h *handler) tree(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	limit, err := assetPageLimit(q.Get("limit"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	items, err := h.svc.List(r.Context(), q.Get("dir"), q.Get("kind"), q.Get("tag"), q.Get("q"))
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, items)
+	if limit == 0 {
+		response.OK(w, items)
+		return
+	}
+	page, err := assetPage(items, q.Get("after"), limit)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, page)
 }
 
 func (h *handler) tags(w http.ResponseWriter, r *http.Request) {
@@ -152,9 +166,14 @@ func (h *handler) raw(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", dto.Mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	if dto.Kind == "doc" || isActiveContentType(dto.Mime) {
+	if r.URL.Query().Get("download") == "1" {
+		name := downloadFilename(r.URL.Query().Get("filename"), dto.Name)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		w.Header().Set("Cache-Control", "private, no-store")
+	} else if dto.Kind == "doc" || isActiveContentType(dto.Mime) {
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": dto.Name}))
 	}
+	w.Header().Set("X-Asset-Version", dto.ContentVersion)
 	mod, _ := time.Parse(time.RFC3339, dto.UpdatedAt)
 	http.ServeContent(w, r, dto.Name, mod, bytes.NewReader(data))
 }

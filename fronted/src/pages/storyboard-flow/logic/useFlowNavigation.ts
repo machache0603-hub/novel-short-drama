@@ -1,6 +1,7 @@
-import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { NodeView } from './types'
-import type { CanvasViewport } from './useCanvasWindow'
+import { INITIAL_VIEWPORT, type CanvasViewport, type CanvasViewportSource } from './canvasWindow'
+import { useStableEvent } from './useStableEvent'
 import type { GroupView } from './workflowGroups'
 
 export function minimapBounds(nodes: { x: number; y: number; width: number; height: number }[], view: CanvasViewport) {
@@ -8,18 +9,32 @@ export function minimapBounds(nodes: { x: number; y: number; width: number; heig
   for (const node of nodes) { left = Math.min(left, node.x); top = Math.min(top, node.y); right = Math.max(right, node.x + node.width); bottom = Math.max(bottom, node.y + node.height) }
   return `${left - 80} ${top - 80} ${Math.max(1, right - left + 160)} ${Math.max(1, bottom - top + 160)}`
 }
-export function useFlowNavigation(nodes: NodeView[], canvasNodes: NodeView[], groups: GroupView[], view: CanvasViewport, onLocate: (id: string) => void, onNavigate: (x: number, y: number) => void) {
-  const [query, setQuery] = useState('')
+export function useFlowNavigation(canvasNodes: NodeView[], groups: GroupView[], viewportSource: CanvasViewportSource, onNavigate: (x: number, y: number) => void) {
   const [mapOpen, setMapOpen] = useState(true)
-  const results = useMemo(() => { const q = query.trim().toLocaleLowerCase(); return q ? nodes.filter(node => node.title.toLocaleLowerCase().includes(q)) : [] }, [nodes, query])
   const boxes = useMemo(() => [...canvasNodes, ...groups.filter(group => group.collapsed)], [canvasNodes, groups])
-  const viewBox = useMemo(() => minimapBounds(boxes, view), [boxes, view])
-  function locate(id: string) { onLocate(id); setQuery('') }
-  function onSearchKey(event: KeyboardEvent<HTMLInputElement>) {
-    event.stopPropagation()
-    if (event.key === 'Enter' && results.length) { event.preventDefault(); locate(results[0].id) }
-    if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur() }
-  }
+  const bounds = useMemo(() => boxes.length ? [{
+    x: Math.min(...boxes.map(box => box.x)), y: Math.min(...boxes.map(box => box.y)),
+    width: Math.max(...boxes.map(box => box.x + box.width)) - Math.min(...boxes.map(box => box.x)),
+    height: Math.max(...boxes.map(box => box.y + box.height)) - Math.min(...boxes.map(box => box.y)),
+  }] : [], [boxes])
+  const mapEl = useRef<SVGSVGElement | null>(null)
+  const lensEl = useRef<SVGRectElement | null>(null)
+  const updateMap = useStableEvent((view: CanvasViewport) => {
+    // The hundreds of static node rectangles never rerender on a camera move.
+    // Only this lens and the map viewBox change; graph bounds are already cached.
+    const box = minimapBounds(bounds, view)
+    if (mapEl.current && mapEl.current.getAttribute('viewBox') !== box) mapEl.current.setAttribute('viewBox', box)
+    if (lensEl.current) {
+      for (const key of ['x', 'y', 'width', 'height'] as const) {
+        const value = String(view[key])
+        if (lensEl.current.getAttribute(key) !== value) lensEl.current.setAttribute(key, value)
+      }
+    }
+  })
+  const setMapEl = useStableEvent((el: SVGSVGElement | null) => { mapEl.current = el; updateMap(viewportSource.read()) })
+  const setLensEl = useStableEvent((el: SVGRectElement | null) => { lensEl.current = el; updateMap(viewportSource.read()) })
+  useLayoutEffect(() => { updateMap(viewportSource.read()); return viewportSource.subscribe(updateMap) }, [viewportSource, updateMap, bounds])
+  const viewBox = useMemo(() => minimapBounds(bounds, INITIAL_VIEWPORT), [bounds])
   function moveMap(event: PointerEvent<SVGSVGElement>) {
     const matrix = event.currentTarget.getScreenCTM()
     if (!matrix) return
@@ -32,7 +47,8 @@ export function useFlowNavigation(nodes: NodeView[], canvasNodes: NodeView[], gr
     const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
     if (!delta) return
     event.preventDefault(); event.stopPropagation()
+    const view = viewportSource.read()
     onNavigate(view.x + view.width / 2 + delta[0] * view.width / 4, view.y + view.height / 2 + delta[1] * view.height / 4)
   }
-  return { query, setQuery, results: results.slice(0, 50), resultCount: results.length, mapOpen, toggleMap: () => setMapOpen(value => !value), viewBox, locate, onSearchKey, onMapDown, onMapMove, onMapKey }
+  return { mapOpen, toggleMap: () => setMapOpen(value => !value), viewBox, setMapEl, setLensEl, onMapDown, onMapMove, onMapKey }
 }

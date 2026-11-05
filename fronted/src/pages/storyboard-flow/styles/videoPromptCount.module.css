@@ -1,0 +1,4 @@
+.counter { display: flex; flex: none; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 10px; min-height: 18px; color: var(--ink-2); font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; text-align: right; }
+.counter output { white-space: nowrap; }
+.counter[data-over-limit='true'] { color: var(--red); }
+.warning { font-weight: 500; }

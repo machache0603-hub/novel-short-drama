@@ -116,6 +116,16 @@ export default function NavRail({ active, onNavigate, theme, onToggleTheme, user
         </svg>
         <small>{NAV_LABELS['docs']}</small>
       </button>
+      <button
+        className={styles.item}
+        aria-current={active === 'api-access' ? 'page' : undefined}
+        title={NAV_LABELS['api-access']}
+        aria-label={NAV_LABELS['api-access']}
+        onClick={() => onNavigate('api-access')}
+      >
+        <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 5-4 5 4 5m8-10 4 5-4 5M12 2l-4 16" /></svg>
+        <small>{NAV_LABELS['api-access']}</small>
+      </button>
       </div>
       <span className={styles.spacer} />
       <div className={styles.footer}>

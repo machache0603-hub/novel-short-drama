@@ -1,0 +1,6 @@
+.notice { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; max-height: 112px; overflow-y: auto; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--red) 24%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--red) 5%, var(--surface)); color: var(--red); font-size: 11px; line-height: 1.65; scrollbar-width: thin; }
+.notice p { flex: 1 1 220px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.notice[data-kind='status'] { border-color: var(--line); background: var(--surface); color: var(--muted); }
+.notice button { flex: none; min-height: 28px; margin: 0; padding: 4px 9px; border: 1px solid color-mix(in srgb, var(--red) 36%, var(--line)); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; line-height: 1.5; white-space: nowrap; cursor: pointer; }
+.notice button:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 10%, var(--surface)); }
+.notice button:disabled { opacity: .5; cursor: not-allowed; }

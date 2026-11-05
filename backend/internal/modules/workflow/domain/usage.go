@@ -1,0 +1,47 @@
+package domain
+
+import "backend/internal/pkg/meter"
+
+// UsageRecord 独立于画布历史保存，每次实际执行或提交拒绝对应一条记录。
+type UsageRecord struct {
+	ID            string       `json:"id"`
+	RequestID     string       `json:"requestId,omitempty"`
+	UserID        int64        `json:"userId"`
+	UserName      string       `json:"userName"`
+	Kind          string       `json:"kind"`
+	Title         string       `json:"title"`
+	Model         string       `json:"model,omitempty"`
+	Provider      string       `json:"provider,omitempty"`
+	WorkflowID    string       `json:"workflowId,omitempty"`
+	NodeID        string       `json:"nodeId,omitempty"`
+	RunID         string       `json:"runId,omitempty"`
+	Status        string       `json:"status"`
+	CreatedAt     string       `json:"createdAt"`
+	StartedAt     string       `json:"startedAt,omitempty"`
+	FinishedAt    string       `json:"finishedAt,omitempty"`
+	DurationMs    int64        `json:"durationMs"`
+	Error         string       `json:"error,omitempty"`
+	Usage         *meter.Usage `json:"usage,omitempty"`
+	WalletTracked bool         `json:"walletTracked"`
+	Historical    bool         `json:"historical,omitempty"`
+	Events        []UsageEvent `json:"events,omitempty"`
+}
+
+type UsageEvent struct {
+	Time    string `json:"time"`
+	Level   string `json:"level"`
+	Message string `json:"message"`
+}
+
+type UsageFilter struct {
+	Query, Kind, Status, From, To string
+	UserID                        int64
+	Page, PageSize                int
+}
+
+type UsagePage struct {
+	List     []UsageRecord `json:"list"`
+	Total    int           `json:"total"`
+	Page     int           `json:"page"`
+	PageSize int           `json:"pageSize"`
+}

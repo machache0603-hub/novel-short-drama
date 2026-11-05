@@ -1,7 +1,9 @@
 package app
 
 import (
+	"backend/internal/modules/workflow/internal/task/contract"
 	imagegen "backend/internal/modules/workflow/internal/task/image"
+	"backend/internal/modules/workflow/internal/task/video/miaowuai_store"
 	"backend/internal/modules/workflow/internal/task/video/xuetianai_com"
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/providerfail"
@@ -13,8 +15,9 @@ import (
 )
 
 type routeTarget struct {
-	ID, Base, Key, PublicBase, Protocol, UnitPrice string
-	Price                                          *modelPrice
+	ID, Name, Base, Key, PublicBase, Protocol, UnitPrice string
+	Price                                                *modelPrice
+	Catalog                                              *contract.CatalogVideoModel
 }
 
 func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
@@ -28,7 +31,7 @@ func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
 			if p.ID != id || !p.Enabled || p.Key == "" || !slices.Contains(p.Models, g.Model) {
 				continue
 			}
-			return routeTarget{ID: p.ID, Base: p.Base, Key: p.Key}, true
+			return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Price: priceForModel(p.Prices, g.Model)}, true
 		}
 		return routeTarget{}, false
 	}
@@ -36,8 +39,8 @@ func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
 		s.imageModels.mu.Lock()
 		defer s.imageModels.mu.Unlock()
 		for _, p := range s.imageModels.managed {
-			if p.ID == id && p.Enabled && p.Key != "" && slices.Contains(p.Models, g.Model) {
-				return routeTarget{ID: p.ID, Base: p.Base, Key: p.Key, PublicBase: p.PublicBase, Protocol: p.Protocol, UnitPrice: p.UnitPrice, Price: priceForModel(p.Prices, g.Model)}, true
+			if p.ID == id && p.Enabled && p.Key != "" && slices.Contains(p.Models, g.Model) && imagegen.Capabilities(p.Protocol, g.Model) != nil {
+				return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, PublicBase: p.PublicBase, Protocol: p.Protocol, UnitPrice: p.UnitPrice, Price: priceForModel(p.Prices, g.Model)}, true
 			}
 		}
 	} else {
@@ -45,11 +48,14 @@ func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
 		defer s.videoModels.mu.Unlock()
 		for _, p := range s.videoModels.managed {
 			if p.ID == id && p.Enabled && p.Key != "" && slices.Contains(p.Models, g.Model) {
+				if miaowuRuntimeError(p, g.Model) != nil {
+					continue
+				}
 				protocol := p.Protocol
 				if protocol == "" {
 					protocol = seedance.Protocol
 				}
-				return routeTarget{ID: p.ID, Base: p.Base, Key: p.Key, Protocol: protocol, PublicBase: p.PublicBase, Price: priceForModel(p.Prices, g.Model)}, true
+				return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Protocol: protocol, PublicBase: p.PublicBase, Price: priceForModel(p.Prices, g.Model), Catalog: miaowuCatalogEntry(p, g.Model)}, true
 			}
 		}
 	}
@@ -74,23 +80,26 @@ func (s *service) routeCandidates(kind, model string) (modelRoute, []routeTarget
 // A terminal rejection for a failed attempt must not settle the user's whole job.
 // Accepted-task receipts are forwarded immediately, preserving uncertain billing holds.
 func (s *service) executeRoute(ctx context.Context, kind, model string, invoke func(context.Context, routeTarget) error) error {
-	g, targets := s.routeCandidates(kind, model)
-	if len(targets) == 0 {
-		return routeNotSubmitted(ctx, fmt.Errorf("模型路由组没有可用服务商，请联系管理员"))
+	a := admissionFrom(ctx, kind)
+	if a == nil {
+		var err error
+		a, err = s.admitRoute(kind, model)
+		if err != nil {
+			return routeNotSubmitted(ctx, err)
+		}
+		defer a.release()
 	}
+	if a.group.Model != model {
+		return routeNotSubmitted(ctx, fmt.Errorf("受理型号与请求不一致，请重新选择模型"))
+	}
+	g, targets := a.group, a.targets
 	var last error
 	for _, p := range targets {
-		current, available := s.routeCandidates(kind, model)
-		if current.Revision != g.Revision {
-			return routeNotSubmitted(ctx, fmt.Errorf("路由配置已变更，请重试"))
-		}
-		if !slices.ContainsFunc(available, func(v routeTarget) bool { return v.ID == p.ID }) {
-			continue
-		}
 		if e := ctx.Err(); e != nil {
 			return e
 		}
 		var pending *meter.Usage
+		usageFrom(ctx).event("info", "等待服务商并发名额："+p.ID)
 		accepted := false
 		attempt := meter.WithObserver(ctx, func(u meter.Usage) error {
 			if p.Price != nil {
@@ -110,23 +119,19 @@ func (s *service) executeRoute(ctx context.Context, kind, model string, invoke f
 		if e != nil {
 			return e
 		}
-		current, available = s.routeCandidates(kind, model)
-		if current.Revision != g.Revision {
+		if err := s.admissionTargetError(p, model); err != nil {
 			release()
-			return routeNotSubmitted(ctx, fmt.Errorf("路由配置已变更，请重试"))
+			return routeNotSubmitted(ctx, err)
 		}
-		index := slices.IndexFunc(available, func(v routeTarget) bool { return v.ID == p.ID })
-		if index < 0 {
-			release()
-			continue
-		}
-		if providerOrigin(p.Base) != providerOrigin(available[index].Base) {
-			release()
-			return routeNotSubmitted(ctx, fmt.Errorf("服务商地址已变更，请重试"))
-		}
-		p = available[index]
+		usageFrom(ctx).model(model)
+		usageFrom(ctx).provider(strings.TrimSpace(p.Name+" "+p.ID), p.Base, p.Key)
 		e = invoke(attempt, p)
 		release()
+		if e != nil {
+			usageFrom(ctx).event("error", "服务商请求失败："+e.Error())
+		} else {
+			usageFrom(ctx).event("ok", "服务商请求完成，处理生成结果")
+		}
 		fault, retry := providerfail.Classify(e)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -171,12 +176,27 @@ func (s *service) executeRoute(ctx context.Context, kind, model string, invoke f
 }
 
 type routedImage struct {
-	s     *service
-	model string
+	s            *service
+	model        string
+	userID       int64
+	billingID    string
+	replaceQuote func(meter.Usage)
 }
 
 func (g routedImage) Generate(ctx context.Context, r imagegen.RequestDTO) (out imagegen.MediaDTO, err error) {
 	err = g.s.executeRoute(ctx, "image", g.model, func(c context.Context, p routeTarget) error {
+		c, cancel := context.WithTimeout(c, 31*time.Minute)
+		defer cancel()
+		r.Model = g.model
+		request, e := imagegen.NormalizeParams(p.Protocol, r)
+		if e != nil {
+			return routeNotSubmitted(c, e)
+		}
+		if imagegen.Protocol(p.Protocol) == imagegen.ProtocolTasks && strings.HasPrefix(r.Model, "gemini-") {
+			if p.Price != nil && p.Price.Mode != "per_request" {
+				return routeNotSubmitted(c, fmt.Errorf("此图片模型仅支持按成功请求定价，请联系管理员检查模型价格"))
+			}
+		}
 		gen, e := imagegen.NewGenerator(p.Protocol, p.Base, p.Key, p.UnitPrice)
 		if g.s.imageFactory != nil {
 			gen, e = g.s.imageFactory(p.Base, p.Key)
@@ -184,8 +204,26 @@ func (g routedImage) Generate(ctx context.Context, r imagegen.RequestDTO) (out i
 		if e != nil {
 			return e
 		}
-		r.Model = g.model
-		out, e = gen.Generate(c, r)
+		if g.billingID != "" {
+			quote := imageTargetQuote(p, request)
+			if e = g.s.reserveImageBilling(c, g.userID, g.billingID, quote); e != nil {
+				return routeNotSubmitted(c, e)
+			}
+			if g.replaceQuote != nil {
+				g.replaceQuote(quote)
+			}
+			if e = meter.Observe(c, quote); e != nil {
+				return e
+			}
+		}
+		generationCtx := meter.WithObserver(c, func(info meter.Usage) error {
+			if info.Resolution == "" {
+				info.Resolution = imageRequestResolution(p.Protocol, request)
+			}
+			return meter.Observe(c, info)
+		})
+		reportImagePhase(c, "submitting")
+		out, e = gen.Generate(generationCtx, request)
 		return e
 	})
 	return
@@ -199,18 +237,24 @@ type routedVideo struct {
 func (g routedVideo) Name() string { return g.model }
 func (g routedVideo) ValidateConfig(ctx context.Context) error {
 	_, ps := g.s.routeCandidates("video", g.model)
+	if a := admissionFrom(ctx, "video"); a != nil {
+		ps = a.targets
+	}
 	if len(ps) == 0 {
-		return fmt.Errorf("视频路由组没有可用服务商")
+		return g.s.videoRouteUnavailable(g.model)
 	}
 	p := ps[0]
-	return videoConfigError(ctx, newVideoGenerator(p.Protocol, p.Base, p.Key, g.model, g.s.videoModels.resolver))
+	return videoConfigError(ctx, routeVideoGenerator(p, g.model, g.s.videoModels.resolver))
 }
 func (g routedVideo) ValidateParams(ctx context.Context, p videoParams) error {
 	_, ps := g.s.routeCandidates("video", g.model)
+	if a := admissionFrom(ctx, "video"); a != nil {
+		ps = a.targets
+	}
 	if len(ps) == 0 {
 		return g.ValidateConfig(ctx)
 	}
-	gen := newVideoGenerator(ps[0].Protocol, ps[0].Base, ps[0].Key, g.model, g.s.videoModels.resolver)
+	gen := routeVideoGenerator(ps[0], g.model, g.s.videoModels.resolver)
 	if checker, ok := gen.(interface {
 		ValidateParams(context.Context, videoParams) error
 	}); ok {
@@ -220,7 +264,20 @@ func (g routedVideo) ValidateParams(ctx context.Context, p videoParams) error {
 }
 func (g routedVideo) GenerateVideo(ctx context.Context, r videoRequest) (out mediaOutput, tokens int, err error) {
 	err = g.s.executeRoute(ctx, "video", g.model, func(c context.Context, p routeTarget) error {
-		out, tokens, err = newVideoGenerator(p.Protocol, p.Base, p.Key, g.model, g.s.videoModels.resolver).GenerateVideo(c, r)
+		request := r
+		if p.Protocol == miaowu.Protocol {
+			// 此时已取得实际渠道的并发名额；排队等待不消耗素材链接有效期。
+			request, err = g.s.refreshMiaowuReferences(c, p.PublicBase, request)
+			if err != nil {
+				return err
+			}
+		}
+		generator := routeVideoGenerator(p, g.model, g.s.videoModels.resolver)
+		generationCtx, finishPricing := videoPricingContext(c, generator, request.Params)
+		out, tokens, err = generator.GenerateVideo(generationCtx, request)
+		if err == nil && p.Price != nil {
+			err = finishPricing()
+		}
 		return err
 	})
 	return

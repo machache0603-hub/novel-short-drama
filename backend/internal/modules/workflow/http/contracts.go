@@ -8,9 +8,13 @@ import (
 )
 
 type Service interface {
+	TaskDefaults(context.Context) (domain.TaskDefaultsDTO, error)
+	SaveTaskDefaults(context.Context, domain.TaskDefaultsDTO) (domain.TaskDefaultsDTO, error)
 	ImageModels(context.Context) (domain.ImageModelsDTO, error)
 	GenerateImage(context.Context, string, string) error
 	ImageGeneration(context.Context, string, string) (domain.NodeDTO, error)
+	PauseImageGeneration(context.Context, string, string, string) (domain.NodeDTO, error)
+	ResumeImageGeneration(context.Context, string, string, string) (domain.NodeDTO, error)
 	List(context.Context) ([]domain.WorkflowListItem, error)
 	Create(context.Context, string) (domain.WorkflowDetail, error)
 	Get(context.Context, string) (domain.WorkflowDetail, error)
@@ -19,14 +23,11 @@ type Service interface {
 	RunOutputs(context.Context, string, string, []string) (map[string]domain.NodeRunDTO, error)
 	RunSummaries(context.Context, string) ([]domain.RunSummaryDTO, error)
 	Save(context.Context, string, domain.SaveReq) error
-	Delete(context.Context, string) error
 	StartRun(context.Context, string, string, string) (string, error)
 	RunStatus(context.Context, string, string) (domain.RunDTO, error)
 	RunUpdates(context.Context, string, string, uint64, int) (domain.RunUpdateDTO, error)
 	StopRun(context.Context, string, string) error
 	RunHistory(context.Context, string) ([]domain.RunDTO, error)
-	UpsertMemory(context.Context, string, string, string) ([]domain.MemoryEntry, error)
-	DeleteMemory(context.Context, string, string) ([]domain.MemoryEntry, error)
 	Assist(context.Context, domain.AssistReq) (domain.AssistResp, error)
 	Models(context.Context) ([]domain.ModelDTO, error)
 	CreateModel(context.Context, domain.UserModelReq) (domain.ModelDTO, error)
@@ -48,7 +49,6 @@ type WorkflowListItem = domain.WorkflowListItem
 type WorkflowDetail = domain.WorkflowDetail
 type SaveReq = domain.SaveReq
 type RunReq = domain.RunReq
-type MemoryUpsertReq = domain.MemoryUpsertReq
 type AssistReq = domain.AssistReq
 type UserModelReq = domain.UserModelReq
 type UserVideoModelReq = domain.UserVideoModelReq
@@ -57,9 +57,13 @@ type TemplateReq = domain.TemplateReq
 func NewHandler(svc Service) *Handler { return &Handler{svc: svc} }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/workflows/task-defaults", h.taskDefaults)
+	mux.HandleFunc("PUT /api/workflows/task-defaults", h.saveTaskDefaults)
 	mux.HandleFunc("GET /api/workflows/image-models", h.imageModels)
 	mux.HandleFunc("POST /api/workflows/{id}/nodes/{nodeId}/generate-image", h.generateImage)
 	mux.HandleFunc("GET /api/workflows/{id}/nodes/{nodeId}/image-generation", h.imageGeneration)
+	mux.HandleFunc("POST /api/workflows/{id}/nodes/{nodeId}/image-generation/pause", h.pauseImageGeneration)
+	mux.HandleFunc("POST /api/workflows/{id}/nodes/{nodeId}/image-generation/resume", h.resumeImageGeneration)
 	mux.HandleFunc("GET /api/workflows/{id}/history/{runId}", h.runPreview)
 	mux.HandleFunc("POST /api/workflows/{id}/runs/{runId}/outputs", h.runOutputs)
 	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}/updates", h.runUpdates)
@@ -79,11 +83,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/workflows/templates/{tplId}", h.deleteTemplate)
 	mux.HandleFunc("GET /api/workflows/{id}", h.get)
 	mux.HandleFunc("PUT /api/workflows/{id}", h.save)
-	mux.HandleFunc("DELETE /api/workflows/{id}", h.remove)
 	mux.HandleFunc("POST /api/workflows/{id}/run", h.run)
 	mux.HandleFunc("GET /api/workflows/{id}/history", h.runHistory)
-	mux.HandleFunc("POST /api/workflows/{id}/memory", h.upsertMemory)
-	mux.HandleFunc("DELETE /api/workflows/{id}/memory/{key}", h.deleteMemory)
 	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}", h.runStatus)
 	mux.HandleFunc("POST /api/workflows/{id}/runs/{runId}/stop", h.stopRun)
 }

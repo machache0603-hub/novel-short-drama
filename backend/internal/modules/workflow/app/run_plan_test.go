@@ -27,7 +27,7 @@ func TestRetainedRunStatesOnlyRequireConsumedUpstream(t *testing.T) {
 		{name: "首次单跑根输入", from: "in", mode: "single", retainedIDs: []string{"video", "other"}},
 		{name: "首次从根续跑", from: "in", mode: "downstream", retainedIDs: []string{"other"}},
 		{name: "首次从根续跑旧模式", from: "in", retainedIDs: []string{"other"}},
-		{name: "首次整体运行", retainedIDs: []string{}},
+		{name: "整体运行已移除", want: ErrInvalidRunScope},
 		{name: "未知节点", from: "missing", mode: "single", want: ErrNodeNotFound},
 		{name: "自动输入缺少上游", from: "video", mode: "single", want: ErrNoReusableRun},
 		{name: "续跑缺少上游", from: "video", mode: "downstream", want: ErrNoReusableRun},
@@ -272,12 +272,36 @@ func TestMalformedNodeRunCannotFallBackToWholeWorkflow(t *testing.T) {
 	svc := newTestService(t)
 	mux := http.NewServeMux()
 	workflowhttp.NewHandler(svc).RegisterRoutes(mux)
-	for _, body := range []string{`{"from":7,"mode":"single"}`, `{"from":"text","mode":"singel"}`, `{"mode":"single"}`, `{"from":"text"} {}`, `{"from":"text",`} {
+	for _, body := range []string{"", `{}`, `null`, `{"from":""}`, `{"from":"   "}`, `{"from":"","mode":"downstream"}`, `{"from":7,"mode":"single"}`, `{"from":"text","mode":"singel"}`, `{"mode":"single"}`, `{"from":"text"} {}`, `{"from":"text",`} {
 		request := httptest.NewRequest(http.MethodPost, "/api/workflows/unknown/run", strings.NewReader(body)).WithContext(testWorkflowContext())
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, request)
 		if response.Code != http.StatusBadRequest {
 			t.Fatalf("body %s: status %d, %s", body, response.Code, response.Body.String())
 		}
+	}
+}
+
+func TestStartRunRequiresExplicitScope(t *testing.T) {
+	ctx := testWorkflowContext()
+	svc := newTestService(t)
+	detail, err := svc.Create(ctx, "明确范围")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "明确范围", Nodes: []NodeDTO{{ID: "in", IO: true, Input: "正文"}, {ID: "other", IO: true, Input: "无关正文"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range [][2]string{{"", ""}, {"", "downstream"}, {" ", "single"}, {"in", "all"}} {
+		if id, err := svc.StartRun(ctx, detail.Workflow.ID, scope[0], scope[1]); id != "" || !errors.Is(err, ErrInvalidRunScope) {
+			t.Fatalf("非法范围被接受: %q %v", id, err)
+		}
+	}
+	if len(svc.runs) != 0 {
+		t.Fatal("非法范围创建了运行任务")
+	}
+	run := runScopeToEnd(t, svc, detail.Workflow.ID, "in", "single")
+	if run.States["in"].Status != "done" || run.States["other"].Status != "idle" {
+		t.Fatalf("单跑范围异常: %+v", run.States)
 	}
 }

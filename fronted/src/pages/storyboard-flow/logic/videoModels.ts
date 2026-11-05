@@ -36,6 +36,8 @@ export function videoModelDisplayName(model: ApiVideoModel) {
 }
 
 export function videoProtocolLabel(protocol: string) {
+  if (protocol === 'yihong-seedance') return '易红 API · Seedance'
+  if (protocol === 'miaowu-seedance') return '喵呜 API · Seedance'
   if (protocol === H3_PROTOCOL) return 'AutoDL · MiniMax H3'
   return protocol
 }
@@ -116,16 +118,20 @@ export function videoNodeOptions(models: ApiVideoModel[], ref: string, params: V
       ? '系统视频模型已配置。在视频编辑器的生成配置中选择平台模型即可使用，无需填写 Token。'
       : '尚未选择视频模型，不会发起真实生成。请在视频编辑器的生成配置中选择已有模型；系统模型由管理员在管理后台配置，也可添加自己的模型。'
       : !model ? '原视频模型已失效，请重新配置或选择。'
-      : model.ready === false ? model.configError || '基础 API 参数或 Token 不完整，请检查视频模型配置。'
+      : model.ready === false ? '当前模型暂不可用，请重新选择模型或联系本站客服。'
       : model.source === 'platform' && model.ready === true ? '当前使用系统模型，后端自动使用管理员配置的密钥，无需在页面填写 Token。' : '',
     resolutionOptions,
     durationMin: mode?.durationMin ?? (h3 ? 1 : 0),
     durationMax: mode?.durationMax,
-    durationOptions: videoDurationOptions(params.durationSec ?? 0, mode?.durationMax).map(option => ({...option, disabled: option.disabled || Number(option.value) < (mode?.durationMin ?? 1)})),
-    durationPlaceholder: h3 ? '默认 5 秒' : '厂商默认',
+    durationOptions: videoDurationOptions(params.durationSec ?? 0, mode?.durationMax).map(option => ({...option, disabled: option.disabled || Number(option.value) < (mode?.durationMin ?? 1) || !!mode?.durationOptions?.length && !mode.durationOptions.includes(Number(option.value))})),
+    durationPlaceholder: mode?.durationDefault ? `默认 ${mode.durationDefault} 秒` : h3 ? '默认 5 秒' : '厂商默认',
     defaultLabel: h3 ? '默认 768p' : '厂商默认',
     ratioDefaultLabel: h3 ? '默认竖屏' : '厂商默认',
-    hint: h3
+    hint: model?.protocol === 'miaowu-seedance'
+      ? `${model.model}：${mode?.durationOptions?.join(' / ') || `${mode?.durationMin}～${mode?.durationMax}`} 秒，${resolutions.join('/')}。参考图最多 ${mode?.imageMax ?? 0} 张、音频 ${mode?.audioMax ?? 0} 段、视频 ${mode?.videoMax ?? 0} 段；参考视频总时长不能超过输出时长。最多等待 90 分钟，停止本地等待不代表上游取消，请勿重复提交。`
+      : model?.protocol === 'yihong-seedance'
+      ? `${model.model}：${mode?.durationOptions?.join(' / ') || (mode?.durationMin === mode?.durationMax ? mode?.durationMax : `${mode?.durationMin}～${mode?.durationMax}`)} 秒，${resolutions.join('/')}。参考图最多 ${mode?.imageMax ?? 0} 张、音频 ${mode?.audioMax ?? 0} 段、视频 ${mode?.videoMax ?? 0} 段。每 15 秒查询，最多等待 45 分钟；停止本地等待不代表上游已取消，请勿重复提交。`
+      : h3
       ? `${mode?.name ?? 'H3'}：1～${mode?.durationMax ?? 15} 秒，${resolutions.join('/')}，支持横屏、竖屏或方形。${mode?.id === 'omni' ? '全模态当前接入多图参考（1～9 张），不支持音频或视频参考。' : mode?.id === 'frames' ? '需指定首帧和尾帧，不支持音频参考；此工作流未开放种子参数。' : '文生视频不接收参考图片或音频。'}停止运行仅停止本地等待，远端任务仍可能计费。`
       : '在输入里使用 @ 可引用上游图片作参考；参考图片和音频的支持范围由厂商决定。视频模型需配置有效密钥。',
   }
@@ -140,7 +146,7 @@ export function videoRunIssue(nodes: FlowNode[], edges: FlowEdge[], models: ApiV
     const message = node.model === 'mock' || !!model && isMockVideoModel(model) ? REMOVED_MOCK_VIDEO_NOTICE
       : !node.model ? '请先为视频块选择系统视频模型或自定义视频模型'
       : !model ? '视频模型不存在，请重新选择'
-      : model.ready === false ? model.configError || '视频模型基础 API 参数或 Token 不完整'
+      : model.ready === false ? '当前模型暂不可用，请重新选择模型或联系本站客服。'
       : videoParameterError(model, node.video ?? {}) || videoReferenceError(currentVideoMode(model, node.video ?? {}), node.video ?? {}, collectVideoReferences(node.id, nodes, edges))
     if (message) return { nodeId: node.id, message }
   }

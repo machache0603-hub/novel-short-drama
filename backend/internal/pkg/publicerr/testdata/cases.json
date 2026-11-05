@@ -1,0 +1,17 @@
+[
+  {"raw":"generate video task: 喵呜 HTTP 403：insufficient user quota", "want":"本站生成服务暂不可用，请稍后重试或联系客服。"},
+  {"raw":"NovelVendor https://private.example/v1/video?key=private-key 401 Unauthorized", "want":"本站生成服务暂不可用，请稍后重试或联系客服。"},
+  {"raw":"易红 429 rate limit exceeded https://provider.invalid/path", "want":"本站生成服务繁忙，请稍后重试。"},
+  {"raw":"雪天 context deadline exceeded https://provider.invalid/path", "want":"本站生成服务响应超时，请稍后查看任务状态或联系客服。"},
+  {"raw":"未知服务 http://10.0.0.1 报告 failure {\"secret\":\"hidden\"}", "want":"本次生成未完成，请检查任务设置或联系本站客服。"},
+  {"raw":"全新供应商（私密内容）\n返回错误 <html>bad gateway</html>", "want":"本次生成未完成，请检查任务设置或联系本站客服。"},
+  {"raw":"喵呜任务 abc123 查询失败：403 insufficient user quota", "want":"本站暂未确认任务结果，请稍后查看任务状态或联系客服，勿重复提交。"},
+  {"raw":"请求已发送，响应未知，请勿重复提交 https://vendor.test", "want":"本站暂未确认任务结果，请稍后查看任务状态或联系客服，勿重复提交。"},
+  {"raw":"save video task output: private-db error", "want":"本站暂未确认任务结果，请稍后查看任务状态或联系客服，勿重复提交。"},
+  {"raw":"MiniMax H3 content_policy_violation/private-detail", "want":"本次生成未通过内容检查，请调整提示词或参考素材后重试。"},
+  {"raw":"服务商参数非法：duration secret-detail", "want":"生成参数或参考素材不符合当前模型要求，请检查后重试。"},
+  {"raw":"execute video task: context canceled", "want":"任务已停止。"},
+  {"raw":"execute video task: context cancelled", "want":"任务已停止。"},
+  {"raw":"可用余额不足，请充值或等待当前任务结算；待核对消费请联系管理员处理", "want":"可用余额不足，请充值或等待当前任务结算；待核对消费请联系管理员处理"},
+  {"raw":"", "want":""}
+]

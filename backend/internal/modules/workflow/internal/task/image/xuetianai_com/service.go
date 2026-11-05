@@ -2,6 +2,7 @@ package xuetianai
 
 import (
 	"backend/internal/modules/workflow/internal/task/contract"
+	"backend/internal/pkg/filedownload"
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/providerfail"
@@ -28,6 +29,7 @@ const maxXuetianOutputBytes = 64 << 20
 type Generator struct {
 	base, key, price string
 	client, download *http.Client
+	downloadWait     filedownload.WaitFunc
 }
 
 func validatePrice(value string) error {
@@ -55,7 +57,7 @@ func New(base, key, price string) (*Generator, error) {
 	client.Transport.(*http.Transport).ResponseHeaderTimeout = 630 * time.Second
 	// The provider's generated image URL may serve a large 4K PNG. Keep the
 	// download window aligned with the 630-second generation/API timeout.
-	download := netguard.NewPublicHTTPClient(630 * time.Second)
+	download := filedownload.Client(netguard.NewPublicHTTPClient(filedownload.Timeout))
 	return &Generator{base: base, key: key, price: price, client: client, download: download}, nil
 }
 
@@ -92,6 +94,9 @@ func xuetianRejected(ctx context.Context, err error) (contract.ImageMediaDTO, er
 }
 
 func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (contract.ImageMediaDTO, error) {
+	if err := ValidateParams(r); err != nil {
+		return xuetianRejected(ctx, err)
+	}
 	if r.Model != "gpt-image-2" || strings.TrimSpace(r.Prompt) == "" || len(r.References) > 14 {
 		return xuetianRejected(ctx, fmt.Errorf("xuetianai 请选择 gpt-image-2，填写提示词，参考图最多 14 张"))
 	}
@@ -112,8 +117,11 @@ func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (c
 	}
 	path := "/v1/images/generations"
 	body := map[string]any{"model": r.Model, "prompt": r.Prompt, "n": 1, "size": size, "response_format": "url"}
-	if strings.TrimSpace(r.Quality) != "" {
-		body["quality"] = r.Quality
+	quality, _ := NormalizeQuality(r.Quality)
+	if quality == "medium" {
+		body["quality"] = "standard"
+	} else if quality == "high" {
+		body["quality"] = "hd"
 	}
 	if len(refs) > 0 {
 		path = "/v1/images/edits"
@@ -168,34 +176,54 @@ func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (c
 	if len(data) > 45<<20 || json.Unmarshal(data, &result) != nil || len(result.Data) == 0 {
 		return contract.ImageMediaDTO{}, &providerfail.Error{Message: "xuetianai 响应缺少有效图片，请核对服务商记录后重试", Fault: true}
 	}
-	inputTokens, outputTokens := result.Usage.Counts()
-	if err = meter.Observe(ctx, meter.Usage{InputTokens: inputTokens, OutputTokens: outputTokens, Tokens: result.Usage.Total, Status: "succeeded", ActualCost: charge, EstimatedCost: charge, Settled: true, CostSource: "configured_price"}); err != nil {
-		return contract.ImageMediaDTO{}, err
-	}
 	item := result.Data[0]
 	if item.URL == "" && item.Base64 == "" {
 		return contract.ImageMediaDTO{}, &providerfail.Error{Message: "xuetianai 未返回图片，请核对服务商记录", Fault: true}
 	}
+	source := contract.ImageDeliverySource{Protocol: "xuetianai", Base: g.base, URL: item.URL, Inline: item.Base64}
+	deferred, err := contract.CheckpointImageDelivery(ctx, source)
+	if err != nil {
+		return contract.ImageMediaDTO{}, err
+	}
+	inputTokens, outputTokens := result.Usage.Counts()
+	if err = meter.Observe(ctx, meter.Usage{InputTokens: inputTokens, OutputTokens: outputTokens, Tokens: result.Usage.Total, Status: "succeeded", ActualCost: charge, EstimatedCost: charge, Settled: true, CostSource: "configured_price"}); err != nil {
+		return contract.ImageMediaDTO{}, err
+	}
+	if deferred {
+		return contract.ImageMediaDTO{Delivery: &source}, nil
+	}
+	return g.Download(ctx, source)
+}
+
+// Download resumes delivery of an existing result; it never calls generation.
+func Download(ctx context.Context, source contract.ImageDeliverySource) (contract.ImageMediaDTO, error) {
+	g := &Generator{download: filedownload.Client(netguard.NewPublicHTTPClient(filedownload.Timeout))}
+	defer g.download.CloseIdleConnections()
+	return g.Download(ctx, source)
+}
+
+func (g *Generator) Download(ctx context.Context, source contract.ImageDeliverySource) (contract.ImageMediaDTO, error) {
 	var content []byte
-	if item.Base64 != "" {
-		content, err = base64.StdEncoding.DecodeString(item.Base64)
+	var err error
+	if source.Inline != "" {
+		if int64(len(source.Inline)) > (filedownload.MaxBytes+2)/3*4 {
+			return contract.ImageMediaDTO{}, &filedownload.Error{Code: "超过 64MB", Permanent: true}
+		}
+		content, err = base64.StdEncoding.DecodeString(source.Inline)
 	} else {
-		if _, e := netguard.PublicHTTPSURL(item.URL); e != nil {
-			return contract.ImageMediaDTO{}, fmt.Errorf("xuetianai 图片下载地址无效")
+		if _, e := netguard.PublicHTTPSURL(source.URL); e != nil {
+			return contract.ImageMediaDTO{}, &filedownload.Error{Code: "地址无效", Permanent: true}
 		}
-		download, _ := http.NewRequestWithContext(ctx, http.MethodGet, item.URL, nil)
-		file, e := g.download.Do(download)
-		if e != nil {
-			return contract.ImageMediaDTO{}, fmt.Errorf("xuetianai 成品下载失败，已生成，请核对记录")
-		}
-		content, err = io.ReadAll(io.LimitReader(file.Body, maxXuetianOutputBytes+1))
-		file.Body.Close()
-		if file.StatusCode != http.StatusOK {
-			return contract.ImageMediaDTO{}, fmt.Errorf("xuetianai 成品下载返回 HTTP %d，已生成，请核对记录", file.StatusCode)
-		}
+		downloadCtx, cancel := context.WithTimeout(ctx, filedownload.Timeout)
+		defer cancel()
+		client := filedownload.Client(g.download)
+		defer client.CloseIdleConnections()
+		// Signed CDN URLs never receive the provider credential. This synchronous
+		// protocol has no task-query endpoint, so only existing-file GETs retry.
+		content, err = filedownload.GetResumable(downloadCtx, client, source.URL, nil, g.downloadWait)
 	}
 	if err != nil {
-		return contract.ImageMediaDTO{}, fmt.Errorf("xuetianai 成品读取中断，已生成，请核对记录: %w", err)
+		return contract.ImageMediaDTO{}, err
 	}
 	if len(content) == 0 {
 		return contract.ImageMediaDTO{}, fmt.Errorf("xuetianai 成品为空，已生成，请核对记录")
@@ -203,9 +231,12 @@ func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (c
 	if len(content) > maxXuetianOutputBytes {
 		return contract.ImageMediaDTO{}, fmt.Errorf("xuetianai 成品超过 %dMB，已生成，请核对记录", maxXuetianOutputBytes>>20)
 	}
-	mime := http.DetectContentType(content)
-	ext := map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}[mime]
-	if ext == "" {
+	mime, ext, err := filedownload.ValidateImage(content)
+	if err != nil {
+		filedownload.DiscardCachedFile(ctx)
+		return contract.ImageMediaDTO{}, err
+	}
+	if ext == "gif" {
 		return contract.ImageMediaDTO{}, fmt.Errorf("xuetianai 返回内容不是有效图片")
 	}
 	return contract.ImageMediaDTO{Name: "生成图片." + ext, Mime: mime, Data: content}, nil

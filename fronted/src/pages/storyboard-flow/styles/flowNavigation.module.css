@@ -23,3 +23,19 @@
 .groupButton { height:30px; border-radius:8px; font-size:11px; color:var(--ink-2); }
 .minimap { bottom:16px; border-radius:12px; box-shadow:none; }
 @media(max-width:720px) { .navigation { top:54px; right:12px; } .search input { width:125px; } }
+
+.search { position: static; }
+.navigation { z-index: 7; }
+.searchField { position: relative; }
+.search input { width: 224px; padding-right: 30px; }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.clearSearch { position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; border-radius: 5px; color: var(--ink-2); font-size: 17px; line-height: 1; }
+.clearSearch:hover, .clearSearch:focus-visible { color: var(--ink); background: var(--surface-2); }
+.results { left: auto; right: 0; top: 36px; width: min(360px, calc(100vw - 24px)); }
+.results button { align-items: flex-start; gap: 10px; }
+.resultText { display: flex; flex-direction: column; gap: 5px; }
+.resultText strong { font-size: 12px; font-weight: 600; }
+.resultText > span { font-size: 11px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nodeRect[data-search-match='true'], .groupRect[data-search-match='true'] { fill: var(--canvas-search-color); opacity: 1; stroke: var(--canvas-search-color); stroke-width: 1; vector-effect: non-scaling-stroke; }
+@media(max-width:720px) { .search input { width: min(224px, calc(100vw - 104px)); } }
+@media(max-width:900px) { .navigation { top: 104px; } }

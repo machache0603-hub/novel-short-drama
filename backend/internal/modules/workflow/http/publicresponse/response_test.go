@@ -1,0 +1,67 @@
+package publicresponse
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"backend/internal/modules/workflow/domain"
+	"backend/internal/pkg/errs"
+	"backend/internal/pkg/meter"
+	"backend/internal/pkg/publicerr"
+)
+
+func TestPublicSnapshotsKeepPrivateDiagnosticsAndUserContent(t *testing.T) {
+	raw := "generate video task: 喵呜 HTTP 403：insufficient user quota https://private.example secret"
+	content := "用户正文 https://user.example 与喵呜 HTTP 403 是需要保留的文字"
+	state := domain.NodeRunDTO{Status: "failed", Error: raw, Output: content, Usage: &meter.Usage{ActualCost: "0", RefundedCost: "3", Settled: true}}
+	node := domain.NodeDTO{ID: "n", Input: content, Instr: content, ImageGeneration: &domain.ImageGenerationDTO{Error: raw, Notice: raw}, ResultHistory: []domain.NodeResultDTO{{ID: "version", State: state}}}
+	run := domain.RunDTO{ID: "run", States: map[string]domain.NodeRunDTO{"n": state}, Logs: []domain.LogEntry{{Level: "error", Message: raw}, {Level: "info", Message: "开始执行(接入 任意服务商)"}}}
+	detail := domain.WorkflowDetail{Workflow: domain.WorkflowDTO{Nodes: []domain.NodeDTO{node}}, LastRun: &run}
+	values := []any{detail, node, run, []domain.RunDTO{run}, domain.RunUpdateDTO{States: run.States, Logs: run.Logs}, run.States, domain.VideoModelsResp{List: []domain.VideoModelDTO{{ConfigError: raw}}}, domain.VideoModelDTO{ConfigError: raw}}
+	for _, value := range values {
+		before, _ := json.Marshal(value)
+		w := httptest.NewRecorder()
+		OK(w, value)
+		body := w.Body.String()
+		for _, private := range []string{"generate video task", "private.example", "insufficient user quota", "secret", "任意服务商"} {
+			if strings.Contains(body, private) {
+				t.Fatalf("private detail in %T: %s", value, body)
+			}
+		}
+		after, _ := json.Marshal(value)
+		if string(before) != string(after) {
+			t.Fatalf("private state mutated: %T", value)
+		}
+	}
+	public := Detail(detail)
+	if public.Workflow.Nodes[0].Input != content || public.LastRun.States["n"].Output != content || !reflect.DeepEqual(public.LastRun.States["n"].Usage, state.Usage) {
+		t.Fatal("user content or billing changed")
+	}
+}
+
+func TestPublicErrorsKeepStatusCodeAndLocalWalletMessage(t *testing.T) {
+	for _, tc := range []struct {
+		err          error
+		code, status int
+		message      string
+	}{
+		{errs.Conflict(140002, "可用余额不足，请充值"), 140002, 409, "可用余额不足，请充值"},
+		{domain.InvalidVideoConfiguration(errors.New("喵呜 https://private.example key=secret")), 60020, 400, publicerr.Parameters},
+		{errors.New("generate video task: 喵呜 HTTP 403：insufficient user quota"), 10000, 500, publicerr.Unavailable},
+	} {
+		w := httptest.NewRecorder()
+		Error(w, tc.err)
+		var body struct {
+			Code    int
+			Message string
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		if w.Code != tc.status || body.Code != tc.code || body.Message != tc.message {
+			t.Fatal(w.Code, body)
+		}
+	}
+}

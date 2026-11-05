@@ -1,17 +1,23 @@
 import type { ApiModel, ApiVideoModel } from '../../../api/workflow'
+import { generationError } from '../../../utils/siteErrors'
 import type { FlowEdge, FlowNode, NodeRun } from './types'
 import { executionNodeIds } from './runScope'
 import { upstreamNodeIndex } from './nodePorts'
 import { assembleEffectiveInput } from './nodeViews'
 import { currentVideoMode, collectVideoReferences, videoParameterError, videoReferenceError } from './videoModes'
 import { videoRunIssue } from './videoModels'
+import { selectedResultState } from './nodeResultSelection'
 
-export interface RunIntent { from: string; mode: 'single' | 'downstream'; preserveVideo: boolean }
+export interface RunIntent { from: string; mode: 'single' | 'downstream' }
 export interface RunIssue { nodeId: string; title: string; message: string; category: string }
 export interface RunCheck { intent: RunIntent; issues: RunIssue[]; count: number; videoCount: number; refreshing?: boolean; feedback?: string }
 export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Record<string, NodeRun>, models: ApiModel[], videoModels: ApiVideoModel[], intent: RunIntent): RunCheck {
+  // 仅校验本次明确选择的任务执行范围。
   const execute = executionNodeIds(nodes, edges, intent.from, intent.mode)
   const byId = new Map(nodes.map(node => [node.id, node])), upstream = upstreamNodeIndex(edges)
+  // Explicit result selection controls downstream reuse; a historical preview
+  // alone must not make a failed upstream executable.
+  const reusableStates = Object.fromEntries(nodes.map(node => [node.id, selectedResultState(node, nodes) ?? states[node.id]]))
   const issues: RunIssue[] = []
   const add = (nodeId: string, message: string, category: string) => {
     if (!issues.some(issue => issue.nodeId === nodeId && issue.message === message)) issues.push({ nodeId, title: byId.get(nodeId)?.title || '画布', message, category })
@@ -30,9 +36,9 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
   for (const node of nodes) {
     if (!execute.has(node.id)) continue
     const sources = upstream.get(node.id) ?? []
-    for (const source of sources) if (!execute.has(source) && states[source]?.status !== 'done' && !((byId.get(source)?.role === 'image' || byId.get(source)?.mediaDisplayOnly) && byId.get(source)?.attachments?.length)) add(node.id, `上游「${byId.get(source)?.title ?? source}」尚未完成，请先运行该任务。`, '上游')
+    for (const source of sources) if (!execute.has(source) && reusableStates[source]?.status !== 'done' && !((byId.get(source)?.role === 'image' || byId.get(source)?.mediaDisplayOnly) && byId.get(source)?.attachments?.length)) add(node.id, `上游「${byId.get(source)?.title ?? source}」尚未完成，请先运行该任务。`, '上游')
     const input = assembleEffectiveInput(node, byId, upstream, states)
-    const knownInput = !sources.length || typeof node.videoInputOverride === 'string' || sources.every(id => !execute.has(id) && !states[id]?.outputTruncated)
+    const knownInput = !sources.length || typeof node.videoInputOverride === 'string' || sources.every(id => !execute.has(id) && !reusableStates[id]?.outputTruncated)
     if (node.role === 'video') {
       const model = videoModels.find(item => item.ref === node.model)
       const primary = videoRunIssue([node], [], videoModels, node.id, 'single')
@@ -56,8 +62,9 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
     }
     if (node.role === 'image' && !(node.attachments ?? []).some(item => item.kind === 'img')) {
       const generation = node.imageGeneration
-      if (generation?.status === 'running') add(node.id, '图片正在生成，请等待完成后重新检查。', '生成中')
-      else if (generation?.status === 'failed') add(node.id, `图片生成失败：${generation.error || '请打开图片任务查看详情'}。请定位任务，处理后重新生成。`, '生成失败')
+      if (generation?.status === 'running' && generation.paused) add(node.id, '图片任务已暂停，请打开任务并继续原任务。', '已暂停')
+      else if (generation?.status === 'running') add(node.id, '图片正在生成，请等待完成后重新检查。', '生成中')
+      else if (generation?.status === 'failed') add(node.id, generationError(generation.error || '图片生成失败'), '生成失败')
       else if (node.imageDisplayOnly) add(node.id, '图片素材尚未添加，请定位任务添加图片。', '图片素材')
       else add(node.id, '此图片任务尚未生成图片。请定位任务，选择图片模型并点击生成；重新检查只刷新状态，不会启动生图。', '待生成')
     }

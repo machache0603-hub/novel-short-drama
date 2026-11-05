@@ -34,3 +34,5 @@
 .imageDialog .closeImage:hover,.imageNavigation button:hover{background:#333}
 .imageNavigation{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;color:#fff;font-size:12px}
 .imageNavigation button{background:#161616aa;color:#fff;border-color:#ffffff30}
+.imageDialog .saveImage{position:fixed;right:60px;top:16px;min-height:32px;background:#161616dd;color:#fff;border-color:#ffffff60}
+.imageDialog .saveImage:hover{background:#333;color:#fff}

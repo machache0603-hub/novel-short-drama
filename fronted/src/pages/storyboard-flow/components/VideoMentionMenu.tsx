@@ -9,7 +9,7 @@ export default function VideoMentionMenu({ items, menuId, activeId, activeIndex,
   return createPortal(<div ref={setMenuEl} className={styles.menu}>
     <div className={styles.heading}>可能@的内容</div>
     <div id={menuId} role="listbox" aria-label="插入文件引用">{items.map((item, index) => <button key={item.assetId} id={`${menuId}-${index}`} role="option" type="button" tabIndex={-1} aria-selected={index === activeIndex} title={`${item.name} · ${item.source}`} className={styles.item} onMouseDown={preserveCaret} onMouseEnter={() => onHover(index)} onClick={() => onPick(index)}>
-      {item.thumb ? <img src={item.thumb} alt="" /> : <span className={styles.kind} aria-hidden="true">{item.kind === 'audio' ? '♫' : item.kind === 'video' ? '▷' : 'T'}</span>}
+      {item.thumb ? <img loading="lazy" decoding="async" src={item.thumb} alt="" /> : <span className={styles.kind} aria-hidden="true">{item.kind === 'audio' ? '♫' : item.kind === 'video' ? '▷' : 'T'}</span>}
       <span className={styles.name}>{item.name}</span>
     </button>)}</div>
     {!items.length && <div className={styles.empty}>没有匹配的参考素材</div>}

@@ -1,0 +1,4 @@
+.preview { position: fixed; z-index: 120; display: none; visibility: hidden; max-width: calc(100vw - 20px); padding: 6px; border: 1px solid #dedede; border-radius: 12px; background: #fff; color: #303030; box-shadow: 0 12px 40px #0003; pointer-events: none; }
+.preview img { display: block; width: auto; height: auto; max-width: min(360px, calc(100vw - 36px)); max-height: min(360px, calc(100dvh - 72px)); object-fit: contain; border-radius: 7px; }
+.preview span { display: block; max-width: 360px; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/18px 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif; }
+:global(:root[data-theme='dark']) .preview { border-color: #3b3b3b; background: #242424; color: #ededed; box-shadow: 0 12px 40px #0008; }

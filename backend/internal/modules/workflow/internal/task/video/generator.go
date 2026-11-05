@@ -14,9 +14,11 @@ import (
 	"unicode/utf8"
 
 	"backend/internal/modules/workflow/internal/task/contract"
+	"backend/internal/modules/workflow/internal/task/video/miaowuai_store"
 	"backend/internal/modules/workflow/internal/task/video/minimax_h3"
 	"backend/internal/modules/workflow/internal/task/video/nocannobb_com"
 	"backend/internal/modules/workflow/internal/task/video/xuetianai_com"
+	"backend/internal/modules/workflow/internal/task/video/yihongapi_com"
 	"backend/internal/pkg/netguard"
 )
 
@@ -50,6 +52,12 @@ const ProtocolUnifiedVideoTasks = videotasks.Protocol
 
 func videoDrivers() map[string]videoDriverFactory {
 	return map[string]videoDriverFactory{
+		miaowu.Protocol: func(base, key, model string, resolvers ...netguard.Resolver) Generator {
+			return miaowu.New(base, key, model, resolvers...)
+		},
+		yihong.Protocol: func(base, key, model string, resolvers ...netguard.Resolver) Generator {
+			return yihong.New(base, key, model, resolvers...)
+		},
 		seedance.Protocol: func(base, key, model string, resolvers ...netguard.Resolver) Generator {
 			return seedance.New(base, key, model, resolvers...)
 		},
@@ -70,7 +78,7 @@ func Protocols() []string {
 		// The unified task API is a managed platform protocol. It is exposed
 		// by the admin provider API, but is intentionally excluded from the
 		// legacy custom-protocol selector returned by this registry.
-		if p == ProtocolUnifiedVideoTasks {
+		if p == ProtocolUnifiedVideoTasks || p == yihong.Protocol || p == miaowu.Protocol {
 			continue
 		}
 		out = append(out, p)

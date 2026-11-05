@@ -130,7 +130,7 @@ func (m *Module) registerImageAdminRoutes(mux *http.ServeMux) {
 		if !guard(w, r) {
 			return
 		}
-		response.OK(w, map[string]any{"list": m.svc.imageModels.adminList(), "models": imageModelNames})
+		response.OK(w, map[string]any{"list": m.svc.imageModels.adminList(), "models": imageModelNames, "modelsByProtocol": map[string][]string{imagegen.ProtocolTasks: imagegen.Models(imagegen.ProtocolTasks), imagegen.ProtocolXuetian: imagegen.Models(imagegen.ProtocolXuetian)}})
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
@@ -170,7 +170,7 @@ func (m *Module) registerImageAdminRoutes(mux *http.ServeMux) {
 	})
 }
 
-var imageModelNames = []string{"gpt-image-2", "b/gpt-image-2"}
+var imageModelNames = imagegen.Models(imagegen.ProtocolTasks)
 
 type imageModelRegistry struct {
 	mu           sync.Mutex

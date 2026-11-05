@@ -11,6 +11,8 @@ import (
 )
 
 type charge struct {
+	Active    bool        `json:"active,omitempty"`
+	Refunded  bool        `json:"refunded,omitempty"`
 	ID        string      `json:"id"`
 	Label     string      `json:"label"`
 	Usage     meter.Usage `json:"usage"`
@@ -57,7 +59,7 @@ func (m *Module) Begin(ctx context.Context, userID int64, id, label string) erro
 		if a.Charges == nil {
 			a.Charges = map[string]charge{}
 		}
-		a.Charges[id] = charge{ID: id, Label: label, CreatedAt: time.Now().UTC().Format(time.RFC3339), Usage: meter.Usage{Status: "pending"}}
+		a.Charges[id] = charge{Active: true, ID: id, Label: label, CreatedAt: time.Now().UTC().Format(time.RFC3339), Usage: meter.Usage{Status: "pending"}}
 		data[userID] = a
 		return nil
 	})
@@ -110,7 +112,20 @@ func (m *Module) Observe(ctx context.Context, userID int64, id string, u meter.U
 	})
 }
 func (m *Module) Finish(ctx context.Context, userID int64, id string) error {
-	return m.Observe(ctx, userID, id, meter.Usage{Status: "待核对"})
+	return m.svc.repo.transact(ctx, []int64{userID}, func(data map[int64]account) error {
+		a := data[userID]
+		c, ok := a.Charges[id]
+		if !ok {
+			return errs.NotFound(140010, "计费记录不存在")
+		}
+		c.Active = false
+		if !c.Usage.Settled {
+			c.Usage.Status = "待核对"
+		}
+		a.Charges[id] = c
+		data[userID] = a
+		return nil
+	})
 }
 
 // Unknown quotes occupy all currently spendable funds; known estimates reserve their amount.

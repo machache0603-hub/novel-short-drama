@@ -143,15 +143,6 @@ export function IconFit({ className }: IconProps) {
   )
 }
 
-export function IconMem({ className }: IconProps) {
-  return (
-    <Base className={className}>
-      <ellipse cx="8" cy="4" rx="5" ry="2" />
-      <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" />
-    </Base>
-  )
-}
-
 export function IconLog({ className }: IconProps) {
   return (
     <Base className={className}>

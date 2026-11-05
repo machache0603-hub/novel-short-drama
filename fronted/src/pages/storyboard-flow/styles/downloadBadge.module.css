@@ -1,0 +1,8 @@
+.badge { display: inline-flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); padding: 4px 7px; border: 1px solid rgba(255,255,255,.16); border-radius: 6px; color: #e4e4e7; background: rgba(32,32,36,.9); box-shadow: 0 1px 5px rgba(0,0,0,.12); font-size: 10px; font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: auto; cursor: default; }
+.card { position: absolute; z-index: 3; left: 7px; bottom: 7px; }
+.result { position: absolute; z-index: 2; left: 12px; bottom: 12px; }
+.viewer { position: fixed; z-index: 2; left: 20px; bottom: 20px; font-size: 12px; }
+.saved { color: #d4f8e2; background: rgba(24,83,54,.94); border-color: rgba(143,215,168,.3); }
+.browser { color: #ffe3ad; background: rgba(91,64,24,.94); border-color: rgba(242,190,98,.3); }
+.unknown, .loading { color: #d4d4d8; }
+.none { color: #f4f4f5; }

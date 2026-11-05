@@ -2,6 +2,7 @@ import CanvasCreateMenu from './CanvasCreateMenu'
 import EdgeCutButton from './EdgeCutButton'
 import type { KeyboardEvent } from 'react'
 import type { ApiTemplate } from '../../../api/workflow'
+import type { ImageTaskPreset } from '../../../api/taskDefaults'
 import type { CtxMenuState, NodeRole } from '../logic/types'
 import { stopContextMenu } from '../logic/useFlowContextMenu'
 import { FlowIcon, IconRegenerate, IconTrash } from './FlowIcons'
@@ -19,11 +20,15 @@ interface FlowContextMenuProps {
   canResume: boolean
   canRun: boolean
   canViewMedia: boolean
+  canDownloadMedia: boolean
+  downloadBusy?: boolean
   videoRunLabel: string
   onViewMedia: () => void
   onDownloadImage: () => void
   onRunNode: () => void
   onAddBlank: (kind: NodeRole) => void
+  imagePresets: ImageTaskPreset[]
+  onAddImagePreset: (id: string | null) => void
   onResume: () => void
   onAddTemplate: (tpl: ApiTemplate) => void
   onUploadImages: () => void
@@ -33,6 +38,8 @@ interface FlowContextMenuProps {
   onUseTemplate: () => void
   onDeleteTemplate: () => void
   onRename: () => void
+  onSmartRename: () => void
+  canSmartRename: boolean
   onSaveTemplate: () => void
   onDuplicate: () => void
   onDelete: () => void
@@ -48,10 +55,12 @@ export default function FlowContextMenu({
   canResume,
   canRun,
   canViewMedia,
+  canDownloadMedia, downloadBusy,
   videoRunLabel = '生成视频',
   onViewMedia, onDownloadImage,
   onRunNode,
   onAddBlank,
+  imagePresets, onAddImagePreset,
   onResume,
   onAddTemplate,
   onUploadImages,
@@ -61,6 +70,8 @@ export default function FlowContextMenu({
   onUseTemplate,
   onDeleteTemplate,
   onRename,
+  onSmartRename,
+  canSmartRename,
   onSaveTemplate,
   onDuplicate,
   onDelete,
@@ -85,7 +96,7 @@ export default function FlowContextMenu({
         </>
       ) : menu.kind === 'canvas' ? (
         <>
-          <CanvasCreateMenu onAdd={onAddBlank} />
+          <CanvasCreateMenu onAdd={onAddBlank} imagePresets={imagePresets} onAddImagePreset={onAddImagePreset} />
           <button role="menuitem" className={styles.aiItem} onClick={onUploadImages}><FlowIcon name="image" />上传素材</button>
           <div className={styles.sep} />
           <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
@@ -118,9 +129,10 @@ export default function FlowContextMenu({
         </>
       ) : (menu.imageDisplayOnly || menu.mediaDisplayOnly) ? (
         <>
+          <button role="menuitem" onClick={onRename}><FlowIcon name="custom" />重命名</button>
           <button role="menuitem" onClick={onViewMedia} disabled={!canViewMedia}><FlowIcon name="image" />预览素材</button>
           <button role="menuitem" onClick={onDuplicate}><FlowIcon name="custom" />复制副本</button>
-          <button role="menuitem" onClick={onDownloadImage} disabled={!canViewMedia}><FlowIcon name="output" />下载素材</button>
+          <button role="menuitem" onClick={onDownloadImage} disabled={!canDownloadMedia || downloadBusy}><FlowIcon name="output" />素材另存为…</button>
           <div className={styles.sep} />
           <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
           <button role="menuitem" disabled={!canUndo} onClick={onUndo}><span className={styles.createIcon}>↶</span>撤销<span className={styles.shortcut}>Ctrl+Z</span></button>
@@ -129,6 +141,8 @@ export default function FlowContextMenu({
         </>
       ) : menu.nodeRole === 'image' || menu.nodeRole === 'video' ? (
         <>
+          <button role="menuitem" onClick={onRename}><FlowIcon name="custom" />重命名</button>
+          <button role="menuitem" onClick={onSmartRename} disabled={!canSmartRename} title="按当前提示词中的场景、人物或道具名称命名"><FlowIcon name="custom" />智能命名</button>
           <button role="menuitem" onClick={onViewMedia} disabled={!canViewMedia} title={canViewMedia ? '原比例查看媒体' : '请先添加媒体或生成视频'}>
             <FlowIcon name={menu.nodeRole === 'image' ? 'image' : 'shot'} />
             {menu.nodeRole === 'image' ? '查看图片' : '查看视频'}
@@ -137,10 +151,11 @@ export default function FlowContextMenu({
             <FlowIcon name="custom" />
             {menu.nodeRole === 'image' ? '编辑图片' : '编辑视频（输入 / 参数）'}
           </button>
+          <button role="menuitem" onClick={onDownloadImage} disabled={!canDownloadMedia || downloadBusy}><FlowIcon name="output" />素材另存为…</button>
           {menu.nodeRole === 'video' && <>
             <div className={styles.sep} />
-            <button role="menuitem" onClick={onRunNode} disabled={!canRun} title={videoRunLabel === '重新生成' ? '在旁边新建视频块，沿用当前输入和参数，保留原视频；可能产生模型费用' : '仅运行当前视频任务，不运行上下游；可能产生模型费用'}>
-              <IconRegenerate />{videoRunLabel}{videoRunLabel === '重新生成' ? '（新建视频块）' : '（仅当前任务）'}
+            <button role="menuitem" onClick={onRunNode} disabled={!canRun} title="在当前视频块生成并保留已有结果，仅运行当前任务；可能产生模型费用">
+              <IconRegenerate />{videoRunLabel}（仅当前任务）
             </button>
             <button role="menuitem" onClick={onResume} disabled={!canResume}>
               <FlowIcon name="output" />重跑当前及下游
@@ -177,6 +192,7 @@ export default function FlowContextMenu({
             </svg>
             重命名
           </button>
+          <button role="menuitem" onClick={onSmartRename} disabled={!canSmartRename} title="按当前正文中的场景、人物或道具名称命名"><FlowIcon name="custom" />智能命名</button>
           <button role="menuitem" onClick={onSaveTemplate}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M8 2.5v7M5 6.5 8 9.5l3-3M3 11.5v2h10v-2" />

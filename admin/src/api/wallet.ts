@@ -1,5 +1,5 @@
 import { request } from './http'
-export interface Usage { taskId?: string; status?: string; estimatedCost?: string; actualCost?: string; tokens?: number; settled: boolean }
+export interface Usage { taskId?: string; status?: string; estimatedCost?: string; actualCost?: string; refundedCost?: string; tokens?: number; settled: boolean }
 export interface WalletEntry { id: string; amount: string; balance: string; kind: string; reason: string; createdAt: string }
 export interface WalletCharge { id: string; label: string; usage: Usage; createdAt: string }
 export interface WalletAccount { available: string; balance: string; currency: string; entries: WalletEntry[]; charges: WalletCharge[] }

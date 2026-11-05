@@ -61,7 +61,7 @@ export default function BottomDrawer({ flow, setPanelEl, onResizeStart }: Bottom
         ) : (
           <div className={styles.logPanel}>
             {flow.logs.length === 0 ? (
-              <div className={styles.memEmpty}>暂无日志 · 点击「运行工作流」开始</div>
+              <div className={styles.memEmpty}>暂无日志 · 从任务块运行后查看进度</div>
             ) : (
               <VirtualRows items={flow.logs} kind="logs">{(l, i) => (
                 <div key={i}>

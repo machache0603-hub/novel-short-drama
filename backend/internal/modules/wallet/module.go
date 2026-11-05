@@ -15,13 +15,13 @@ func (m *Module) Balances(ctx context.Context, ids []int64) (map[int64]string, e
 	return m.svc.balances(ctx, ids)
 }
 
-func New(root string, pool *pgxpool.Pool, exists func(context.Context, int64) error) (*Module, error) {
+func New(root string, pool *pgxpool.Pool, exists func(context.Context, int64) error, resumable ...func(int64, string) bool) (*Module, error) {
 	r, err := newStore(context.Background(), filepath.Join(root, "wallets.json"), pool)
 	if err != nil {
 		return nil, err
 	}
 	m := &Module{svc: &service{repo: r, userExists: exists}}
-	if err = m.MarkInterrupted(context.Background()); err != nil {
+	if err = m.MarkInterrupted(context.Background(), resumable...); err != nil {
 		return nil, err
 	}
 	return m, nil

@@ -2,14 +2,19 @@ import { imageModelOptions } from './imageModelOptions'
 import { collectImageReferences, imageReferencePrompt } from './imageReferences'
 import { useVideoComposer } from './useVideoComposer'
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
-import { assetRawUrl } from '../../../api/asset'
-import { listImageModels, generateNodeImage, getImageGeneration, type ApiImageModel } from '../../../api/workflow'
+import { assetRawUrl, assetPreviewUrl } from '../../../api/asset'
+import { listImageModels, generateNodeImage, type ApiImageModel, type ApiImageQuality } from '../../../api/workflow'
 import type { FlowController } from './useStoryboardFlow'
 import type { FlowNode, NodeAttachment } from './types'
 import { currentImage, imageVersions, imageReferenceSizeError } from './imageTask'
+import { imageParameterView, imageQualityPatch } from './imageParameters'
+import { imageProgressLabel } from './imageGenerationProgress'
+import { imageGenerationControl } from './imageGenerationControl'
+import { referenceDisplayItem } from './referenceDisplay'
+import type { TaskCardMessage } from './taskCardFeedback'
 
 // 编辑器会按节点挂载和卸载；保留已读取的管理分组目录，避免每次打开都先显示加载态。
-let cachedImageModels: ApiImageModel[] = []
+const cachedImageModels = new Map<number, ApiImageModel[]>()
 
 export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   const uploadInput = useRef<HTMLInputElement | null>(null)
@@ -19,8 +24,10 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [modelStatus, setModelStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [models, setModels] = useState<ApiImageModel[]>(() => cachedImageModels)
-  const [generating, setGenerating] = useState(false)
+  const [models, setModels] = useState<ApiImageModel[]>(() => flow.userId ? cachedImageModels.get(flow.userId) ?? [] : [])
+  const [requestPending, setGenerating] = useState(false)
+  const [controlBusy, setControlBusy] = useState<'pause' | 'resume' | null>(null)
+  const changingGeneration = useRef(false)
   const generationPending = useRef(false)
   const pollingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const applied = useRef('')
@@ -30,7 +37,7 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   useEffect(() => {
     alive.current = true
     let active = true
-    listImageModels().then(result => { cachedImageModels = result.list; if (active) { setModels(result.list); setModelStatus('ready'); setModelNotice(result.message || (result.list.length ? '请选择生图模型' : '尚未配置生图模型')) } }).catch(() => { if (active) { setModels(cachedImageModels); setModelStatus(cachedImageModels.length ? 'ready' : 'error'); setModelNotice(cachedImageModels.length ? '' : '生图模型读取失败，暂不可生成') } })
+    listImageModels().then(result => { if (flow.userId) cachedImageModels.set(flow.userId, result.list); if (active) { flow.cacheImageModelCatalog(result.list); setModels(result.list); setModelStatus('ready'); setModelNotice(result.message || (result.list.length ? '请选择生图模型' : '尚未配置生图模型')) } }).catch(() => { if (active) { const cached = flow.userId ? cachedImageModels.get(flow.userId) ?? [] : []; flow.cacheImageModelCatalog(cached); setModels(cached); setModelStatus(cached.length ? 'ready' : 'error'); setModelNotice(cached.length ? '' : '生图模型读取失败，暂不可生成') } })
     const version = ++pollVersion.current
     void pollGeneration(version)
     return () => { active = false; alive.current = false; clearTimeout(pollingTimer.current) }
@@ -39,38 +46,64 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   }, [])
   const current = currentImage(node)
   const view = flow.nodeViews.find(item => item.id === node.id)
+  const control = imageGenerationControl(node.imageGeneration)
+  const generating = requestPending || node.imageGeneration?.status === 'running' || view?.imageProgress != null
+  const generationLabel = control.paused ? control.pausedLabel : view?.imageProgress != null ? view.mediaNotice : imageProgressLabel(0)
   const prompt = node.image?.prompt ?? view?.automaticInputContent ?? ''
-  const disabled = busy || generating || flow.runStatus === 'running'
-  const references = (node.image?.references ?? []).map(item => ({ ...item, url: assetRawUrl(item.assetId) }))
-  const upstream = new Set(flow.imageEdges.filter(edge => edge.to === node.id && edge.kind !== 'version').map(edge => edge.from))
-  const candidates = flow.nodes.filter(item => upstream.has(item.id)).flatMap(item => (item.attachments ?? []).filter(a => a.kind === 'img').map(attachment => ({ ...attachment, sourceTitle: item.title, url: assetRawUrl(attachment.assetId) })))
+  const disabled = busy || generating || controlBusy != null || flow.runStatus === 'running'
+  const references = (node.image?.references ?? []).map(item => ({ ...item, url: assetPreviewUrl(item.assetId) }))
   const inputReferences = collectImageReferences(node, flow.nodes, flow.imageEdges)
+  const candidates = inputReferences.filter(item => !item.own).map(item => ({ ...item, sourceTitle: item.source, url: item.thumb }))
   const referenceSizeError = imageReferenceSizeError(inputReferences)
+  const selectedModel = models.find(item => item.ref === node.model)
+  const parameters = imageParameterView(selectedModel, node.image, inputReferences.length, disabled)
   const composer = useVideoComposer({ id: node.id, role: 'image', attachments: [], inputContent: imageReferencePrompt(prompt, inputReferences), inputReadOnly: disabled, inputLoading: false }, inputReferences,
     (_id, value) => setPrompt(value), (id, files) => flow.uploadImageFiles(id, files, true), async () => false, [])
   const versions = imageVersions(node).toReversed().map(version => ({ ...version, url: assetRawUrl(version.attachment.assetId), selected: version.id === current?.id, time: version.createdAt ? new Date(version.createdAt).toLocaleString() : '历史上传', label: version.source === 'generated' ? '生成' : version.source === 'asset' ? '资产库' : '上传' }))
   async function pollGeneration(version = pollVersion.current) {
     try {
-      const result = await getImageGeneration(flow.wfId, node.id)
+      const result = await flow.readImageGeneration(flow.wfId, node.id)
       if (!alive.current || version !== pollVersion.current) return
+      if (!result) { if (!changingGeneration.current) pollingTimer.current = setTimeout(() => void pollGeneration(version), 4000); return }
       const state = result.imageGeneration
       flow.setImageGenerationState(flow.wfId, node.id, state)
       const running = state?.status === 'running'
       generationPending.current = running
       setGenerating(running)
-      if (running) pollingTimer.current = setTimeout(() => void pollGeneration(version), 4000)
-      else if (state && applied.current !== state.id) {
+      if (running && !state.paused) pollingTimer.current = setTimeout(() => void pollGeneration(version), 4000)
+      else if (!running && state && applied.current !== state.id) {
         applied.current = state.id
         if (state.status === 'succeeded') flow.applyGeneratedImage(flow.wfId, result)
         else if (state.error) setError(state.error)
       }
-    } catch (cause) { if (alive.current) { setError(cause instanceof Error ? cause.message : '读取生图进度失败'); if (generationPending.current) pollingTimer.current = setTimeout(() => void pollGeneration(version), 4000) } }
+    } catch (cause) { if (alive.current && version === pollVersion.current) { setError(cause instanceof Error ? cause.message : '读取生图进度失败'); if (generationPending.current && !changingGeneration.current) pollingTimer.current = setTimeout(() => void pollGeneration(version), 4000) } }
+  }
+  async function changeGeneration() {
+    const state = node.imageGeneration
+    if (changingGeneration.current || !state || (!control.canPause && !control.canResume)) return
+    const action = control.paused ? 'resume' : 'pause'
+    changingGeneration.current = true
+    const version = ++pollVersion.current
+    clearTimeout(pollingTimer.current)
+    setControlBusy(action); setError('')
+    try {
+      const result = await flow.controlImageGeneration(node.id, state.id, action)
+      if (!alive.current || version !== pollVersion.current) return
+      generationPending.current = result.imageGeneration?.status === 'running'
+      setGenerating(generationPending.current)
+    } catch (cause) {
+      if (alive.current && version === pollVersion.current) setError(cause instanceof Error ? cause.message : '任务操作未确认，正在重新核对状态')
+    } finally {
+      changingGeneration.current = false
+      if (alive.current && version === pollVersion.current) { setControlBusy(null); void pollGeneration(version) }
+    }
   }
   async function generate() {
-    if (referenceSizeError || disabled || generationPending.current || !composer.value.trim() || composer.pastingImages || !models.some(item => item.ref === node.model && item.ready)) return
+    if (parameters.parameterError || referenceSizeError || disabled || generationPending.current || !composer.value.trim() || composer.pastingImages || !selectedModel?.ready) return
     pollVersion.current++; generationPending.current = true; setGenerating(true); setError(''); clearTimeout(pollingTimer.current)
     try {
-      flow.updateImageConfig(node.id, { prompt: composer.value })
+      flow.updateImageConfig(node.id, { ...imageQualityPatch(selectedModel, node.image), prompt: composer.value }, selectedModel)
+      flow.prepareImageGeneration(node.id, composer.value)
       if (!await flow.saveImageDraft()) throw new Error('保存失败，未提交生成')
       await generateNodeImage(flow.wfId, node.id)
       flow.watchGeneratedImage(node.id)
@@ -78,25 +111,27 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
     } catch (cause) { if (alive.current) { setError(cause instanceof Error ? cause.message : '提交失败，请核对任务记录后再重试'); setGenerating(false); generationPending.current = false; flow.setImageGenerationState(flow.wfId, node.id, { id: `request-${Date.now()}`, status: 'failed', error: cause instanceof Error ? cause.message : '提交失败，请核对任务记录后再重试' }) } }
   }
   const modelOptions = imageModelOptions(models, node.model, modelStatus, modelNotice, disabled)
-  function setModel(value: string) { if (disabled) return; flow.updateImageModel(node.id, value) }
-  function setRatio(value: string) { if (disabled) return; flow.updateImageConfig(node.id, { aspectRatio: value }) }
-  function setResolution(value: string) { if (disabled) return; flow.updateImageConfig(node.id, { resolution: value }) }
-  function setQuality(value: string) { if (disabled) return; flow.updateImageConfig(node.id, { quality: value as 'standard' | 'hd' }) }
-  const ratios = ['1:1', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4'].map(value => ({ value, label: value, disabled }))
-  const resolutions = ['1K', '2K', '4K'].map(value => ({ value, label: value, disabled }))
-  const qualities = [{ value: 'standard', label: '标准', disabled }, { value: 'hd', label: '高清', disabled }]
-  const canGenerate = !referenceSizeError && !disabled && !composer.pastingImages && !!composer.value.trim() && models.some(item => item.ref === node.model && item.ready)
-  async function upload(files: File[], asReference = false) {
+  function setModel(value: string) {
+    if (disabled) return
+    const nextModel = models.find(item => item.ref === value)
+    flow.updateImageModel(node.id, value, nextModel)
+    flow.updateImageConfig(node.id, imageQualityPatch(nextModel, node.image), nextModel)
+  }
+  function setRatio(value: string) { if (disabled) return; flow.updateImageConfig(node.id, { aspectRatio: value }, selectedModel) }
+  function setResolution(value: string) { if (disabled) return; flow.updateImageConfig(node.id, { resolution: value }, selectedModel) }
+  function setQuality(value: string) { if (disabled || !parameters.qualities.some(option => option.value === value && !option.disabled)) return; flow.updateImageConfig(node.id, { quality: value as ApiImageQuality }, selectedModel) }
+  const canGenerate = !parameters.parameterError && !referenceSizeError && !disabled && !composer.pastingImages && !!composer.value.trim() && !!selectedModel?.ready
+  async function upload(files: File[]) {
     if (uploading.current || disabled) return
     uploading.current = true
     setBusy(true); setError('')
-    try { await flow.uploadImageFiles(node.id, files, asReference) }
+    try { await flow.uploadImageFiles(node.id, files, true) }
     catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : '上传失败，请重试') }
     finally { uploading.current = false; if (alive.current) setBusy(false) }
   }
-  function onFiles(event: ChangeEvent<HTMLInputElement>, asReference = false) {
+  function onFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []); event.target.value = ''
-    if (files.length) void upload(files, asReference)
+    if (files.length) void upload(files)
   }
   function onPaste(event: ClipboardEvent) {
     const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
@@ -121,6 +156,12 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   function removeReference(id: string) { flow.updateImageConfig(node.id, { references: (node.image?.references ?? []).filter(item => item.assetId !== id) }) }
   function addReference(item: NodeAttachment) { flow.addImageReferences(node.id, [item]) }
   function referenceCurrent() { if (current) addReference(current.attachment) }
-  function pickAsset() { flow.openAssetPickerFor(node.id, 'img') }
-  return { composer, inputReferences, generating, generate: () => void generate(), canGenerate, modelOptions, setModel, setRatio, setResolution, setQuality, ratios, resolutions, qualities, setUploadEl, pickUpload, current, prompt, disabled, busy, error: referenceSizeError || error || composer.error, modelNotice, references, candidates, versions, historyOpen, toggleHistory, choose, setName, setPrompt, restorePrompt, removeReference, addReference, referenceCurrent, pickAsset, onFiles, onPaste, onDragOver, onDrop, onKeyDown }
+  function pickAsset() { flow.openAssetPickerFor(node.id, 'img', undefined, true) }
+  const feedbackError = parameters.parameterError || referenceSizeError || (node.imageGeneration?.status !== 'failed' ? error || composer.error : '')
+  const feedback: TaskCardMessage | undefined = controlBusy ? { label: controlBusy === 'pause' ? '正在暂停任务' : '正在继续任务' }
+    : busy || composer.pastingImages ? { label: '正在上传素材' }
+    : node.imageGeneration?.status === 'running' || node.imageGeneration?.status === 'failed' || view?.imageProgress != null ? undefined
+    : feedbackError ? { label: '请检查图片任务', message: feedbackError, tone: 'error' }
+    : requestPending ? { label: '正在提交图片任务' } : undefined
+  return { ...parameters, feedback, composer, inputReferences: inputReferences.map(referenceDisplayItem), generating, generationLabel, paused: control.paused, showGenerationControl: controlBusy != null || control.canPause || control.canResume, controlBusy, changeGeneration: () => void changeGeneration(), generate: () => void generate(), canGenerate, modelOptions, setModel, setRatio, setResolution, setQuality, setUploadEl, pickUpload, current, prompt, disabled, busy, error: referenceSizeError || error || composer.error, modelNotice, references, candidates, versions, historyOpen, toggleHistory, choose, setName, setPrompt, restorePrompt, removeReference, addReference, referenceCurrent, pickAsset, onFiles, onPaste, onDragOver, onDrop, onKeyDown }
 }

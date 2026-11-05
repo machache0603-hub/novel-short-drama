@@ -23,6 +23,8 @@ const maxBatchSize = 256 << 20 // 单批文件内容总量上限 256MB
 // Repository 持久化接口,接口定义在使用方;PostgreSQL 与本地文件系统两种实现。
 // All 只返回元数据(不含文件内容),树/筛选/标签聚合由 service 在内存中完成。
 type Repository interface {
+	DownloadStates(ctx context.Context) ([]DownloadStateDTO, error)
+	MarkDownloaded(ctx context.Context, id string, req DownloadMarkReq) (DownloadStateDTO, error)
 	All(ctx context.Context) ([]assetEntity, error)
 	Get(ctx context.Context, id string) (assetEntity, error)
 	Content(ctx context.Context, id string) ([]byte, error)
@@ -39,6 +41,8 @@ type Repository interface {
 
 // Service 资产模块对外能力。
 type Service interface {
+	DownloadStates(ctx context.Context) ([]DownloadStateDTO, error)
+	MarkDownloaded(ctx context.Context, id string, req DownloadMarkReq) (DownloadStateDTO, error)
 	Tree(ctx context.Context) ([]DirNode, error)
 	List(ctx context.Context, dir, kind, tag, q string) ([]AssetDTO, error)
 	Tags(ctx context.Context) ([]TagCount, error)
@@ -66,10 +70,11 @@ type orderPair struct {
 type service struct {
 	uploadMu sync.Mutex // serialize collision detection and file creation across generated/uploaded media
 	repo     Repository
+	previews *previewCache
 }
 
 func newService(repo Repository) *service {
-	return &service{repo: repo}
+	return &service{repo: repo, previews: newPreviewCache()}
 }
 
 func requireAssetOwner(ctx context.Context) error {
@@ -162,6 +167,9 @@ func (s *service) List(ctx context.Context, dir, kind, tag, q string) ([]AssetDT
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].order != out[j].order {
 			return out[i].order < out[j].order
+		}
+		if out[i].at.Equal(out[j].at) {
+			return out[i].ID < out[j].ID
 		}
 		return out[i].at.After(out[j].at)
 	})
@@ -406,6 +414,10 @@ func (s *service) Upload(ctx context.Context, dir string, files []UploadFile, co
 }
 
 func (s *service) File(ctx context.Context, id string) (AssetDTO, []byte, error) {
+	// Keep the response's content revision paired with the bytes across uploads.
+	// The lock is released before HTTP streaming begins.
+	s.uploadMu.Lock()
+	defer s.uploadMu.Unlock()
 	if err := requireAssetOwner(ctx); err != nil {
 		return AssetDTO{}, nil, err
 	}
@@ -574,7 +586,9 @@ func toDTO(e assetEntity) AssetDTO {
 	return AssetDTO{
 		ID: e.ID, Name: path.Base(e.Path), Path: e.Path, Dir: parentOf(e.Path),
 		Kind: e.Kind, Mime: e.Mime, Size: e.Size, Tags: tags,
-		UpdatedAt: e.UpdatedAt.Format(time.RFC3339),
+		UpdatedAt:      e.UpdatedAt.Format(time.RFC3339),
+		PreviewVersion: e.UpdatedAt.Format(time.RFC3339Nano),
+		ContentVersion: e.ContentVersion,
 	}
 }
 

@@ -68,8 +68,8 @@ func (m *Module) reconcile(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
-// Startup recovery keeps incomplete charges visible instead of treating them as free.
-func (m *Module) MarkInterrupted(ctx context.Context) error {
+// 新版任务持久化执行标记，重启中断后退费；旧版缺少结果依据的记录仍待人工核对。
+func (m *Module) MarkInterrupted(ctx context.Context, resumable ...func(int64, string) bool) error {
 	s := m.svc.repo.(*store)
 	ids := []int64{}
 	if s.pool != nil {
@@ -99,7 +99,22 @@ func (m *Module) MarkInterrupted(ctx context.Context) error {
 		if e := s.transact(ctx, []int64{id}, func(data map[int64]account) error {
 			a := data[id]
 			for k, c := range a.Charges {
-				if !c.Usage.Settled {
+				keep := false
+				for _, check := range resumable {
+					if check != nil && check(id, k) {
+						keep = true
+						break
+					}
+				}
+				if keep {
+					continue
+				}
+				if c.Active {
+					if err := refundCharge(&a, &c); err != nil {
+						return err
+					}
+					a.Charges[k] = c
+				} else if !c.Usage.Settled {
 					c.Usage.Status = "待核对"
 					a.Charges[k] = c
 				}

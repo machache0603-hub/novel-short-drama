@@ -4,6 +4,11 @@ import { H3_PROTOCOL } from './videoModels'
 import { videoModes } from './videoModes'
 
 export function fillVideoDefaults(params: VideoParams, model?: ApiVideoModel): VideoParams {
+  if (model?.protocol === 'yihong-seedance' || model?.protocol === 'miaowu-seedance') {
+    const mode = params.mode || 'text'
+    const capability = videoModes(model).find(item => item.id === mode)
+    return {...params, mode, durationSec:params.durationSec || capability?.durationDefault, resolution:params.resolution || capability?.resolutions[0], aspectRatio:params.aspectRatio || capability?.aspectRatios?.[0]}
+  }
   if (model?.protocol === 'seedance-video-tasks') { const capability=videoModes(model).find(m=>m.id===(params.mode || 'text')); return {...params, mode:params.mode || 'text', durationSec:params.durationSec || 5, resolution:params.resolution || '720p', aspectRatio:params.aspectRatio || capability?.aspectRatios?.[0] || '16:9'} }
   if (model?.protocol !== H3_PROTOCOL) return params
   const modes = videoModes(model)

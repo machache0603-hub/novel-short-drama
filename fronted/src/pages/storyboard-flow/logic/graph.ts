@@ -1,11 +1,13 @@
 // 画布几何与图计算(纯函数)。
 import type { FlowEdge, PortDirection, PortSide } from './types'
 import { portSide } from './nodePorts'
+import { smoothEdgeCurve } from './edgeCurve'
 
 // 普通节点的默认尺寸；图片节点加载后按图片比例派生高度。
 export const NODE_W = 204
 export const NODE_H = 160
 export const IMAGE_BORDER_W = 1
+const IMAGE_NODE_W = 236
 const EDGE_ARROW_GAP = 9 // 箭头停在输入端口外侧,避免被端口圆点遮挡
 
 export interface Point {
@@ -52,8 +54,8 @@ export function nodeBounds(box: NodeBox) {
 }
 
 export function imageNodeSize(natural?: Size): Size {
-  if (!natural || !Number.isFinite(natural.width) || !Number.isFinite(natural.height) || natural.width <= 0 || natural.height <= 0) return { width: NODE_W, height: NODE_H }
-  return { width: NODE_W, height: (NODE_W - IMAGE_BORDER_W * 2) * natural.height / natural.width + IMAGE_BORDER_W * 2 }
+  if (!natural || !Number.isFinite(natural.width) || !Number.isFinite(natural.height) || natural.width <= 0 || natural.height <= 0) return { width: IMAGE_NODE_W, height: IMAGE_NODE_W * 9 / 16 }
+  return { width: IMAGE_NODE_W, height: (IMAGE_NODE_W - IMAGE_BORDER_W * 2) * natural.height / natural.width + IMAGE_BORDER_W * 2 }
 }
 
 export function nodeCenter(box: NodeBox): Point {
@@ -64,47 +66,36 @@ export function overlapsBox(node: NodeBox, box: { left: number; top: number; rig
   return node.x < box.right && node.x + (node.width ?? NODE_W) > box.left && node.y < box.bottom && node.y + (node.height ?? NODE_H) > box.top
 }
 
-function curvePoints(start: PortAnchor, end: PortAnchor): Point[] {
-  const bend = Math.max(46, Math.min(180, Math.hypot(end.x - start.x, end.y - start.y) / 2))
-  return [start, { x: start.x + start.nx * bend, y: start.y + start.ny * bend }, { x: end.x + end.nx * bend, y: end.y + end.ny * bend }, end]
-}
-
-function edgePoints(a: NodeBox, b: NodeBox, fromPort?: string, toPort?: string, fromSide?: PortSide, toSide?: PortSide) {
+function edgeCurve(a: NodeBox, b: NodeBox, fromPort?: string, toPort?: string, fromSide?: PortSide, toSide?: PortSide) {
   const start = fromSide ? sideAnchor(a, fromSide) : portAnchor(a, 'output', fromPort)
   const target = toSide ? sideAnchor(b, toSide) : portAnchor(b, 'input', toPort)
   if (!start || !target) return undefined
-  return curvePoints(start, { ...target, x: target.x + target.nx * EDGE_ARROW_GAP, y: target.y + target.ny * EDGE_ARROW_GAP })
-}
-
-function curvePath(points?: Point[]): string {
-  if (!points) return ''
-  const [start, first, last, end] = points
-  return `M${start.x} ${start.y} C${first.x} ${first.y} ${last.x} ${last.y} ${end.x} ${end.y}`
+  return smoothEdgeCurve(start, { ...target, x: target.x + target.nx * EDGE_ARROW_GAP, y: target.y + target.ny * EDGE_ARROW_GAP })
 }
 
 // 控制点的包围盒包含整条贝塞尔曲线，避免向上/向下绕行的连线被提前卸载。
 export function edgeBounds(a?: NodeBox, b?: NodeBox, fromPort?: string, toPort?: string, fromSide?: PortSide, toSide?: PortSide) {
   if (!a || !b) return undefined
-  const points = edgePoints(a, b, fromPort, toPort, fromSide, toSide)
-  if (!points) return undefined
+  const curve = edgeCurve(a, b, fromPort, toPort, fromSide, toSide)
+  if (!curve) return undefined
   const first = nodeBounds(a); const second = nodeBounds(b)
   return {
-    left: Math.min(first.left, second.left, ...points.map((point) => point.x)),
-    right: Math.max(first.right, second.right, ...points.map((point) => point.x)),
-    top: Math.min(first.top, second.top, ...points.map((point) => point.y)),
-    bottom: Math.max(first.bottom, second.bottom, ...points.map((point) => point.y)),
+    left: Math.min(first.left, second.left, curve.bounds.left),
+    right: Math.max(first.right, second.right, curve.bounds.right),
+    top: Math.min(first.top, second.top, curve.bounds.top),
+    bottom: Math.max(first.bottom, second.bottom, curve.bounds.bottom),
   }
 }
 
 // 曲线从输出所在边向外出发，再沿输入所在边的法线进入；不再固定为从右到左。
 export function edgePath(a: NodeBox | undefined, b: NodeBox | undefined, fromPort?: string, toPort?: string, fromSide?: PortSide, toSide?: PortSide): string {
-  return a && b ? curvePath(edgePoints(a, b, fromPort, toPort, fromSide, toSide)) : ''
+  return a && b ? edgeCurve(a, b, fromPort, toPort, fromSide, toSide)?.d ?? '' : ''
 }
 
 // edgePathTo 从节点输出锚点到任意画布坐标(拖拽连线时的虚影引导线)
 export function edgePathTo(a: NodeBox, x2: number, y2: number, fromPort?: string, fromSide?: PortSide): string {
   const start = fromSide ? sideAnchor(a, fromSide) : portAnchor(a, 'output', fromPort)
-  return start ? curvePath(curvePoints(start, { x: x2, y: y2, nx: -start.nx, ny: -start.ny })) : ''
+  return start ? smoothEdgeCurve(start, { x: x2, y: y2, nx: -start.nx, ny: -start.ny }).d : ''
 }
 
 // wouldCycle 判断新增 from→to 后是否成环:从 to 出发若能到达 from 则成环

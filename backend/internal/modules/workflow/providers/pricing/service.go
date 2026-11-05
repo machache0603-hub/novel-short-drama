@@ -9,10 +9,11 @@ import (
 
 // Decimal strings are stored without floating-point conversion. Token rates are yuan / million tokens.
 type Price struct {
-	Mode        string `json:"mode"`
-	UnitPrice   string `json:"unitPrice,omitempty"`
-	InputPrice  string `json:"inputPrice,omitempty"`
-	OutputPrice string `json:"outputPrice,omitempty"`
+	ResolutionPrices map[string]string `json:"resolutionPrices,omitempty"`
+	Mode             string            `json:"mode"`
+	UnitPrice        string            `json:"unitPrice,omitempty"`
+	InputPrice       string            `json:"inputPrice,omitempty"`
+	OutputPrice      string            `json:"outputPrice,omitempty"`
 }
 
 var modelPricePattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$`)
@@ -22,9 +23,21 @@ func (p Price) Validate(mode string) error {
 		return fmt.Errorf("本站计费方式必须与上游一致，请重新获取计费信息")
 	}
 	values := []string{p.UnitPrice}
+	if len(p.ResolutionPrices) > 0 {
+		if (mode != "per_second" && mode != "per_request") || len(p.ResolutionPrices) > 16 {
+			return fmt.Errorf("分辨率价格仅适用于按次或按秒计费")
+		}
+		values = nil
+		for resolution, value := range p.ResolutionPrices {
+			if resolution == "" || len(resolution) > 32 {
+				return fmt.Errorf("分辨率价格档位不合法")
+			}
+			values = append(values, value)
+		}
+	}
 	if mode == "per_token" {
 		values = []string{p.InputPrice, p.OutputPrice}
-	} else if mode != "per_request" {
+	} else if mode != "per_request" && mode != "per_second" {
 		return fmt.Errorf("上游计费方式尚未获取或暂不支持独立售价")
 	}
 	for _, v := range values {
@@ -35,6 +48,10 @@ func (p Price) Validate(mode string) error {
 	return nil
 }
 func (p Price) Receipt(u meter.Usage) meter.Usage {
+	if len(p.ResolutionPrices) > 0 {
+		// 缺少分辨率时不猜测档位，保留待核对状态。
+		p.UnitPrice = p.ResolutionPrices[u.Resolution]
+	}
 	u.CostSource = "configured_price"
 	u.PricingMode = p.Mode
 	u.UnitPrice = p.UnitPrice
@@ -46,6 +63,11 @@ func (p Price) Receipt(u meter.Usage) meter.Usage {
 	if p.Mode == "per_request" {
 		u.EstimatedCost = p.UnitPrice
 	}
+	if p.Mode == "per_second" && u.DurationSec > 0 {
+		if rate, ok := new(big.Rat).SetString(p.UnitPrice); ok {
+			u.EstimatedCost = rate.Mul(rate, new(big.Rat).SetInt64(int64(u.DurationSec))).FloatString(6)
+		}
+	}
 	if u.Status == "failed" {
 		u.ActualCost = "0"
 		u.Settled = true
@@ -54,8 +76,8 @@ func (p Price) Receipt(u meter.Usage) meter.Usage {
 	if u.Status != "succeeded" && u.Status != "succeeded_storage_failed" {
 		return u
 	}
-	if p.Mode == "per_request" {
-		u.ActualCost = p.UnitPrice
+	if (p.Mode == "per_request" || p.Mode == "per_second") && u.EstimatedCost != "" {
+		u.ActualCost = u.EstimatedCost
 		u.Settled = true
 		return u
 	}

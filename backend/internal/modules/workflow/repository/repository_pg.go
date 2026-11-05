@@ -93,15 +93,4 @@ func (r *pgRepository) StoreDefinition(ctx context.Context, f workflowFile) erro
 	return nil
 }
 
-func (r *pgRepository) Delete(ctx context.Context, id string) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM workflows WHERE user_id = $1 AND wf_id = $2`, r.ownerID(ctx), id)
-	if err != nil {
-		return fmt.Errorf("delete workflow %s: %w", id, err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
 var _ Repository = (*pgRepository)(nil)

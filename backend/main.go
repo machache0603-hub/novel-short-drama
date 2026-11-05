@@ -3,12 +3,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	"backend/internal/modules/preset"
 	"backend/internal/modules/remote"
 	"backend/internal/modules/user"
+	"backend/internal/modules/videoapi"
 	"backend/internal/modules/wallet"
 	"backend/internal/modules/workflow"
 	"backend/internal/modules/workspace"
@@ -88,6 +91,79 @@ func (a assetFileWriter) SaveAsset(ctx context.Context, dir, name string, data [
 		return "", "", fmt.Errorf("save asset %s: empty upload result", name)
 	}
 	return items[0].ID, items[0].Name, nil
+}
+
+// Public API adapters keep module boundaries independent of the browser and
+// provider protocols. The workflow engine retains its billing/queue adapters.
+type publicVideoEngine struct{ module *workflow.Module }
+
+func (a publicVideoEngine) Routes(ctx context.Context) ([]videoapi.Route, error) {
+	routes, err := a.module.ExternalVideoRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]videoapi.Route, 0, len(routes))
+	for _, route := range routes {
+		out = append(out, videoapi.Route{Ref: route.Ref, Name: route.Name, Model: route.Model, Capabilities: route.Capabilities})
+	}
+	return out, nil
+}
+
+func (a publicVideoEngine) Prepare(ctx context.Context, ref string, req videoapi.Request) (videoapi.Prepared, error) {
+	media := make([]workflow.ExternalVideoMedia, 0, len(req.Media))
+	for _, item := range req.Media {
+		media = append(media, workflow.ExternalVideoMedia{Type: item.Type, URL: item.URL, FileID: item.FileID})
+	}
+	prepared, err := a.module.PrepareExternalVideo(ctx, ref, workflow.ExternalVideoRequest{
+		TaskID: req.TaskID, Model: req.Model, Prompt: req.Prompt, Duration: req.Duration,
+		Resolution: req.Resolution, AspectRatio: req.AspectRatio, Mode: req.Mode,
+		GenerateAudio: req.GenerateAudio, CameraMovement: req.CameraMovement, Media: media,
+	})
+	if err != nil {
+		return videoapi.Prepared{}, publicVideoError(err)
+	}
+	return videoapi.Prepared{
+		Release: prepared.Release,
+		Run: func(ctx context.Context, state func(string)) (videoapi.Result, error) {
+			result, err := prepared.Run(ctx, state)
+			return videoapi.Result{AssetID: result.AssetID, Mime: result.Mime, Name: result.Name}, publicVideoError(err)
+		},
+	}, nil
+}
+
+func publicVideoError(err error) error {
+	var public *workflow.ExternalVideoError
+	if errors.As(err, &public) {
+		return &videoapi.Error{Code: public.Code, Message: public.Message, Status: public.Status}
+	}
+	return err
+}
+
+type publicVideoUsers struct{ module *user.Module }
+
+func (a publicVideoUsers) CheckUser(ctx context.Context, id int64) (ctxutil.User, error) {
+	return a.module.ActiveAPIUser(ctx, id)
+}
+
+type publicVideoAssets struct{ svc asset.Service }
+
+func (a publicVideoAssets) Upload(ctx context.Context, name, mime string, data []byte) (videoapi.Asset, error) {
+	items, err := a.svc.Upload(ctx, "开放 API 素材", []asset.UploadFile{{RelPath: name, Data: data}}, "rename")
+	if err != nil {
+		return videoapi.Asset{}, err
+	}
+	if len(items) != 1 {
+		return videoapi.Asset{}, fmt.Errorf("public video upload returned no asset")
+	}
+	return videoapi.Asset{ID: items[0].ID, Name: items[0].Name, Mime: mime}, nil
+}
+
+func (a publicVideoAssets) File(ctx context.Context, id string) (videoapi.Asset, []byte, error) {
+	item, data, err := a.svc.File(ctx, id)
+	if err != nil {
+		return videoapi.Asset{}, nil, err
+	}
+	return videoapi.Asset{ID: item.ID, Name: item.Name, Mime: item.Mime}, data, nil
 }
 
 // characterCardReader 把 preset 模块的角色卡适配成 workflow 的 CharacterReader 消费者接口。
@@ -355,11 +431,32 @@ func main() {
 		InsecureHostKey: cfg.Remote.InsecureHostKey,
 	})
 	defer remoteMod.Service().Close()
-	walletMod, err := wallet.New(cfg.UserData, pool, userMod.RequireExistingUser)
+	workflowMod.SetUserValidator(userMod.RequireExistingUser)
+	walletMod, err := wallet.New(cfg.UserData, pool, userMod.RequireExistingUser, workflowMod.ResumableImageCharge)
 	if err != nil {
 		log.Fatal(err)
 	}
 	workflowMod.SetBilling(walletMod)
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := workflowMod.CloseImageDeliveries(ctx); err != nil {
+			logger.Error("close image deliveries", "err", err)
+		}
+	}()
+	videoAPIMod, err := videoapi.New(filepath.Join(cfg.WorkflowData, "video-api"), pool,
+		publicVideoEngine{module: workflowMod}, publicVideoUsers{module: userMod},
+		publicVideoAssets{svc: assetMod.Service()}, logger)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := videoAPIMod.Close(closeCtx); err != nil {
+			logger.Error("close public video API", "err", err)
+		}
+	}()
 	adminMod := admin.New(adminUserManager{svc: userMod.Service()}, walletMod)
 	adminMod.SetContentReader(adminContentReader{
 		workspace: workspaceMod.Service(), workflow: workflowMod.Service(),
@@ -394,6 +491,8 @@ func main() {
 	adminMod.RegisterRoutes(protected)
 	mailMod.RegisterRoutes(protected)
 	walletMod.RegisterRoutes(protected)
+	videoAPIMod.RegisterRoutes(mux, protected)
+	videoAPIMod.RegisterUserRoutes(protected)
 	// The administrator's user viewer reuses the ordinary user handlers with a
 	// target-user context. It is mounted separately so the explicit read-only
 	// whitelist in admin.RegisterUserViewRoutes remains in force.
@@ -416,6 +515,7 @@ func main() {
 	mux.Handle("/api/assets/", protectedHandler)
 	mux.Handle("/api/remote/", protectedHandler)
 	mux.Handle("/api/presets/", protectedHandler)
+	mux.Handle("/api/video-api/", protectedHandler)
 	mux.Handle("/api/admin/", adminHandler)
 
 	handler := middleware.Chain(mux,
@@ -428,6 +528,8 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	workflowMod.StartCatalogSync(ctx)
+	videoAPIMod.Start(ctx)
 
 	if err := server.New(cfg.BindHost, cfg.Port, handler, logger).Run(ctx); err != nil {
 		log.Fatal(err)

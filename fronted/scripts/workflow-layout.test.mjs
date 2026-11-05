@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import ts from 'typescript'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../src/pages/storyboard-flow/logic')
+const require = createRequire(import.meta.url), cache = new Map()
+function load(path) {
+  if (cache.has(path)) return cache.get(path).exports
+  const module = { exports: {} }; cache.set(path, module)
+  const js = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const localRequire = name => {
+    if (!name.startsWith('.')) return require(name)
+    const base = resolve(dirname(path), name)
+    return load([base, base + '.ts'].find(existsSync))
+  }
+  new Function('require', 'module', 'exports', js)(localRequire, module, module.exports)
+  return module.exports
+}
+const { layoutWorkflow, applyNodePositions } = load(resolve(root, 'workflowLayout.ts'))
+const { nodeBounds } = load(resolve(root, 'graph.ts'))
+const { groupViews } = load(resolve(root, 'workflowGroups.ts'))
+const node = (id, extra = {}) => ({ id, x: 450, y: -120, width: 236, height: 134, ...extra })
+const edge = (from, to, extra = {}) => ({ from, to, ...extra })
+const group = (id, nodeIds, collapsed = false) => ({ id, name: id, nodeIds, collapsed })
+function freeze(value) { if (value && typeof value === 'object') { Object.freeze(value); for (const item of Object.values(value)) freeze(item) } return value }
+function bounds(nodes) {
+  const boxes = nodes.map(nodeBounds)
+  return { left: Math.min(...boxes.map(b => b.left)), right: Math.max(...boxes.map(b => b.right)), top: Math.min(...boxes.map(b => b.top)), bottom: Math.max(...boxes.map(b => b.bottom)) }
+}
+function intersects(a, b) { return a.left < b.right - 0.01 && b.left < a.right - 0.01 && a.top < b.bottom - 0.01 && b.top < a.bottom - 0.01 }
+function separated(nodes, titleSpace = 24) {
+  const boxes = nodes.map(n => { const b = nodeBounds(n); return { ...b, top: b.top - titleSpace } })
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert.ok(!intersects(boxes[i], boxes[j]), `${nodes[i].id} and ${nodes[j].id} overlap, including titles and ports`)
+}
+function arranged(nodes, edges, groups = []) {
+  const result = layoutWorkflow(nodes, edges, groups)
+  assert.equal(result.cycle, false)
+  assert.equal(result.positions.size, nodes.length)
+  for (const p of result.positions.values()) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y))
+  return applyNodePositions(nodes, result.positions)
+}
+function groupSeparation(groups, nodes) {
+  const views = groupViews(groups, nodes).map(g => ({ ...g, left: g.x, top: g.y, right: g.x + g.width, bottom: g.y + g.height }))
+  for (let i = 0; i < views.length; i++) {
+    for (let j = i + 1; j < views.length; j++) assert.ok(!intersects(views[i], views[j]), `groups ${views[i].id}/${views[j].id} overlap`)
+    for (const n of nodes) if (!views[i].nodeIds.includes(n.id)) assert.ok(!intersects(views[i], nodeBounds(n)), `group ${views[i].id} contains foreign node ${n.id}`)
+  }
+}
+function crossings(nodes, edges) {
+  const byId = new Map(nodes.map(n => [n.id, { x: n.x + n.width / 2, y: n.y + n.height / 2 }]))
+  const orient = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  let count = 0
+  for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+    const a = edges[i], b = edges[j]
+    if (new Set([a.from, a.to, b.from, b.to]).size !== 4) continue
+    const [p, q, r, s] = [a.from, a.to, b.from, b.to].map(id => byId.get(id))
+    if (orient(p, q, r) * orient(p, q, s) < -0.01 && orient(r, s, p) * orient(r, s, q) < -0.01) count++
+  }
+  return count
+}
+
+test('较高流程旁的短流程下方可放独立素材，避免整排高度留下空白', () => {
+  const branches = Array.from({ length: 6 }, (_, i) => node(`branch-${i}`, { height: 380 }))
+  const chain = ['short-a', 'short-b', 'short-c'].map(id => node(id))
+  const loose = Array.from({ length: 12 }, (_, i) => node(`loose-${i}`))
+  const nodes = [node('root'), ...branches, ...chain, ...loose]
+  const edges = [...branches.map(n => edge('root', n.id)), edge('short-a', 'short-b'), edge('short-b', 'short-c')]
+  const placed = arranged(nodes, edges)
+  const tall = bounds(placed.filter(n => n.id === 'root' || n.id.startsWith('branch-')))
+  const short = bounds(placed.filter(n => n.id.startsWith('short-')))
+  assert.ok(placed.some(n => n.id.startsWith('loose-') && n.x >= tall.right && n.y > short.bottom && n.y + n.height < tall.bottom), '短流程下方应利用空余空间，而非把全部素材推到高流程底部')
+  separated(placed)
+})
+
+test('整理按共享下游调整分支顺序，消除创建顺序带来的可避免交叉', () => {
+  // 固定 a,b,c 的旧排法会让 a→y 与 b→x 交叉；b,a,c 可无交叉地连接两个汇合点。
+  const nodes = ['a', 'b', 'c', 'x', 'y', 'merge'].map(id => node(id))
+  const edges = [edge('a', 'x'), edge('a', 'y'), edge('b', 'x'), edge('c', 'y'), edge('x', 'merge'), edge('y', 'merge')]
+  const placed = arranged(nodes, edges)
+  assert.equal(crossings(placed, edges), 0)
+  const byId = new Map(placed.map(n => [n.id, n]))
+  for (const e of edges) assert.ok(byId.get(e.from).x + byId.get(e.from).width < byId.get(e.to).x)
+  separated(placed)
+})
+
+test('24张独立图片整理成紧凑多列，长宽图与标题不会互相覆盖', () => {
+  const nodes = Array.from({ length: 24 }, (_, i) => node(`image-${i}`, { height: [134, 236, 354, 420][i % 4], x: i % 3 * 30, y: i * 11 }))
+  const placed = arranged(nodes, [])
+  const area = bounds(placed), ratio = (area.right - area.left) / (area.bottom - area.top)
+  assert.ok(new Set(placed.map(n => n.x)).size >= 3, 'independent cards should no longer form one vertical column')
+  assert.ok(ratio >= 0.5 && ratio <= 3.5, `independent card board should remain compact, got aspect ${ratio}`)
+  separated(placed)
+  assert.deepEqual(layoutWorkflow(placed, []).positions, layoutWorkflow(nodes, []).positions)
+})
+
+test('多个独立子流程整块分区排布，不互相穿插或挤压卡片', () => {
+  const nodes = [], edges = [], components = []
+  for (let i = 0; i < 8; i++) {
+    const ids = [`reference-${i}`, `result-${i}`]; components.push(ids)
+    nodes.push(node(ids[0], { height: 134 + i * 9 }), node(ids[1], { height: i % 2 ? 300 : 134 }))
+    edges.push(edge(...ids))
+  }
+  const placed = arranged(nodes, edges)
+  const regions = components.map(ids => bounds(placed.filter(n => ids.includes(n.id))))
+  for (let i = 0; i < regions.length; i++) for (let j = i + 1; j < regions.length; j++) assert.ok(!intersects(regions[i], regions[j]), `subflows ${i}/${j} interleave`)
+  separated(placed)
+})
+
+test('混合高宽卡片、卡片外接口和跨层引用仍有间距，重复整理稳定', () => {
+  const nodes = [node('a', { height: 640, outputPorts: [{ id: 'below', side: 'left', offset: 730 }] }), node('b', { width: 360, height: 110, inputPorts: [{ id: 'before', side: 'top', offset: -90 }] }), node('c', { height: 420 }), node('d'), node('e', { height: 56 }), node('f')]
+  const edges = [edge('a', 'b'), edge('a', 'c'), edge('b', 'd'), edge('c', 'd'), edge('a', 'd'), edge('d', 'e'), edge('e', 'f', { kind: 'version' })]
+  const placed = arranged(nodes, edges)
+  separated(placed)
+  assert.deepEqual(layoutWorkflow(placed, edges).positions, layoutWorkflow(nodes, edges).positions)
+  assert.deepEqual(layoutWorkflow(nodes, [...edges, edge('a', 'b', { fromPort: 'another' }), edge('missing', 'd')]).positions, layoutWorkflow(nodes, edges).positions)
+})
+
+test('分组按完整边框占位，组框与外部任务及其他组互不重叠', () => {
+  const nodes = [node('a1'), node('b1'), node('outside'), node('a2', { height: 400 }), node('b2'), node('a3'), node('independent')]
+  const edges = [edge('a1', 'a2'), edge('a2', 'a3'), edge('b1', 'b2'), edge('a1', 'b1'), edge('a3', 'outside'), edge('b2', 'outside')]
+  const groups = [group('scene', ['a1', 'a2', 'a3']), group('character', ['b1', 'b2'])]
+  const placed = arranged(nodes, edges, groups)
+  separated(placed); groupSeparation(groups, placed)
+  assert.deepEqual(layoutWorkflow(placed, edges, groups).positions, layoutWorkflow(nodes, edges, groups).positions)
+})
+
+test('折叠分组整理保留展开空间，展开后不会盖住其他任务', () => {
+  const nodes = [node('portrait', { height: 500 }), node('scene'), node('video'), node('other'), node('other-child')]
+  const edges = [edge('portrait', 'scene'), edge('scene', 'video'), edge('other', 'other-child')]
+  const expanded = [group('generation', ['portrait', 'scene']), group('other-group', ['other', 'other-child'])]
+  const collapsed = expanded.map(g => ({ ...g, collapsed: true }))
+  const placed = arranged(nodes, edges, collapsed)
+  groupSeparation(collapsed, placed); groupSeparation(expanded, placed); separated(placed)
+  assert.deepEqual(layoutWorkflow(placed, edges, collapsed).positions, layoutWorkflow(placed, edges, expanded).positions)
+})
+
+test('跨组往返依赖仍是合法DAG，组级收缩产生的假环不会阻止整理', () => {
+  const nodes = [node('a1'), node('outside'), node('a2'), node('unused')]
+  const edges = [edge('a1', 'outside'), edge('outside', 'a2')]
+  const groups = [group('same-group', ['a1', 'a2'])]
+  const placed = arranged(nodes, edges, groups)
+  separated(placed); groupSeparation(groups, placed)
+  assert.deepEqual(layoutWorkflow(placed, edges, groups).positions, layoutWorkflow(nodes, edges, groups).positions)
+  assert.deepEqual(layoutWorkflow(nodes, [...edges, edge('a2', 'a1')], groups), { positions: new Map(), cycle: true })
+})
+
+test('整理仅生成坐标，不修改模型、提示词、资产、历史、连线或分组', () => {
+  const nodes = freeze([node('a', { model: 'original-model', input: 'original prompt', attachments: [{ assetId: 'asset-a' }], imageHistory: [{ id: 'v1', attachment: { assetId: 'asset-a' } }] }), node('b', { video: { durationSec: 15 } })])
+  const edges = freeze([edge('a', 'b', { fromSide: 'left', toSide: 'right' })]), groups = freeze([group('g', ['a'])])
+  const before = structuredClone({ nodes, edges, groups })
+  const placed = arranged(nodes, edges, groups)
+  for (let i = 0; i < nodes.length; i++) {
+    const { x, y, ...properties } = placed[i]
+    assert.deepEqual(properties, (({ x: _x, y: _y, ...rest }) => rest)(before.nodes[i]))
+    assert.equal(placed[i].attachments, nodes[i].attachments)
+    assert.equal(placed[i].imageHistory, nodes[i].imageHistory)
+    assert.ok(Number.isFinite(x) && Number.isFinite(y))
+  }
+  assert.deepEqual({ nodes, edges, groups }, before)
+  assert.deepEqual(layoutWorkflow([], [], []), { positions: new Map(), cycle: false })
+})
+
+test('千节点长链与大批独立素材可整理，不递归溢出且耗时有界', () => {
+  const nodes = Array.from({ length: 2000 }, (_, i) => node(`n-${i}`))
+  const edges = nodes.slice(1).map((n, i) => edge(nodes[i].id, n.id))
+  const started = performance.now()
+  const chain = layoutWorkflow(nodes, edges), cards = layoutWorkflow(nodes, [])
+  assert.equal(chain.cycle, false); assert.equal(cards.cycle, false)
+  assert.equal(chain.positions.size, nodes.length); assert.equal(cards.positions.size, nodes.length)
+  for (const positions of [chain.positions, cards.positions]) for (const p of positions.values()) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y))
+  assert.equal(new Set([...chain.positions.values()].map(p => p.y)).size, 1)
+  assert.ok(performance.now() - started < 3000, '2000-node chain plus detached material board should finish within 3 seconds')
+})

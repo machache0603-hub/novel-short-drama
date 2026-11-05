@@ -1,8 +1,8 @@
 package workflowhttp
 
 import (
+	response "backend/internal/modules/workflow/http/publicresponse"
 	"backend/internal/pkg/errs"
-	"backend/internal/pkg/response"
 	"net/http"
 	"strconv"
 )

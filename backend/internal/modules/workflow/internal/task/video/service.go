@@ -37,7 +37,7 @@ func (s service) Execute(ctx context.Context, req contract.RequestDTO) (contract
 	if err := ctx.Err(); err != nil {
 		return contract.ResultDTO{}, fmt.Errorf("execute video task: %w", err)
 	}
-	prompt := strings.TrimSpace(contract.BuildInstruction(req.Instructions, req.Prompt, req.Memory, req.ReferenceText))
+	prompt := strings.TrimSpace(contract.BuildInstruction(req.Instructions, req.Prompt, req.ReferenceText))
 	if req.Input != "" {
 		if prompt == "" {
 			prompt = req.Input
@@ -45,6 +45,7 @@ func (s service) Execute(ctx context.Context, req contract.RequestDTO) (contract
 			prompt += "\n\n" + req.Input
 		}
 	}
+	contract.ReportVideoStage(ctx, "provider_queue")
 	media, tokens, err := s.generator.GenerateVideo(ctx, RequestDTO{Prompt: prompt, Images: req.Images, Audios: req.Audios, Videos: req.Videos, Params: req.Video})
 	if err != nil {
 		return contract.ResultDTO{}, fmt.Errorf("generate video task: %w", err)
@@ -55,6 +56,7 @@ func (s service) Execute(ctx context.Context, req contract.RequestDTO) (contract
 	if s.assets == nil {
 		return contract.ResultDTO{}, fmt.Errorf("资产模块未接入,无法保存视频产物")
 	}
+	contract.ReportVideoStage(ctx, "saving")
 	name := contract.GeneratedAssetName(req.Title, media.Mime, media.Name)
 	assetID, savedName, err := s.assets.SaveAsset(ctx, OutputDir, name, media.Data)
 	if err != nil {

@@ -3,6 +3,7 @@ package app
 import "backend/internal/modules/workflow/domain"
 
 var (
+	ErrInvalidRunScope       = domain.ErrInvalidRunScope
 	ErrImageModelUnavailable = domain.ErrImageModelUnavailable
 	ErrInvalidImage          = domain.ErrInvalidImage
 	ErrInvalidGroups         = domain.ErrInvalidGroups
@@ -19,7 +20,6 @@ var (
 	ErrTemplateNotFound      = domain.ErrTemplateNotFound
 	ErrNodeNotFound          = domain.ErrNodeNotFound
 	ErrNoReusableRun         = domain.ErrNoReusableRun
-	ErrEmptyMemoryKey        = domain.ErrEmptyMemoryKey
 	ErrUnauthorized          = domain.ErrUnauthorized
 	ErrInvalidVideoModel     = domain.ErrInvalidVideoModel
 	ErrVideoModelNotFound    = domain.ErrVideoModelNotFound
@@ -29,3 +29,4 @@ var (
 
 func invalidVideoConfiguration(err error) error { return domain.InvalidVideoConfiguration(err) }
 func invalidImageConfiguration(err error) error { return domain.InvalidImageConfiguration(err) }
+func invalidModelPricing(err error) error       { return domain.InvalidModelPricing(err) }

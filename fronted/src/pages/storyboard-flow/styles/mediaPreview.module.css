@@ -45,3 +45,4 @@
 .audio > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .audio small { color: var(--ink-3); }
 .audio audio { width: min(420px, 100%); }
+.message[data-retrying] { inset: auto 0 2px; z-index: 3; padding: 2px; font-size: 9px; }

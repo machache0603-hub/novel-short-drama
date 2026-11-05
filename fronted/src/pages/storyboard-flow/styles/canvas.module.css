@@ -4,13 +4,20 @@
   position: relative;
   overflow: hidden;
   background-color: var(--paper);
-  /* 点阵画在视口层,随视图偏移(见 applyView),无边界 */
+}
+
+/* A bounded independent layer avoids repainting the entire grid on each pan. */
+.grid {
+  position: absolute;
+  inset: -96px;
+  pointer-events: none;
   background-image: radial-gradient(var(--line) 1.2px, transparent 1.2px);
   background-size: 12px 12px;
+  will-change: transform;
 }
 
 .world {
-  will-change: transform;
+  /* 让浏览器在缩放后按原图重新绘制，避免永久合成层把小图栅格放大。 */
   position: absolute;
   left: 0;
   top: 0;
@@ -19,8 +26,12 @@
   transform-origin: 0 0;
 }
 
+.world[data-view-moving='true'] { will-change: transform; }
+
 .edgeSvg {
   position: absolute;
+  /* 连线及其点击区域在任务块下方，允许从卡片背后穿过。 */
+  z-index: 0;
   left: 0;
   top: 0;
   width: 3200px;
@@ -150,11 +161,17 @@
   opacity: 0.9;
   pointer-events: none;
   marker-end: url('#flowArrowGhost');
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.ghostEdge[data-connect-target='valid'] { stroke-dasharray: none; }
+.ghostEdge[data-connect-target='invalid'] { stroke: var(--red); marker-end: url('#flowArrowSelected'); }
 
 /* 普通节点默认尺寸；图片加载后由 hook 按原图比例更新高度，连线使用实际尺寸。 */
 .node {
   position: absolute;
+  z-index: 1;
   left: 0;
   top: 0;
   width: 204px;
@@ -504,7 +521,7 @@
 .mediaNode { border-radius: 5px; box-shadow: none; }
 .mediaNode.selected { outline: 1px solid var(--ink-3); outline-offset: 2px; box-shadow: none; border-color: var(--line); }
 :global(:root[data-theme='dark']) .mediaNode { --surface: #1e1e1e; --surface-2: #202020; --line: #2c2c2c; --ink-2: #aaa; --ink-3: #777; }
-:global(:root[data-theme='dark']) .wrap { background-color: #0e0e0e; background-image: none; }
+:global(:root[data-theme='dark']) .wrap { background-color: #0e0e0e; }
 
 /* Text tasks share the media card shell while retaining their text summary. */
 .node:not(.mediaNode) { border:1px solid var(--line); border-radius:5px; box-shadow:none; }
@@ -514,12 +531,12 @@
 .node:not(.mediaNode) .title { font-size:11px; font-weight:400; color:var(--ink-2); }
 .node:not(.mediaNode) .stateTag { font-size:9px; }
 :global(:root[data-theme='dark']) .node:not(.mediaNode) { --surface:#1e1e1e; --surface-2:#202020; --line:#2c2c2c; --ink-2:#aaa; --ink-3:#777; }
-:global(:root[data-theme='dark']) .wrap { background-image:radial-gradient(#ffffff16 .65px,transparent .8px); }
+:global(:root[data-theme='dark']) .grid { background-image:radial-gradient(#ffffff16 .65px,transparent .8px); }
 .tools { left:16px; bottom:16px; border-radius:10px; background:var(--surface); box-shadow:none; padding:3px; }
 .tools button { width:30px; height:30px; }
 .hint { border:0; background:transparent; color:var(--ink-3); font-size:10px; }
-.edge { stroke:var(--ink-3); stroke-width:1; opacity:.55; }
-.edgeSelected,.edgeActive { opacity:1; }
+.edge { stroke:var(--ink-3); stroke-width:1.35; opacity:.6; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+.edgeSelected,.edgeActive { opacity:1; stroke-width:1.9; }
 
 /* Every task uses the media card shell; text content keeps a compact preview. */
 .node:not(.mediaNode) { background: linear-gradient(135deg, var(--surface-2), var(--surface)); }
@@ -531,3 +548,13 @@
 .node:not(.mediaNode) .instr { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 1.5; }
 .emptyTaskIcon { display: flex; align-items: center; justify-content: center; width: 100%; color: var(--ink-3); }
 .emptyTaskIcon svg { width: 10px; height: 10px; }
+
+/* Persistent search glow is independent of selection and generation status. */
+.wrap { --canvas-search-color: #087d96; --canvas-search-glow: #089fbd55; }
+:global(:root[data-theme='dark']) .wrap { --canvas-search-color: #76e0ed; --canvas-search-glow: #54d5ed66; }
+.node[data-search-match='true'][data-node-id] {
+  outline: 2px solid var(--canvas-search-color);
+  outline-offset: 3px;
+  box-shadow: 0 0 8px var(--canvas-search-glow), 0 0 22px var(--canvas-search-glow);
+}
+@media (forced-colors: active) { .node[data-search-match='true'][data-node-id] { outline-color: Highlight; } }

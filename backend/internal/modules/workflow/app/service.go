@@ -10,7 +10,11 @@ import (
 	"sync"
 	"time"
 
+	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/domain/contracts"
+	"backend/internal/modules/workflow/internal/task/contract"
+	imagegen "backend/internal/modules/workflow/internal/task/image"
+	"backend/internal/modules/workflow/repository"
 	"backend/internal/pkg/ctxutil"
 )
 
@@ -57,14 +61,19 @@ type Repository interface {
 	List(ctx context.Context) ([]workflowFile, error)
 	Load(ctx context.Context, id string) (workflowFile, error)
 	Store(ctx context.Context, f workflowFile) error
-	Delete(ctx context.Context, id string) error
 }
 
 // Service 工作流模块对外能力。
 type Service interface {
+	TaskDefaults(context.Context) (domain.TaskDefaultsDTO, error)
+	SaveTaskDefaults(context.Context, domain.TaskDefaultsDTO) (domain.TaskDefaultsDTO, error)
+	ConcurrencySettings(context.Context) (ConcurrencySettingsDTO, error)
+	UpdateConcurrencySettings(context.Context, ConcurrencySettingsDTO) (ConcurrencySettingsDTO, error)
 	ImageModels(ctx context.Context) (ImageModelsDTO, error)
 	GenerateImage(ctx context.Context, id, nodeID string) error
 	ImageGeneration(ctx context.Context, id, nodeID string) (NodeDTO, error)
+	PauseImageGeneration(context.Context, string, string, string) (NodeDTO, error)
+	ResumeImageGeneration(context.Context, string, string, string) (NodeDTO, error)
 	List(ctx context.Context) ([]WorkflowListItem, error)
 	Create(ctx context.Context, name string) (WorkflowDetail, error)
 	Get(ctx context.Context, id string) (WorkflowDetail, error)
@@ -73,14 +82,11 @@ type Service interface {
 	RunOutputs(ctx context.Context, id, runID string, nodes []string) (map[string]NodeRunDTO, error)
 	RunSummaries(ctx context.Context, id string) ([]RunSummaryDTO, error)
 	Save(ctx context.Context, id string, req SaveReq) error
-	Delete(ctx context.Context, id string) error
 	StartRun(ctx context.Context, id, from, mode string) (string, error)
 	RunStatus(ctx context.Context, id, runID string) (RunDTO, error)
 	RunUpdates(ctx context.Context, id, runID string, since uint64, offset int) (RunUpdateDTO, error)
 	StopRun(ctx context.Context, id, runID string) error
 	RunHistory(ctx context.Context, id string) ([]RunDTO, error)
-	UpsertMemory(ctx context.Context, id, key, value string) ([]MemoryEntry, error)
-	DeleteMemory(ctx context.Context, id, key string) ([]MemoryEntry, error)
 	Assist(ctx context.Context, req AssistReq) (AssistResp, error)
 	Models(ctx context.Context) ([]ModelDTO, error)
 	CreateModel(ctx context.Context, req UserModelReq) (ModelDTO, error)
@@ -96,25 +102,48 @@ type Service interface {
 }
 
 type service struct {
-	routes        *routeRegistry
-	billing       Billing
-	imageFactory  imageGeneratorFactory
-	imageModels   *imageModelRegistry
-	imageJobs     sync.Map
-	videoLinks    *videoAssetLinks
-	withTx        func(context.Context, func(context.Context) error) error
-	slots         *executionSlots
-	repo          Repository
-	models        *modelRegistry
-	textProviders *textProviderRegistry
-	videoModels   *videoModelRegistry
-	templates     templateStore
-	resolve       func(ref string) AIProvider     // 按节点模型引用解析执行器(可在测试中替换)
-	resolveVideo  func(ref string) videoGenerator // 按节点视频模型引用解析执行器(可在测试中替换)
-	assets        AssetReader                     // 附件内容来源(可为 nil,此时附件运行时跳过)
-	assetSink     AssetWriter                     // 媒体产物写回资产库(可为 nil,此时媒体节点运行失败)
-	chars         CharacterReader                 // 角色卡来源(可为 nil,此时 {{角色:名字}} 引用保留原文)
-	logger        *slog.Logger
+	taskDefaults           *repository.TaskDefaultsStore
+	imageSubmissions       *repository.ImageSubmissionStore
+	imageResumeTask        func(context.Context, contract.ImageTaskSubmission) (imagegen.MediaDTO, error)
+	imageDeliveries        *repository.ImageDeliveryStore
+	imageDeliveryCtx       context.Context
+	imageDeliveryCancel    context.CancelFunc
+	imageDeliveryWG        sync.WaitGroup
+	imageDeliveryLifecycle sync.Mutex
+	imageDeliveryClosing   bool
+	imageDownload          func(context.Context, domain.ImageDeliverySource) (imagegen.MediaDTO, error)
+	imageDeliveryDelay     time.Duration
+	imageDownloadSlots     chan struct{}
+	imageDownloadCacheRoot string
+	resumableImageCharges  map[string]int64
+	usage                  *repository.UsageStore
+	concurrencyMu          sync.Mutex
+	concurrencyStore       concurrencyRepository
+	concurrencyDefaults    ConcurrencySettingsDTO
+	userConcurrencyStore   userConcurrencyRepository
+	userConcurrency        map[int64]domain.UserConcurrencyOverride
+	requireExistingUser    func(context.Context, int64) error
+	routes                 *routeRegistry
+	billing                Billing
+	imageFactory           imageGeneratorFactory
+	imageModels            *imageModelRegistry
+	imageJobs              sync.Map
+	imageQueue             sync.Map // generation ID -> immutable live queue counts
+	imageControls          sync.Map // immutable job ID -> *imageJobControl
+	videoLinks             *videoAssetLinks
+	withTx                 func(context.Context, func(context.Context) error) error
+	slots                  *executionSlots
+	repo                   Repository
+	models                 *modelRegistry
+	textProviders          *textProviderRegistry
+	videoModels            *videoModelRegistry
+	templates              templateStore
+	resolve                func(ref string) AIProvider     // 按节点模型引用解析执行器(可在测试中替换)
+	resolveVideo           func(ref string) videoGenerator // 按节点视频模型引用解析执行器(可在测试中替换)
+	assets                 AssetReader                     // 附件内容来源(可为 nil,此时附件运行时跳过)
+	assetSink              AssetWriter                     // 媒体产物写回资产库(可为 nil,此时媒体节点运行失败)
+	chars                  CharacterReader                 // 角色卡来源(可为 nil,此时 {{角色:名字}} 引用保留原文)
+	logger                 *slog.Logger
 
 	mu   sync.Mutex
 	runs map[string]*liveRun // runID → 运行中/刚结束的运行
@@ -150,7 +179,9 @@ func (s *service) workflowImageJobRunning(userID int64, workflowID string) bool 
 }
 
 func newService(repo Repository, models *modelRegistry, videoModels *videoModelRegistry, templates templateStore, resolve func(string) AIProvider, assets AssetReader, assetSink AssetWriter, chars CharacterReader, logger *slog.Logger) *service {
+	deliveryCtx, deliveryCancel := context.WithCancel(context.Background())
 	return &service{
+		imageDeliveryCtx: deliveryCtx, imageDeliveryCancel: deliveryCancel, imageDownloadSlots: make(chan struct{}, 4),
 		withTx: func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) },
 		slots:  newExecutionSlots(RunLimitsDTO{}),
 		repo:   repo, models: models, videoModels: videoModels, templates: templates, resolve: resolve,
@@ -176,6 +207,12 @@ func (s *service) providerFor(ctx context.Context, ref string) AIProvider {
 		return unavailableModelProvider{}
 	}
 	if s.routes != nil {
+		if a := admissionFrom(ctx, "text"); a != nil {
+			if !s.admissionMatches(a, ref) {
+				return unavailableModelProvider{}
+			}
+			return routedText{s: s, model: a.group.Model}
+		}
 		ref = s.routedRef(ref, "text")
 		if ref == "" {
 			for _, group := range s.routes.List() {
@@ -185,12 +222,18 @@ func (s *service) providerFor(ctx context.Context, ref string) AIProvider {
 					}
 				}
 			}
+			return unavailableModelProvider{}
 		}
 		if model, ok := routeModel(ref, "text"); ok {
 			if _, targets := s.routeCandidates("text", model); len(targets) == 0 {
 				return unavailableModelProvider{}
 			}
 			return routedText{s: s, model: model}
+		}
+		// Historical platform references must not bypass a removed route group
+		// and silently call the paid provider directly.
+		if strings.HasPrefix(ref, "platform:") || strings.HasPrefix(ref, "managed:") {
+			return unavailableModelProvider{}
 		}
 	}
 	return s.models.Resolve(ref, u.ID)
@@ -231,11 +274,11 @@ func (s *service) Create(ctx context.Context, name string) (WorkflowDetail, erro
 		ID: "wf_" + randHex(6), Name: name,
 		Nodes: []NodeDTO{}, Edges: []EdgeDTO{}, UpdatedAt: nowStr(),
 	}
-	f := workflowFile{OwnerID: u.ID, Workflow: wf, Memory: []MemoryEntry{}}
+	f := workflowFile{OwnerID: u.ID, Workflow: wf}
 	if err := s.repo.Store(ctx, f); err != nil {
 		return WorkflowDetail{}, fmt.Errorf("create workflow: %w", err)
 	}
-	return WorkflowDetail{Workflow: wf, Memory: f.Memory}, nil
+	return WorkflowDetail{Workflow: wf}, nil
 }
 
 func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
@@ -248,9 +291,6 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 	f, err := s.loadLatest(ctx, id)
 	if err != nil {
 		return WorkflowDetail{}, fmt.Errorf("get workflow %s: %w", id, err)
-	}
-	if f.Memory == nil {
-		f.Memory = []MemoryEntry{}
 	}
 	changed := migrateGlobalInstr(&f.Workflow)
 	changed = archiveNodeResults(&f.Workflow, f.Runs) || changed
@@ -270,7 +310,7 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 			s.logger.Error("persist migrated workflow", slog.String("workflowID", id), slog.Any("err", err))
 		}
 	}
-	detail := WorkflowDetail{Workflow: f.Workflow, Memory: f.Memory, LastRun: f.LastRun}
+	detail := WorkflowDetail{Workflow: f.Workflow, LastRun: f.LastRun}
 	s.projectRouteModels(&detail.Workflow)
 	// 有进行中的运行时返回其实时快照(落盘要等运行结束):
 	// 运行中刷新页面后,前端据此恢复轮询与进度展示
@@ -285,6 +325,9 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 		}
 	}
 	s.mu.Unlock()
+	for i := range detail.Workflow.Nodes {
+		detail.Workflow.Nodes[i] = s.projectImageQueue(detail.Workflow.Nodes[i])
+	}
 	return detail, nil
 }
 
@@ -308,7 +351,7 @@ func migrateIONodes(wf *WorkflowDTO) bool {
 }
 
 // migrateGlobalInstr 兼容迁移:旧版的工作流级全局指令下沉为各 AI 任务节点自己的指令
-// (节点已有指令的不覆盖),迁移后清空旧字段。指令改为任务级后,任务之间只共享记忆池。
+// (节点已有指令的不覆盖),迁移后清空旧字段。各任务指令独立生效。
 func migrateGlobalInstr(wf *WorkflowDTO) bool {
 	instr := strings.TrimSpace(wf.Instructions)
 	if instr == "" {
@@ -374,29 +417,6 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
 	if err := s.storeDefinition(ctx, f); err != nil {
 		return fmt.Errorf("save workflow %s: %w", id, err)
 	}
-	return nil
-}
-
-func (s *service) Delete(ctx context.Context, id string) error {
-	unlock := s.lockWorkflow(ctx, id)
-	defer unlock()
-	if _, err := workflowUser(ctx); err != nil {
-		return err
-	}
-	if err := s.repo.Delete(ctx, id); err != nil {
-		return fmt.Errorf("delete workflow %s: %w", id, err)
-	}
-	u, _ := workflowUser(ctx)
-	s.mu.Lock()
-	for runID, run := range s.runs {
-		if run.wfID == id && run.ownerID == u.ID {
-			if run.cancel != nil {
-				run.cancel()
-			}
-			delete(s.runs, runID)
-		}
-	}
-	s.mu.Unlock()
 	return nil
 }
 
@@ -467,7 +487,12 @@ func (s *service) Models(ctx context.Context) ([]ModelDTO, error) {
 		if len(targets) == 0 {
 			continue
 		}
-		out = append(out, ModelDTO{Ref: "route-text:" + group.Model, Name: group.Name, Source: "platform", Model: group.Model, Base: targets[0].Base})
+		prices := make([]*modelPrice, 0, len(targets))
+		for _, target := range targets {
+			prices = append(prices, target.Price)
+		}
+		price := modelDisplayPrice(prices)
+		out = append(out, ModelDTO{Ref: "route-text:" + group.Model, Name: group.Name, Source: "platform", Model: group.Model, Base: targets[0].Base, Price: price, RequestPrice: requestPriceOnly(price)})
 	}
 	// User-owned models remain private and explicit; platform models are
 	// published only through an administrator-managed route group.

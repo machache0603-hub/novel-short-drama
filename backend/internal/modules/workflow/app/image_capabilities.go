@@ -1,0 +1,40 @@
+package app
+
+import (
+	"backend/internal/modules/workflow/internal/task/contract"
+	"slices"
+)
+
+// Publish only parameters accepted by every eligible fallback for this model.
+func intersectImageCapabilities(a, b *contract.ImageCapabilitiesDTO) *contract.ImageCapabilitiesDTO {
+	if a == nil {
+		copy := *b
+		copy.Resolutions = slices.Clone(b.Resolutions)
+		copy.AspectRatios = slices.Clone(b.AspectRatios)
+		copy.Qualities = slices.Clone(b.Qualities)
+		return &copy
+	}
+	intersection := func(left, right []string) []string {
+		out := []string{}
+		for _, value := range left {
+			if slices.Contains(right, value) {
+				out = append(out, value)
+			}
+		}
+		return out
+	}
+	a.Resolutions = intersection(a.Resolutions, b.Resolutions)
+	a.AspectRatios = intersection(a.AspectRatios, b.AspectRatios)
+	a.Qualities = intersection(a.Qualities, b.Qualities)
+	a.MaxReferences = min(a.MaxReferences, b.MaxReferences)
+	if !slices.Contains(a.Resolutions, a.DefaultResolution) {
+		a.DefaultResolution = ""
+		if len(a.Resolutions) > 0 {
+			a.DefaultResolution = a.Resolutions[0]
+		}
+	}
+	if !slices.Contains(a.Qualities, a.DefaultQuality) {
+		a.DefaultQuality = ""
+	}
+	return a
+}

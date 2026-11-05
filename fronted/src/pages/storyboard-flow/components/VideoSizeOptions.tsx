@@ -2,6 +2,7 @@ import type { FlowController } from '../logic/useStoryboardFlow'
 import type { NodeView } from '../logic/types'
 import type { videoEditorView } from '../logic/useVideoEditor'
 import { useVideoSizeOptions } from '../logic/useVideoSizeOptions'
+import VideoExtraParameters from './VideoExtraParameters'
 import styles from '../styles/videoSizeOptions.module.css'
 interface Props { flow: FlowController; node: NodeView; view: ReturnType<typeof videoEditorView> }
 export default function VideoSizeOptions({ flow, node, view }: Props) {
@@ -18,5 +19,6 @@ export default function VideoSizeOptions({ flow, node, view }: Props) {
         <input type="radio" name={resolutionName} value={item.value} checked={(node.video.resolution ?? '') === item.value} disabled={item.disabled} onChange={() => flow.updateVideoParams(node.id, { resolution: item.value })} />{item.label}
       </label>)}
     </div></fieldset>
+    {(view.mode?.generateAudio || !!view.mode?.cameraMovements?.length) && <fieldset><legend>附加参数</legend><VideoExtraParameters flow={flow} node={node} mode={view.mode} /></fieldset>}
   </div>
 }

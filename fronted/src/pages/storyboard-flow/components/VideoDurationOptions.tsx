@@ -14,7 +14,7 @@ function DurationControl({ flow, node, options }: { flow: FlowController; node: 
     <div className={styles.panel} role="group" aria-label="时长设置">
       <span>选择视频生成时长</span>
       <div className={styles.row}>
-        <input className={styles.slider} type="range" aria-label="视频时长滑杆" aria-valuetext={options.label} min={options.min} max={options.max} step={1} value={options.rangeValue} onChange={e => flow.updateVideoParams(node.id, { durationSec: Number(e.target.value) })} />
+        <input className={styles.slider} type="range" aria-label="视频时长滑杆" aria-valuetext={options.label} min={options.sliderMin} max={options.sliderMax} disabled={options.sliderMin === options.sliderMax} step={1} value={options.rangeValue} onChange={e => flow.updateVideoParams(node.id, { durationSec: options.fromSlider(e.target.value) })} />
         <div className={styles.number}><input type="number" aria-label="视频时长数值" min={options.min} max={options.max} step={1} value={node.video.durationSec || ''} placeholder="默认" aria-invalid={options.invalid} onChange={e => flow.updateVideoParams(node.id, { durationSec: e.target.value === '' ? 0 : Number(e.target.value) })} /><span>s</span></div>
       </div>
     </div>

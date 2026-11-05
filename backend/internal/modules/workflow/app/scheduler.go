@@ -83,7 +83,7 @@ func (s *service) schedule(ctx context.Context, wf WorkflowDTO, r *liveRun, reta
 		}
 	}
 	keys := s.providerKeys(ctx, r.ownerID)
-	done := make(chan string, s.slots.Limits.PerUser)
+	done := make(chan string, len(wf.Nodes))
 	running, head := 0, 0
 	anyFailed := false
 	complete := func(id string, failed bool) {
@@ -96,11 +96,16 @@ func (s *service) schedule(ctx context.Context, wf WorkflowDTO, r *liveRun, reta
 		}
 	}
 	for head < len(queue) || running > 0 {
-		for ctx.Err() == nil && head < len(queue) && running < s.slots.Limits.PerUser {
+		// Every dependency-ready task enters the shared queue. The gate, rather
+		// than a second invisible per-workflow queue, enforces all capacities.
+		for ctx.Err() == nil && head < len(queue) {
 			id := queue[head]
 			head++
 			n := nodes[id]
 			if failedUp[id] {
+				if a := r.admissions[id]; a != nil {
+					a.release()
+				}
 				r.mu.Lock()
 				r.states[id].Status, r.states[id].Error = "failed", "上游任务失败,已跳过"
 				r.touch(id)
@@ -112,6 +117,10 @@ func (s *service) schedule(ctx context.Context, wf WorkflowDTO, r *liveRun, reta
 			}
 			running++
 			go func() {
+				ctx := withRunQueue(ctx, r, id)
+				if a := r.admissions[id]; a != nil {
+					defer a.release()
+				}
 				kind := "text:"
 				if n.Role == roleVideo {
 					kind = "video:"
@@ -120,7 +129,7 @@ func (s *service) schedule(ctx context.Context, wf WorkflowDTO, r *liveRun, reta
 				if !found {
 					key = keys[kind]
 				}
-				if n.IO || n.Role == roleImage {
+				if n.IO || n.Role == roleImage || r.admissions[id] != nil {
 					key = ""
 				}
 				release, err := s.slots.Acquire(ctx, r.ownerID, key)

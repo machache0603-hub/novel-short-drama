@@ -1,6 +1,7 @@
 // 管理工作站主 hook:概览数据(统计/趋势/最近注册)与用户治理(搜索/筛选/分页/确认流)。
 import { useEffect, useRef, useState } from 'react'
 import type { ApiUser } from '../../../api/user'
+import { useAdminRoute } from '../../../hooks/useAdminRoute'
 import {
   fetchAdminUsers,
   fetchDashboardStats,
@@ -8,7 +9,7 @@ import {
   updateAdminUser,
 } from '../../../api/admin'
 import type { AdminUser, DashboardStats, TrendPoint, UserListParams } from '../../../api/admin'
-import type { ConfirmState, DashboardTab, UserChip } from './types'
+import type { ConfirmState, UserChip } from './types'
 
 export const PAGE_SIZE = 20
 const RECENT_SIZE = 5
@@ -28,7 +29,7 @@ function chipParams(chip: UserChip): Pick<UserListParams, 'role' | 'status'> {
 export type DashboardController = ReturnType<typeof useDashboard>
 
 export function useDashboard(currentUser: ApiUser) {
-  const [tab, setTab] = useState<DashboardTab>('overview')
+  const { tab, navigate: setTab } = useAdminRoute()
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [trend, setTrend] = useState<TrendPoint[]>([])
   const [recent, setRecent] = useState<AdminUser[]>([])

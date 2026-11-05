@@ -8,11 +8,26 @@ export function imageVersions(node: FlowNode): ApiImageVersion[] {
 }
 export function currentImage(node: FlowNode) {
   const history = imageVersions(node)
-  return history.find(item => item.id === node.imageCurrentId) ?? history[0]
+  if (node.imageCurrentId) return history.find(item => item.id === node.imageCurrentId)
+  const displayedAssetId = node.attachments?.find(item => item.kind === 'img')?.assetId
+  return history.find(item => item.attachment.assetId === displayedAssetId)
+    ?? history[0]
 }
 export function adoptImage(node: FlowNode, id: string): Partial<FlowNode> {
   const history = imageVersions(node), version = history.find(item => item.id === id)
   return version ? { imageHistory: history, imageCurrentId: id, attachments: [{ ...version.attachment }] } : {}
+}
+// Polling may finish after a user has selected an older image. Only a newly
+// received result may become current; an already-known generation must not
+// undo that selection when its editor is reopened or a request arrives late.
+export function generatedImagePatch(node: FlowNode, result: Pick<FlowNode, 'imageHistory' | 'imageCurrentId'>): Partial<FlowNode> | undefined {
+  if (!result.imageHistory?.length) return
+  const known = new Set(imageVersions(node).map(version => version.id))
+  if (result.imageHistory.every(version => known.has(version.id))) return
+  const imageHistory = [...new Map([...imageVersions(node), ...result.imageHistory].map(version => [version.id, version])).values()]
+  const incoming = result.imageHistory.find(version => version.id === result.imageCurrentId)
+  const selected = incoming && !known.has(incoming.id) ? incoming : currentImage(node) ?? incoming
+  return { imageHistory, ...(selected ? { imageCurrentId: selected.id, attachments: [{ ...selected.attachment }] } : {}) }
 }
 export function appendImage(node: FlowNode, attachment: NodeAttachment, source: 'upload' | 'asset', id: string, createdAt: string): Partial<FlowNode> {
   const history = imageVersions(node)

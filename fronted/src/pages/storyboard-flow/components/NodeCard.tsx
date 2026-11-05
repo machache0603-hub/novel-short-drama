@@ -4,12 +4,14 @@ import { equalNodeCard, useNodeCard, type NodeCardProps } from '../logic/useNode
 import styles from '../styles/canvas.module.css'
 import ImageReferenceContent from './ImageReferenceContent'
 import MediaNodeContent from './MediaNodeContent'
+import TaskCardFeedback from './TaskCardFeedback'
 import NodePort from './NodePort'
 import ImageNodeActions from './ImageNodeActions'
 import resultStyles from '../styles/nodeResults.module.css'
+import mediaStyles from '../styles/mediaNodeContent.module.css'
 
-export default memo(function NodeCard({ node, actions, compact }: NodeCardProps) {
-  const { onRenameKey, onRenameStart, setNodeEl, mediaNode, onMediaKeyDown, onNaturalSize } = useNodeCard(node, actions)
+export default memo(function NodeCard({ node, actions, compact, searchMatched = false }: NodeCardProps) {
+  const { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize } = useNodeCard(node, actions)
   return (
             <div
               key={node.id}
@@ -17,6 +19,7 @@ export default memo(function NodeCard({ node, actions, compact }: NodeCardProps)
               data-node-id={node.id}
               data-node-role={node.role}
               data-node-selected={node.selected}
+              data-search-match={searchMatched || undefined}
               data-image-display-only={(node.imageDisplayOnly || node.mediaDisplayOnly) || undefined}
               className={[
                 styles.node,
@@ -27,20 +30,19 @@ export default memo(function NodeCard({ node, actions, compact }: NodeCardProps)
                 node.selected ? styles.selected : '',
               ].join(' ')}
               onMouseDown={(e) => actions.onNodeMouseDown(e, node.id)}
-              onDoubleClick={() => actions.onNodeDoubleClick(node.id)}
+              onDoubleClick={onDoubleClick}
               onContextMenu={(e) => actions.onNodeContextMenu(e, node.id)}
               role={mediaNode ? 'button' : undefined}
               tabIndex={0}
               aria-label={(node.imageDisplayOnly || node.mediaDisplayOnly) ? `媒体 ${node.title}` : mediaNode ? `编辑${node.role === 'image' ? '图片' : '视频'}任务 ${node.title}` : `任务 ${node.title}`}
               onKeyDown={onMediaKeyDown}
             >
-              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && (node.resultCount ?? 0) > 1 && <button className={resultStyles.trigger} aria-label={`查看生成结果 ${node.resultCount} 个`} title="查看已保存的生成结果" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>actions.onNodeImageHistory(e,node.id)}>{node.resultCount} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>}
+              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && ((node.resultCount ?? 0) > 1 || (node.role === 'video' && (node.resultCount ?? 0) > 0)) && <button className={resultStyles.trigger} aria-label={`查看生成结果 ${node.resultCount} 个`} title="查看已保存的生成结果" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>actions.onNodeImageHistory(e,node.id)}>{node.resultCount} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>}
               {node.role === 'image' && node.selected && <ImageNodeActions node={node} actions={actions} />}
-              {(node.imageDisplayOnly || node.mediaDisplayOnly) ? <ImageReferenceContent node={node} onNaturalSize={onNaturalSize} /> : mediaNode ? <MediaNodeContent node={node} onNaturalSize={onNaturalSize} /> : <>
-              <div className={styles.head}>
-                <span className={styles.headIcon}>
-                  <FlowIcon name={node.icon} />
-                </span>
+              <div className={mediaNode ? mediaStyles.imageLabel : styles.head} data-node-label="true">
+                {mediaNode ? <FlowIcon name={titleIcon} /> : <span className={styles.headIcon}>
+                  <FlowIcon name={titleIcon} />
+                </span>}
                 {node.renaming ? (
                   <input
                     className={styles.titleInput}
@@ -63,14 +65,14 @@ export default memo(function NodeCard({ node, actions, compact }: NodeCardProps)
                     {node.title}
                   </span>
                 )}
-                {(node.statusCls === 'stRunning' || node.statusCls === 'stFailed') && <span className={styles.stateTag}>{node.statusText}</span>}
               </div>
+              {(node.imageDisplayOnly || node.mediaDisplayOnly) ? <ImageReferenceContent node={node} onNaturalSize={onNaturalSize} /> : mediaNode ? <MediaNodeContent node={node} onNaturalSize={onNaturalSize} /> : <>
               <div className={styles.body}>
                 {!compact && <>
                 {node.imageThumbs.length > 0 && (
                   <div className={styles.thumbRow}>
-                    {node.imageThumbs.slice(0, 4).map((t) => (
-                      <img key={t.assetId} src={t.thumb} alt={t.name} title={t.name} loading="lazy" />
+                    {canvasThumbs.map((t) => (
+                      <img key={t.assetId} src={t.preview} data-original={t.thumb} onError={onThumbnailError} alt={t.name} title={t.name} loading="lazy" decoding="async" />
                     ))}
                     {node.imageThumbs.length > 4 && <span className={styles.thumbMore}>+{node.imageThumbs.length - 4}</span>}
                   </div>
@@ -81,8 +83,9 @@ export default memo(function NodeCard({ node, actions, compact }: NodeCardProps)
                 </>}
               </div>
               </>}
+              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && <TaskCardFeedback node={node} />}
               {node.videoPreferred && <span className={styles.preferredBadge}>✓ 已采用</span>}
-              {node.canvasPorts.map((port) => <NodePort key={port.id} nodeId={node.id} port={port} direction={port.side === 'left' ? 'input' : 'output'} onStart={actions.onPortMouseDown} onOpenMenu={actions.onPortContextMenu} />)}
+              {node.canvasPorts.map((port) => <NodePort key={port.id} nodeId={node.id} port={port} direction={port.side === 'left' ? 'input' : 'output'} laneSize={node.height} onStart={actions.onPortMouseDown} onOpenMenu={actions.onPortContextMenu} />)}
             </div>
   )
 }, equalNodeCard)

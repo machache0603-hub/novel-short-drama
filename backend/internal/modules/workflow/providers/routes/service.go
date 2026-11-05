@@ -36,6 +36,78 @@ type Registry struct {
 	Groups []Route
 	Path   string
 	Pool   *pgxpool.Pool
+	active map[string]int
+}
+
+type AdminRoute struct {
+	Route
+	ActiveRequests      int    `json:"activeRequests"`
+	CanChangeModel      bool   `json:"canChangeModel"`
+	ChangeBlockedReason string `json:"changeBlockedReason"`
+}
+
+func (r *Registry) adminRouteLocked(g Route) AdminRoute {
+	v := AdminRoute{Route: CloneRoutes([]Route{g})[0], ActiveRequests: r.active[g.ID]}
+	switch {
+	case g.Enabled:
+		v.ChangeBlockedReason = "请先停用分组，再修改指定型号"
+	case v.ActiveRequests > 0:
+		v.ChangeBlockedReason = fmt.Sprintf("还有 %d 个已受理请求正在排队或运行，请等待完成", v.ActiveRequests)
+	default:
+		v.CanChangeModel = true
+	}
+	return v
+}
+func (r *Registry) AdminList() []AdminRoute {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]AdminRoute, 0, len(r.Groups))
+	for _, g := range r.Groups {
+		out = append(out, r.adminRouteLocked(g))
+	}
+	return out
+}
+func (r *Registry) AdminView(g Route) AdminRoute {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, current := range r.Groups {
+		if current.ID == g.ID {
+			return r.adminRouteLocked(current)
+		}
+	}
+	return r.adminRouteLocked(g)
+}
+
+// Admit serializes acceptance with disable/model-change/delete. The caller owns
+// the original route snapshot until its idempotent release completes.
+func (r *Registry) Admit(kind, model string) (Route, func(), error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, g := range r.Groups {
+		if g.Kind != kind || g.Model != model {
+			continue
+		}
+		if !g.Enabled {
+			return Route{}, nil, fmt.Errorf("模型分组已停用，暂不接收新任务，请重新选择模型")
+		}
+		if r.active == nil {
+			r.active = map[string]int{}
+		}
+		r.active[g.ID]++
+		var once sync.Once
+		release := func() {
+			once.Do(func() {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				r.active[g.ID]--
+				if r.active[g.ID] == 0 {
+					delete(r.active, g.ID)
+				}
+			})
+		}
+		return CloneRoutes([]Route{g})[0], release, nil
+	}
+	return Route{}, nil, fmt.Errorf("模型分组不存在或型号已变更，请重新选择模型")
 }
 
 func CloneRoutes(in []Route) []Route {
@@ -154,12 +226,23 @@ func (r *Registry) Save(ctx context.Context, g Route) (Route, error) {
 		if g.Revision != old.Revision {
 			return g, fmt.Errorf("配置已变更，请刷新后重试")
 		}
-		if old.Kind != g.Kind || old.Model != g.Model {
-			return g, fmt.Errorf("已有分组不能变更型号，请新建分组")
+		if old.Kind != g.Kind {
+			return g, fmt.Errorf("已有分组不能变更任务类型")
+		}
+		if old.Model != g.Model {
+			if old.Enabled || g.Enabled {
+				return g, fmt.Errorf("请先停用分组，修改型号后保持停用并单独启用")
+			}
+			if r.active[g.ID] > 0 {
+				return g, fmt.Errorf("分组仍有 %d 个已受理请求正在排队或运行，暂不能修改型号", r.active[g.ID])
+			}
 		}
 		for i, m := range g.Members {
 			g.Members[i] = Member{Provider: m.Provider, Priority: m.Priority}
 			for _, prev := range old.Members {
+				if old.Model != g.Model {
+					break
+				}
 				if prev.Provider == m.Provider {
 					g.Members[i] = prev
 					g.Members[i].Priority = m.Priority
@@ -210,6 +293,32 @@ func (r *Registry) Recover(ctx context.Context, id, provider string, priority in
 		}
 	}
 	return fmt.Errorf("路由通道不存在")
+}
+
+// Delete removes only the selected configuration. Workflows and completed runs
+// retain their model references and results; late health reports cannot recreate it.
+func (r *Registry) Delete(ctx context.Context, id string, revision int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, g := range r.Groups {
+		if g.ID != id {
+			continue
+		}
+		if revision < 1 || g.Revision != revision {
+			return fmt.Errorf("配置已变更，请刷新后重试")
+		}
+		if r.active[g.ID] > 0 {
+			return fmt.Errorf("分组仍有 %d 个已受理请求正在排队或运行，暂不能删除", r.active[g.ID])
+		}
+		next := CloneRoutes(r.Groups)
+		next = append(next[:i], next[i+1:]...)
+		if err := r.persist(ctx, next); err != nil {
+			return err
+		}
+		r.Groups = next
+		return nil
+	}
+	return fmt.Errorf("路由组不存在，请刷新后重试")
 }
 func (r *Registry) Record(ctx context.Context, g Route, provider string, fault, success bool, message string) error {
 	if !fault && !success {

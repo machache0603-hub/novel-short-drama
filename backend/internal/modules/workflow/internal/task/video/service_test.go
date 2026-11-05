@@ -53,12 +53,12 @@ func TestExecuteVideo(t *testing.T) {
 			generator := &fakeGenerator{mime: tt.mime}
 			sink := &fakeSink{}
 			svc := New(generator, sink)
-			req := contract.RequestDTO{Title: "成片", RunID: "rn_test", Instructions: "角色约束", Prompt: "镜头提示", Input: "上游正文", Memory: "共享设定", Video: ParamsDTO{DurationSec: 5, AspectRatio: "9:16", Resolution: "720p"}, Images: []contract.MediaInputDTO{{Name: "分镜图", Data: []byte{4}}}, Audios: []contract.MediaInputDTO{{Name: "配音", Data: []byte{5}}}}
+			req := contract.RequestDTO{Title: "成片", RunID: "rn_test", Instructions: "角色约束", Prompt: "镜头提示", Input: "上游正文", Video: ParamsDTO{DurationSec: 5, AspectRatio: "9:16", Resolution: "720p"}, Images: []contract.MediaInputDTO{{Name: "分镜图", Data: []byte{4}}}, Audios: []contract.MediaInputDTO{{Name: "配音", Data: []byte{5}}}}
 			result, err := svc.Execute(ctx, req)
 			if err != nil || result.OutputAssetID != "asset_video" || result.OutputMime != tt.mime || result.Tokens != 42 {
 				t.Fatalf("生成结果错误: %+v %v", result, err)
 			}
-			if generator.ctx != ctx || sink.ctx != ctx || generator.req.Prompt != contract.BuildInstruction(req.Instructions, req.Prompt, req.Memory)+"\n\n"+req.Input {
+			if generator.ctx != ctx || sink.ctx != ctx || generator.req.Prompt != contract.BuildInstruction(req.Instructions, req.Prompt)+"\n\n"+req.Input {
 				t.Fatal("上下文或提示词未完整传递")
 			}
 			if !reflect.DeepEqual(generator.req.Images, req.Images) || !reflect.DeepEqual(generator.req.Audios, req.Audios) || generator.req.Params != req.Video {

@@ -4,7 +4,7 @@ import { assetRawUrl } from '../../../api/asset'
 
 export interface NodeResult {
  id: string; nodeId: string; runId?: string; createdAt: string; output: string
- assetId?: string; state?: NodeRun; url?: string; mime?: string; prompt?: string; model?: string
+ assetId?: string; name?: string; state?: NodeRun; url?: string; mime?: string; prompt?: string; model?: string
  params?: Record<string, unknown>; references?: string[]; truncated?: boolean
 }
 export function resultFromRun(nodeId: string, runId: string, createdAt: string, state: NodeRun): NodeResult {
@@ -20,7 +20,7 @@ export function collectNodeResults(nodes: FlowNode[], edges: FlowEdge[], runs: A
  for (const node of nodes) {
   if (node.imageDisplayOnly || node.mediaDisplayOnly) continue
   if (node.role === 'image') {
-   own.set(node.id, (node.imageHistory ?? []).filter(v => v.source === 'generated').map(v => ({id:v.id,nodeId:node.id,createdAt:v.createdAt,output:'',assetId:v.attachment.assetId,url:assetRawUrl(v.attachment.assetId),mime:v.attachment.mime ?? 'image/png',prompt:v.prompt,model:v.model,params:v.params,references:v.references?.map(ref=>ref.name)})))
+   own.set(node.id, (node.imageHistory ?? []).filter(v => v.source === 'generated').map(v => ({id:v.id,nodeId:node.id,createdAt:v.createdAt,output:'',assetId:v.attachment.assetId,name:v.attachment.name,url:assetRawUrl(v.attachment.assetId),mime:v.attachment.mime ?? 'image/png',prompt:v.prompt,model:v.model,params:v.params,references:v.references?.map(ref=>ref.name)})))
    continue
   }
   const values: NodeResult[] = (node.resultHistory ?? []).map(v=>resultFromRun(node.id,v.runId,v.createdAt,v.state))

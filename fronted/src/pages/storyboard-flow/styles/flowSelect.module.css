@@ -24,6 +24,7 @@
 .optionText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .optionText > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
 .optionText small { font-size: 10px; font-weight: 400; line-height: 1.6; color: var(--ink-3); overflow-wrap: anywhere; }
+.price { flex: none; min-width: 0; max-width: 55%; color: var(--ink-2); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: pre-line; text-align: right; line-height: 1.45; overflow-wrap: anywhere; }
 .option[data-active='true']:not(:disabled) { color: var(--ink); background: var(--paper); border-color: var(--line); }
 .option[aria-selected='true'] { color: var(--accent-ink); background: var(--accent-weak); font-weight: 600; }
 .option[aria-selected='true'][data-active='true'] { background: var(--accent-weak); border-color: color-mix(in srgb, var(--accent) 24%, transparent); }
@@ -46,7 +47,7 @@
 .control[data-canvas=true] .value { font-weight: 500; }
 .control[data-canvas=true] .menu { width: 280px; max-width: min(280px, calc(100vw - 96px)); max-height: min(384px, calc(100dvh - 130px)); padding: 4px; border: 0; border-radius: 16px; background: var(--media-menu-bg, var(--surface)); box-shadow: 0 8px 56px #0000003d; }
 .menuHeading { padding: 8px 12px 12px; color: var(--ink-3); font-size: 12px; line-height: 20px; }
-.control[data-canvas=true] .option { height: 48px; min-height: 48px; gap: 8px; padding: 6px 10px; border: 0; border-radius: 12px; font-size: 12px; line-height: 18px; font-weight: 400; }
+.control[data-canvas=true] .option { min-height: 48px; gap: 8px; padding: 6px 10px; border: 0; border-radius: 12px; font-size: 12px; line-height: 18px; font-weight: 400; }
 .control[data-canvas=true] .option + .option { margin-top: 4px; }
 .control[data-canvas=true] .option[aria-selected=true], .control[data-canvas=true] .option[data-active=true]:not(:disabled) { background: var(--media-hover, var(--surface-2)); color: var(--ink); border: 0; }
 .control[data-canvas=true] .optionText { gap: 0; }

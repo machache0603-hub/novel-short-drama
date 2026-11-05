@@ -7,6 +7,8 @@ import { useUserContent } from '../logic/useUserContent'
 import { maskAccount } from '../../../utils/mask'
 import styles from '../styles/usersPanel.module.css'
 import UserContentDialog from './UserContentDialog'
+import UserConcurrencyDialog from './UserConcurrencyDialog'
+import { useUserConcurrency } from '../logic/useUserConcurrency'
 
 interface Props {
   dashboard: DashboardController
@@ -22,8 +24,12 @@ const CHIPS = [
 export default function UsersPanel({ dashboard, currentUserID }: Props) {
   const wallet = useWalletAdmin()
   const content = useUserContent()
+  const concurrency = useUserConcurrency(dashboard.users)
   return (
     <section>
+      <UserConcurrencyDialog view={concurrency} setDialogEl={concurrency.setDialogEl} />
+      {concurrency.listError && <p role="alert">并发上限加载失败：{concurrency.listError}。可点击刷新重试。</p>}
+      {concurrency.message && <p role="status">{concurrency.message}</p>}
       <UserContentDialog view={content} />
  <WalletAdmin ui={wallet} />
       <div className={styles.head}>
@@ -69,6 +75,7 @@ export default function UsersPanel({ dashboard, currentUserID }: Props) {
               <th>状态</th>
               <th>余额</th>
               <th>个人邀请码</th><th>邀请人 ID</th><th>注册时间</th>
+              <th>最大并发</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -97,8 +104,10 @@ export default function UsersPanel({ dashboard, currentUserID }: Props) {
                 <td className={styles.balance}>{adminMoney(item.balance ?? '0')}</td>
                 <td>{item.inviteCode}</td><td>{item.invitedBy ? `#${item.invitedBy}` : '—'}</td>
                 <td className={styles.num}>{formatDate(item.createdAt)}</td>
+                <td>{concurrency.labels[item.id] ?? (concurrency.listError ? '加载失败' : '加载中…')}</td>
                 <td>
                   <div className={styles.ops}>
+                    <button className={styles.btn} onClick={() => concurrency.open(item)}>并发设置</button>
                     <button className={styles.btn} onClick={() => content.open(item)}>查看内容</button>
  <button className={styles.btn} onClick={() => wallet.openUser(item.id, item.nickname)}>余额 / 充值</button>
                     <button

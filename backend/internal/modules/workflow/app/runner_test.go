@@ -242,41 +242,40 @@ func waitRunEnd(t *testing.T, svc *service, wfID, runID string) RunDTO {
 	}
 }
 
-func TestManualMemory(t *testing.T) {
+func TestLegacyMemoryIsPreservedButNotUsed(t *testing.T) {
 	ctx := testWorkflowContext()
-	svc := newTestService(t)
-	detail, _ := svc.Create(ctx, "记忆测试")
-	id := detail.Workflow.ID
-	nodes, edges := testGraph()
-	if err := svc.Save(ctx, id, SaveReq{Name: "记忆测试", Nodes: nodes, Edges: edges}); err != nil {
-		t.Fatalf("保存失败: %v", err)
-	}
-	if _, err := svc.UpsertMemory(ctx, id, " ", "x"); !errors.Is(err, ErrEmptyMemoryKey) {
-		t.Fatalf("空键应被拒绝,得到 %v", err)
-	}
-	mem, err := svc.UpsertMemory(ctx, id, "世界观", "青岚城修真界")
-	if err != nil || len(mem) != 1 || mem[0].By != "手动" {
-		t.Fatalf("手动写入不符: %+v err=%v", mem, err)
-	}
-	// 运行时应继承手动预置的记忆池
-	dto := runToEnd(t, svc, id)
-	found := false
-	for _, m := range dto.Memory {
-		if m.Key == "世界观" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("运行应继承手动预置的记忆池条目")
-	}
-	mem, err = svc.DeleteMemory(ctx, id, "世界观")
+	provider := &capturingProvider{}
+	svc := newTestServiceWith(t, provider)
+	detail, err := svc.Create(ctx, "旧记忆兼容")
 	if err != nil {
-		t.Fatalf("删除失败: %v", err)
+		t.Fatal(err)
 	}
-	for _, m := range mem {
-		if m.Key == "世界观" {
-			t.Fatal("条目应已删除")
-		}
+	id := detail.Workflow.ID
+	nodes := []NodeDTO{{ID: "a", Title: "任务", Instructions: "独立指令", Input: "任务正文", Reads: []string{"世界观"}, Writes: []string{"世界观"}}}
+	if err := svc.Save(ctx, id, SaveReq{Name: "旧记忆兼容", Nodes: nodes}); err != nil {
+		t.Fatal(err)
+	}
+	file, err := svc.repo.Load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Memory = []MemoryEntry{{Key: "世界观", Value: "不应注入的旧记忆", By: "手动"}}
+	if err := svc.repo.Store(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	run := runToEnd(t, svc, id)
+	if run.Status != "done" || len(run.Memory) != 0 {
+		t.Fatalf("unexpected run: %+v", run)
+	}
+	if strings.Contains(provider.instruction, "不应注入的旧记忆") || strings.Contains(provider.input, "不应注入的旧记忆") {
+		t.Fatal("legacy memory leaked into request")
+	}
+	if !strings.Contains(provider.instruction, "独立指令") || provider.input != "任务正文" {
+		t.Fatal("task input or instruction changed")
+	}
+	file, err = svc.repo.Load(ctx, id)
+	if err != nil || len(file.Memory) != 1 || file.Memory[0].Value != "不应注入的旧记忆" {
+		t.Fatalf("legacy archive changed: %+v %v", file.Memory, err)
 	}
 }
 

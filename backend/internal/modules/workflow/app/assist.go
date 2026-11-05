@@ -15,7 +15,7 @@ import (
 //   - mode=classify-preset-kind 检测角色卡导入资料属于人物、场景还是道具。
 //
 // 未配置可用平台 AI Key 时返回内置检测结果,保证功能可用。
-func (s *service) Assist(ctx context.Context, req AssistReq) (AssistResp, error) {
+func (s *service) assist(ctx context.Context, req AssistReq) (AssistResp, error) {
 	_, err := workflowUser(ctx)
 	if err != nil {
 		return AssistResp{}, err
@@ -45,7 +45,16 @@ func (s *service) Assist(ctx context.Context, req AssistReq) (AssistResp, error)
 			return AssistResp{}, fmt.Errorf("assist model: %w", ErrModelNotFound)
 		}
 	}
+	admission, err := s.admitRouteRef(ctx, "text", ref)
+	if err != nil {
+		return AssistResp{}, err
+	}
+	if admission != nil {
+		defer admission.release()
+		ctx = withAdmission(ctx, admission)
+	}
 	provider := s.providerFor(ctx, ref)
+	usageFrom(ctx).model(provider.Name())
 	_, isMock := provider.(mockProvider)
 	switch req.Mode {
 	case "node":
@@ -206,7 +215,16 @@ func (s *service) classifyPresetKinds(ctx context.Context, prompt string) (Assis
 			}
 		}
 	}
+	admission, err := s.admitRouteRef(ctx, "text", ref)
+	if err != nil {
+		return AssistResp{}, err
+	}
+	if admission != nil {
+		defer admission.release()
+		ctx = withAdmission(ctx, admission)
+	}
 	provider := s.providerFor(ctx, ref)
+	usageFrom(ctx).model(provider.Name())
 	if _, mock := provider.(mockProvider); mock {
 		return AssistResp{Kinds: heuristicPresetKinds(items), Model: provider.Name()}, nil
 	}
@@ -309,7 +327,7 @@ func mockAssistNode(prompt string) AssistResp {
 	return AssistResp{
 		Title: clip(prompt, 12),
 		Instr: fmt.Sprintf(
-			"任务目标:%s\n1. 接收上游节点的输出作为输入;\n2. 围绕任务目标处理文本,并与记忆池中的既定设定保持一致;\n3. 输出结构化结果,传递给全部下游分支。\n(内置模拟生成,配置 AI_API_KEY 后由真实模型生成)",
+			"任务目标:%s\n1. 接收上游节点的输出作为输入;\n2. 围绕任务目标处理文本,遵循本任务指令;\n3. 输出结构化结果,传递给全部下游分支。\n(内置模拟生成,配置 AI_API_KEY 后由真实模型生成)",
 			prompt),
 	}
 }

@@ -1,5 +1,375 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-05：视频下载默认采用任务名称（20261105-video-download-name，已上线）
+
+- taskMediaSaveTarget 将原图片任务下载命名规则扩展到视频任务及视频素材块；右键另存为、媒体预览、历史结果和版本对比两侧采用所属节点当前标题，去掉默认下载名中的“生成结果”。例如“35”→“35.mp4”，改名为“营地 35.1”后立即采用“营地 35.1.mp4”。保留原格式后缀、安全文件名处理及手动改名能力，不修改资产文件名、资产 ID、历史快照或原始字节；原图片任务、纯图片素材、音频规则保持。使用指南与 AGENTS.md/CLAUDE.md 同步。
+- 前端 lint/build、8 项相关回归通过，覆盖中文、数字及带点标题、改名、MP4/MOV/WebM、原资产不变、图片与视频素材分流、版本对比及既有下载流校验。Browser plugin not available，使用 Playwright/Chrome 在本地及线上静态资源验证全部入口：系统文件选择器通过隔离桩捕获七次 suggestedName（35.mp4、营地 35.1.mp4、36.mp4），重命名和历史切换实时生效；回落对话框、浏览器 download 事件默认名一致。1500×1000 与 390×844 截图、页面身份、非空、框架遮罩、控制台和意外 API 检查通过。
+- 验证范围：业务状态及写入 API 使用隔离模拟，没有生产画布、资产修改或付费生成；系统保存对话框只校验传入默认名并模拟取消，未验证操作系统实际选址。浏览器下载进程会再次读取测试资产地址，本地 Vite 日志观察到该请求绕过模拟路由；线上使用全新无用户 Cookie 的测试浏览器和虚构资产 ID。Headless 下载在发出正确文件名事件后返回 canceled，因此完整视频传输未计为本次浏览器验证通过；不以此命名测试宣称传输已验证。视频播放器也不在本次验收范围。后端、鉴权和下载传输实现均未修改。
+- 仅发布用户端静态资源，current 从 releases/20261105-video-submit-style 切至 releases/20261105-video-download-name；27 个上传文件、1460 个合并清单文件校验通过。入口 /assets/index-BvyjALpE.js，画布 /assets/storyboard-flow-CHL3sQK8.js。后端 PID 2452423、启动时间、二进制与配置不变，未重启，health ready，管理端及旧静态资源保留。
+- 静态备份 /var/backups/dreamfactory/20261105-video-download-name.static-before.tar.gz（42406125 字节）逐文件读回校验，公网入口与画布资源哈希验证通过。结果保存在备份目录同名 .result.json，本机 Temp/dreamfactory-20261105-video-download-name/ 保留发布包、脚本、构建日志及本地/线上命名验证报告与截图。
+
+### 2026-11-05：视频提交提示收纳到底栏（20261105-video-submit-style，已上线）
+
+- 去掉正常等待状态的整行提示框，VideoSubmitAction 在底栏右侧显示“正在提交”等短状态，发送箭头在提交期间变成 CSS 加载圆环；悬停与无障碍名称保留完整原因。操作区固定宽度，提交前后面板尺寸、发送位置保持；窄屏右侧发送入口常驻，参数继续横向滚动且不换行。明暗主题及减少动态效果已适配；错误/参考参数提示、真实阶段进度、保存队列和防重逻辑保持。使用指南及 AGENTS.md/CLAUDE.md 同步。
+- 前端 lint/build 与 3 项发送状态回归通过。Browser plugin not available，使用既有 Playwright/Chrome 验证本地和线上真实静态资源：1500×1000 紧凑浅色与放大暗色、736×900 与 390×900 窄屏、390×844 错误态；DOM 测量提交前后面板宽高和发送横坐标变化均小于 2px。横向滚动后发送入口位置稳定，“格式化”按钮通过实际命中检查。减少动态效果关闭旋转动画；保存等待、防重复、完成恢复、保存失败恢复与模型异常提示通过。页面身份、非空、框架遮罩、控制台及意外请求检查通过，截图已检查；业务 API 全部模拟，无生产数据写入或付费生成，其他浏览器未验证。
+- 仅更新用户端静态资源，current 从 releases/20261105-video-submit 切至 releases/20261105-video-submit-style；27 个上传文件、1448 个合并清单文件校验通过。入口 /assets/index-QoWg0gKm.js，画布 /assets/storyboard-flow-CN4aF64m.js。后端 PID 2452423、启动时间、二进制与配置均不变，未重启，health ready；旧静态资源及管理端保留。
+- 静态备份 /var/backups/dreamfactory/20261105-video-submit-style.static-before.tar.gz（41954588 字节）逐文件读回校验，公网入口与画布资源哈希验证通过。结果保存在备份目录同名 .result.json，本机 Temp/dreamfactory-20261105-video-submit-style/ 保留发布包、脚本、构建日志及本地/线上 QA 报告与截图。
+
+### 2026-11-05：视频发送按钮等待状态（20261105-video-submit，已上线）
+
+- 浏览器复现：4 秒自动保存触发后，延迟保存响应会使视频发送箭头禁用，但悬停仍提示生成；并非模型或参考图校验失败。移除发送按钮对 saving 的依赖，复用 startRunFlow 既有串行保存队列，先保存最新草稿再调用生成。增加 runStarting 可见状态，保留同步 ref 防重和后端工作流执行锁，finally 释放失败状态。
+- useVideoSubmission 统一禁用原因与提示：提交、素材上传、正文读取/恢复、当前视频或同画布其他任务运行、模型/参数/参考图异常；正常等待使用中性色，错误保持红色。上一轮失败提示不阻止重试。使用指南及 AGENTS.md / CLAUDE.md 同步。未修改生成计费、后端、轮询及工作流并发策略。
+- 前端 lint / build、3 项发送状态回归、10 项既有相关回归通过，构建仅有原有 highlight 与体积警告。Browser plugin not available，使用既有 Playwright/Chrome；本地及线上真实静态资源均验证慢速自动保存期间可发送、最新正文先保存、提交等待中连续点击仅创建一次、保存失败解除等待且不调用生成、任务结束恢复按钮、其他任务运行及模型不可用显示明确原因。1500×1000 与 390×844 浅色截图、页面身份、非空、框架遮罩、控制台及意外请求检查通过。业务 API 全部隔离模拟，无生产数据修改或付费生成；未测试其他浏览器及真实模型调用。
+- 仅发布用户端静态资源，current 从 releases/20261105-asset-picker 切至 releases/20261105-video-submit；27 个上传文件、1435 个合并清单文件校验通过。入口 /assets/index-Ijmk_VyG.js，画布 /assets/storyboard-flow-O-gTmMCK.js；后端 PID 2452423、启动时间、SHA256 f597e321b357cdbcbaf55fa43f2e72f9ed19ab9d24be2782d866d9d3e0075ef0 与配置均保持，未重启，health ready。管理端及旧静态资源保留。
+- 静态备份 /var/backups/dreamfactory/20261105-video-submit.static-before.tar.gz（41513054 字节）逐文件读回校验，公网入口和画布 JS/CSS 哈希验证通过。发布结果保存在备份目录同名 .result.json；本机 Temp/dreamfactory-20261105-video-submit/ 保存包、脚本、构建/检查日志、修复前后 QA 报告与截图。
+
+### 2026-11-05：画布资产选择按需加载（20261105-asset-picker，已上线）
+
+- 发布后下载反馈核验：09:34:17、09:34:19 两个 /api/assets/{id}/raw 请求返回 502，Nginx 原因均为 Connection refused；与 09:33:32 停止、09:34:16 systemd 启动进程、09:34:20 API 实际监听的窗口吻合。09:35:55 已有完整 200 下载；随后通过鉴权公网接口再次完整读取“视频生成 (8).mp4”（10639280 字节）及“视频生成 (7).mp4”（10887078 字节），均为 200，Content-Length、资产大小和 MP4 文件头相符。此次为发布切换引起的短暂下载不可用，未重新生成或修改视频，会话已注销；核验报告位于本机发布目录 video-download-verify.json。
+
+- 画布“从资产库选择”改为每批 40 项，接近底部自动追加，也提供手动加载。既有 /api/assets 增加可选 limit/after 分页，未传 limit 保持原数组；仍使用账号隔离和原全库搜索规则，同更新时间按稳定 ID 排序。后端仍读取本账号元数据进行筛选，分页减少响应与浏览器渲染量，没有改成数据库游标查询。
+- 新 useAssetPicker / assetPickerData 管理独立状态：300ms 搜索防抖、关闭/换目录/新搜索时取消并忽略迟到结果，失败保留已加载页，完整选择快照跨页/目录保留，单选/双击添加不变。账号与代看目标隔离，元数据缓存 30 秒、最多 20 页，提供刷新。列表附近约一行才请求缩略图，四并发、离屏取消；Blob 缓存最多 128 张/8MiB，卸载释放，以 previewVersion 纳秒版本识别更新，失败仅手动重试，不回退原图或下载视频。
+- 后端预览新增 256px 档，保留原图、权限、ETag 与其他预览尺寸。前端 lint/build、28 项分页/缓存/引用相关回归、Go vet/build 通过；Windows 全量仅有既有 mailsettings 文件权限和 user 临时目录差异。Linux 非特权运行 asset 29、admin 20、mailsettings 3、user 29 条 PASS，全部通过。
+- Browser plugin not available，使用既有 Playwright/Chrome 验证本地及线上真实静态资源：120 项模拟资产首屏取 40 项元数据，仅加载可见区域附近 34 张小图，关闭重开没有新增图片请求；分页失败重试、全库搜索、防抖、迟到响应、跨目录多选确认、版本刷新、双击添加、1500×1000 浅色及 390×844 暗色均通过。页面身份、非空、框架遮罩、截图、控制台和意外 API 检查通过；两处预期 503 为主动模拟。业务接口模拟，无生产画布写入或付费生成，未验证其他浏览器。
+- 另以真实公网只读接口确认两批各 40 项、不重复，previewVersion 存在，256 预览正常、ETag 返回 304、匿名访问拒绝；单张实际样本由 512px 的 33406 字节降到 256px 的 9667 字节，不作为所有素材的固定节省比例。会话已注销，无素材修改或生成调用。
+- 发布后端及用户端，current 从 releases/20261105-progress-labels 切至 releases/20261105-asset-picker；28 个更新文件、1422 个合并清单文件验证。入口 /assets/index-ByFtYbcY.js，后端 SHA256 f597e321b357cdbcbaf55fa43f2e72f9ed19ab9d24be2782d866d9d3e0075ef0，PID 2452423，health ready；管理端、旧资源、配置、钱包与 4 笔暂停请求的 11 个保护文件均保持。首次切换因磁盘余量检查在停服前退出；对照本地 SHA256 清理本次上传包和测试二进制共 101299632 字节后原检查通过，未放宽检查。
+- 备份 /var/backups/dreamfactory/20261105-asset-picker.delta.tar.gz（18906496 字节）基于已验证的 20261105-site-errors.delta.tar.gz，后者依赖 20261102-doubao-seedance.tar.gz 完整备份；三者须一并保留以恢复。2259 个快照文件、35 个变化文件虚拟恢复校验通过。后端中断 53.5 秒、总切换 66.4 秒，Nginx 原配置与正常写入已恢复。结果位于备份目录同名 .result.json，本机 Temp/dreamfactory-20261105-asset-picker/ 保留发布包、本地测试二进制、脚本、测试日志、QA 截图及线上核验报告。
+
+### 2026-11-05：视频进度使用本站文案（20261105-progress-labels，已上线）
+
+- 卡片与编辑栏统一将“上游排队中 / 上游生成中”改为“排队中 / 生成中”，“等待服务商名额”改为“等待处理”，悬停说明也移除“上游”字样。阶段身份、20% / 35% 等里程碑、轮询与生成逻辑保持；旧任务状态回落也使用相同文案。使用指南及 AGENTS.md/CLAUDE.md 同步。
+- 前端 lint/build 与既有视频阶段进度回归通过。Browser plugin not available，使用既有 Playwright/Chrome 在本地和线上静态资源验证三种卡片阶段、打开各自编辑栏、百分比及悬停说明、刷新恢复；线上另检查 1500×1000 浅色卡片与 390×844 暗色放大编辑栏截图。页面身份、非空、框架遮罩、控制台与意外 API 检查通过；业务接口全部隔离模拟，没有生产数据写入或付费生成，未验证其他浏览器。
+- 仅发布用户端静态资源，current 从 releases/20261105-site-errors 切到 releases/20261105-progress-labels；27 个更新文件、1409 个合并清单文件校验通过。入口 /assets/index-B-D9i2Ms.js，画布 /assets/storyboard-flow-D0_0_BOc.js；后端 PID 2450777、启动时间、二进制及配置不变，未重启，health ready，管理端和旧静态资源保留。
+- 静态备份 /var/backups/dreamfactory/20261105-progress-labels.static-before.tar.gz（40650893 字节）逐文件读回验证，公网入口和画布资源哈希核对通过。结果保存在备份目录同名 .result.json；本机 Temp/dreamfactory-20261105-progress-labels/ 保存发布包、脚本、构建日志、QA 截图与验证结果。
+
+### 2026-11-05：生成错误统一为本站提示（20261105-site-errors，已上线）
+
+- 用户工作流接口在响应边界复制并转换图片、视频、文字生成错误，覆盖当前任务、历史结果、运行增量、输出查询、图片恢复提示和视频模型配置异常；公开视频 API 同样转换历史任务及提交错误。额度/鉴权、繁忙、超时、参数、内容检查、未知结果分别使用固定本站文案，未知错误也不透传原文、网址或服务商名称；本站真实余额不足仍保留原提示。管理员使用记录和私有存储保留诊断，提示词、输出正文、收费、退款及恢复逻辑不变。
+- 前端 API 与任务视图增加相同的防护，兼容旧响应和缓存，运行日志不显示服务商接入信息。使用指南及 AGENTS.md/CLAUDE.md 同步。前端 lint/build、8 项针对性回归通过；广泛回归 225 项中 216 通过，9 项失败逐条与修改前基线核对一致。Go vet/build 通过，Windows 全量测试仅有既有 mailsettings 文件权限和 user 临时目录差异；Linux 非特权隔离验证 publicerr、publicresponse、workflow/http、videoapi、mailsettings、user 及应用层账务/恢复相关测试全部通过，合计 163 条 PASS。
+- Browser plugin not available，使用既有 Playwright/Chrome 对本地与线上真实静态资源验证三类任务旧错误、未知服务商响应、运行日志、刷新及模拟提交失败；1500×1000 浅色、390×844 暗色与编辑器放大截图已检查。页面身份、非空、框架遮罩、脚本异常和意外 API 检查通过，唯一 HTTP 500 为有意模拟错误。业务 API 隔离模拟，无生产画布写入或付费生成；未验证其他浏览器。
+- 真实公网 API 另以管理员只读代看调用用户历史接口，确认已有 quota 失败返回“本站生成服务暂不可用，请稍后重试或联系客服。”，两条失败日志没有原始上游内容；管理员诊断接口仍与私有记录一致，记录文件摘要不变，验证会话已注销，没有重试生成。
+- 发布后端及用户端，current 从 releases/20261105-reference-multiline 切至 releases/20261105-site-errors；28 个更新文件、1397 个合并清单文件校验通过。入口 /assets/index-ClXhsi-6.js，新后端 SHA256 为 3674bbfb189fc347e63c4c71ed917ef553c7769a99e43a0da3f7378d902ae1bf，PID 2450777，health ready。管理端与旧资源保留，配置、钱包及 4 笔暂停请求的 11 个保护文件摘要一致。
+- 等待原活动任务自然结束后发布，写隔离及停止窗口中完成备份：基线 /var/backups/dreamfactory/20261102-doubao-seedance.tar.gz 与增量 /var/backups/dreamfactory/20261105-site-errors.delta.tar.gz（352989582 字节），2232 个快照文件、238 个变化文件的虚拟恢复校验通过。服务中断 73.6 秒，总发布 86.4 秒，Nginx 原配置和正常写入已恢复。结果保存在备份目录同名 .result.json；本机 Temp/dreamfactory-20261105-site-errors/ 保存发布包、脚本、测试日志、QA 截图和接口验证报告。
+
+### 2026-11-05：参考图匹配修复跨行介绍重复（20261105-reference-multiline，已上线）
+
+- 复现用户格式化后重新匹配出现 15 项、人物各两张同源卡片并报重名的问题：分号换行使姓名行与独立造型参考行被分别解析，文字群像依据也与姓名断开。角色/道具改为按完整介绍条目解析，续行与空行保留在原条目内；明确文件名和稳定引用优先于姓名猜图，文字群像整体排除。独立引用清单保留各自身份，同名不同图片仍需人工核对，缺失图片保留单项待选。
+- 新增 4 项回归，匹配/断线共 26 项通过，前端 lint/build 通过；构建仍有原有 ::highlight 与大分块提示。Browser plugin not available，使用现有 Playwright/Chrome，在本地与线上静态资源各验证参考齐全/缺少孩子两种情况：匹配→格式化→重新匹配→确认→保存刷新，人物不重复，文字群像不误选，正文与既有连线保持；缺少孩子时仅 8 个介绍项、7 项勾选。1500×1000 浅色与 390×844 暗色、Esc 关闭及控制台检查通过。业务 API 使用隔离模拟，无生产画布写入或付费生成；未验证其他浏览器。
+- 仅发布用户端静态资源，current 从 releases/20261105-editor-single-row 切至 releases/20261105-reference-multiline；上传 27 文件、合并清单 1385 文件校验。入口 /assets/index-DB__ma1w.js，画布 /assets/storyboard-flow-yYD-x7p0.js 与 storyboard-flow-BmDsVjvP.css；后端 PID 2442321、启动时间、二进制及配置保持，health ready，公网资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261105-reference-multiline.static-before.tar.gz（39841381 字节）逐文件读回校验通过，发布报告同目录 20261105-reference-multiline.result.json。本机 Temp/dreamfactory-20261105-reference-multiline/ 保存构建日志、发布脚本、包、结果、QA 脚本及截图；使用指南与 AGENTS/CLAUDE 同步。
+
+### 2026-11-05：编辑栏底部全部控件单行（20261105-editor-single-row，已上线）
+
+- 图片、视频、文字底栏全部取消换行，控件保持自然宽度。新增 editorToolbar.ts 使用尺寸观察按控件、间距及面板留白计算所需宽度，紧凑面板以 720px 为最小目标，放大至少以 1080px 为目标，均限制在可用视口内；长模型名仍沿用原省略与悬停名称。窄屏底栏横向滚动，标记 data-scroll 避免滚轮触发画布操作，生成按钮可以滚动到达。
+- 模型/参数下拉与视频尺寸/时长面板在底栏中采用固定定位和视口避让，避免被横向滚动容器裁剪；菜单使用未缩放的布局尺寸定位，入场动画不影响边界计算。滚动底栏收起当前菜单，保持键盘、选择与草稿保存逻辑。
+- lint/build、5 项参数/任务编辑回归通过，构建仍有原有 ::highlight 与大分块提示。Browser plugin not available，使用现有 Playwright/Chrome，对本地和线上静态资源分别验证图片/视频/文字的紧凑与放大、1500/740/390px、明暗主题、整排按钮中心线一致、横向滚轮、生成按钮可达，以及模型、模式、质量、尺寸、时长菜单的显示和选择。受控数据下视频/文字宽 720px、图片因旧无效比例提示自动宽至 759px。页面身份、非空、框架遮罩、控制台、截图与交互均通过；完整分镜匹配/确认/撤销/刷新回归通过。业务 API 使用隔离模拟，无生产画布写入或付费生成；未测试其他浏览器与真实触屏设备。
+- 仅发布用户端静态资源，current 从 releases/20261105-reference-toolbar 切至 releases/20261105-editor-single-row；上传 27 文件、合并清单 1373 文件校验。入口 /assets/index-Cld9-kMe.js，画布 /assets/storyboard-flow-B1b-0CJx.js 与 storyboard-flow-BmDsVjvP.css；后端 PID 2442321、启动时间、二进制及配置保持，health ready，公网资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261105-editor-single-row.static-before.tar.gz（39407699 字节）逐文件读回校验通过，发布报告同目录 20261105-editor-single-row.result.json。本机 Temp/dreamfactory-20261105-editor-single-row/ 保存构建日志、发布脚本、包、结果、QA 脚本与截图；使用指南和 AGENTS/CLAUDE 同步。
+
+### 2026-11-05：匹配参考图入口移到底栏（20261105-reference-toolbar，已上线）
+
+- 图片与视频编辑栏将 @、匹配参考图、格式化按顺序放入固定底栏的同一工具组，正文中移除旧入口；文字编辑栏的匹配按钮同样位于格式化前。按钮采用中性图标加文字，700px 以下简写“匹配”并保留完整无障碍名称。紧凑与放大布局一致，工具组在窄屏整体换行，长正文滚动不移动入口；@ 按钮直接参与底栏布局，移除每帧读取占位元素定位的旧逻辑。原核对弹窗、确认、取消、权限与上传禁用、草稿提交保持，文字粘贴状态由编辑器父级共享。
+- lint/build、22 项匹配/断线和 4 项相关工作流回归通过；构建仍有原有 ::highlight 与大分块提示。Browser plugin not available，使用现有 Playwright/Chrome，在本地与线上静态资源验证图片、视频、文字三类编辑器的紧凑/放大、1500/740/390px 布局、明暗主题、工具顺序及边界、长正文滚动入口固定、Enter 打开、Esc/取消仅关闭核对弹窗；另验证完整分镜从 92 张候选仅选 8 张、替换 12 处文件名、撤销重做、保存刷新及重复匹配。页面身份、非空、框架遮罩、控制台、截图与交互检查通过。业务 API 使用隔离模拟，无生产用户数据写入或付费生成；未测试其他浏览器与触屏手势。
+- 仅发布用户端静态资源，current 从 releases/20261105-reference-previews 切至 releases/20261105-reference-toolbar；上传 27 文件、合并清单 1360 文件校验。入口 /assets/index-CCTGPa6W.js，画布 /assets/storyboard-flow-1F5UPD9l.js 与 storyboard-flow-H34u4zoK.css；后端 PID 2442321、启动时间、二进制及配置保持，health ready，公网资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261105-reference-toolbar.static-before.tar.gz（38952861 字节）逐文件读回校验通过，发布报告同目录 20261105-reference-toolbar.result.json。本机 Temp/dreamfactory-20261105-reference-toolbar/ 保存发布脚本、包、结果、QA 脚本与截图；使用指南和 AGENTS/CLAUDE 已同步。
+
+### 2026-11-05：编辑栏参考图预览流量优化（20261105-reference-previews，已上线）
+
+- 图片、视频及文字任务的参考缩略图、正文 @ 卡片、提及候选、粘贴引用、输入来源、画布选图与资产选择器统一使用现有鉴权 512px 预览接口；紧凑/放大/悬浮复用同一地址。紧凑与视频参考列表、@ 菜单、画布选图和引用卡片增加懒加载与异步解码。预览失败不自动请求原图，主动查看、下载与生成素材读取保持原逻辑，引用仍保存资产/节点 ID；没有新增预览尺寸或修改后端。
+- 18 项相关工作流回归、22 项匹配与断线回归、lint/build 通过；构建仍有原有 ::highlight 和大分块提示。Browser plugin not available，使用现有 Playwright/Chrome，对本地及线上静态资源验证 8 张图、20 个正文引用、@ 菜单、悬浮、放大收起、图片输入、画布/资产选图、保存身份不变、1500×1000 浅色与 390×844 暗色布局；预览 503 场景不回退原图。受控用例在主动查看前原图请求为 0，主动“查看图片”后才访问 raw。页面身份、非空、框架遮罩、控制台、截图与交互通过，预期 503 单独验证；业务 API 和图片内容为隔离测试素材，没有生产画布写入或付费生成，未测量真实素材流量降幅或其他浏览器。
+- 仅发布用户端静态资源，current 从 releases/20261105-reference-scope 切至 releases/20261105-reference-previews；上传 27 文件、合并清单 1347 文件校验。入口 /assets/index-Dpf4bEpf.js，画布 /assets/storyboard-flow-DZ32qf3K.js；后端 PID 2442321、启动时间、二进制及配置保持，health ready，公网资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261105-reference-previews.static-before.tar.gz（38558122 字节）逐文件读回校验通过，发布报告同目录 20261105-reference-previews.result.json。本机 Temp/dreamfactory-20261105-reference-previews/ 保存发布脚本、包、结果、QA 脚本、请求记录与截图；使用指南和 AGENTS/CLAUDE 同步。
+
+### 2026-11-05：参考图按分镜介绍匹配（20261105-reference-scope，已上线）
+
+- 修复全文子串匹配将“风、电、火、石、山、土、5”等无关图片自动勾选的问题。有角色/人物、场景、道具/物品介绍或设定章节时，仅从对应章节完整条目及明确参考文件/引用识别需求；跳过文字群像依据与无道具声明，不从风格、动作、音效和时间码扩张候选。无介绍章节的普通提示词仍按名称匹配，单字和纯数字只接受明确文件名。
+- 完整文件名优先区分场景版本；只有同名空间且无版本信息时保持待选，确认必须人工选择，随后将正文所有完整场景文件名替换为选定图片的稳定引用。核对窗口默认只显示匹配项，搜索及“显示全部图片”仍允许手动添加。旧对应行不扩张结构化匹配范围，已有连线不自动删除；一并保留撤销、保存、引用身份与生成限制。
+- 添加用户完整分镜测试样本及 92 张候选回归，证明只选 7 张角色图和日间营地图、替换 12 处文件名。22 项引用测试、lint/build 通过，构建仅有原有 ::highlight 与大分块提示。Browser plugin not available，使用 Playwright/Chrome，对本地和线上静态资源分别验证明确版本与版本待选两种情形，包含默认 8 项/搜索全部、排除干扰项、5 处场景引用、确认连线、正文保留、撤销重做、刷新、重复匹配、1500×1000/390×844 暗色布局。页面身份、非空、无框架报错层、控制台、截图及交互均通过；业务 API 隔离模拟，无生产画布写入或付费生成，未测试其他浏览器。
+- 仅发布用户端静态资源，current 从 releases/20261105-preset-prompt-title 切至 releases/20261105-reference-scope；上传 27 文件、合并清单 1335 文件校验。入口 /assets/index-Bb1Lb4jc.js，画布 /assets/storyboard-flow-BI6tZQWJ.js。后端 PID 2442321、启动时间、二进制及配置不变，health ready，公网入口与资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261105-reference-scope.static-before.tar.gz（38118157 字节）逐文件读回校验通过，发布结果同目录 20261105-reference-scope.result.json。本机 Temp/dreamfactory-20261105-reference-scope/ 保存构建/测试日志、QA 脚本、截图、结果与发布包；使用指南和 AGENTS/CLAUDE 已同步。
+
+### 2026-11-05：预设任务按提示词命名（20261105-preset-prompt-title，已上线）
+
+- 图片分类预设创建时沿用种子的默认“图片”标题，不再使用分类名称、旧预设 title 或通用模板标题，避免被生成前的自定义标题保护规则跳过。生成前继续按编辑栏最终提示词提取人物、场景或道具名称，与正文一起先保存再提交；人工改名及已经自动命名的任务保持原有保护规则，不迁移旧块名称。
+- 预设设置中的初始任务名称输入改为自动命名说明，通用默认保留可选名称。预设提示词、模型和参数继承不变；使用指南、AGENTS.md 与 CLAUDE.md 同步。
+- lint/build、8 项模板设置与 10 项命名相关回归通过。Browser plugin not available，使用现有 Playwright/Chrome；本地及线上资源 5 组交互通过：右键与工具栏创建、旧预设/通用标题不占用标题、编辑正文后提交前保存新名称、二次生成保持已定名称、保存刷新、模板设置与 1440×1000/390×844 布局。页面身份、非空、无框架报错层、控制台、截图及交互检查通过。业务及生成接口全部模拟，无实际付费生成，未验证其他浏览器；构建保留原有 ::highlight 与大分块提示。
+- 仅发布用户端静态资源，current 从 releases/20261105-reference-filenames 切换到 releases/20261105-preset-prompt-title；上传 27 文件、合并清单 1322 文件校验。入口 /assets/index-BXVc_1aW.js，画布 /assets/storyboard-flow-DFm6nnSb.js；后端 PID 2442321、启动时间、二进制及配置不变，health ready，公网资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261105-preset-prompt-title.static-before.tar.gz（37721097 字节）读回验证通过，发布报告同目录 20261105-preset-prompt-title.result.json；本机 Temp/dreamfactory-20261105-preset-prompt-title/ 保存脚本、构建日志、交互结果、截图与发布包。
+
+### 2026-11-05：分镜文件名替换为参考图引用（20261105-reference-filenames，已上线）
+
+- 扩展文字、图片、视频编辑器既有“一键匹配”：按已选图片的对应名称、任务标题与当前文件名，将正文里重复出现的 PNG/JPG/JPEG/WebP/GIF/AVIF 文件名替换为稳定 ID 引用；首行保留“参考图对应：@参考图 名称，”说明。普通人物叙述、对白、时间码、既有引用、网址与未匹配文件名不改写；同名歧义提示核对，确认时重新检查图片/标题/文件名/正文。重复匹配保持对应说明顺序；替换、说明及新增连线一次撤销，视频保留本任务输入覆盖语义。
+- 核对窗口展示逐项及总替换数，支持按当前文件名搜索，隐藏选择仍参与确认；重新打开显示“已保留对应关系”。使用指南、AGENTS.md 和 CLAUDE.md 已同步。
+- lint/build 与 17 项引用匹配、断开回归通过。Browser plugin not available，使用现有 Playwright/Chrome；本地及线上发布资源 6 组交互通过，覆盖 8 张图/12 处文件名、取消与搜索、真实引用卡片、混合本任务/连线图、一次撤销重做、保存刷新、重复匹配，以及 1500×1000 浅色与 390×844 暗色布局。页面身份、非空、无框架报错层、控制台、截图与交互均通过。业务 API 为隔离模拟，无生产画布写入或付费生成；未验证其他浏览器及实际生成效果。构建仍有原有 ::highlight 和大分块提示。
+- 仅发布用户端静态资源，current 从 releases/20261104-connection-direction 切到 releases/20261105-reference-filenames；上传 27 文件、合并清单 1310 文件验证。入口 /assets/index-DVu6pPO7.js，画布 /assets/storyboard-flow-DnwCF-Ua.js。后端 PID 2442321、启动时间、二进制及配置不变，health ready，公网入口和资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261105-reference-filenames.static-before.tar.gz（37273918 字节）逐文件读回通过；同目录保存 20261105-reference-filenames.result.json。脚本、测试日志、界面截图、发布包与本机报告位于 Temp/dreamfactory-20261105-reference-filenames/。
+
+### 2026-11-05：拖线目标侧边修复（20261104-connection-direction，已上线）
+
+- 修复快速从任务右侧拖入目标右半区域时，按首次落点锁定目标右侧的问题。新拖线固定连接相反侧：右侧出线→目标左侧，左侧出线→目标右侧；经过任务另一半或另一连接点都不改变目标侧边，附近吸附与松手采用相同规则。原内部输出→输入接口、已有同侧连线和依赖保留，未批量改写用户画布。
+- 旧版线上静态资源已复现错误吸附。lint/build、19项路径/布局和28项连接相关测试通过；新增方向判定及上下游当前图片引用的持久化回归。Browser plugin not available，使用 Playwright/Chrome，本地及新版线上资源6组交互通过：快速进入右上/右下区域、经过右连接点、预览与落线一致、图片/视频参考区显示上游当前图、@插入并保存、刷新保留引用、反向拖线、撤销/重做、暗色和1500×1000/390×844布局。页面身份、非空、框架遮罩、控制台和意外API检查通过；业务API模拟，无生产画布写入或付费生成，未验证触屏与其他浏览器。
+- 仅更新用户端静态资源，current 从 releases/20261104-soft-connections 切换到 releases/20261104-connection-direction；上传27文件、合并清单1297文件验证。入口 /assets/index-ByVJq35X.js，画布 /assets/storyboard-flow-B4jWD4Tt.js。后端 PID2442321、启动时间、二进制和配置保持，未重启；旧资源、管理端保留，health ready、公网入口及资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261104-connection-direction.static-before.tar.gz（36872805字节）逐文件读回验证通过，发布报告同目录20261104-connection-direction.result.json。本机 Temp/dreamfactory-20261104-connection-direction/ 保存脚本、前后验证结果、截图与发布包。使用指南及 AGENTS/CLAUDE 已同步。
+
+### 2026-11-04：连线曲线与拖拽吸附（20261104-soft-connections，已上线）
+
+- `edgeCurve.ts` 统一预览、正式连线与裁剪边界，控制弧度随距离变化，端点及分段接缝保持连续切线；反向、同侧的同高连线形成弧线，避免一维折返。`edgeRouting.ts` 的邻近共线分流连续淡入/淡出，跨过完全对齐位置不突然切换轨道，保留卡片底层通行、分支区分与折叠分组规则。
+- 拖线靠近端口时按屏幕尺寸吸附，高亮可连接/不可连接状态；进入任务块后保持已吸附侧边，可精确指定另一侧。预览采用候选图的最终路径，松手不再跳线；已连端口不悬浮偏移，Esc、失焦及松手清理状态。依赖校验、左右视觉侧边、撤销/重做、点击剪断和右键操作保持，无后端或数据结构变更。
+- lint/build、19项路径/布局及26项连接相关回归通过；3000节点/2999边纯路径计算约23ms，输入图不变。全量259项中250通过，9项失败仍为既有基线，未出现新增失败。Browser plugin not available，采用 Playwright/Chrome，在本地及实际线上资源验证9组场景：直向/反向/同侧/分支、连接点外23px吸附、预览与保存路径一致、撤销/重做、环路/重复拒绝、Esc/失焦取消、卡片内侧边保持、拖动及刷新、剪断恢复、明暗主题和1600×1050/390×844及缩小后交互；页面身份、非空、框架遮罩、控制台和意外API检查通过。业务API模拟，不修改生产用户画布或发起生成；未验证触屏手势与非Chromium浏览器。
+- 仅发布用户端静态资源，current 从 releases/20261104-template-loading 切至 releases/20261104-soft-connections；上传27文件，合并清单1285文件校验，入口 /assets/index-BPPk7BqW.js、画布 /assets/storyboard-flow-CfRJnzHs.js。后端 PID2442321、启动时间、二进制及配置不变，未重启；管理端和旧资源保留，health ready、公网入口与资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261104-soft-connections.static-before.tar.gz（36445657字节）逐文件读回验证通过，发布报告同目录20261104-soft-connections.result.json。脚本、截图、测试日志与发布包位于本机 Temp/dreamfactory-20261104-soft-connections/。使用指南及 AGENTS/CLAUDE 已同步。
+
+### 2026-11-04：模板设置打开速度（20261104-template-loading，已上线）
+
+- 移除模板设置等待模板、文字、图片、视频四个请求全部完成的阻塞。优先使用画布已加载的账号模板，模型目录分别加载并缓存 60 秒；目录更新不覆盖编辑中的草稿。15 秒超时并提供独立重试，目录未就绪时可编辑分类、保存提示词并保留已有模型参数，新模型配置仍需能力校验。账号隔离、关闭取消请求及模板版本保护保持。
+- 前端 lint/build 与 7 项模板逻辑测试通过。Playwright/Chrome 使用实际线上静态资源、模拟业务 API，在视频模型目录人为延迟 5 秒时，优化前表单显示 5519ms，优化后 118ms，再次打开 28ms 且无重复目录/模板请求；数字为受控浏览器验证，不代表真实接口响应时间。慢请求时编辑、后台返回保留草稿、目录失败时保存正文且保留模型参数、单目录重试、15 秒超时均通过，控制台与意外 API 请求为 0。完整分类预设操作、创建任务、键盘、明暗主题及桌面/窄屏回归通过，无生产用户数据写入或付费生成。
+- 仅更新用户端静态资源，current 从 releases/20261104-image-presets 切换到 releases/20261104-template-loading；上传27文件、合并清单1272文件校验通过，入口 /assets/index-uZygjdpC.js、画布 /assets/storyboard-flow-DfhnDpiq.js。后端 PID2442321、启动时间、二进制与配置保持，未重启；管理端和旧资源保留，health ready、公网入口及资源哈希通过。
+- 静态备份 /var/backups/dreamfactory/20261104-template-loading.static-before.tar.gz（36006293字节）逐文件读回验证通过，报告同目录20261104-template-loading.result.json。脚本、性能报告、截图及发布包位于本机 Temp/dreamfactory-20261104-template-loading/；使用指南和 AGENTS/CLAUDE 已同步。
+
+### 2026-11-04：图片分类预设（20261104-image-presets，已上线）
+
+- 模板设置的图片任务支持最多 20 个分类，各自保存提示词、可选名称和模型参数，支持新增、复制、改名与删除。没有分类时，右键“新建节点 → 图片”直接创建；有分类时展开预设菜单，工具栏采用相同规则。分类创建为独立任务副本，删除全部分类后恢复直接创建，不影响已有任务，不自动生成或计费。沿用 task-defaults 文件/PG JSON 与版本校验，无数据库结构变更。
+- 前端 lint/build、6 项模板逻辑测试、Go vet/build 通过；完整前端回归 255 项中 246 通过，9 项失败与已有基线一致。Windows 全量后端仍有既有 mailsettings 权限与 user 路径两项差异；服务器以 nobody 隔离执行模板应用层、文件持久化、HTTP 及暂停/重启保护回归通过，PG 测试因未配置隔离数据库跳过。
+- 用户端和后端从 releases/20261102-video-progress 切换到 releases/20261104-image-presets，1259 个合并清单文件验证；后台和旧静态资源保留。后端 SHA256 b4a7fa45091abd464bc3b051a8c1e193514d63632124c419114cc2036f987ecc，PID2430081→2442321，用户入口 index-BDnqPcCe.js。health ready，公网前后台返回 200，匿名模板接口返回 401，入口与资源哈希匹配，Nginx 原配置及正常写入已恢复；服务中断70.2秒，总发布83.0秒。
+- 发布前识别第四条已有暂停请求 img_6f65a860b7c82918d2b33888：暂停排空事件时间2026-11-02T10:29:46.153901727Z、原上游任务ID及checkpoint SHA256均精确核对后纳入原守卫；不放行其他未知活动任务。写入隔离前后、停止后和重启后，4条暂停请求、11个保护文件以及钱包和配置哈希一致，未恢复或重新提交任何图片任务。
+- 增量备份 /var/backups/dreamfactory/20261104-image-presets.delta.tar.gz（279336474字节），完整基线为 /var/backups/dreamfactory/20261102-doubao-seedance.tar.gz（SHA256 1726eb144f1ea909bfc36cb8eb10c2030732f76418da68f746b06f8f0ae77d0b，发布前重新核对）。冻结快照2080文件，变化86、删除0，增量逐文件读回及基线合并虚拟还原验证通过。恢复需要保留基线和增量，代码回滚不可覆盖业务数据。发布报告同目录20261104-image-presets.result.json。
+- 本地及线上实际静态资源均完成 Playwright/Chrome 验证：无分类直接创建、分类新增/复制/切换/保存、模型参数带入、工具栏、刷新、删除全部分类回退、已有任务不变、方向键/Esc、明暗主题与1440×1000/390×844布局。页面与控制台异常、意外API请求均0；业务接口模拟，没有生产账号/画布写入或付费生成。脚本、截图与结果位于本机 Temp/dreamfactory-20261104-image-presets/，服务器同名 /var/tmp 目录保留发布脚本与日志。
+
+### 2026-11-02：视频生成阶段进度（20261102-video-progress，已上线）
+
+- 视频卡片和浮动编辑栏同步显示等待执行、素材准备、等待渠道、提交、上游排队/生成、下载成片与保存阶段；使用固定阶段百分比，不伪造上游渲染百分比或按计时推进。完成下载和资产保存后才标记 100%，重新生成保留旧视频，失败/停止不继续显示活动进度，刷新可恢复。五种实际视频驱动通过任务 context 回调报告，NodeRun.videoProgress 随增量轮询更新；快照不可变，重复/回退/迟到事件忽略，计费与请求次数不变。
+- Go workflow 全部测试、go vet ./...、go build ./... 和前端 lint/build 通过；新增回归验证保存前不得完成、保存失败、增量更新、旧快照不可变及取消后迟到回调。Linux 下以 nobody 运行进度与暂停保护回归通过。Browser plugin not available，使用 Playwright/Chrome，1500×1000 与 390×844、明暗主题；本地最终构建与线上发布资源各 17 项交互检查通过（脚本/控制台异常为零），包括各阶段、刷新、失败、保留可播放旧视频、放大、完成、停止和旧运行兼容。业务 API 与生成结果使用夹具，没有提交付费生成。脚本和截图在本机 Temp/dreamfactory-20261102-video-progress。
+- current 从 releases/20261102-video-conflict 切至 releases/20261102-video-progress，1246 个清单文件验证，后端 SHA256 15376b7cb03c149ac40195dc44e1d115c33b47139e3f9c2efee2b874208eac1f，PID2429139→2430081，用户入口 index-CY_Sfcmn.js。等待活动视频请求结束后执行，切换前写入拦截及多次闲置检查通过；health ready、公网前后台入口和资源哈希通过，Nginx 恢复。暂停请求3个及9个保护文件、钱包、配置哈希保持；管理端与旧静态资源保留。服务中断49.2秒，总流程61.8秒。
+- 切换前增量备份 /var/backups/dreamfactory/20261102-video-progress.delta.tar.gz（23996266字节），以已验证的 20261102-doubao-seedance.tar.gz 为完整基线（SHA256 1726eb144f1ea909bfc36cb8eb10c2030732f76418da68f746b06f8f0ae77d0b）；当前快照2022文件，新增/修改27，删除0，基线加增量的虚拟还原全量哈希与目录清单验证通过。恢复须保留此完整基线与增量，按 DELTA-MANIFEST.json 在隔离目录组合验证；不得把部署回滚当作覆盖账务的授权。报告为同目录同版本 .result.json。
+
+
+### 2026-11-02：暂停图片不再锁住无关视频任务（20261102-video-conflict，已上线）
+
+- 生产定位到“文明游戏：帝国之歌”画布 wf_f40b90d46d78 的视频节点 nmvyik7zy1（doubao-seedance-2.0）。图片“杀吼” nmvwxwap42 / img_0fc8fbfed7f2403cd55944a7 已暂停且工作线程排空，但 imageJobs 为防止重复生成仍保留本节点占位；StartRun 把这份占位误判为整张画布仍在执行，返回60004。已删除图片块的旧checkpoint被恢复流程隔离，并不是本次阻挡来源。该失败发生在本站启动检查阶段，尚未提交视频上游。
+- 启动先计算实际执行范围；只有来源节点、generation ID、持久化暂停位与控制器暂停位一致、无工作线程、非下载/保存阶段、且节点在本次跳过范围时，才豁免该图片占位。运行当前暂停图片或包含它的下游仍拒绝，缺失上游结果仍按原规则拒绝；实际运行或正在排空的图片继续互斥，未知控制器不放行。视频运行期间拒绝继续暂停图片，防止交错；原节点防重复生成、请求凭据/任务ID/费用和暂停标记不清理。
+- 新增3项顶级回归（含11种占位状态子项），覆盖暂停图片恢复后独立视频可启动、重复视频拒绝、视频期间图片恢复拒绝、停止视频后原checkpoint深比较一致、无图片请求、运行范围包含暂停图片及缺少可复用参考的拒绝。Go vet/build、完整workflow包测试通过；Linux nobody隔离运行15项相关顶级测试通过，含现有暂停/恢复/重启不联网覆盖。本次没有前端修改或付费上游调用。
+- 仅更新后端，current 从 releases/20261102-doubao-seedance 切为 releases/20261102-video-conflict，前端/后台/旧资源字节保持；1233个清单文件校验。后端SHA256 323a47708fea43c6aada8cd1e8e73110eea3ba06a8457d9037ef3d096172699b，PID2428004→2429139；health ready、公网入口和资源哈希通过。切换前后3条暂停请求、9个保护文件（含本画布定义）与账务/配置哈希保持，Nginx临时写入拦截恢复；服务中断47.9秒，总流程60.9秒。没有代用户点击视频发送，用户可自行重试原任务。
+- 本次采用已校验完整备份加增量：基础 /var/backups/dreamfactory/20261102-doubao-seedance.tar.gz（3999593351字节，SHA256 1726eb144f1ea909bfc36cb8eb10c2030732f76418da68f746b06f8f0ae77d0b，2003个文件逐项读回）；增量 /var/backups/dreamfactory/20261102-video-conflict.delta.tar.gz（12974260字节，22个变化文件，2019个快照文件，无删除）。停写并停止服务后读取完整当前文件哈希，生成DELTA-MANIFEST.json（包含基础归档哈希、当前文件摘要/权限/目录、变化及删除清单）；增量逐文件读回后，以基础内容覆盖增量并应用删除清单的摘要结果与冻结快照全量比较一致。独立小样本验证新增、修改、删除及空目录。两个归档共同构成恢复点，不能单独使用增量，也不能在未保留可用副本时删除基础归档。
+- 恢复时应先在隔离目录验证基础归档SHA256并展开，再应用增量内容、删除清单，按manifest恢复目录与权限，并核对全部文件摘要和路径清单；验证完成后另行安排业务恢复，不在线覆盖钱包或用户数据。部署报告同目录20261102-video-conflict.result.json，脚本/测试存本机Temp/dreamfactory-20261102-video-conflict及服务器同名暂存目录；发布后可用2290040832字节。AGENTS/CLAUDE同步。
+
+### 2026-11-02：喵呜 doubao-seedance-2.0 离散时长接入（20261102-doubao-seedance，已上线）
+
+- 生产同步目录已包含目标型号，但 schema 的 seconds 从连续整数范围变为字符串枚举 ["5", "10", "15"]，原解析器返回“时长参数约束暂不支持”。扩展喵呜目录解析，离散选项通过 DurationOptions 保留，默认值必须属于枚举，持久化快照拒绝重复/越界/非法默认；提交前拒绝不在枚举中的秒数，不把它扩展成 5～15 任意秒。原连续范围保持兼容，画布支持范围文案同步展示离散值。
+- 官方已配置账号只读目录核验：精确 ID doubao-seedance-2.0，5/10/15 秒、720p、16:9 / 9:16、最多9图，不支持参考音视频。原 POST /v1/videos 单次提交与轮询/下载驱动继续使用，seconds 仍发送整数。default 公开参考价2.2元/次，生产原有本站售价3元/次保留。新增并启用路由 route_cc157774bc140086，只绑定原喵呜账号；其他分组及已有价格逐项核对不变。用户侧已鉴权 GET /api/workflows/video-models 验证 ready/referenceReady=true、durationOptions及售价3元/次；API密钥不回显。未提交付费生成。
+- Go vet/build、全部 workflow 包测试通过；Windows全量测试仍仅有既有 mailsettings 文件权限与 user 临时目录失败。Linux nobody 隔离运行33项顶级测试通过，涵盖喵呜目录/提交/鉴权/下载/价格/新型号，以及暂停任务重启不发请求；首次隔离运行缺少testdata，补齐真实目录样本后通过。前端 lint/build通过，保留既有 highlight/chunk警告。Browser plugin not available，采用 Playwright/Chrome；本地最终构建与线上发布资源各13项检查通过（线上使用实际已发布模型API载荷）：模板只显示5/10/15、模型与参数保存/新建带入、时长滑杆离散切换、非法6秒提示、明暗及1500×1000/390×844布局。业务保存与生成接口模拟，无真实画布写入，相关脚本异常0。脚本、样本与截图位于本机 Temp/dreamfactory-20261102-doubao-seedance。
+- 发布用户端与后端，管理端和旧资源保持。current 从 releases/20261101-parallel-downloads 切至 releases/20261102-doubao-seedance；1233个清单文件校验通过，后端SHA256 4bda6b2d9c627e0e623f98bc1cc8ab74000d1ee7ee41d112b46d64560e5757f1，PID2420479→2428004，用户入口index-tEtC6WDG.js。health ready及公网入口资源哈希通过，Nginx临时写入拦截已恢复；服务中断195.9秒，总流程209秒。三个暂停请求及9个保护文件、账务与配置在重启前后哈希保持。发布后单独通过正常管理API同步目录并新增上述分组，用户侧独立登录校验，验证会话均退出。
+- 完整切换前备份 /var/backups/dreamfactory/20261102-doubao-seedance.tar.gz（3999593351字节）逐文件读回通过，含.env、data、前版release及服务配置；发布报告同名.result.json。模型配置修改前快照及结果位于同目录20261102-doubao-seedance-config/（0700，文件0600）。为腾出空间，先将旧20261101-reference-upload与20261101-task-defaults完整备份转存本机C:\Users\macha\.codex\backups\dreamfactory，分别读回1779/1861个文件并核对本地与服务器SHA256后才删除服务器副本，保留.offloaded.json索引。新release硬链接复用不可变文件，覆盖前unlink，验证旧版全量哈希未变；业务素材未清理。用户指南、接入文档及AGENTS/CLAUDE同步。结束时服务器可用2356609024字节。
+
+### 2026-11-01：画布多文件独立并发下载（20261101-parallel-downloads，已上线）
+
+- 下载控制器由全局忙状态改为按资产独立的任务、AbortController 和状态记录，系统保存位置选定后立即允许下载其他图片、视频与历史版本；同一资产传输期间防重复点击。右下角按文件显示保存/完成/失败/浏览器接管，各自取消或关闭，迟到回调不会覆盖其他任务。浏览器回落确认文件名后关闭弹窗，独立探测与交接，不等待另一个文件完成。卡片、右键、历史结果、全屏预览及视频对比入口同步调整，任务标题文件名和按账号下载标记保留。
+- 前端 lint/build 通过；广泛回归 251 项中 242 通过，9 项失败与已有基线一致，未新增失败。Browser plugin unavailable，使用 Playwright/Chrome；本地最终构建与线上发布资源各 18 项慢速下载交互检查通过（脚本异常为零），覆盖三文件同时保存、乱序完成、单项取消/失败/重试、保存选择取消、历史版本、全屏预览、浏览器回落、已下载标记刷新、管理员只读及明暗/390px 布局。业务 API、原生文件选择及文件写入为模拟，不修改真实用户资料或生成付费请求；视频为传输测试夹具，未验证播放。脚本及截图位于本机 Temp/dreamfactory-20261101-parallel-downloads。
+- 仅发布用户端静态资源，current 从 releases/20261101-template-dropdowns 切至 releases/20261101-parallel-downloads；27 个上传文件、1221 个合并清单文件逐项校验。入口 index-DswthP2Q.js，画布 storyboard-flow-diQD0ox4.js / storyboard-flow-DpYX3kLk.css。后端 PID2420479、启动标记3098485562、二进制与配置保持，未重启；公网入口和资源哈希、health ready 通过。静态备份 /var/backups/dreamfactory/20261101-parallel-downloads.static-before.tar.gz（34316118 字节）已逐文件读回，报告同目录 20261101-parallel-downloads.result.json。
+- 空间不足时先将五份此前静态备份（template-dropdowns、template-parameters、reference-match-size/search/grid）转存 C:\Users\macha\.codex\backups\dreamfactory，核对大小、SHA256及每个归档文件与manifest后才移除服务器副本，服务器保留对应 .offloaded.json。完整业务备份及业务文件未清理。新 release 硬链接复用不可变旧文件，覆盖前先 unlink 目标文件及manifest，写入后再次验证旧 release 全部哈希未变化；保留128MiB部署余量检查，发布后可用216731648字节。指南及 AGENTS/CLAUDE 已同步。
+
+### 2026-11-01：修复模板参数下拉菜单主题（20261101-template-dropdowns，已上线）
+
+- 修复暗色模板中原生 select 的白色系统菜单与浅色文字混用：图片比例/分辨率/质量，以及视频模式/时长/比例/分辨率/声音/运镜共 9 个参数改用 TaskDefaultParameter + 既有 VideoParameterSelect，菜单背景、文字、悬停和选中状态明确使用主题令牌。保留所有参数值、模型能力限制及保存逻辑；独立滚动、键盘选择和 Esc 只收起菜单。
+- 前端 lint/build 通过，已有 chunk/highlight 构建警告保留。Browser plugin not available，采用 Playwright/Chrome；本地与线上静态资源各 28 项交互检查通过，实际展开 12 次参数菜单，校验普通/选中选项在实际合成背景上的文字对比度至少 4.5:1，验证 End/Enter、Esc、各类参数设置、保存/重新打开/新建带入、明暗主题及桌面1500×1000/窄屏390×844。展开截图保存于本机临时目录 dreamfactory-20261101-template-dropdowns，业务 API 为测试数据，未更改真实用户模板或生成付费任务。
+- 仅发布用户端静态资源，current 从 releases/20261101-template-parameters 切至 releases/20261101-template-dropdowns；27 个上传文件、1208 个合并清单文件校验通过。入口 /assets/index-CsZHuvle.js，画布 /assets/storyboard-flow-Bk9XqXDK.js。后端 PID2420479、启动时间、二进制及配置保持，未重启，旧资源和管理端保留，公网资源哈希与 health ready 通过。
+- 静态备份 /var/backups/dreamfactory/20261101-template-dropdowns.static-before.tar.gz（33882922 字节）已逐文件哈希读回，部署报告同目录 20261101-template-dropdowns.result.json。AGENTS/CLAUDE 同步维护。
+
+### 2026-11-01：模板参数区域常驻显示（20261101-template-parameters，已上线）
+
+- 模板设置中的图片/视频“初始参数”区独立分组，固定显示在模型选择下方。图片提供画面比例、画质（分辨率）、质量；视频提供模式、时长、比例、画质、声音、运镜和种子。未选固定模型时禁用参数并提示先选模型，不支持的项目明确显示“由模型决定”或不支持说明，保留原参数保存和新建带入逻辑。弹窗外框尺寸不变，窄屏内部滚动。
+- 前端 lint/build 与 3 项已有初始化逻辑测试通过。Browser plugin not available，使用 Playwright/Chrome；本地和线上资源各 25 项交互检查通过，覆盖常驻参数、模型切换、可用范围、质量由模型决定、视频不支持项、保存/重开/新建任务带入、账号隔离、固定高度、桌面1500×1000及手机390×844、明暗主题；无相关控制台错误。业务 API 使用测试数据，未改写真实用户设置或发起生成。截图及脚本在本机临时目录 dreamfactory-20261101-template-parameters。
+- 仅发布用户端静态资源，current 从 releases/20261101-task-defaults 切换为 releases/20261101-template-parameters；27 个上传文件、1195 个合并清单文件校验通过。入口 /assets/index-BdkNugDb.js，画布 /assets/storyboard-flow-Dv0JdvgT.js。后端 PID2420479、启动时间和二进制 SHA256 d6ac95b5cad95b311ab23e0aefe7fb68cee96ac611579635b06e217ffe73cbc6 均未变化，未重启服务；配置、管理端、旧资源保留，公网资源哈希及 health ready 通过。
+- 静态备份 /var/backups/dreamfactory/20261101-template-parameters.static-before.tar.gz（33459011 字节）已逐文件哈希读回；报告同目录 20261101-template-parameters.result.json。使用指南、AGENTS/CLAUDE 已同步。
+
+### 2026-11-01：按账号配置新任务初始化模板（20261101-task-defaults，已上线）
+
+- 画布“更多 → 模板设置”新增固定尺寸、六类任务切换的弹窗，支持初始名称、编辑栏正文、模型，以及图片比例/分辨率/质量和视频模式/时长/比例/分辨率/声音/运镜/种子。按模型能力显示参数，可分别启用、停用、重置和重新加载；支持明暗主题及窄屏内部滚动。明确模型的模板优先于最近偏好，模型留空沿用最近模型和参数。
+- GET/PUT /api/workflows/task-defaults 按登录账号隔离，FS 保存至 workflow/task-defaults/{userID}.json，PostgreSQL 使用 0037_workflow_task_defaults；版本校验防止多页面覆盖，只读代看不可修改，不存参考素材/首尾帧/历史。仅在工具栏、空白文本、右键新建空白任务时带入，不改变已有节点、复制、上传素材、命名模板和智能创建。首次读取失败阻止静默忽略模板，可打开弹窗重试。使用指南与 AGENTS/CLAUDE 已同步。
+- 前端 lint/build、3 项新增逻辑测试、后端 vet/build 和全部 workflow 模块测试通过。隔离 PostgreSQL 17.6 验证迁移 up/down/up、持久化、账号隔离及并发版本冲突；Linux nobody 下 6 项顶级测试通过，覆盖新功能和暂停请求重启不联网。Windows 全量仍只有既有 mailsettings 权限、user 临时路径两项失败；前端广泛回归 251 项中 242 通过，9 项失败与既有基线一致，无新增失败。构建已有 chunk/highlight 警告保留。
+- Browser plugin 不可用，使用 Playwright/Chrome；本地构建与线上发布资源各 21 项交互检查通过，涵盖六类模板、新建时参数和正文带入、既有任务保留、账号/浏览器隔离、取消、版本冲突、重新加载、重置、读取失败恢复、固定高度及明暗/窄屏截图，无相关控制台错误。业务 API 使用模拟，未修改真实用户设置或生成付费图片。脚本与截图在本机 dreamfactory-20261101-task-defaults 临时目录。
+- current 从 releases/20261101-menu-cleanup 切至 releases/20261101-task-defaults；1182 个清单文件通过校验，后端 SHA256 d6ac95b5cad95b311ab23e0aefe7fb68cee96ac611579635b06e217ffe73cbc6，PID 2417509 → 2420479，用户入口 /assets/index-CBEWeOtv.js。管理端资源和旧静态资源保留，公网首页、管理端、资源哈希与 health ready 均通过，Nginx 临时写入拦截已恢复。服务中断 162.2 秒，总流程 174.9 秒。
+- 本次完整备份 /var/backups/dreamfactory/20261101-task-defaults.tar.gz（3303573301 字节）已逐文件读回，包含 .env、全部 data、旧 release、Nginx 和 service；三条暂停请求及 9 个保护文件、资产元数据、钱包和配置哈希均未变化。报告位于 /var/backups/dreamfactory/20261101-task-defaults.result.json。
+- 部署前将上一版 20261101-menu-cleanup.tar.gz 转存至 C:\Users\macha\.codex\backups\dreamfactory，SHA256 de08aa76b35908b2d3edb14f9b78b1eef16b0e731aed6c50cfa3079e29816c41，3206328807 字节、1834 个文件读回通过，服务器保留 offloaded.json。仅归档并清理 30 个部署临时测试二进制（382935746 字节，均有校验过的本机副本）及本次 3 个测试二进制（41131671 字节）；中断传输遗留的只读进程在核对命令和精确文件句柄后关闭，未处理业务进程。结束时磁盘可用约 756002816 字节，后续部署仍需预检空间。
+
+### 2026-11-01：移除画布检查、共享记忆池及工作流删除（20261101-menu-cleanup，已上线）
+
+- 更多菜单仅保留工作流名称、整理与版本对比；移除整张画布检查、记忆池侧栏及工具栏入口、文字/视频任务的记忆读写设置、工作流删除确认态及独占样式。发起单任务/下游运行时仍校验实际执行范围，保留任务定位和模型/参数错误提示。
+- 删除 DELETE /api/workflows/{id}、POST /api/workflows/{id}/memory、DELETE /api/workflows/{id}/memory/{key} 路由、handler、应用方法及工作流仓储删除实现。运行契约不再携带 Memory，移除提示词共享记忆注入和结果自动写入。旧 memory/reads/writes 仅保留为存档兼容字段；没有批量改写或删除历史业务数据。使用指南和 AGENTS/CLAUDE 已同步。
+- 前端 lint/build、后端 vet/build、工作流模块全部测试及 integration 标签编译通过。新增退役路由测试、旧记忆不注入且存档原文保留测试；4 项执行范围预检通过。Linux 12 项相关测试通过，包含已取得上游任务号但暂停的请求重启不联网。Windows 全量仍有既有 mailsettings 权限和 user 临时路径两项失败；前端广泛回归的 9 项旧失败与修改前隔离快照完全一致，无新增失败。构建仍有已有 highlight 与大 chunk 警告。
+- Browser plugin not available，使用既有 Playwright/Chrome；本地构建与线上发布资源各 23 项交互通过，涵盖桌面/窄屏菜单、Esc、记忆入口缺失、任务编辑与必要预检，以及图片下载标记的账号/版本/刷新/失败/只读代看回归。业务 API 和文件写入使用模拟，未修改真实画布或下载真实图片。脚本、截图及验证报告位于本机临时目录 dreamfactory-20261101-menu-cleanup。
+- current 从 releases/20261101-download-status 切换为 releases/20261101-menu-cleanup；1167 个清单文件校验，后端 SHA256 b32f47f5d5cd881b3cbcad1391bfbb021bb21f09cd68229e7fbfadcaac1cf8cc，PID 2415242 → 2417509。入口 /assets/index-Bb8IVOme.js；管理端资源未变。公网首页、管理端、入口静态资源和健康检查通过，Nginx 临时写入拦截已恢复；服务中断 150.4 秒，总流程 163.2 秒。
+- 完整切换前备份 /var/backups/dreamfactory/20261101-menu-cleanup.tar.gz，3206328807 字节，包含 .env、全部 data、旧 release、Nginx 与 service，已全量读回校验。三条明确暂停请求及 9 个保护文件逐字节不变；其中新暂停请求已有持久化上游任务号，严格校验已排空事件、原 checkpoint SHA、所有费用状态和重启不联网回归后纳入保护，未继续/重提/退款或改写请求。其余钱包、资产元数据与配置哈希不变。
+- 空间处理：将本次工作前的 /var/backups/dreamfactory/20261101-download-status.tar.gz 校验 SHA256 ed55d78448a69a817962a219f415404f6cb1970f48d8a4c822fc20e7c793764f 并完整读回 1804 个文件后，归档到本机 C:\Users\macha\.codex\backups\dreamfactory\20261101-download-status.tar.gz；服务器保留 .offloaded.json 索引，其他备份与业务数据未动。仅清理 10 个与本机副本哈希一致的部署临时二进制，释放 127626385 字节。最终磁盘可用约 716533760 字节（99% 使用）；后续发布前仍需核对余量，不能直接创建新的完整备份。
+
+### 2026-11-01：图片下载标记按账号同步（20261101-download-status，已上线）
+
+- 画布图片任务左下角、历史结果和全屏预览显示“未下载 / 已发起下载 / 已下载”，按账号、资产ID及内容修订保存。原生文件流close成功才标记saved；浏览器接管下载仅标记browser，取消、读取失败和写入失败不记录。改名/移动保持，新生成/复制/覆盖内容独立记录；功能上线前下载不追溯。管理员代看下载不写用户标记，示例不显示。
+- 资产模块新增GET /api/assets/download-states、PUT /api/assets/{id}/download-state；原文件响应X-Asset-Version，所有者与修订必须匹配。FS在隐藏元数据中持久化，临时文件同步后原子rename；PostgreSQL迁移0036增加修订、状态和时间，已保存不被浏览器交接状态覆盖。前端每画布共享订阅，只更新相关徽标；首次、聚焦及可见页面每30秒同步，失败不误报文件保存失败，页面内自动重试。指南及AGENTS/CLAUDE同步。
+- 前端lint/build、后端vet/build通过；Windows全套仅既有mailsettings权限与user临时路径两项失败，Linux对应两项通过。隔离PostgreSQL 17.6验证内容替换、改名、复制、并发状态不降级、账号隔离及迁移up/down/up；FS同等生命周期及重载通过。Linux资产27项、管理员20项通过（包含子用例）。
+- Browser plugin not available，使用既有Playwright与Chrome，在本地构建和线上发布资源上均通过17个交互场景：取消、写入失败、读取失败、保存、任务名、刷新、第二浏览器、账号隔离、历史图、浏览器交接、全屏、新版本、同步重试、窄屏、明暗主题与只读代看。页面非空、无框架错误遮罩或相关控制台错误。业务API与文件系统写入模拟，未下载真实用户图片或改写真实画布。脚本、截图和报告位于本机临时目录dreamfactory-20261101-download-status。
+- current由releases/20261101-reference-upload切换为releases/20261101-download-status；1154个清单文件校验通过，后端SHA256 b079e1a29f46573471d2874299b331dcace964c39f5a114906b4790131fa6bb3，PID2415242，health ready。入口/assets/index-C5Xhek-J.js，管理员资源保持，旧静态资源保留。
+- 等活动生成结束后执行写入隔离、连续审计与重启。旧img_ddabd143d63be1de6c2d6e7c已于04:34:33暂停且随后节点移除：仅对这个精确ID、固定checkpoint哈希、最后一条已排空worker的暂停事件允许保留；应用既有TestImagePauseMissingCanvasGenerationDoesNotRestartSubmission再次通过，重启不会提交该记录。两个暂停请求的7份受保护文件以及资产元数据、钱包和配置哈希均未变，不修改费用。
+- 完整备份/var/backups/dreamfactory/20261101-download-status.tar.gz（3,132,461,096字节）读回校验通过；报告同目录20261101-download-status.result.json。服务中断约153.8秒，nginx配置恢复。仅清理经本机SHA256核对一致的自建临时Linux测试二进制178,353,867字节，备份/发布目录/业务数据保留；结束时磁盘约剩865MiB，后续发布前应安排备份归档及容量维护。
+
+### 2026-11-01：大参考图提交压缩及 413 保护（20261101-reference-upload，已上线）
+
+- 新请求超过2MiB的静态参考图由服务端准备上传副本，最长边3072、JPEG质量92/85，透明图保留PNG并按体积缩小；保留EXIF方向、顺序和资产原件。最终JSON超过48MiB在提交前拒绝。首次明确413且无Retry-After终止失败并走原费用释放流程；有不确定历史的恢复请求仍保持同键同体，不迁移旧请求。使用文档、接口说明和AGENTS/CLAUDE同步。
+- 生产离线测试：本次6张3840×2160参考图的请求从105,534,919降为10,723,289字节，压缩9.5秒；未请求付费生成或修改业务数据。已有暂停任务仍待原请求状态核对，未宣称已成功出图。
+- 前端lint/build、后端vet/build通过。Windows全套测试仅复现既有mailsettings文件权限与user临时路径两项失败；Linux以nobody运行两项通过。Linux工作流应用592项、图片驱动205项、下载44项通过（含子用例；应用源码目录边界测试本机通过、独立测试二进制不运行）。证据位于本机临时目录dreamfactory-20261101-reference-upload。
+- current由releases/20261101-smart-title切为releases/20261101-reference-upload，1138个清单文件校验通过；后端SHA256为fef3bcee2bd0504d973e0fbfa8948806235a8f449631f0e255841ab7bc45ace9，PID2413984，health ready。公网入口/assets/index-DVVcIOsn.js，画布/assets/storyboard-flow-GxZIVP1M.js。保留旧静态资源，管理员资源不变。
+- 用户确认暂停后，经临时写入隔离、连续任务审计及停止后复核才更新；两个暂停任务的7份受保护文件、钱包和配置逐字节保持。审计文件/请求大小上限扩至256MiB/128MiB以容纳原有双层Base64大记录，其余暂停、费用和哈希检查未放宽。完整备份/var/backups/dreamfactory/20261101-reference-upload.tar.gz（3,081,502,594字节）读回验证通过，nginx配置恢复，服务中断约143.9秒；报告为同目录20261101-reference-upload.result.json。
+
+### 2026-11-01：智能命名直接使用名称（20261101-smart-title，已上线）
+
+- `imagePromptTitle` 最终返回提取的名称，移除自动拼接的“人物 / 场景 / 道具”前缀。右键智能命名和默认图片块生成前的自动命名共用此规则；主体识别、保守回落、长标题截断及手工标题保护保持。已有标题可主动再次智能命名更新，不批量改动历史任务、资产或产物文件名。使用文档及AGENTS/CLAUDE已同步。
+- lint/build及3项既有命名测试（多组人物/场景/道具、歧义和默认标题保护用例）通过。Browser plugin not available，复用Playwright在本地及线上发布资源上验证图片、文字、视频任务右键智能命名分别得到“张三”“客厅”“青铜剑”，自动保存、刷新保持，除标题外节点字段相同，无控制台错误。业务API全部使用测试数据，未产生付费调用或修改真实用户画布。证据在本机临时目录 `dreamfactory-20261101-smart-title/`。
+- current由 `releases/20261101-reference-match-size` 切为 `releases/20261101-smart-title`；28个上传文件、1125个合并清单文件及公网hash核验通过，入口 `/assets/index-BZowqb02.js`，画布 `/assets/storyboard-flow-yu3UyZ7s.js`。后端PID2410312及启动时间、二进制、配置不变，health ready，未重启。
+- 静态备份 `/var/backups/dreamfactory/20261101-smart-title.static-before.tar.gz`（31,393,423字节）读回核验通过；报告同目录 `20261101-smart-title.result.json`。
+
+### 2026-11-01：参考图搜索保持弹窗尺寸（20261101-reference-match-size，已上线）
+
+- 弹窗高度固定为视口高度减48px，列表占满剩余空间并从顶部排列；搜索只更新列表内容，清空按钮常驻、无搜索时禁用，搜索工具栏和底部隐藏已选说明预留固定空间，避免换行或提示出现导致跳动。
+- lint/build通过。Browser plugin not available，复用Playwright在本地及线上静态资源验证1500×1000、900×900、390×844尺寸：依次搜索单项、零结果、其他项及清空，逐次断言弹窗、搜索框、列表和底栏的x/y/宽/高完全一致；原筛选、勾选、确认、撤销与明暗主题验证通过，无控制台错误。全部业务API替换为测试数据。证据在本机临时目录 `dreamfactory-20261101-reference-match-size/`。
+- current已由 `releases/20261101-reference-match-search` 切为 `releases/20261101-reference-match-size`。28个上传文件、1112个合并清单文件及公网hash核验通过，入口 `/assets/index-C-dSQkjF.js`，画布 `/assets/storyboard-flow-BMnUbbpR.js`、`/assets/storyboard-flow-B13NVaaD.css`。后端PID2410312及启动时间、二进制和配置保持，health ready，未重启。
+- 静态备份 `/var/backups/dreamfactory/20261101-reference-match-size.static-before.tar.gz`（30,956,602字节）读回核验通过；报告同目录 `20261101-reference-match-size.result.json`。
+
+### 2026-11-01：参考图核对搜索（20261101-reference-match-search，已上线）
+
+- 核对弹窗顶部新增名称/参考图片名称搜索、结果计数、清空与无结果提示；兼容大小写/全半角和空白分词。搜索只过滤显示，保留原行索引、修改与勾选；底部提示隐藏已选数，确认包含全部已选项。确认校验失败自动清除筛选以便定位，重新打开清空搜索。
+- lint/build通过；Browser plugin not available，复用Playwright在本地和线上发布资源验证名称/文件名/自定义名称搜索、无结果、清空、筛选后勾选及改名、隐藏已选确认、三列/两列/手机布局和原有匹配流程。无控制台错误；全部业务API使用测试数据，未修改真实画布。证据在本机临时目录 `dreamfactory-20261101-reference-match-search/`。
+- current已由 `releases/20261101-reference-match-grid` 切至 `releases/20261101-reference-match-search`；28个上传文件、1098个合并清单文件校验通过，入口 `/assets/index-C64iiA1_.js`、画布 `/assets/storyboard-flow-BlH8fCbK.js` 与 `/assets/storyboard-flow-7Z7UWXCz.css` 公网hash匹配。后端PID2410312及启动时间、二进制和配置不变，health ready，未重启。
+- 静态备份 `/var/backups/dreamfactory/20261101-reference-match-search.static-before.tar.gz`（30,529,749字节）读回核验通过；报告同目录 `20261101-reference-match-search.result.json`。
+
+### 2026-11-01：参考图核对弹窗多列卡片（20261101-reference-match-grid，已上线）
+
+- 仅调整 `referenceMatch.module.css`：弹窗最大1180px，1100px及以上三列、740～1099px两列、更窄一列；卡片紧凑显示名称和缩略图，勾选项浅底区分，列表独立滚动，标题和确认栏保持可见。匹配及保存逻辑不变。
+- lint/build通过。Browser plugin not available，复用现有Playwright，在本地与线上静态资源上分别使用15项测试参考图验证1500×1000、900×900、390×844布局，列数正确、无横向溢出、确认栏在视口内；三类编辑器、同名选择、草稿保存、撤销/重做、重复匹配、取消/Esc及暗色主题通过，无控制台错误。业务API全部mock，不修改用户数据。截图与脚本位于本机临时目录 `dreamfactory-20261101-reference-match-grid/`。
+- current已由 `releases/20261101-reference-match` 切换至 `releases/20261101-reference-match-grid`。28个上传文件、1084个合并清单文件校验通过，公网入口 `/assets/index-Cazg5YFA.js`、画布 `/assets/storyboard-flow-CLedeubG.js` 与 `/assets/storyboard-flow-BdPVndjn.css` hash匹配，health ready。后端PID2410312、启动时间、二进制及配置不变，未重启。
+- 静态备份 `/var/backups/dreamfactory/20261101-reference-match-grid.static-before.tar.gz`（30,109,906字节）读回校验通过，报告同目录 `20261101-reference-match-grid.result.json`。
+
+### 2026-11-01：参考图一键匹配与人工核对（20261101-reference-match，已上线）
+
+- 文字、图片、视频编辑栏新增“一键匹配”：按当前画布其他图片块标题和本任务参考图文件名匹配正文；核对弹窗显示缩略图和可修改名称，同名候选并排展示、人工选定，允许取消及手选未匹配项。确认后自动连线并在正文首行加入稳定 ID 的 @ 对应说明，正文、历史、隐藏指令及既有连线保留。支持一步撤销/重做，重复匹配复用已确认选择与对应行；检测环路、过期图片/名称/正文及重复资产。缩略图使用 preview 接口，点击才打开原图。不调用付费模型。
+- `npm run lint`、`npm run build` 通过；新增5项匹配测试通过。全套250项中241项通过，9项既有失败（视频输入旧fixture、输入分流、画布边界、模型展示/模拟入口、输入编辑器、旧图片上传标签）；移除本次3个编辑器入口的隔离副本复现同样9项，未将全套声称为通过。构建仍有既有 highlight CSS 与大chunk提示。
+- Browser plugin not available；使用现有 Playwright。对本地构建及线上发布资源分别验证三类编辑器、同名选择、草稿保留、保存、单次撤销/重做、重复匹配、取消/Esc、焦点、明暗主题与390px小屏；无控制台错误。业务API全部替换为测试数据，未访问或改动真实用户画布、未发起生成。证据位于本机临时目录 `dreamfactory-20261101-reference-match/`，含 ui-check.cjs、ui-live.cjs、截图与日志。
+- 纯前端静态发布：current 由 `releases/20261101-image-download-fast` 切为 `releases/20261101-reference-match`，后端 PID2410312及启动时间不变，后端SHA256 `3270cfa41a5609f0510c067524ca20b294484a60190b0ba5aaf2590f32b438e4`，配置不变，health ready。不重启后端、不操作任务或钱包。28个上传文件、1070个合并清单文件核验通过，保留旧hash资源与管理后台。
+- 入口 `/assets/index-WACyezs4.js`，画布 `/assets/storyboard-flow-Cb-bdtYz.js`；公网返回内容hash核对通过。静态备份 `/var/backups/dreamfactory/20261101-reference-match.static-before.tar.gz`（29,676,446字节）读回核验通过；报告 `/var/backups/dreamfactory/20261101-reference-match.result.json` 已下载到本机同名任务目录。
+
+### 2026-11-01：图片并行分段下载与持久化断点（20261101-image-download-fast）
+
+- 新增 `internal/pkg/filedownload/cache.go` / `segmented.go`，异步 Hub 图片与同步图片的持久化下载接入。64KiB GET 探测 Range 与强 ETag，1MiB 分段，每图最多4段、全进程最多12个下载连接；每段60秒超时和最多3次尝试。429/Retry-After保留到外层等待，不因并行错误竞争丢失冷却时间。不支持Range/强ETag时回落原整文件管线。
+- 缓存位于工作流目录下 `image-download-cache/<生成ID的SHA256>/`，原子写入、同步、0700/0600，片段带SHA256；超时/重启续传剩余字节，文件身份或范围变化清理旧段；本地缓存损坏只重取缺段，图片解码失败丢弃缓存。完整缓存可直接交给原校验/入库流程。发布后先清缓存再退役下载记录。缓存不含凭据、签名URL、提示词，不影响计费、生成请求和既有资产命名。
+- 生产服务器对两张已经生成的原图只读实测：12,567,313字节原件，旧方式60秒收到7,092,443字节后超时，新方式26.278秒完成；15,344,745字节原件，旧方式60秒收到3,864,822字节后超时，新方式43.361秒完成。两张SHA256均与资产库既有原图相同，0次重新生成、0次业务写入。样本受实时网络影响，不作为100Mbps满速或每张图耗时承诺；证据在本机临时目录 `dreamfactory-20261101-image-download-fast/benchmark-results.json`。
+- go vet/build、相关Go测试通过；全量Windows测试仅有既有mailsettings文件权限与user临时路径差异失败。最终Linux隔离非特权测试：app592、filedownload44、image_tasks196项PASS（含子测试），两个Windows差异用例也通过。覆盖并行上限、跨轮/重启续传、取消后片段保留及槽位释放、ETag/范围/长度变化、缓存损坏、文件大小限制、签名刷新、无效图片缓存清理、429退避及私有权限。Windows race测试未能启动，当前本机CGo工具链退出码2，未将其表述为通过。无前端改动，复用此前验证的静态资源。
+- 候选后端SHA256 `3270cfa41a5609f0510c067524ca20b294484a60190b0ba5aaf2590f32b438e4`，暂存清单1056文件。部署先等待当时1个旧下载结束，再通过在途检查；不绕过部署guard，不打断生成，不操作已暂停的原始提交。已激活为 `releases/20261101-image-download-fast`，后端 PID2408993 → 2410312，health ready，完整备份 `/var/backups/dreamfactory/20261101-image-download-fast.tar.gz`（2,757,651,956字节）读回校验通过；停服备份与切换约125.2秒。前后台入口和静态文件内容保持，1056个合并文件哈希核验通过；Nginx隔离已移除，配置、钱包及1个暂停提交的4份受保护文件哈希均保持。报告 `/var/backups/dreamfactory/20261101-image-download-fast.result.json` 已下载到本机临时目录 `deployment-result.json`。
+
+### 2026-11-01：指定用户最大并发（20261101-user-concurrency，已上线）
+
+- 后台「用户管理 → 并发设置」支持指定用户 1–64 的独立上限或恢复跟随默认。列表分别显示「默认 N 个」「单独设置 N 个」；系统设置明确为「默认单用户最大并发」，只影响无个人设置的用户。服务商上限仍跨用户共享。
+- 管理员批量 GET `/api/admin/workflow-concurrency/users?ids=...` 与 PUT `/api/admin/workflow-concurrency/users/{userID}`；写入校验目标用户存在、范围及 revision，limit=0 恢复默认且保留版本防止旧页面复活配置。文件持久化 `WORKFLOW_DATA/user-concurrency.json`，PG 为迁移 0035 的 `workflow_user_concurrency`；先保存再更新现有闸门，调度器使用实际用户上限，调高唤醒队列、调低保留在途占用。重启加载个人设置。
+- admin/fronted lint/build、后端 go vet/build 和并发相关测试通过；全量 Windows 测试仅有既有 mailsettings 文件权限与 user 临时路径差异失败。服务器上隔离非特权 Linux 测试：app 592 项 PASS（含子测试，源码边界项已本地通过）、execution 6 项、个人设置文件存储 2 项，以及两个 Windows 差异用例均通过。独立本机 PostgreSQL 临时实例验证个人设置持久化、恢复默认、并发 CAS，以及原全局配置 PG 回归全部通过；实例已停止，没有访问生产数据库。
+- Browser plugin not available，使用已安装 Playwright，业务 API 全部模拟。桌面 1600×1000 与手机 390×844 验证默认/个人显示、范围校验、保存、冲突后重载、恢复默认、修改默认后的隔离效果、读取失败不伪装成默认、Esc 关闭及布局；控制台错误 0。截图检查后修正用户表格列文字挤压。证据与部署脚本在本机临时目录 `dreamfactory-20261101-user-concurrency/`。
+- 候选 `/var/www/DreamFactoryOfAnimation/releases/20261101-user-concurrency` 已验证 1056 个合并文件，包含管理员端、用户端、后端和迁移 0035。后端 SHA256 `18ebff3618051daa666a69019215cbc7114c288759078e86a52fab77bf82c0ca`，管理员入口 `index-DeAOgbkD.js`。此候选包含上一项移除全图运行的后端修改，后续应激活此新版，不再激活旧 `20261101-node-run-only` 候选。
+- 初次部署 guard 因 4 个下载任务阻止激活。用户要求排查下载慢后，确认上游链路波动和 630 秒超时后的跨轮片段丢弃共同造成耗时；01:07:50 最后一张原图保存成功，详见 `docs/image-tasks-api.md` 排查记录，下载逻辑此次未修改。
+- 下载清空后按先前部署授权继续激活：四次 guard 均通过，保留 1 个已暂停提交；暂停记录、相关画布、使用记录、钱包及配置哈希不变。完整备份 `/var/backups/dreamfactory/20261101-user-concurrency.tar.gz`（2,734,491,042 字节）读回校验通过；线上切换为 `releases/20261101-user-concurrency`，后端 PID2392381 → 2408993，health ready，1056 个合并文件和 HTTPS 前后台入口哈希验证通过。Nginx 临时写入隔离已移除，其他站点配置不变；停服备份与切换约 124.5 秒。
+- 线上真实静态资源浏览器复测通过，桌面/手机、个人设置、恢复默认、全局默认隔离与冲突重载均正常，控制台错误 0；所有业务 API 在浏览器内模拟，无生产用户并发修改和付费生成。报告 `/var/backups/dreamfactory/20261101-user-concurrency.result.json`，本机备份为临时目录下 `deployment-result.json`；线上截图以 `live-` 为前缀。
+
+### 2026-11-01：移除整张工作流运行入口（前端 20261101-node-run-ui，后端随后随 20261101-user-concurrency 上线）
+
+- 删除顶部“运行工作流”及专属样式；全画布检查仅只读诊断，不再提供全图运行按钮。保留停止、单任务生成、从指定任务续跑及历史查看。前端运行调用必须给出起始任务；后端删除空起点执行全图分支，HTTP拒绝空体、null、空白起点和非法模式，服务层同样校验范围（60028）。同步用户文档及AGENTS.md/CLAUDE.md。
+- 前端lint/build与8项范围/预检/SSR回归通过；后端go vet/build通过，workflow全套通过。全量Windows测试仅有既有mailsettings权限与user临时路径失败；Linux隔离非特权测试app共568项PASS（含子测试，源码边界项已在本地通过）、两个Windows差异用例均通过。
+- Browser plugin not available，使用既有Playwright。最终本地构建与线上真实静态资源均通过1440×1000、390×844检查：顶部按钮不存在、全画布检查不发起运行、节点续跑发送明确from/mode、停止正常；无控制台/脚本错误，每轮20次业务API全部模拟，真实保存与生成均0。证据在系统临时目录 `dreamfactory-20261101-node-run-only/`。
+- 生产有2个正在取回成品的图片任务，既有guard阻止后端重启。先发布用户端静态，前版 `releases/20261101-image-download-title`；备份 `/var/backups/dreamfactory/20261101-node-run-ui.static-before.tar.gz`（29,112,026字节）完整读回，1052个合并文件校验通过，HTTPS入口/画布资源哈希一致，health ready。后端PID2392381与配置不变，用户入口 `index-DqtQmKin.js`，画布 `storyboard-flow-BkqpUQur.js`。
+- 后端候选已暂存 `/var/www/DreamFactoryOfAnimation/releases/20261101-node-run-only`，SHA256 `961819d19ce61776ab17b40c0ebbb2ec88fb25705afc66e4e5169e0588eca306`；激活脚本位于服务器 `/var/tmp/dreamfactory-20261101-node-run-only/activate.py`。此项首次发布时未切换后端；后续已随 `20261101-user-concurrency` 激活，线上后端现已移除全图运行入口，勿再激活此旧候选。
+
+### 2026-11-01：图片下载采用当前任务名称（20261101-image-download-title）
+
+- 图片任务工具栏、右键菜单、媒体预览和历史结果下载统一使用当前任务标题作为默认文件名，保留原图片格式后缀；改名后再次下载立即生效，资产和历史原名保持。同步用户使用文档。
+- 前端 lint/build、17项相关既有测试及文件名专项核验通过。移除本次修改后的隔离构建28个文件与前版发布清单逐字节一致，确认发布范围；构建保留既有 CSS highlight 与包大小提示。
+- 原实例仅更新用户端静态资源，前版 `releases/20261028-142000-yihong-mini-super`。静态备份 `/var/backups/dreamfactory/20261101-image-download-title.static-before.tar.gz`（28,726,584字节）完整读回验证，1038个合并文件校验一致。后端PID2392381、启动标记3068912230及二进制哈希保持，未重启；环境与服务配置不变。
+- 原子切换后HTTPS首页、入口及画布JS/CSS哈希匹配，健康检查ready。入口 `index-C0NaKyGP.js`，画布 `storyboard-flow-CAtXBbRj.js`。报告位于备份目录同名 `.result.json`，本地脚本与报告位于系统临时目录 `dreamfactory-20261101-image-download-title/`。未提交生成或修改生产业务数据；本次未执行线上浏览器下载交互测试。
+
+### 2026-10-28：易红 Mini Super 视频模型（20261028-142000-yihong-mini-super）
+
+- 接入 `seedance-2.0-mini-super`，参数依据当日易红 `/api/pricing` 公开描述：固定 15 秒、720p，开放 16:9 / 9:16，最多 3 图和 1 音频，音频须配图，不支持视频参考、首尾帧、声音开关或运镜。请求仅发送已明确的字段，省略固定时长/分辨率，计费回执仍记录 15 秒。新增配置初始本站售价 0.60 元/次，实时上游参考价独立查询；不改已有价格、服务商勾选和路由发布设置。
+- 11 型号字段与能力回归、Mini Super 3 图+音频上传、单次提交/轮询/下载、固定时长回执、路由按次计费、保存不覆盖价格和实时表达式换算测试通过。`go vet ./...`、`go build ./...` 通过；后端全测除两项既有 Windows 文件权限/路径测试外均通过，这两项交叉编译后以 Linux 非特权用户在临时目录执行通过。前后端 lint/build 通过。未提交真实付费生成，账号模型权限与实际出片仍需实际使用确认。
+- 已在原 systemd 实例覆盖更新，前版 `releases/20261028-101000-canvas-search`。写入隔离、旧 nginx worker 排空及两次任务审计后停止服务，完整备份 `/var/backups/dreamfactory/20261028-142000-yihong-mini-super.tar.gz`（2,357,796,668 字节）并读回验证；原子切换后服务 ready，1025 个文件校验一致，旧静态资源保留。PID 2371198 → 2392381，后端 SHA256 `51e1613d288d042637e4ca93695fd09757f08a913c6d7f0445692dbdcc4cc235`。保存备份造成约 105.1 秒服务中断，nginx 配置已原样恢复。
+- 钱包、账号、价格、路由、环境配置和原有暂停图片任务的四个保护文件哈希完全保留。用户入口 `index-CoC0XdPu.js`、后台入口 `index-DNyxQ0pX.js`、健康接口与 `/v1/openapi.json` 校验通过，部署报告在备份目录同名 `.result.json`。
+- Browser plugin not available，使用已有 Playwright 和模拟 API 验证后台显示全部 11 型号、只增选 Mini Super、留空 Key、保存重开，以及画布固定 15 秒滑杆和文档搜索；本地与线上实际静态资源复测均通过，每轮 17 次业务 API 全部模拟，控制台错误和真实生成请求均为 0。测试脚本及截图位于本机临时目录 `dreamfactory-20261028-142000-yihong-mini-super/`。
+
+### 2026-10-28：画布全文搜索与匹配发光（20261028-101000-canvas-search）
+
+- 搜索框检索当前画布任务名称、完整图片/视频/文字提示词和任务指令，按当前引用名称检索，支持大小写与多余空白归一化；不使用104/420字卡片摘要，不检索废弃提示词、模型或内部ID。所有匹配任务静态发光，小地图同步标记；结果列出命中片段，最多列50项但全部命中仍高亮。定位后保留搜索，Esc/清空按钮取消，折叠组先高亮组框，定位时展开。
+- 仅当当前有效提示词依赖截断上游正文时按需只读补全，当前运行聚合读取、已选历史按版本/运行/生成ID和摘要前缀校验；缓存于当前索引，异步旧响应不会污染其他画布或新索引。补全不改图、草稿、历史选择或执行状态；失败明确提示重试。输入不移动视角，保留卡片memo和视口裁剪；千节点SSR仍只挂载43张卡片。
+- 修复搜索结果右侧越界与手机工具栏遮挡，桌面右对齐，900px以下避让顶部第二行，结果层高于创建工具条。同步用户使用文档与 AGENTS.md／CLAUDE.md。前端 lint/build 通过，12组新搜索回归通过；全套244项235通过、9项既有失败，逐名与前版一致。
+- Browser plugin not available，使用已有 Playwright；本地61条交互断言通过，覆盖名称/全量提示词、空覆盖、全部高亮、定位、清空、折叠组、上游/历史全文补全、旧响应隔离、1600×1000明暗、820×900平板与390×844手机，截图和点击命中检查确认无遮挡。33次API全部模拟，0生成/删除，无控制台/页面错误或未知接口。证据在本机临时目录 `canvas-search-qa-20261028/final3/`。
+- 原站点仅更新用户前端静态资源，前版 `releases/20261026-055000-canvas-layout`；1011个合并文件校验一致，静态备份 `/var/backups/dreamfactory/20261028-101000-canvas-search.static-before.tar.gz` 为27,786,064字节并读回验证。HTTPS入口 `index-DhX2eaxd.js`、画布 `storyboard-flow-g9kbddKH.js`、CSS `storyboard-flow-D8bZtTkO.css` 均200且哈希匹配，health ready；后端PID2371198、启动标记3033688161及配置保持不变，无重启。切换与HTTP校验0.492秒，部署报告在备份目录同名 `.result.json`。
+- 线上实际静态包61项断言全部通过，确认本次入口和画布资源；33次API全部拦截模拟（含2次只读正文POST、1次历史全文GET、1次仅写测试内存的分组展开PUT），真实业务写入和生成均0。明暗、平板、手机和补全竞态验证通过，无控制台错误或未知API，浏览器已关闭且未遗留测试服务。证据位于 `canvas-search-qa-20261028/production/`。
+
+### 2026-10-26：画布整理布局优化（20261026-055000-canvas-layout）
+
+- “··· → 整理”增加相邻层重排与跨层辅助排序点，减少创建顺序造成的分支交叉；独立素材和独立流程按完整包围盒分区，比较分行与空白矩形填充方案，利用短流程下方空白。辅助点、空白碎片与精细打包规模设上限，超出回落分行，不改变真实节点或边。实际图片高度、标题和接口均计入空间。
+- 分组先内部整理再整体排布，展开／折叠状态和成员保留，折叠时预留展开空间；组收缩造成的假环不会误判原图循环。整理居中时加入可见组框、排除折叠隐藏成员；草稿先提交，布局作为独立一步撤销，仍只改坐标并自动保存。同步使用文档与 AGENTS.md／CLAUDE.md。
+- 前端 lint/build 通过；新增10组布局回归通过，包含交叉减少、素材多列、空白利用、图片比例、组框、假环、稳定性与千节点性能。全套232项223通过、9项既有失败，逐名与前版相同。160个随机DAG完成160,681条断言，无节点／组框重叠、非有限坐标、重复整理变化或原始数据修改；含混合尺寸、越界端口、重复／版本边、展开／折叠组。
+- Browser plugin not available，使用已有 Playwright，以39节点32连线模拟画布验证。最终11条交互断言通过：正文、模型、参考、历史、连线及分组不变，任务与组框不重叠；重复整理、撤销重做、保存刷新、390×844操作稳定，无页面／控制台错误与未知接口。布局从1406×6246.337改为2970×2050.834，高度减少约67%，1600×1000总览缩放14%→45%；这是测试画布结果，不代表所有工作流。截图与报告位于本机临时目录 `canvas-layout-qa-20261026/final2/`。
+- 仅覆盖原站点用户端静态资源，前版 `releases/20261026-043500-reference-disconnect`，997个合并文件校验一致；静态备份 `/var/backups/dreamfactory/20261026-055000-canvas-layout.static-before.tar.gz` 为27,405,229字节并读回验证。HTTPS入口 `index-CSd5OchP.js`、画布 `storyboard-flow-DALMGLgR.js` 及CSS均200且哈希匹配，health ready；后端PID2371198、启动标记3033688161和配置不变，无重启。切换与HTTP检查0.318秒，报告在备份目录同名 `.result.json`。
+- 线上实际静态包11条交互断言全部通过，布局范围与45%缩放和本地一致；64次API请求全部拦截模拟，3次PUT仅写测试内存，无真实业务写入、生成、删除、控制台错误或未知接口。浏览器已关闭，线上报告及桌面／窄屏截图位于 `canvas-layout-qa-20261026/production/`。
+
+### 2026-10-26：编辑栏参考素材断开连线（20261026-043500-reference-disconnect）
+
+- 图片、视频与文字任务编辑栏的连线参考缩略图右上角新增“×”，视频首尾帧同样支持。按来源节点断开它与当前任务的普通连线，保留其他分支、版本关联、源任务、资产与历史；运行中、上传中及管理员只读模式禁止操作。先提交草稿，再将断线与失效引用清理合为一次可撤销操作；失效正文引用转为名称，失去所有来源的首尾帧清空，共享资产继续可用。同步用户使用文档及 AGENTS.md／CLAUDE.md。
+- 前端 lint/build 通过；新增7组断线回归通过，全套 workflow 测试222项213通过、9项既有失败，逐名对照前版无新增失败。Browser plugin not available，使用已有 Playwright；最终构建81条断言通过，覆盖三类编辑器、草稿、保存刷新、撤销重做、同资产不同来源、上传素材、首尾帧、390×844及管理员只读。所有206次 API 请求模拟（19次PUT，0次POST/DELETE），控制台／页面错误和未知接口均0。截图检查并修复缩略图与首尾帧“×”顶部裁切，最终四处按钮顶部及中心命中均通过。证据位于本机临时目录 `reference-disconnect-qa-20261026/`。
+- 仅覆盖原站点用户端静态资源，前版 `releases/20261025-000748-pause-tooltip`，保留管理员端、后端与旧资源；984个合并文件校验一致。备份 `/var/backups/dreamfactory/20261026-043500-reference-disconnect.static-before.tar.gz` 为26,982,299字节并读回验证。HTTPS入口 `index-Bm1_lyK1.js`、画布 `storyboard-flow-gArAMMZY.js` 及CSS均200且哈希匹配，health ready；后端PID2371198、启动标记3033688161及原配置保持，无服务重启。切换与HTTP核验0.449秒，报告位于服务器备份目录同名 `.result.json`。
+- 线上实际静态包复测81条断言全部通过，四类“×”顶部与中心点击命中正常，桌面和390×844截图通过。206次API请求全部拦截模拟（19次PUT仅写测试内存，0次POST/DELETE），无真实业务写入、生成请求、控制台／页面错误或未知接口；浏览器已关闭。线上证据位于 `reference-disconnect-qa-20261026/production/`。
+
+### 2026-10-25：暂停按钮悬浮提示（20261025-000748-pause-tooltip）
+
+- 图片任务暂停按钮的悬浮提示按用户要求改为“若不处于排队状态，则取消后依然会扣除相关费用”。前端 lint/build 通过。
+- 原实例仅更新用户端静态资源；970个合并发布文件校验一致，备份 `/var/backups/dreamfactory/20261025-000748-pause-tooltip.static-before.tar.gz` 为26,598,388字节并读回校验。HTTPS入口 `index-Cp_FN78v.js`、画布 `storyboard-flow-C-CXOBr6.js` 及CSS均200且哈希匹配，health ready，原配置和后端PID2371198保持，无服务重启。
+
+### 2026-10-25：连线图片引用显示任务名称（20261024-234500-reference-titles）
+
+- 图片、视频及文字编辑器的 @ 菜单、已有引用卡片与参考缩略图，统一显示连线图片块的当前标题；改名后同步更新，旧文件名记号按节点 ID 解析当前图片。显示名与原资产名分开保存，本地上传和普通任务多图片附件仍保留文件名，不改写历史、引用 token 或图片版本。引用卡片原位刷新名称及缩略图，保留正文和光标。
+- 浏览器复测发现旧标题点击路径阻止 blur 后直接卸载编辑器，导致未提交正文丢失；补上任务鼠标选择与独立改名入口的草稿提交。AGENTS.md／CLAUDE.md 和用户使用文档同步。
+- 前端 lint/build 通过；全套 workflow 测试215项，206项通过、9项既有失败，无新增失败。后端4项引用身份及当前版本回归通过。Browser plugin not available，使用已有 Playwright；最终本地构建21组交互验证通过，覆盖三类编辑器、旧记号、同名来源、当前图片、上传文件名、改名保留草稿、保存刷新及390px菜单。6次保存全部模拟，真实业务写入与生成请求均0，控制台／页面错误和未知接口均0。证据在临时目录 `linked-reference-qa-20261024/`。
+- 原实例仅更新用户端静态资源，前版 `releases/20261024-230000-person-title-fix`。备份 `/var/backups/dreamfactory/20261024-234500-reference-titles.static-before.tar.gz` 为26,220,133字节并读回校验；957个合并发布文件哈希一致，保留管理员端和旧资源。HTTPS入口 `index-C3KfHcrD.js`、画布 `storyboard-flow-BC8jmykT.js` 及CSS均200且哈希匹配，health ready；后端PID2371198、启动标记3033688161及原配置不变，无服务重启。切换与HTTP核验0.290秒，部署报告位于服务器备份目录同名 `.result.json`。
+- 线上实际静态包复测87条断言、21组验证全部通过，确认加载本次入口与画布资源。125次API请求全部由浏览器拦截模拟（6次PUT、0次POST），无真实生产写入、生成请求、控制台／页面错误或未知接口；测试浏览器已关闭。线上报告与截图位于 `linked-reference-qa-20261024/production/`。
+
+### 2026-10-24：人物智能命名误判修复（20261024-230000-person-title-fix）
+
+- 修复“生成角色肖像图”被命名为“人物 肖像图”：过滤肖像图、立绘、三视图、通用画面规格和人物指代，支持“这个人叫……”“此人的姓名为……”“这位女子叫做……”等明确姓名。泛化人像请求优先找人物姓名，背景场景不抢占；明确生成主体继续优先，无姓名保留原名。未自动改写现有画布，用户再次点击智能命名即可更新旧错误标题。
+- 前端 lint/build、3项命名回归通过。读取相关画布的两条真实提示词用于本地模拟接口测试，确认右键结果分别为“人物 孟文景”“人物 柳玉柔”，只改title，提示词、参数、非空生成历史和资产名称逐字段不变；保存刷新、撤销、无姓名保留、最新草稿、延时竞态、只读与390×844菜单均通过，无控制台错误及付费生成/AI请求。Browser plugin not available，使用已有 Playwright，临时服务已关闭；证据在本机临时目录 `person-title-qa-20261024/`，完整用户提示词不进入仓库。
+- 原实例仅覆盖用户前端，944个合并文件校验一致；备份 `/var/backups/dreamfactory/20261024-230000-person-title-fix.static-before.tar.gz` 为25,840,062字节并完整读回验证。HTTPS入口 `index-BAWPgLS1.js`、画布 `storyboard-flow-CiiJIidX.js` 均200且哈希匹配，health ready；管理员端、原配置、后端PID2371198和启动标记3033688161不变，无重启。切换与HTTP核验0.297秒，报告同名 `.result.json`。
+
+### 2026-10-24：任务右键智能命名（20261024-220000-smart-task-naming）
+
+- 可编辑图片、视频和文字任务的右键菜单新增“智能命名”，复用场景、人物、道具规则，主动点击可更新已有标题；无法识别保留原名并提示。读取最新草稿与有效上游正文，纯素材不显示，管理员只读和示例不可修改。只保存标题，支持撤销，不修改历史资产或发起生成；异步读取期间更改草稿、选中历史或切换工作流会取消旧命名结果。
+- 前端 lint/build、2 项既有命名规则回归通过。最终构建的 Chrome 模拟接口验证覆盖三类名称、手动名覆盖、其他字段不变、保存刷新、最新草稿、撤销、无匹配提示、视频和文字、纯素材与只读保护，以及延迟上游全文期间编辑草稿的竞态。1440×1000 与 390×844 菜单正常，无控制台错误，无生成或 AI 请求（2 次 POST 仅为只读运行正文获取）。Browser plugin not available，使用已有 Playwright；证据在本机临时目录 `smart-naming-qa-20261024/`，测试服务已关闭。
+- 仅覆盖原站点用户前端，保留管理员端、后端、配置与旧哈希资源，931 个合并文件校验一致；静态备份 `/var/backups/dreamfactory/20261024-220000-smart-task-naming.static-before.tar.gz` 为25,454,907字节并读回校验。HTTPS入口 `index-D5qYUk8S.js`、画布 `storyboard-flow-ViDxGVXS.js` 返回200且哈希匹配，health ready。后端PID2371198、启动标记3033688161保持不变，无服务重启；切换与HTTP检查0.391秒，报告同名 `.result.json`。
+
+### 2026-10-24：场景、人物与道具自动命名（20261024-210000-image-subject-titles）
+
+- 图片默认任务在点击生成时识别“这个场景是……”“这个人物是……”“这个道具是……”及为、叫做、名为、名称字段与设定段落，输出“场景 青阳镇”“人物 林天”“道具 灵石袋”。明确要求生成的主体优先；否定、未知、疑问与仅参考资料不取名，手动名称、纯素材和已有历史不覆盖。名字随草稿先保存再生成，无额外命名 API 请求。
+- 前端 lint/build、命名规则回归通过；全量历史脚本211项202通过，9项既有其他断言失败未增加。Chrome 模拟接口验证场景/人物/道具和手动名4类：标题先于生成请求保存，提示词、附件及历史原样保留，刷新后名称仍在；1440×1000与390×844页面无控制台错误或空白。Browser plugin not available，使用已有 Playwright；没有付费请求，测试服务已关闭。证据位于本机临时目录 `image-title-qa-20261024/`。
+- 仅覆盖更新原站点用户前端，保留管理员端、后端与旧哈希资源；918个文件校验一致，备份 `/var/backups/dreamfactory/20261024-210000-image-subject-titles.static-before.tar.gz` 为25,077,704字节并验证。HTTPS入口 `index-CUxnoeUH.js`、画布 `storyboard-flow-BOwEGJqs.js` 均200且哈希匹配，health ready。后端PID2371198及启动标记3033688161不变，无重启；原配置不变，切换及HTTP核验0.326秒。
+
+### 2026-10-24：画布轻量图片预览（20261024-140000-canvas-previews）
+
+- 图片任务与素材卡片改为长边 512px 等比例预览；共享媒体 URL 和资产 ID 保持原文件语义，全屏、历史、悬浮查看、视频播放、另存为及生成参考均保留原文件。预览读取失败仅回落原文件展示。资产模块新增鉴权预览接口，支持 PNG/JPEG/WebP/GIF 首帧、透明度与 EXIF 方向；仅缓存派生图，64MiB/512 项、最多 2 个解码任务，所有权校验先于缓存和 304，修改原文件使缓存失效。
+- 前端 lint/build、4 项相关逻辑/SSR 回归、桌面与手机 Playwright 验证通过。60 张独立 3840×2160 测试图，卡片解码 RGBA 像素内存估算从 1,990,656,000 降至 35,389,440 字节（约98.22%，不是浏览器总 RAM 实测）；100% 缩放拖动 p95 42.4→6.2ms，长任务4次→0。全屏/历史原始尺寸、图片与视频另存为原字节、采用版本后的当前参考 ID、预览失败单次回落均验证通过；未执行付费生成。Browser plugin not available，使用已有 Playwright；临时测试服务已关闭。
+- Go vet/build 与资产、管理员预览权限测试通过。Windows 全量测试的两个既有路径/权限失败已在 Linux 隔离目录通过；Linux 资产、管理员全包及图片暂停恢复/参考图相关测试通过。前端历史脚本211项中202通过，9项其他功能的旧断言仍失败，未宣称全量通过。证据位于本机临时目录 `canvas-preview-20261024/` 与 `dreamfactory-20261024-140000-canvas-previews/`。
+- 在原实例上覆盖更新用户前端与后端，保留管理员静态文件与所有旧哈希资源，共905个文件校验。完整备份 `/var/backups/dreamfactory/20261024-140000-canvas-previews.tar.gz` 为1,171,096,549字节并读回验证；通过临时写入隔离与优雅重启原子切换，健康检查 ready。钱包、模型配置、暂停请求及其画布/使用记录4个保护文件在重启前后哈希一致；暂停请求没有恢复执行或重新提交。Nginx 原配置已恢复，服务切换含备份校验中断52.9秒。
+- 线上入口 `index-9Lztnzn9.js`、画布 `storyboard-flow-CbaEphsX.js`；后端 SHA256 `4f82cc59aed198f7ea03fa65601aa4cec618c1744fe9b82120245a6066757474`，PID2371198。实际3840×2160 PNG原件12,637,205字节，预览35,433字节；首次请求666.3ms，缓存304校验16.6ms。管理员只读查看原图与另存为均与磁盘原件SHA256一致，其他用户范围及退出登录后的缓存请求被拒绝；验证会话已退出。部署报告保存在同名 `.result.json`。
+
+### 2026-10-24：大画布平移与缩放性能（20261024-120000-canvas-pan-performance，UTC 发布编号）
+
+- 仅更新用户前端。视角每帧更新从 React 节点列表和小地图静态图形中分离；320 屏幕像素缓冲窗口减少反复挂载原图，保持选中、重命名与编辑中的节点。点阵采用有界独立合成层；画布手势期间临时合成，停止 180ms 后释放，保留原图地址、真实尺寸及最终倍率的清晰重绘。连接点使用节点几何，取消闲置连接点的全局事件监听与挂载时强制布局。
+- 本机相同 Chromium/1440×1000、300 张 1920×1080 测试图、35% 总览及相同连续平移路径，修改前/最终版 p95 帧间隔为 127.2/36.3ms，长任务 89/5 次、累计 7019/1159ms；最终版仍有首次图层准备约 630ms 尖峰，不承诺所有设备或首次加载零卡顿。60 张各自独立的 3840×2160 原图总览最终 p95 6.2ms，100% 视角进入新图片仍有解码成本。数据为本地模拟资产测试，不代表公网加载速度。
+- Playwright 验证页面身份、非空、无框架错误层、无相关控制台错误、截图和交互；12 项交互涵盖鼠标平移、双击定位、编辑器离屏保留、快速返回原图和草稿、重命名、小地图开关及键盘、连接点悬浮/Esc/失焦、停止缩放后的原图清晰度、连线层级及 390×844 窄屏。所有业务接口模拟，没有付费生成；Browser plugin not available，按技能使用已有 Playwright。截图及 JSON 位于本机临时目录 `canvas-perf-20261024/after-revised*`，临时服务已清理。
+- 前端 lint/build、13 项相关逻辑回归与4项连接点生命周期测试通过；209项全量历史脚本199通过，10项未修改功能的旧文案、模型配置、输入及尺寸断言仍不匹配，未将全量测试描述为通过。补齐千节点SSR测试已有上传列表fixture，确认只挂载43个卡片并保留屏外选中节点。AGENTS.md/CLAUDE.md 同步。
+- 原实例由 `releases/20261024-043000-image-quoted-hold` 原子切换至 `releases/20261024-120000-canvas-pan-performance`；未启用的114500候选保留在暂存版本。892个合并文件校验一致，旧哈希资源、管理员端、后端保持原字节。静态备份 `/var/backups/dreamfactory/20261024-120000-canvas-pan-performance.static-before.tar.gz` 为24282987字节并完整读回验证；仅静态更新，不触碰用户数据与账务。
+- HTTPS入口 `index-D2bwl52I.js`，画布 `storyboard-flow-BQxqexbn.js` / `storyboard-flow-BNcIHZCW.css`；入口及主/画布JS/CSS均200并逐字节哈希匹配。health ready，后端PID2368411、启动标记3030833354不变，未重启；原配置不变。切换与HTTP核验0.257秒。结果 `/var/backups/dreamfactory/20261024-120000-canvas-pan-performance.result.json`，本机同编号临时目录保留部署报告。
+
 ### 2026-09-25：管理员查看用户余额修复（20260925-wallet-view-fix）
 
 - 管理员只读用户视图白名单补充精确的 `GET /api/wallet`，并挂载钱包路由，修复画布余额轮询持续返回 403；兑换、充值及嵌套管理员接口仍禁止访问。
@@ -646,3 +1016,501 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 仅发布用户端静态资源，复用后台、后端及旧静态资源。前版本 `releases/20260927-system-monitor`，回滚标记 `/var/backups/dreamfactory/20260929-125729-canvas-new-tab.previous`；原子切换 current 后，dreamfactory 进程 PID 及启动时间均保持不变，配置与业务数据未改动。
 - 用户端 lint/build 通过，仍有既有 CSS highlight 压缩警告。发布前逐文件校验 26 个构建文件，后台、后端和旧静态资源校验一致；发布后公网 index.html、入口 JS/CSS 与本地构建完全一致，HTTPS `/api/health` 返回 ready。
 - Browser plugin not available，使用 Playwright 加载线上静态资源并模拟 API 验证六种场景：导航点击、刷新、已有隐藏侧栏偏好、文档入口键盘 Enter、窄屏直接访问、首次无画布空态；1440×900 和 390×844 下页面占满视口，无全局导航、恢复按钮、框架错误层或控制台异常。未读取或修改生产用户内容，未发起付费生成。截图 `/tmp/canvas-tab-review/live-desktop.png`、`/tmp/canvas-tab-review/live-mobile.png`。
+
+### 2026-10-12：易红 Seedance、失败退款与动态并发（20261012-095620-yihong）
+
+- 按现有部署结构更新 `/var/www/DreamFactoryOfAnimation/current`，沿用 `dreamfactory.service`、原 Nginx 虚拟主机和文件存储；未新建第二套站点、服务或数据库。后端、用户端和后台均更新，旧静态资源保留以兼容已打开页面。
+- 上线易红文档中的全部 10 个 Seedance 型号、按型号参数与参考素材校验、上传/轮询/下载、Super 按秒计费；API 地址和 Key 由管理员在「账号设置 → 视频服务商」手动配置，新增服务商默认停用，经管理分组发布。详见 [易红接入说明](yihong-seedance-api.md)。本次未添加真实易红密钥、未调用付费生成。
+- 同步上线生成失败幂等退款、现有执行队列和管理员「系统设置 → 任务并发」动态配置。线上读取结果为单用户 8、同一服务商来源 4，管理员可随时修改；并发与等待队列属于单后端进程。
+- 发布前确认没有 running/queued 任务及 active 扣费记录。停服后完整备份并读回验证 `.env` 与 `data`，随后原子切换版本，停服约 13.1 秒。验证原配置、服务商 Key、已有余额与消费流水保留；未重新初始化用户或资产。
+- 前版本 `releases/20260929-125729-canvas-new-tab`；完整备份 `/var/backups/dreamfactory/20261012-095620-yihong.tar.gz`，回滚标记为同目录 `20261012-095620-yihong.previous`，发布结果为 `20261012-095620-yihong.result.json`。回滚程序可沿用本文的 current 链接切换流程；不要直接用旧备份覆盖更新后产生的业务数据。
+- 本地前后端 lint/build、Go vet/build 和工作流、计费、钱包相关测试通过。此前在 Windows 失败的邮件设置及用户注册模块已编译成 Linux 测试程序，并在服务器隔离临时目录以 dreamfactory 用户执行，两个模块均通过；前端历史回归脚本仍有 8 个既有失败。
+- 发布包 33 个文件逐项校验 SHA-256，公网 31 个前端文件与构建完全一致；HTTPS 健康检查 ready，服务 active/running、NRestarts=0。管理员认证后确认易红目录包含 10 个精确型号、并发接口正常，匿名访问两接口均为 401；验证会话已退出。`qiongzt.com` 与 `word.qiongzt.com` 同时保持 HTTPS 200。
+- Browser plugin not available，使用 Chrome/Playwright 在实际线上入口验证用户端、后台登录页：1440×960 下标题正确、页面完整、没有框架错误层、页面异常或失败的静态资源请求。截图为本地临时目录 `dreamfactory-live-front-20261012.png`、`dreamfactory-live-admin-20261012.png`。
+
+### 2026-10-13：模型菜单按次售价（20261013-023339-model-prices）
+
+- 输入框的模型下拉菜单在名称右侧显示本站按次售价，保留选中勾选、鼠标选择、键盘导航和模型引用。按 Token、按秒以及未明确售价的模型不显示按次价格；同一模型可用备用渠道的售价不同则显示区间。已配置零元与最多六位小数均准确显示，触发按钮仍只显示模型名称。
+- 用户模型列表只返回可用渠道的按次价格范围，不公开密钥或上游成本，不请求上游；兼容 xuetianai 旧版每张售价，并优先采用管理员按模型配置的售价。使用文档及 AGENTS.md/CLAUDE.md 同步。
+- 前端 lint/build、新增价格回归、Go vet/build 和工作流测试通过；前端全量回归 152 项通过、8 项既有失败。后端全量检查仅有此前 Windows 文件权限/路径相关的两项失败，mailsettings/user 两个包重新交叉编译到 Linux 后，在服务器隔离目录以 dreamfactory 用户执行均通过。
+- 使用已连接的 Chrome 和 cua_repl 检查本地生产构建及隔离 API 测试数据，默认桌面视口与 390×844 手机视口均无菜单水平溢出，价格在右侧完整显示；检查按次、Token、按秒、零元、不同渠道价格区间、六位小数、鼠标/键盘选择与 Esc 收起，无控制台错误或框架错误层。测试工作流保存的仍是原模型引用；未触发真实付费生成。截图位于本地临时目录 `novel-model-prices-desktop.jpg`、`novel-model-prices-mobile.jpg`，临时服务已关闭，浏览器视口已恢复。
+- 仅更新既有实例的后端与用户端，管理后台和旧静态资源保留。前版本 `releases/20261012-095620-yihong`；备份 `/var/backups/dreamfactory/20261013-023339-model-prices.tar.gz`，同目录保留 `.previous` 和 `.result.json`。发布前无活动生成任务，完整备份并读回校验配置与 data，原子切换 current，停服约 13.5 秒；原配置、余额和流水校验保留。
+- 发布包 27 个文件 SHA-256 校验通过，公网 26 个用户端文件与构建一致。HTTPS 健康检查 ready，服务 active/running、NRestarts=0，管理员接口匿名请求 401。认证后逐项比对线上图片、视频目录与实际管理配置：按次图片模型 ¥0.1/次、按次视频模型 ¥1/次，文本目录没有按次价格；验证会话均已退出。另两个既有网站保持 HTTPS 200。
+
+### 2026-10-13：模型价格显示实际计费单位（20261013-040716-billing-units）
+
+- 模型菜单现在区分按次和按秒售价，分别显示 `¥金额/次`、`¥金额/秒`；按 Token 仍按原要求不显示价格。按秒显示单价而非总价，实际扣费继续沿用已有请求时长计费。仅相同计费方式的渠道合并为价格区间，未知或混合计费方式不展示误导性单价。
+- 公开模型目录新增带 `mode` 的 `price` 字段，保留旧版仅按次的 `requestPrice` 字段，避免已打开的旧页面将每秒价格误标为每次价格；新页面也兼容旧版列表。后台配置、实际收费规则及运行中的价格快照不变。
+- 前端 lint/build、价格单位及兼容性回归、工作流全部 Go 测试、Go vet/build 通过。Chrome/cua_repl 在本地生产构建和隔离 API 数据验证按次、按秒、按秒区间、六位小数、零元和 Token 隐藏；模型选择及保存引用正常。默认桌面视口和 390×844 手机视口均无菜单水平溢出、控制台异常或框架错误层；未发起付费生成。截图位于本地临时目录 `novel-billing-units-desktop.jpg`、`novel-billing-units-mobile.jpg`；浏览器视口恢复、测试服务关闭。
+- 按既有部署流程更新原实例后端与用户端，前版本 `releases/20261013-023339-model-prices`，管理后台和旧资源保留。备份为 `/var/backups/dreamfactory/20261013-040716-billing-units.tar.gz`，保留 `.previous` 和 `.result.json`；发布前无活动生成任务，配置与 data 完整备份、读回校验后切换，停服约 12.6 秒。原配置、余额和消费流水保持不变。
+- 发布包 27 项校验通过，线上 26 个用户端文件与构建一致，HTTPS 健康检查 ready，服务 active/running、NRestarts=0。认证目录与管理配置逐项比对通过，检查会话已退出。当前线上已发布的可用视频模型为按次计费；按秒显示通过独立测试数据和服务端回归验证。`seedance2.0` 分组对应 `seedance-2.0-guanfang`，其服务商已停用且无独立售价，仍不显示价格，不擅自启用或改写配置。
+
+### 2026-10-13：模型菜单显示 Token 售价（20261013-044257-token-prices）
+
+- 文本、图片和视频的模型菜单支持按 Token 价格，在右侧分两行显示输入、输出 `¥金额/M`；悬停提示 `M = 100 万 Token`。输入、输出分别合并可用渠道的价格区间，零元和六位小数保持精度，按次/按秒及旧列表兼容性保留。未设置完整价格时不虚构单价。
+- 后台「账号设置 → 文本服务商 → 模型价格」新增输入/输出每百万 Token 售价配置，沿用管理员鉴权、价格校验和配置版本检查，保存于既有服务商 JSON 配置（数据库模式沿用 JSON config 字段，无需迁移）。普通账号配置编辑保留已有价格；公开模型列表和结算读取同一份本站售价，不公开 Key 或上游采购价。
+- 文本驱动保留上游实际输入、输出 Token 明细，路由结算按管理员配置的两项单价计算；缺少明细时待核对，不按总 Token 猜测拆分。历史配置、未设置价格的账号和已完成任务不被追溯改价。
+- 前端和后台 lint/build、Go vet/build、工作流全部测试及新增价格回归通过；前端全量脚本 152 通过、8 个既有失败。后端全量测试仅有此前 Windows 权限/路径相关失败，mailsettings/user 的 Linux 测试在服务器隔离目录以 dreamfactory 用户执行均通过。
+- Chrome/cua_repl 验证实际生产构建和隔离 API 数据：桌面及 390×844 手机菜单完整展示、无横向溢出；三类模型菜单均有 Token 单价，选择保存原模型引用，Esc 正常收起。后台保存测试售价后重新打开保留数值，用户端刷新显示更新值；未触发真实生成或修改生产售价。截图为本地临时目录 `novel-token-prices-desktop.jpg`、`novel-token-prices-mobile.jpg`、`novel-token-prices-admin.jpg`。
+- 更新原实例的后端、用户端和后台，保留旧静态资源。前版本 `releases/20261013-040716-billing-units`，备份 `/var/backups/dreamfactory/20261013-044257-token-prices.tar.gz`，同目录保留 `.previous` 和 `.result.json`。无活动生成任务时完整备份并读回验证配置和数据，切换用时约 12.6 秒；原配置、余额、消费流水均校验保留。
+- 发布包 32 项逐文件校验，公网 31 个前端文件哈希与本地一致；HTTPS 健康 ready、服务 active/running、NRestarts=0，其他两个站点 HTTPS 200。线上文本价格管理接口及三类模型目录与实际配置一致；当前 `deepseek-chat` 尚未配置输入/输出售价，需管理员填写后才显示，未自动套用示例价格。验证会话已全部退出。
+
+### 2026-10-13：管理员使用记录（20261013-052630-usage-records）
+
+- 管理后台补齐「管理分组」「账号设置」图标，新增「使用记录」，覆盖所有用户的文本、图片、视频、AI 辅助请求和运行前被拒绝的工作流提交。生成节点分别留存独立记录，包含排队、执行、服务商尝试、费用回执、失败原因和终态；按用户、类型、状态、日期、关键词查询，支持分页、自动刷新和请求日志详情。
+- 新记录独立于画布与运行历史保存，删除画布不删除日志；密钥、Bearer、签名查询串和内联文件在写入前隐藏，不保存完整提示词。文件模式原子写入 `data/workflow/usage-records/`，数据库模式使用迁移 0031 的 `workflow_usage_records`。重启遗留请求标记中断，不重提付费任务；费用展示沿用钱包回执，不重复扣费或退款。详见 `docs/admin-usage-records.md`。
+- 后台及用户端 lint/build、Go vet/build、工作流与钱包测试通过。全量 Go 测试中的两个既有 Windows 权限/路径失败，由服务器隔离目录以 dreamfactory 用户执行 mailsettings/user 的全部 Linux 测试补充验证通过；使用记录应用测试同样在 Linux 通过。临时 PostgreSQL 17.6 实库测试覆盖保存、更新、筛选、恢复、文件导入与导入不覆盖新记录，通过后已停止临时数据库。测试未调用付费模型。
+- 使用 Chrome/cua_repl 在最终生产构建与隔离测试数据验证 1440×1000、390×844：侧栏图标、分页、筛选后回第一页、空态、刷新、失败原因、费用状态、时间线及 Esc 关闭详情均正常，无页面错误层或控制台异常。手机表格局部滚动，页面无横向溢出。截图在本地临时目录 `novel-usage-desktop-final.jpg`、`novel-usage-detail-final.jpg`、`novel-usage-mobile.jpg`；均为测试数据。浏览器视口已恢复，测试页面、服务和临时数据库已关闭。
+- 更新原实例的后端、用户端和后台，保留旧静态资源。前版本 `releases/20261013-044257-token-prices`；完整备份 `/var/backups/dreamfactory/20261013-052630-usage-records.tar.gz`，同目录保留 `.previous`、`.result.json` 和 `.usage-verification.json`。确认无活动生成任务后备份并完整读回，再切换版本，停服约 12.4 秒；原配置、用户余额、消费流水校验保留。
+- 发布包 33 项逐文件校验，线上 31 个静态文件哈希匹配，HTTPS 健康 ready、服务 active/running、NRestarts=0，其他两个站点仍为 HTTPS 200。管理员目录仍包含全部 10 个易红 Seedance 模型，并发设置保持每用户 8、每服务商 4。
+- 线上一次性导入仍保存的 62 条历史请求，来自 5 位用户：图片 40、文本 14、视频 8；成功 58、失败 4。已核对记录无重复、分页与类型/状态/用户/时间/关键词筛选、5 类代表记录详情时间线、错误参数校验与接口未登录 401；返回内容未出现现有服务商密钥。旧 AI 辅助或其他未保存的历史无法补回，历史记录明确标识数据来源；新请求开始完整跟踪。验证会话均已退出。
+### 2026-10-13：喵呜 Seedance 全系列接入
+
+- 发布版本：`20261013-041718-miaowu`；覆盖更新现有 `dreamfactory.service`，从 `20261013-052630-usage-records` 切换，不新增生产服务。
+- 新增管理员协议 `miaowu-seedance`，覆盖当前模型广场 9 个 Seedance 型号（含 Dola / Jimeng），API / Key 由管理员手动填写。`seedance-2.0-mini` 支持 15 秒；参考素材用本站两小时签名 URL，完成后自动下载保存。详细配置及型号表见 [喵呜接入说明](miaowu-seedance-api.md)。
+- 按次与按秒定价，按秒型号可分别设置各分辨率售价。回执与使用记录保留分辨率、时长和单价；沿用并发队列、失败退款，单次提交不自动重提。
+- 前后台 `npm run lint` / `npm run build`、Go vet / build 通过；新增驱动、后台配置、分辨率计费与素材鉴权测试通过。Windows Go 全量测试仅原有邮件/用户文件权限两项失败，已在 Linux 以 dreamfactory 用户运行对应模块全量测试通过，另执行喵呜驱动全量及应用接入专项测试通过。
+- 前端工作流回归 161 项：153 通过、8 项既有失败，与上一版测试日志的失败名称一致（旧输入组件 fixture、节点居中、模型列表旧断言等），不将其报告为全绿。本次新增 mini 15 秒 / Deal 29 秒参数回归通过。
+- Chrome 本地验证后台新增九型号、保存/重开分辨率价格、启用提示，以及画布模型菜单价格和 mini 15 秒参数；390px 画布无横向溢出，未发现浏览器错误。测试使用本地模拟数据，未写入生产服务商配置，未发起真实上游付费生成。
+- 发布前确认无活动生成任务；完整备份 `.env` 与 `data` 至 `/var/backups/dreamfactory/20261013-041718-miaowu.tar.gz`（403026561 字节），并完整读取校验。服务中断约 16.8 秒，保留旧静态资源及上一版回滚入口。
+- 线上 HTTPS 31 个静态文件 SHA-256 与发布清单一致，健康检查 ready；后台只读校验喵呜 9 型号、易红 10 型号、并发设置以及 67 条既有使用记录。匿名访问后台接口均为 401，验证会话已退出。原配置文件、钱包余额与流水一致，服务 active / running、NRestarts=0，`qiongzt.com` 和 `word.qiongzt.com` 均为 HTTP 200。
+
+### 2026-10-13：喵呜排队素材续签补充
+
+- 最终版本 `20261013-041718-queue-miaowu`，回滚入口为 `20261013-041718-miaowu`。在已接入版本上补充：取得服务商并发名额后重新鉴权素材、刷新两小时签名，排队不消耗有效期；使用实际执行渠道的素材公网地址。
+- 模拟排队三小时的回归覆盖旧链接过期、新链接可读、排队后权限失效及不改写其他尝试的请求快照。工作流应用全量、价格、喵呜驱动测试及 Go vet / Linux build 通过；Linux 应用专项和驱动测试通过。
+- 无活动生成任务时覆盖更新，备份 `/var/backups/dreamfactory/20261013-041718-queue-miaowu.tar.gz`（403026525 字节），中断约 16.8 秒；配置、余额与流水均保持一致。
+- 最终线上复核：31 个 HTTPS 静态资源校验一致、健康 ready、服务 active / running 且 NRestarts=0；后台喵呜 9 型号、易红 10 型号、67 条使用记录可读，匿名后台请求被拒绝，验证会话已退出，其他两站均 200。真实喵呜 Key 与付费生成仍由管理员配置后验证。
+
+### 2026-10-13：路由组先选服务商及模型价格
+
+- 版本 `20261013-051144-route-picker`，前版本 `20261013-041718-queue-miaowu`。管理分组新建时先选择服务商，再从该账号已配置的型号中选择；右侧展示本站按次、按秒、各分辨率及输入/输出每百万 Token 售价，缺失价格明确提示。选中型号自动勾选该服务商，保留同型号备用渠道、优先级及故障恢复。旧组型号固定，切换价格查看来源不修改原成员或健康状态。
+- 仅更新管理后台的 5 个构建文件；完整复制原版本并保留所有旧哈希资源，原子切换 `current`。后端及用户端文件逐项保持一致，生成服务不重启，PID 始终为 `2297835`。管理后台备份 `/var/backups/dreamfactory/20261013-051144-route-picker.admin.tar.gz`，同目录保留 `.previous` 和 `.result.json`，回滚切换 `current` 即可，无需覆盖业务数据。
+- 后台 `npm.cmd run lint`、`npm.cmd run build` 通过。Browser plugin not available，使用现有 Playwright 和 Chrome headless 验证生产构建与隔离 API 数据，覆盖服务商过滤、切换清空、保存原型号引用、自动及备用成员、旧组保护、各类计费单位、零元/六位小数/未知价格、慢响应隔离、错误重试、键盘/Esc/外部点击。1440×1000 与 390×844 无页面、弹窗或菜单横向溢出，无控制台异常或框架错误层；测试不调用付费生成。
+- 本地截图为临时目录 `novel-route-picker-desktop.png`、`novel-route-picker-token.png`、`novel-route-picker-mobile.png`，均明确使用测试账号与数据。检查记录 `novel-route-picker-qa.json`。线上用户端与后台登录页正常渲染、无静态资源失败；33 个 HTTPS 静态文件 SHA-256 一致，健康 ready。
+- 线上只读验证 4 个既有路由组及 7 个服务商的模型价格接口，返回型号集合与各账号配置完全一致，原路由组与服务商配置哈希保持一致；匿名后台请求 401，验证会话退出。没有新建或修改生产路由组、价格或服务商配置。
+### 2026-10-14：喵呜模型目录自动同步（20261013-200213-catalog-miaowu）
+
+- 原实例覆盖更新后端、用户端及管理后台，前版本 `releases/20261013-051144-route-picker`；完整备份 `/var/backups/dreamfactory/20261013-200213-catalog-miaowu.tar.gz`，403065654 字节，已读回验证；切换约 16.4 秒。原账号、密钥、本站已有售价、路由、钱包余额和流水均校验保留。
+- 喵呜视频目录已同步 12 个可适配型号，默认开启每 30 分钟刷新，支持立即同步。新增加 `seedance-2.0-pro`、`seedance-2.0-mini-deal`、`doubao-seedance-2.0-mini`、`doubao-seedance-2.0-fast`、`doubao-seedance-2.5`；只增加服务商模型与缺失价格，不自动发布路由组。
+- 当前旧 `dola-seedance-2.0-fast`、`dola-seedance-2.5` 不在上游目录，保留历史并拦截新生成。`seedance-2.0`、`seedance-2.5-deal`、`seedance-2.5-pro` 原售价与更新后的规格或计费单位不匹配，需管理员在模型价格重新确认，未自动覆盖售价。
+- Go vet/build、工作流完整测试、驱动和计价测试通过；两个既有 Windows 文件权限/路径相关测试在服务器隔离目录以 dreamfactory 用户运行 Linux mailsettings/user 全套测试通过。Linux 喵呜应用和驱动测试通过。前后端 lint/build 通过，前端已有 CSS highlight 压缩警告保留。
+- Playwright 验证桌面 1440×1000、手机 390×844 的同步、失败保留、自动开关、模型隔离和按分辨率计次价格，以及路由选择回归。Browser 插件未提供，使用现有 Playwright。线上用户端及后台加载正常，无页面错误；31 个静态文件通过公网哈希校验，HTTPS health ready，后台匿名访问返回 401。既有 71 条使用记录、5 个路由分组、10 个易红型号与并发配置可正常读取。未提交任何付费生成请求。
+
+### 2026-10-14：后台刷新定位与分组编辑删除（20261013-202801-admin-navigation）
+
+- 后台 7 个主页面和账号设置的文本、图片、视频子页通过 hash 地址保留位置，支持刷新、直接链接、前进后退与登录后返回。管理分组提供编辑、启用/停用、删除入口，删除前具名确认；后台校验管理员及配置版本，持久化成功后才删除。历史工作流、使用记录与产物保留，已受理请求继续处理。
+- 修复删除后旧文本托管引用绕过分组直连服务商的问题。进入服务商并发队列的请求执行前同时校验分组 ID 与 revision，防止删除后重建同型号导致旧队列切换分组；迟到的健康结果不重建分组。尚未进入路由执行的任务仍按执行时可用分组处理。
+- 管理端 lint/build、Go vet/build、工作流全套测试通过。Go 全量测试的两个既有 Windows 文件权限/路径失败，经服务器隔离目录以 dreamfactory 用户运行 mailsettings/user 全套 Linux 测试通过；Linux 路由删除、文本发布边界和喵呜应用回归通过。
+- Browser 插件不可用，使用现有 Playwright + Chrome 验证 1440×1000、390×844：页面刷新/登录返回、编辑及失败保留、双向启停、删除取消/失败/版本冲突/处理中去重、其他分组保留均通过；无控制台错误或横向溢出。红色删除确认按钮已单独复核。证据为本地临时目录 `novel-admin-refresh-crud-qa.json` 和 `novel-admin-confirm-danger-*.png`；测试服务已关闭。
+- 覆盖现有后端与管理端，用户端及旧静态资源保留。前版本 `releases/20261013-200213-catalog-miaowu`；无活动生成任务后完整备份 `.env` 和 data 到 `/var/backups/dreamfactory/20261013-202801-admin-navigation.tar.gz`（403066879 字节），读回校验后原子切换，服务中断约 15.8 秒。原配置、余额、流水校验一致；回滚信息在同目录 `.previous` 与 `.result.json`。
+- 线上 5 个管理端静态文件 SHA-256 校验一致、HTTPS health ready；用户端与后台浏览器加载正常，无页面或静态资源错误。认证后读取原有 5 个分组、71 条使用记录和并发配置正常，对不存在的分组验证 DELETE 返回业务错误，未编辑或删除实际生产分组；检查会话已退出，未调用付费生成。
+
+### 2026-10-14：停用并等待任务完成后更换型号（20261013-205121-route-drain）
+
+- 分组停用即拒绝新请求，已经受理的任务保留原型号、渠道、参数和售价继续执行；占用覆盖工作流等待依赖、用户并发排队、服务商并发排队、独立图片生成和 AI 辅助（含分类）。成功、失败、取消及上游失败跳过均释放占用。占用与停用/改型号/删除在注册表同一锁下协调；当前为单实例内存计数，不宣称重启恢复或多实例共享队列。
+- 只有已保存停用且占用为零的分组可更换同类型型号，后端再次校验版本和占用。更换时重新选择服务商，清除旧型号健康状态，保存后继续停用，确认后显式启用；有占用时不允许删除。旧工作流与历史引用不改写，旧型号无可用分组时须重选模型和参数。已受理快照仍保留对上游明确下架的未提交任务拦截，不重复提交已受理上游任务。
+- 管理端显示占用数与解锁条件，停用且有占用时每 5 秒刷新状态，不覆盖编辑草稿；手动刷新、保存失败、版本冲突、价格慢响应隔离及移动端操作均验证。用户使用文档与 AGENTS.md/CLAUDE.md 同步。
+- 管理端和用户端 lint/build、Go vet/build、完整 workflow app 与路由 registry 测试通过。新增真实 StartRun + 本地 HTTP 模拟的依赖排队、跨工作流用户队列、停止、跳过、部分受理失败、旧引用和快照回归；独立图片、AI 辅助及视频素材准备也有覆盖。Windows Go 全量测试仍有原 mailsettings/user 文件权限及路径失败，两包 Linux 全套通过。Linux 完整 app/registry 同样通过；架构测试所需源码目录已随隔离测试包提供。`go test -race` 因本机 C 工具链构建失败未运行成功，不记为通过。
+- 现有 Playwright + Chrome（Browser 插件不可用）验证桌面 1440×1000、手机 390×844，12 组行为通过，无控制台错误或页面横向溢出；截图位于临时目录 `novel-admin-drain-locked-desktop.png`、`novel-admin-drain-changed-desktop.png`、`novel-admin-drain-changed-mobile.png`。开发测试服务已关闭，未调用付费生成或修改生产分组。
+- 在确认没有活动工作流、未结束使用记录或钱包占用后覆盖原实例，前版本 `releases/20261013-202801-admin-navigation`。完整备份 `/var/backups/dreamfactory/20261013-205121-route-drain.tar.gz`（403066865 字节）并读回校验后切换，服务中断约 15.9 秒，原配置、余额、流水保留；`.previous` 与 `.result.json` 位于同一备份目录。
+- 线上 31 个静态文件哈希与构建一致，HTTPS health ready；5 个分组均返回正确类型的占用数和可改状态，已有 71 条使用记录与并发配置正常，检查会话退出。浏览器用户端/后台加载正常，无页面或静态资源错误；其他两个网站仍返回 200。
+
+### 2026-10-14：视频在原任务块重新生成（20261013-223021-video-history）
+
+- 视频编辑器与右键菜单的“生成 / 重新生成”均使用原节点 ID 和 `mode=single`；先提交草稿并保存，不创建版本节点或连线，不运行上下游。新结果保存在本块 `resultHistory`，原有独立版本块和版本关系继续兼容。
+- 视频只有一份成功结果也提供结果入口；可翻页、播放、下载并查看当次提示词、参考素材、模型和参数。重新生成排队、运行或失败时保留旧视频预览并标明历史结果，真实状态与错误继续显示。显式采用旧结果供下游复用，单纯预览不改变执行结果；刷新保持一致。结果面板窄屏参数换行，分页与长型号文字无重叠。
+- 前端 lint/build 通过，仅保留既有 CSS highlight 压缩警告。相关前端回归 6/6 通过；全套 166 项中 158 通过、8 项为既有基线失败，不记为全绿。Go vet/build、完整 workflow app 和喵呜驱动测试通过；新增同节点 13 次生成、失败、超过十条日志裁剪、服务重建与显式选中结果供下游复用的真实应用测试。后端仅新增测试，运行代码未变。
+- Browser 插件不可用，使用现有 Playwright + Chrome 验证桌面和 390px 手机，7 组浏览器场景通过，无控制台或未匹配 API 错误；实际文字矩形确认长型号不与分页重叠。截图和报告在临时目录 `novel-video-history-desktop.png`、`novel-video-history-mobile.png`、`novel-video-history-mobile-long-model.png`、`novel-video-same-node-qa.json`。模拟生成没有调用上游付费接口，测试服务已关闭。
+- 仅覆盖用户端 26 个构建文件：复制既有版本，保留后台、后端和旧静态资源，原子切换 `current`，未重启服务。前版本 `releases/20261013-205121-route-drain`；静态备份 `/var/backups/dreamfactory/20261013-223021-video-history.front.tar.gz`（11309190 字节），读回验证；同目录保留 `.previous` 和 `.result.json`。后端 PID 始终为 `2300984`，后台和后端文件哈希一致，44 个线上静态资源校验通过，健康 ready、NRestarts=0；用户端和后台浏览器加载无异常，其他两个站点仍为 HTTP 200。
+- 同期对用户等待中的喵呜视频只读诊断：06:20 和 06:30 的上游查询均为 `in_progress`、99%、无成片 URL；约等待 59 分钟后，上游在 06:30:32 返回失败“成片还没准备好，请稍后再试”。本站自动结算 `not_billed`、实际费用 0 元。没有重复提交该任务；该终态由保持运行的原后台正常记录，与静态发布无服务重启关联。
+
+
+### 2026-10-14：模型售价旁显示上游参考价（20261013-232018-pricing-reference）
+
+- 管理员「账号设置 → 服务商 → 模型价格」逐项并列显示本站售价与只读上游参考价，支持按次、按秒、分辨率及输入/输出每百万 Token；手机上下排列。显示币种、来源、日期和已知计价分组；缺失报价、下架型号及单位不一致明确提示，不把倍率或币种不明的基础值当人民币价格。
+- 后端新增独立 `upstreamReference`。喵呜读取账号最近同步的 default 人民币目录，易红使用 2026-10-11 接入文档并标识非实时，DeepSeek 使用明确型号的官方参考价与退役公告。不改写本站售价、账单或 revision；保存仍只提交管理员编辑的本站价格，冲突和迟到响应保留草稿。无数据库迁移及新增环境变量。
+- 管理端 lint/build、Go vet/build 和完整 workflow app 测试通过。Windows 全量 Go 测试仍有既有 mailsettings 私有文件权限和 user 路径失败；两包 Linux 全套及完整 workflow app/路由 registry 测试在服务器隔离目录以 dreamfactory 用户运行通过。
+- Browser 插件不可用，使用现有 Playwright + Chrome 验证 7 组桌面/手机浏览器场景和 8 组显示逻辑检查，覆盖 CNY/USD、零价/缺失/下架、分辨率、计费单位不匹配、保存内容、失败草稿、迟到响应及旧响应兼容。手机长型号无横向溢出，售价与参考价实际矩形无重叠；无控制台错误或付费生成。证据位于临时目录 `novel-upstream-pricing-qa.json` 与 `novel-upstream-pricing-*.png`。
+- 等待活动任务结束，再确认工作流、未结束使用记录和钱包无占用后覆盖原实例。前版本 `releases/20261013-223021-video-history`；完整备份 `/var/backups/dreamfactory/20261013-232018-pricing-reference.tar.gz`（407173869 字节）并读回验证，切换约 16.1 秒，原配置、既有售价、余额与流水保持一致。保留旧静态资源，回滚信息在同目录 `.previous` 和 `.result.json`。
+- 线上 31 个静态资源哈希一致、HTTPS health ready；只读验证 7 个账号共 39 个定价行，易红 10 个、喵呜 12 个可用型号返回参考价，其他不明确报价或已下架型号不伪造价格；验证读取前后本站售价一致且响应不含密钥。6 个路由组、76 条使用记录与并发设置正常，验证登录会话已退出。用户端和后台浏览器正常，其他两个站点均返回 200；未写入生产价格或提交收费请求。
+
+
+### 2026-10-14：修复分辨率价格填写后无法保存（20261013-234108-pricing-save-fix）
+
+- 生产只读定位：`seedance-2.0` 保存价格仍含旧 `1080p`，当前目录只支持 `480p/720p`。旧编辑器复制整个价格对象，填写新档位后携带三个键，而旧后端仅比较档位数量，误报“图片生成配置不合法：请填写该模型每个分辨率的价格”。同批任一型号失败导致整批未保存。
+- 前端用当前计费模式和可见档位构造草稿及提交，只保留有效本站价格，不用参考价或旧基础价补新档。缺价或金额不合法时精确提示型号/档位，不发请求且保留草稿；分辨率输入框明确要求填写本站售价。
+- 后端使用通用模型价格错误 `60027`，区分缺少、无效和不支持的档位。为兼容用户未刷新页面的草稿，revision 一致时仅清理与存量旧值逐字相同的废弃档位，随后严格校验当前全部档位；变更过的废弃档位、未知档位、缺价仍拒绝。GET 和未提交型号不整理，批量失败整单不写入，历史账单不变。
+- 管理端 lint/build、Go vet/build、完整 workflow app/domain 测试及新增批量回归通过。覆盖旧1080p迁移、单价改分辨率、按次改按秒、三型号联合保存与其中一项缺价整单零写入、旧页面兼容及revision保护。Windows全量测试仍仅有既有mailsettings/user权限及路径失败，两包未改且前一版本Linux验证通过；本次Linux完整app测试在服务器隔离目录通过。
+- Browser插件不可用，使用现有Playwright + Chrome验证5组桌面/手机场景，与真实Go HTTP handler契约对照；旧隐藏键不会提交、当前有效价格保留、0元有效、错误保留草稿，控制台错误和付费请求均为0。报告和截图位于临时目录 `novel-pricing-resolution-migration-qa.json`、`novel-pricing-resolution-missing-desktop.png`、`novel-pricing-resolution-migration-mobile.png`；测试服务已关闭。
+- 无活动任务时备份后覆盖原后端及管理端，保留用户端和旧哈希资源。前版本 `releases/20261013-232018-pricing-reference`；完整备份 `/var/backups/dreamfactory/20261013-234108-pricing-save-fix.tar.gz`（407173859 字节）读回验证，切换15.7秒。原配置、本站已有价格、钱包余额和流水校验一致；未替用户保存截图中的售价。
+- 线上5个新静态资源哈希一致，HTTPS ready；只读核对7个账号39个模型价格、6个路由组、76条使用记录及并发设置，参考价与原本站售价保持一致，检查会话退出。用户端和后台浏览器正常，其他两个站点200。
+### 2026-10-14：模型价格弹窗样式与关闭操作（20261013-235343-pricing-dialog）
+
+- 文本、图片、视频共用模型价格弹窗改为固定标题与底栏，中间模型卡片独立滚动；本站售价与上游参考价并排对照，来源、日期与币种保留可见，详细计费说明可展开。使用管理端主题令牌，适配手机及暗色主题。
+- 右上角增加关闭按钮，支持 Esc、弹窗内 Tab 焦点循环和关闭后的入口焦点恢复。关闭不保存，保存中禁用关闭与重复提交，保留既有价格归一化、校验和错误草稿。
+- 管理端 lint/build 通过；Playwright + Chrome 验证桌面、390px 手机及暗色布局、滚动后关闭按钮与底栏位置、最后输入无遮挡、关闭不发 PUT、保存中关闭保护、焦点行为，以及三类历史价格迁移联合保存。无浏览器错误或真实付费调用。截图位于本地临时目录 `novel-pricing-dialog-desktop.png`、`novel-pricing-dialog-mobile-scrolled.png`、`novel-pricing-dialog-dark-desktop.png`。
+- 仅覆盖现有实例的管理端静态文件，从 `releases/20261013-234108-pricing-save-fix` 切换；保留旧哈希资源，用户端与后端逐文件一致，未重启服务。备份 `/var/backups/dreamfactory/20261013-235343-pricing-dialog.admin.tar.gz` 完整读回，同目录保留 `.previous` 与 `.result.json`。配置、数据及价格均未修改。
+- 线上 7 个清单静态资源哈希校验通过，HTTPS health ready；后端 PID 保持 `2302762`、active/running、NRestarts=0。用户端及后台浏览器页面正常，无脚本或静态资源错误；`qiongzt.com`、`word.qiongzt.com` 均返回 200。
+### 2026-10-14：任务块双击平滑居中（20261014-003309-canvas-dblclick）
+
+- 单击任务块正文保留选择与浮动编辑器，不移动画布；双击正文用 320ms 缓动平移至视野中央，缩放与节点坐标不变。动画沿用原视角更新路径同步点阵和小地图，不添加全局 transform transition。
+- 拖动任务、画布或组，缩放、显式定位、切换工作流、页面隐藏及离开均中止动画，停在当前显示位置；标题、按钮、端口和媒体控制器不误触居中，键盘激活保留原编辑/播放功能。减少动态效果模式直接定位。使用文档与 AGENTS/CLAUDE 同步更新。
+- 用户端 lint/build 和 10 项相关既有回归通过；完整工作流测试仍有 8 项既有失败，包括旧默认视角断言、输入组件 fixture 和模型菜单旧断言，未扩大本次修改范围。Browser 插件不可用，使用现有 Playwright + Chrome 验证最终构建，1440×1000 与 390×844 共 12 项全部通过：六类任务单击、双击连续动画、手动打断、标题/按钮/端口排除、键盘、减少动态效果及真实离页返回。桌面和手机各记录 54 个不同的视角中间值，零浏览器错误、意外 API、生产写入或付费调用；测试服务已关闭。报告及截图在本地临时目录 `novel-canvas-double-center-qa.json`、`novel-canvas-double-center-desktop.png`、`novel-canvas-double-center-mobile.png`。
+- 仅覆盖用户端静态文件，从 `releases/20261013-235343-pricing-dialog` 切换，保留旧哈希资源。备份 `/var/backups/dreamfactory/20261014-003309-canvas-dblclick.front.tar.gz` 完整读回，同目录保留 `.previous` 和 `.result.json`。后端与管理端逐文件一致，未修改配置、价格或业务数据，未重启服务。
+- 线上 33 个清单静态资源哈希一致，HTTPS health ready，后端 PID 仍为 `2302762`，active/running、NRestarts=0。用户端及后台浏览器烟测正常，无脚本/静态资源错误；`qiongzt.com` 与 `word.qiongzt.com` 均为 200。
+### 2026-10-14：画布浮动输入面板比例（20261014-010319-compact-composer）
+
+- 按用户提供的即梦截图调整默认比例。原常用缩放下约 560×280–286，来自宽度随卡片缩放及后置 280px 面板/144px 正文下限；现桌面视频、图片、文字短正文与空态均为 680×210。宽度保持屏幕像素，小屏受视口限宽；正文恢复 68px 最低高度，素材与正文间距 12px，内容自然增长并沿用 360px 上限，底栏保留可访问。放大模式维持 920×480。
+- 手机底栏保留 @ 引用定位槽，修复入口漂到页面左上角；生成按钮换行后靠右。保留原单一滚动区、草稿、引用、价格、生成和双击居中逻辑；无新增依赖或接口。使用文档与 AGENTS/CLAUDE 已同步。
+- 用户端 lint/build 通过。Browser 插件不可用，使用既有 Playwright + Chrome 验证 1440×1000、390×844，覆盖三类短/长文本、放大收起、长文改短、8 个参考素材、@ 菜单选择、长模型名、错误卡片、结果文本和单击视角。暗色截图对照比例；手机 @ 与生成按钮均在底栏且无重叠。测试使用模拟 API，无生产写入或付费请求；零浏览器错误，测试服务已关闭。报告在本地临时目录 `novel-editor-proportion-qa.json`、`novel-editor-mobile-reference-qa.json`，截图 `novel-editor-proportion-desktop-video-compact.png`、`novel-editor-proportion-mobile-video-reference-fixed.png`。
+- 仅覆盖用户端静态文件，从 `releases/20261014-003309-canvas-dblclick` 切换，保留旧哈希资源；备份 `/var/backups/dreamfactory/20261014-010319-compact-composer.front.tar.gz` 完整读回，同目录保留 `.previous` 与 `.result.json`。后端及管理端逐文件一致，未重启服务、未修改配置和业务数据。
+- 线上 46 个清单静态资源哈希一致，HTTPS health ready，后端 PID `2302762`、active/running、NRestarts=0。用户端及后台浏览器烟测正常，无脚本或静态资源错误；`qiongzt.com`、`word.qiongzt.com` 均返回 200。
+### 2026-10-14：画布明暗切换入口（20261014-011715-canvas-theme）
+
+- 画布独立页面不挂载全局导航，原主题入口因而不可见。现编辑器顶部增加日/月图标和“暗色 / 浅色”按钮，示例与空画布入口复用；沿用 App 的同一主题状态及 `mojian-theme` 本地设置，刷新保留。手机按钮位于左上方，与余额及主工具栏错开。
+- 用户端 lint/build、3 项既有工具栏测试通过。Browser 插件不可用，使用现有 Playwright + Chrome 验证 7 组交互，覆盖真实明暗切换、刷新、同页路由主题同步、草稿/选中/视角保持、运行与排队状态及示例/空态。1440/901/900/390/320px 均可点击且无按钮重叠；浏览器错误、意外 API、写入和付费调用均为 0，测试服务已关闭。报告 `Temp/novel-canvas-theme-qa.json`，桌面截图 `novel-canvas-theme-desktop-dark-editor.png`、手机截图 `novel-canvas-theme-editor-320-dark.png`。使用文档和 AGENTS/CLAUDE 已同步。
+- 仅更新原实例用户端静态文件，前版本 `releases/20261014-010319-compact-composer`，保留旧哈希资源。备份 `/var/backups/dreamfactory/20261014-011715-canvas-theme.front.tar.gz` 完整读回，同目录保存 `.previous` 和 `.result.json`。后端及管理端逐文件一致，未重启服务、未修改配置和业务数据。
+- 线上 59 个清单静态资源哈希一致，HTTPS health ready，后端 PID 保持 `2302762`、active/running、NRestarts=0。用户端和后台浏览器烟测无脚本或静态资源错误，其他两个站点均返回 200。
+### 2026-10-14：参考图悬浮大图（20261014-013814-reference-hover）
+
+- 图片、视频和普通文字输入面板的图片缩略图接入共享悬浮预览，180ms 后显示完整比例大图及文件名，最大 360px 并按视口限宽限高、自动避让边缘；portal 挂载到 body，放大输入面板和滚动容器不会裁剪。明暗样式独立适配。
+- 键盘聚焦也可预览，Esc 优先关闭预览；移开、滚动、画布视角变化、任务切换和卸载时清理。保留原光标、点击插入引用、删除、排序与只读行为，触摸不触发悬浮；不改变旧正文引用卡片预览。加载回调核对当前素材 URL 与延迟计时器，防止快速切图时旧图显示或错误事件关闭新图。
+- 用户端 lint/build、diff-check 和只读审查通过。Browser 插件不可用，使用现有 Chrome/Playwright 完成 5 组相关验证：三类编辑器的横竖图、换图、光标中段引用、删除、Tab/Esc、放大面板及滚动/关闭清理，700×600 暗色边缘避让和 390px 手机触摸。无浏览器错误或意外 API，无生产写入或付费请求；模拟环境有 3 次预期自动保存。测试服务已关闭，报告 `Temp/novel-reference-hover-qa.json`，截图 `novel-reference-hover-video-landscape-light.png`、`novel-reference-hover-dark-edge.png`、`novel-reference-hover-mobile-touch.png`。使用文档及 AGENTS/CLAUDE 同步更新。
+- 仅覆盖原实例用户端静态资源，前版本 `releases/20261014-011715-canvas-theme`；保留旧哈希资源，备份 `/var/backups/dreamfactory/20261014-013814-reference-hover.front.tar.gz` 完整读回，同目录保留 `.previous` 和 `.result.json`。后端及管理端逐文件一致，未重启服务或修改业务配置/数据。
+- 线上 72 个清单静态资源哈希一致，HTTPS health ready；后端 PID 仍为 `2302762`、active/running、NRestarts=0。用户端与后台浏览器烟测正常，无脚本/静态资源错误；`qiongzt.com`、`word.qiongzt.com` 均返回 200。
+
+### 2026-10-16：管理员实时上游参考价（20261016-003228-live-upstream-pricing）
+
+- 模型价格弹窗每次打开及点击“刷新上游价格”独立请求当前接口，刷新开始清除旧报价；没有可用接口、读取失败、型号缺失或规则无法确认均显示“无法获取上游价格”。移除接入文档、内置金额、最近同步目录及历史查询结果回落；本站售价草稿、保存 revision 与计费规则独立保留。
+- 新增管理员只读 `GET /api/admin/model-prices/{kind}/{id}/references`，禁止缓存。喵呜读取本次鉴权目录，兼容 New API 的账号读取匿名 `/api/pricing` 与 `/api/status`；支持可核实的按次、输入/输出 Token 和单一按秒规则，复杂表达式或插件覆盖不使用基础字段猜价。币种及换算来源明确展示，不向浏览器暴露 Key，不触发目录同步或收费生成。维护说明见 `docs/admin-model-pricing.md`。
+- 管理端 lint/build、全 Go vet/build、相关 Go 测试通过。Windows 全量测试仅有既有 mailsettings 权限及 user 路径差异；完整 workflow app、pricing、mailsettings、user 四组 Linux 测试在服务器隔离目录以 dreamfactory 用户运行全部通过。AGENTS/CLAUDE 正文同步，diff-check 通过。
+- Browser 插件不可用，使用现有 Chrome/Playwright 验证 8 组场景：每次打开/刷新取新价、旧价与失败清理、缺失型号、零元、编辑草稿及保存内容、revision 冲突、关闭重开迟到响应、390px 明暗主题及多种计费单位。无浏览器错误、意外 API、生产写入或收费调用；报告 `Temp/novel-live-upstream-pricing-qa.json`。
+- 无活动任务及钱包占用时备份并更新原实例的后端和管理端，保留用户端和旧哈希资源。前版本 `releases/20261014-013814-reference-hover`；完整备份 `/var/backups/dreamfactory/20261016-003228-live-upstream-pricing.tar.gz`（420022292 字节）读回验证，切换 17.6 秒。同目录保存 `.previous` 与 `.result.json`，原配置、已有售价、钱包余额与流水校验一致。
+- 线上 463 个静态资源哈希一致，HTTPS health ready，匿名访问新接口被拒绝。只读核对全部 7 个服务商共 40 个模型，本次 16 个返回可用实时参考价、24 个明确无法获取；逐次核对本站价格及 revision 未因查询改变，验证登录会话已退出。用户端及后台浏览器烟测无脚本/资源错误，其他两个站点均返回 200。
+
+### 2026-10-16：放大视频输入框的字数与上限（20261016-021400-video-prompt-count）
+
+- 视频输入框放大后，在正文滚动区域下方、参数栏上方的右侧显示“当前字数 / 上限”，上限沿用所选模型与生成模式的 `promptMax`，切换立即更新。超限标红并显示超出量，未提供限制时明确显示“上限未提供”；收起隐藏，不截断草稿或新增提交拦截。
+- 当前输入按 Unicode 码点计数，首尾空白不计，引用卡片按可见名称计入；全文加载时显示加载状态。悬停说明附件、记忆等附加内容仍以提交时校验为准，避免将输入字数冒充最终完整请求长度。共享输入、生成、草稿与后端校验逻辑保持原样；AGENTS/CLAUDE 与使用文档同步更新。
+- 用户端 lint/build、规范正文同步和 diff-check 通过。构建仍有既有 workbench `::highlight` 的 CSS 压缩器警告，无新增构建错误。Browser 插件不可用，使用现有 Chrome/Playwright 验证 8 组：中文/emoji、粘贴删除、阈值/超限、模型及模式切换、未知上限、展开收起草稿、长文滚动、引用名称及上游完整输入加载，并检查 1440×1000 和 390×844 明暗布局。零浏览器错误、意外 API、生产写入与付费调用，mock 自动保存 1 次；预览服务已关闭。证据为 `Temp/novel-video-count-qa.json` 及同名前缀 PNG。
+- 仅覆盖原实例用户端静态文件，前版本 `releases/20261016-003228-live-upstream-pricing`，保留旧哈希资源。备份 `/var/backups/dreamfactory/20261016-021400-video-prompt-count.front.tar.gz` 读回验证，同目录保留 `.previous` 与 `.result.json`；后端与管理端逐文件一致，无配置或业务数据改动，不重启服务。
+- 线上 476 个静态资源哈希一致、HTTPS health ready；后端 PID 保持 `2318137`、active/running、NRestarts=0。用户端及后台浏览器烟测正常，其他两个站点均返回 200。
+
+### 2026-10-16：视频卡片与生成提示布局（20261016-023909-video-layout-fix）
+
+- 视频参数、参考素材及失败原因改为正文下方的独立提示栏，“切换全能参考”按钮对齐并可在窄屏换行；正文保留自然高度并由外层滚动，避免放大输入框时正文与提示重叠。长错误栏限高并独立滚动，字数及底栏固定保留。
+- 核验成功视频任务原有 cover 铺满行为，补齐视频素材卡片的同等显示方式，消除竖视频在素材卡片中的两侧留白；详细结果播放器继续完整显示原画面。AGENTS/CLAUDE 与使用文档同步更新。
+- 用户端 lint/build、规范正文同步及 diff-check 通过，构建仅有既有 workbench `::highlight` 压缩器警告。Browser 插件不可用，使用已有 Chrome/Playwright 完成 9 组检查、30 组几何测量：横竖视频及加载前后、结果播放器、1440/390/320px 明暗主题、紧凑/放大、短文/长文、切全能保留草稿和超长失败原因。无浏览器错误、异常 API、生产写入或付费调用；预览已关闭。证据为 `Temp/novel-video-layout-qa.json` 及 16 张同名前缀截图。
+- 仅更新原实例用户端静态文件，前版本 `releases/20261016-021400-video-prompt-count`，保留旧哈希资源。备份 `/var/backups/dreamfactory/20261016-023909-video-layout-fix.front.tar.gz` 完整读回，同目录保留 `.previous` 与 `.result.json`；后端与管理端逐文件一致，不重启服务、不改配置或业务数据。
+- 线上 489 个静态资源哈希一致，HTTPS health ready，后端 PID 保持 `2318137`、active/running、NRestarts=0。用户端和后台浏览器烟测均通过，无脚本或静态资源错误；`qiongzt.com` 与 `word.qiongzt.com` 均返回 200。
+
+### 2026-10-16：画布缩放、图片清晰度及结果浏览（20261016-030025-canvas-polish）
+
+- 主画布缩放上限从 160% 提高至 800%，按钮、滚轮、视角恢复与示例统一范围。移除 world 永久 `will-change: transform`，使浏览器按原图重新绘制，避免低分辨率合成缓存被放大；真实 Chrome 细纹对照可复现并确认修复。图片保持 raw 原图和 contain，几何计算统一到实际 236px 宽度与原比例。
+- 结果数量入口立即展示已有媒体或文字摘要，详情后台补齐、缓存与相邻预取，不再整块替换成“正在读取此版本”。失败保留媒体并可重试；选择序号、工作流身份及最新运行状态防止迟到响应和异步采用污染其他选择。截断文本补齐前禁止复制或采用；图片完整历史无需详情请求。媒体工具悬浮与聚焦使用深灰背景、白色图标。
+- 用户端 lint/build、5 项缩放/几何定向测试、7 组详情异步验证及 diff-check 通过；全量 workflow 测试为 166 项、158 通过、8 项既有失败。临时加载器回退本轮缩放/几何与相应测试断言后，失败项完全一致，涉及旧 SSR mock、模型菜单/通知、直通正文语义与旧视角居中预期，无新增失败。构建仍有既有 workbench `::highlight` 压缩器警告。AGENTS/CLAUDE 与使用文档同步。
+- Browser 插件不可用，使用已有 Chrome/Playwright 完成 10 项场景、16 组观测及 13 张截图，另验示例 800% 和控制台：800% 锚点/平移/双击/刷新、原图等比、慢详情与播放位置保持、快速切换、缓存、失败重试、文本摘要保护、关闭后迟到响应隔离、390px 明暗主题和按钮对比度均通过；无浏览器错误、意外 API、付费请求或生产写入。证据 `Temp/novel-canvas-polish-qa.json`、`novel-canvas-polish-console.json` 与同名前缀截图，预览已关闭。
+- 仅更新原实例用户端静态资源，前版本 `releases/20261016-023909-video-layout-fix`，保留旧哈希文件。备份 `/var/backups/dreamfactory/20261016-030025-canvas-polish.front.tar.gz` 完整读回，同目录保留 `.previous` 与 `.result.json`；后端/管理端逐文件一致，未重启或修改配置、业务数据。
+- 线上 502 个静态资源哈希一致，HTTPS health ready，后端 PID 保持 `2318137`、active/running、NRestarts=0。用户端和后台浏览器烟测通过，无脚本/资源错误；其他两个站点均返回 200。
+
+### 2026-10-16：视频输入栏悬浮滚动条（20261016-032703-video-scrollbar）
+
+- 修复视频正文区悬浮样式覆盖自定义滚动条、导致 Chrome 切回原生宽滚动条的问题。实测旧版从 4px 增至 15px、正文宽度从 642px 减至 631px；修复后始终为 4px，预留滚动位置且内部输入框不产生第二条滚动条。紧凑面板轨道顶部避让放大按钮 24px，滑块最小高度 24px，长稿仍可拖动。
+- 用户端 lint/build、AGENTS/CLAUDE 正文同步与 diff-check 通过；构建仅有既有 workbench `::highlight` 压缩器警告。Browser 插件不可用，使用已有 Chrome/Playwright 验证 60/450 行正文、1440/390px、明暗主题及紧凑/放大面板共 16 组；显式开启真实滚动条后检查悬停、滚轮、滑块拖动、放大入口、草稿与字数提示，均通过。无浏览器错误、意外 API、生产写入或付费请求，预览服务已关闭。证据 `Temp/novel-video-scrollbar-before.json`、`novel-video-scrollbar-after.json`、`novel-video-scrollbar-after-long.json` 与同名前缀截图。
+- 仅更新原实例用户端静态资源，前版本 `releases/20261016-030025-canvas-polish`，保留旧哈希文件。备份 `/var/backups/dreamfactory/20261016-032703-video-scrollbar.front.tar.gz` 完整读回，同目录保留 `.previous` 与 `.result.json`；后端和管理端逐文件一致，未重启或修改配置、业务数据。
+- 线上 515 个静态资源哈希一致，HTTPS health ready，后端 PID 保持 `2318137`、active/running、NRestarts=0。用户端和后台浏览器烟测通过，无脚本或静态资源错误；`qiongzt.com` 与 `word.qiongzt.com` 均返回 200。
+
+### 2026-10-16：放大编辑面板比例（20261016-050703-expanded-editor）
+
+- 共享放大面板从 920×480 改为最大 1080×840，视口较小时保留水平 16px、垂直 24px 边距；紧凑模式保持原尺寸。视频和图片正文随新增高度伸展，短文留白可点击编辑，长文继续由外层滚动；视频字数、提示与操作栏保持独立占位。使用文档与 AGENTS/CLAUDE 同步。
+- 扩大面板后补齐两处小屏避让：余额入口层级降至编辑遮罩后，收起后仍可打开钱包；展开状态下“＋”菜单向下打开，候选列表受视口限高并可滚动，避免上传选项超出屏幕顶部。
+- 用户端 lint/build、规范正文同步及 diff-check 通过；构建仅有既有 workbench `::highlight` 压缩器警告。Browser 插件不可用，使用已有 Chrome/Playwright 验证五视口、明暗主题、短文与 450 行长文共 20 个视频状态，另六组图片/文字烟测；1080×840、1080×720、358×796、812×342 等实际尺寸符合视口约束，展开/收起/Esc 保留草稿，正文单一 4px 滚动条及滚轮/拖动正常。补验 390×844、844×390 菜单、12 项候选滚动、钱包及模型/尺寸/@/参考图预览，无控制台错误、异常 API、生产写入或收费调用。报告 `Temp/novel-expanded-composer-qa.json`、`novel-expanded-modal-qa.json` 与同名前缀截图，预览已停止。
+- 仅覆盖原实例用户端静态文件。由 `releases/20261016-032703-video-scrollbar` 先更新为 `20261016-050312-expanded-editor`，再补齐遮挡和菜单避让至 `20261016-050703-expanded-editor`；两次均完整读回备份，保留旧哈希资源。备份分别为 `/var/backups/dreamfactory/20261016-050312-expanded-editor.front.tar.gz` 与 `/var/backups/dreamfactory/20261016-050703-expanded-editor.front.tar.gz`，同目录保留 `.previous` 与 `.result.json`；后端/管理端逐文件一致，未重启或修改业务数据及配置。
+- 最终线上 542 个静态资源哈希一致，HTTPS health ready，后端 PID 保持 `2318137`、active/running、NRestarts=0。用户端及后台浏览器烟测通过，无脚本或静态资源错误；`qiongzt.com` 与 `word.qiongzt.com` 均返回 200。
+
+### 2026-10-16：v3 视频提交仅返回 ID（20261016-054331-video-id-response）
+
+- 排查 hub.nocannobb.com 的一次 Seedance 2.0 Fast 任务：本站在提交后约 1.4 秒记录空状态并判失败，但上游原生及 v3 查询均确认已成功。现有账号使用 `seedance-video-tasks`，根地址自动走 v3 兼容入口；该入口的合法提交响应可以仅有 ID。
+- 修复 `xuetianai_com` 驱动：成功 v3 提交取得合法 ID 且无错误时继续查询同一任务，不伪造 queued、不重复 POST。查询缺失状态、未知状态、ID 别名冲突或不匹配仍明确失败；补齐 cancelled 终态，未知状态诊断限长并屏蔽敏感值。v1 提交仍要求状态，账号协议、地址、Key 和价格不变。AGENTS/CLAUDE 与驱动说明同步。
+- 新增模拟时间回归覆盖一次提交、三次轮询、下载、原始计费保留、10 种异常响应及敏感信息保护。全 Go vet/build 通过；Windows 全量测试仅有既有 mailsettings 私有文件权限与 user 临时路径差异。Linux amd64 的驱动、workflow/app、wallet、mailsettings、user 五组测试在服务器隔离目录以 dreamfactory 用户运行全部通过，未调用付费生成。
+- 只读查询原任务后下载成功 MP4，约 9MB，私有保存于服务器 `/var/backups/dreamfactory/recovered-videos/`，并拷贝到本地 Downloads/recovered-videos；两端 SHA256 一致。没有重提任务、补扣费用或改写原失败记录。
+- 确认无运行/排队任务及钱包活动占用后，仅更新原实例后端；前版本 `releases/20261016-050703-expanded-editor`。完整备份 `/var/backups/dreamfactory/20261016-054331-video-id-response.tar.gz`（472126905 字节）读回验证，同目录保存 `.previous` 与 `.result.json`。切换及启动约 18.4 秒，配置、已有价格、余额和流水均通过保留校验，用户端及管理端静态文件一致。
+- 线上 543 个清单文件哈希一致，运行进程指向新版本二进制，PID `2319640`、active/running、NRestarts=0，HTTPS health ready。用户端及后台浏览器烟测通过，无脚本/资源错误；其他两个站点均返回 200。未新增付费任务验证。
+
+### 2026-10-16：将已找回成片恢复到原画布
+
+- 将上节已下载且 SHA256 校验一致的 MP4 补回原用户资产库「工作流产物/视频生成（恢复）.mp4」及原视频任务块，新增一条明确标注的恢复运行记录与历史结果，并设为当前视频。原失败运行、错误日志、其他节点、已有视频、提示词、参数和连线保留；原使用记录追加恢复说明。
+- 不重新提交生成，不补扣本站费用；钱包文件恢复前后 SHA256 一致。原失败请求没有完整生成快照，恢复结果不使用当前草稿伪造历史快照。
+- 确认无活动请求与钱包占用后，备份受影响元数据及原失败运行至 `/var/backups/dreamfactory/restore-canvas-20261016-060216/before.tar.gz`，停服后再次校验原文件未变化，再原子写入并启动原服务，PID `2319868`。程序版本保持 `20261016-054331-video-id-response`。
+- 通过原用户鉴权验证 HTTPS 全量及预览画布接口：目标状态为 done、两条视频结果、当前结果指向恢复成片；资产列表可读，视频 Range 请求返回 206 / video/mp4，完整下载的 8981425 字节 SHA256 与原成片一致。验证会话已退出。
+
+### 2026-10-20：Seedance 统一开放 API（20261020-075405-public-seedance-api-r2）
+
+- 新增 `/v1/models`、`/v1/uploads`、`/v1/videos`、任务查询与鉴权下载、匿名 `/v1/openapi.json`。统一公开模型 ID、`duration`、`aspect_ratio` 与 `media` 图片/视频/音频/首尾帧字段；四类既有 Seedance 驱动负责适配。新模块 `videoapi` 管理 Key、公开映射、持久化幂等和有界队列，工作流桥接复用实际生成、动态并发、使用记录与资产入库。
+- 管理员“开放 API”支持稳定 ID 映射、编辑、启停和增量同步；Key 绑定用户、只展示一次、仅存哈希、可撤销。已受理任务冻结路由及价格，重启或上游结果待核对时明确 `interrupted`，不重复 POST。按次/按秒已知报价原子建立预留，防止并发任务先以未知金额占满余额；各渠道提交前再次检查报价，失败沿用现有退款规则。
+- 用户文档新增 `#/docs?topic=public-api`；完整说明 `docs/public-seedance-api.md`，AGENTS/CLAUDE 正文同步。两种 Nginx 配置新增 `/v1/` 转发；PG 新增 `0032_video_api`，当前生产继续使用文件存储，无新增环境变量。
+- 前后端 lint/build、全 Go vet/build、相关 Go 测试通过。Windows 全量测试仍仅有既有 mailsettings 权限及 user 临时路径差异；Linux 隔离环境以 dreamfactory 用户运行 workflow/app、videoapi、wallet、user、mailsettings 全部通过，新版 API 15 项测试及最终 wallet/app 重新验证通过。未连接真实 PostgreSQL；生产为文件模式。模拟验证涵盖各协议媒体映射、路由/价格快照、额度并发、退款、未知受理结果、密钥撤销、跨用户隔离、Range、重启及幂等重复请求。
+- Browser 插件不可用，使用既有 Playwright 完成管理端映射与 Key 操作、失败重试、迟到请求隔离、明暗桌面及手机布局，以及用户端文档直达/章节/搜索/刷新。密钥不入浏览器存储；复制迟到响应不影响新窗口。无浏览器脚本错误。两个本地预览服务已关闭。
+- 在无活动任务与余额占用时更新原实例，保留服务商配置、原售价、余额、流水及旧哈希资源。首次切换因 nginx reload 信号返回后旧 worker 短暂仍响应前端 HTML，校验自动回滚至原版本；独立探测确认第 0 次 HTML、第 1 秒已进入新后端路由，加入生效等待后成功。最终备份 `/var/backups/dreamfactory/20261020-075405-public-seedance-api-r2.tar.gz`（549209932 字节）完整读回验证，同目录保留 nginx 原配置、previous、result 和 verify 记录；切换及健康校验 24.5 秒。
+- 最终运行 `20261020-075405-public-seedance-api-r2`，PID `2338607`、active/running、NRestarts=0；626 个发布清单文件哈希一致。HTTPS OpenAPI 200、匿名模型访问 401、参数错误 400、任务不存在 404、撤销 Key 后 401、API Key 不可管理后台；临时验证 Key 已撤销、会话退出，未接受生成任务、钱包文件哈希未变。
+- 增量同步只发布当前可用的已启用组 `doubao-seedance-2.0-mini`；保留其他模型原有启停与定价配置。全部已接入 Seedance 型号可通过相应已发布路由使用统一契约，不擅自启用原停用模型。
+- 生产匿名浏览器烟测：用户端和后台登录页正常、管理 hash 保留、无静态资源失败或 JS 错误，OpenAPI 六个路径齐全；`qiongzt.com` 与 `word.qiongzt.com` 均为 200。本轮没有进行付费生成。
+
+### 2026-10-20：用户自助 API 密钥（20261020-084700-selfservice-api）
+
+- 用户端新增 `#/api-access` 和“开放 API”导航：本人密钥创建、一次性复制、撤销及历史列表；同页提供当前公开模型能力、统一调用和素材示例、完整接入指南与 OpenAPI 规范。密钥不写入浏览器存储，关闭、刷新、切页或更换账号后清除完整值；适配手机及明暗主题。
+- 新增登录会话接口 `/api/video-api/keys`、`/api/video-api/keys/{id}` 和 `/api/video-api/models`。所有权来自有效登录用户，拒绝自定义 userId、生成用 API Key、停用账号和管理员只读代看；响应禁止缓存。每用户最多 20 个有效 Key，新建检查与落库原子执行；管理员创建共用上限，历史超额记录保留。
+- 后端全量 vet/build、videoapi/wallet/workflow/app 测试通过；Linux 隔离环境以 dreamfactory 用户执行 23 项 videoapi 测试通过。前端 lint/build 通过，仅有既有 `::highlight` 压缩警告；11 组模拟浏览器检查覆盖刷新互斥、迟到请求、换账号、撤销、权限及响应式布局，无脚本错误。未连接真实 PostgreSQL，本次生产仍为文件模式。
+- 更新原实例后端和用户端，管理端及旧哈希资源保留。无活动任务和钱包占用时备份 `.env` 与全部数据，备份 `/var/backups/dreamfactory/20261020-084700-selfservice-api.tar.gz`（549210162 字节）完整读回；原配置、本站售价、余额和流水未变。无需数据库迁移或反代调整，切换和健康检查耗时 21.9 秒。
+- 运行版本 `20261020-084700-selfservice-api`，PID `2338841`、active/running、NRestarts=0，640 个发布文件哈希一致。使用真实用户登录入口验证仅本人列表、禁止传入 userId、创建后 `/v1/models` 可用、API Key 无法管理密钥、只返回一次完整值且只存哈希、撤销后立即 401。临时 Key 已撤销、验证会话已退出；任务与公开模型映射未变，钱包文件哈希未变，没有提交生成。其他两个站点均为 200。
+- 生产前端只读烟测加载真实静态文件并模拟三个用户读取接口，导航、直接刷新、生产根地址、模型能力、完整文档跳转和 390px 手机布局均通过，无资源或脚本错误、无写请求；真实鉴权与密钥操作由上述服务器验证覆盖。报告 `Temp/novel-user-api-access-production-smoke.json`，本地预览服务已关闭。
+
+### 2026-10-20：管理员实时上游型号与价格（20261020-183100-upstream-prices）
+
+- 管理员“开放 API”映射表增加“查看上游与价格”，编辑映射时按需查询所选路由。新只读接口 `/api/admin/model-routes/upstream?kind=video&model=精确型号` 显示渠道、优先级、本地启停／熔断状态、精确型号、本站售价和实时上游参考价；支持文本、图片、视频，管理员鉴权、全局 4 个查询名额、15 秒总时限，配置快照不持锁等待网络，不探测付费生成。
+- 服务商“模型价格”展示本次获取的上游型号和名称。报价抓取实际价格页的 `/api/pricing` 与 `/api/status` 数据，支持易红有限计费表达式及喵呜明确的视频分辨率规则；不执行上游代码、不采用占位基价或历史目录金额。分组、币种与换算规则须明确；无法报价但型号可确认时保留身份。上游与本站的计费单位或分辨率档位不一致时显示完整上游报价，刷新不改售价草稿。
+- 后端全量 vet/build、相关包测试通过；全量 Windows 测试仍仅有既有 mailsettings 文件权限及 user 临时路径差异。最终 Linux 二进制在服务器隔离目录以 dreamfactory 用户执行 pricing 13 项及 app 11 项价格／权限／并发查询测试全部通过。管理端 lint/build 和 7 组 mock 浏览器检查通过，包括迟到请求、取消、失败重试、档位差异、保存独立性和 390px 布局。
+- 确认没有活动生成及钱包占用后，只更新原实例后端与管理员静态文件，保留用户端和旧哈希资源。完整备份 `/var/backups/dreamfactory/20261020-183100-upstream-prices.tar.gz`（549210272 字节）读回验证；前版本 `releases/20261020-084700-selfservice-api`，切换与健康检查 21.4 秒，无数据库迁移或反代变更。
+- 最终版本 PID `2339207`、active/running、NRestarts=0，643 个发布文件哈希一致。真实管理员登录和只读 HTTPS 查询验证：易红已配置 10 个型号中 4 个可报价，喵呜 21 个中 16 个可报价；Hub 公开模型广场关闭，其 11 个型号不伪造价格；雪天两个型号存在多个非 default 分组，不擅自选择。其余已配置但本次目录无法确认的型号显示不可获取。
+- 已发布 `doubao-seedance-2.0-mini` 路由返回实际喵呜型号、720p 本站售价 CNY 1.5/次和上游公开参考价 CNY 1/次，来源与分组完整。匿名访问被拒、不存在的精确型号 404、密钥不回传；查询前后配置、售价、revision、映射、任务和钱包保持不变，验证会话退出，未提交生成。其他两个站点均为 200。备份目录保存 `.result.json`、`.verify.json`、`.linux-tests.json`。
+- 生产前端只读烟测使用真实 `index-BEfDflnA.js`／`index-lB_f-Zzn.css` 和模拟管理读取，查看渠道、编辑映射按需加载、真实名称与无法获取状态、完整分辨率报价及 390px 手机布局均通过；无脚本、资源错误或写请求。报告 `Temp/novel-upstream-prices-production-smoke.json`，本地 52957 预览已关闭。
+
+### 2026-10-21：账号设置完整上游价格目录（20261021-123000-catalog-prices）
+
+- 修正“模型价格”仅列出本站型号、多个公开分组导致全部价格隐藏的问题。账号设置的现有按钮默认显示“上游全部模型”，实时读取价格页公开数据，搜索、分组筛选和20项分页；另一个标签保留本站售价编辑，刷新与切换标签不丢草稿。
+- 新增管理员只读 `/api/admin/model-prices/{kind}/{id}/catalog`，逐一展示基础价、计价分组、分辨率和 Token 档位，缺少某个分组倍率只影响该组。补齐图片价格规则、插件报价、图片张数、Token／缓存／长上下文／搜索附加费及尺寸档位的有限表达式解析；不执行上游代码。复杂或未知规则保留原文，基础价不冒充账号实付价。抓取无缓存、20秒时限和4个并发名额，不自动导入开放型号或修改本站价格。
+- 后端 pricing/app 全包测试、全量 vet/build、管理端 lint/build 通过。最终 Linux 测试二进制在服务器隔离目录以 dreamfactory 用户执行 pricing 17 项、app 13 项相关测试通过。Playwright 8项桌面／390px 流程通过，覆盖完整目录、分页、分组、草稿保留、失败重试、关闭重开与迟到响应，既有 Browser 插件不可用。验证写入仅在 mock 中执行。
+- 无活动生成和钱包占用时覆盖更新原实例后端及管理员页面，保留用户端与旧哈希资源。备份 `/var/backups/dreamfactory/20261021-123000-catalog-prices.tar.gz`（549210321 字节）完整读回验证，前版本 `releases/20261020-183100-upstream-prices`，切换与健康检查22.1秒，无迁移或反代改动。
+- 线上实际抓取：雪天69个型号、易红42个、喵呜31个，每个型号都有可展示的结构化公开报价；分别与当次上游完整型号集合核对一致。雪天本站原来仅配置2个型号，完整目录不受此限制。`seedance-2.0-guanfang` 与 `seedance-2.5-guanfang` 的 seedance 分组当次分别为 CNY265.88/M、CNY404.6/M 输入及输出；sdx 缺倍率单独标记，未隐藏其他组。Hub未启用公开广场，返回明确不可抓取，不伪造模型与价格。
+- PID `2340828`、active/running、NRestarts=0，645个发布文件哈希一致。匿名接口被拒，真实管理员查询前后服务商、已配置型号、售价、revision、映射、任务、余额与流水均不变；验证会话退出、未提交生成，其他两个站点200。备份目录保留 result、verify、linux-tests 记录。
+- 生产真实静态资源与模拟管理接口的8项 UI 烟测通过，无脚本、资源或意外请求；临时预览已关闭。截图位于 `Temp/catalog-prices-production-desktop.png`、`Temp/catalog-prices-production-mobile.png`。真实价格抓取与只读校验使用上一项线上管理员接口完成。
+
+### 2026-10-21：本站定价右侧展示上游价格表（20261021-143000-pricing-compare）
+
+- “账号设置 → 模型价格”默认进入本站售价。同一模型左侧保留售价输入，右侧直接展示该型号完整实时上游价格表，按分组、分辨率、Token／缓存／上下文档位、按秒及图片张数等单位分列；单位不一致明确提示。完整上游目录继续保留在另一个标签，共用一次抓取结果。手机报价紧接对应输入区，不出现横向溢出。
+- 价格展示格式由共享 helper 提供；不改变抓取接口、保存规则、售价草稿、revision 或业务计费。管理端 lint/build、9项本地及9项生产静态 UI 检查通过，覆盖右侧实际坐标、全部分组报价、Token／分辨率／图片数量、单位差异、失败重试、售价草稿、精确保存载荷与迟到请求。Browser插件不可用，使用既有Playwright；管理数据与写请求均由mock拦截，未向生产保存价格。
+- 仅更新管理员静态文件，后端二进制哈希与进程 PID `2340828` 保持一致，未重启服务。前版本 `releases/20261021-123000-catalog-prices`，静态备份 `/var/backups/dreamfactory/20261021-143000-pricing-compare.static-before.tar.gz`（2427014字节）完整读回验证，保留旧哈希资源；647个发布文件校验一致，真实HTTPS首页及新JS/CSS哈希核对通过。
+- 原服务商配置、型号、本站售价、余额、映射和任务文件校验不变；health ready，另外两个站点200。生产截图 `Temp/pricing-side-production-desktop.png`、`Temp/pricing-side-production-mobile.png`。本地预览关闭。
+
+### 2026-10-21：图片生成后持续下载恢复（20261021-151500-image-delivery）
+
+- 请求 `1c4d3979b3f6705b` 的使用记录确认：雪天 gpt-image-2 在约 33 秒返回生成结果，随后成品读取超过 630 秒，旧版把下载超时归为生成失败。原任务本站 ¥0.10 已退回；旧驱动未保存成品 URL，本次没有重提原任务或补扣费用，也没有伪造恢复结果。
+- 图片任务与雪天同步接口在收到成品后先保存私有下载记录，包括原始结果地址、生成快照及必要的任务文件凭据；服务端文件模式使用 `image-deliveries/`，PG 增加迁移 0033。后台按 5～60 秒退避持续下载同一结果，最多并发 4 个；下载和入库失败不进入生成失败退款分支，不重复 POST 生成、不切换服务商。下载等待独立于原生成超时，服务重启恢复原结果。
+- 画布与编辑器保留 running 状态，通过 downloading 阶段及 notice 明确显示“图片已生成，正在下载保存 / 自动重试”；完成后以原提示词和参数追加图片历史。下载凭据及签名链接不回传浏览器；入库与历史更新幂等。钱包及使用记录启动恢复仅保留确有下载记录的任务，其他中断退款规则保持原样。使用指南及 AGENTS/CLAUDE 同步。
+- 用户端 lint/build、全 Go vet/build 通过。Windows 全量测试仅剩既有 mailsettings 文件权限及 user 临时目录差异；价格路由旧测试出现过并发 TryLock 偶发断言，最终全量 app 测试通过。本次相关 Linux 测试在服务器隔离目录、dreamfactory 身份运行：app 465、repository 4、image 7、image_tasks 11、xuetian 19、wallet 22 个 PASS（含子测试），5 个真实 PG 测试因未配置数据库跳过；新下载重试及重启测试另以 GOMAXPROCS=4 连续 10 次通过。生产为文件模式。
+- Browser 插件不可用，既有 Playwright 完成本地与生产静态页面各 5 项校验：桌面/手机下载阶段提示、重复生成禁用、刷新恢复提示、无脚本错误及无重新生成请求。API 全部 mock 拦截，未写生产工作流、钱包或新任务，未调用付费模型。截图 `Temp/image-delivery-production-desktop.png`、`Temp/image-delivery-production-mobile.png`。
+- 在无活动生成任务及钱包 active 占用时更新原实例；完整备份 `/var/backups/dreamfactory/20261021-151500-image-delivery.tar.gz`（549209962 字节）读回验证。前版本 `releases/20261021-143000-pricing-compare`，保留旧哈希静态文件，未修改 .env、反代、服务商配置、模型售价、余额流水和开放 API 状态；切换及健康检查约 21.8 秒。
+- 新进程 PID `2343316`，active/running、NRestarts=0；664 个清单文件哈希、真实 HTTPS 首页与入口 JS、0700 私有下载目录验证通过，health ready、另外两个站点 200。发布时无待恢复下载。旧失败请求因原图地址未保存，仍需原上游成品链接才能恢复，未将旧失败记录改成虚假成功。
+
+#### 同日补验：服务器原图保存先于画布展示
+
+- 核对当前线上版本：先 `SaveAsset` 保存原图文件，再持久化包含资产 ID 的下载记录，最后写入画布图片历史；前端通过 `/api/assets/{id}/raw` 读取本站文件。页面故障不参与服务器保存流程，不需为该顺序另行修改或重启原实例。
+- 补充回归测试 `TestImageDeliveryKeepsServerOriginalBeforeCanvasPublishAndRestart`：模拟原图文件已经保存、画布最终写入持续失败，确认画布仍为进行中且没有提前出现结果；保留本地原始字节和任务/资产关联。随后重启服务并让上游文件不可用，仍直接使用原资产恢复画布，下载与资产保存均只执行一次，原始字节及提示词不变。
+- 全部图片下载回归连续 10 次及资产模块测试通过；仅增加测试与说明文档，没有付费调用、生产数据修改或新程序部署。
+
+### 2026-10-22：拖入画布立即显示上传预览（20261021-162000-canvas-upload，UTC 发布编号）
+
+- 本地素材拖入画布或从上传入口选择后，立即在落点显示原图比例预览及“上传中”。上传成功才创建使用服务器资产 ID 的正式素材块；失败保留预览和错误原因，支持整批重试或移除。临时预览不进入工作流、自动保存和撤销历史；切换画布会中止旧请求、释放本地 URL，并隔离迟到结果。
+- 用户端 lint/build 通过。Browser 插件不可用，使用既有 Playwright，在本地及生产真实静态页面各完成 8 项检查，覆盖慢上传即时预览、落点及比例、保存载荷、成功替换、失败重试/移除、批量拖入、无效文件、切换画布隔离与 390px 手机布局。生产 API 请求全部由 mock 拦截，无实际工作流写入、真实上传或付费调用，无脚本及意外资源错误。
+- 仅更新用户端静态文件，保留管理员页面与旧哈希资源；后端二进制 SHA256 和 PID `2343316` 均不变。前版本 `releases/20261021-151500-image-delivery`，静态备份 `/var/backups/dreamfactory/20261021-162000-canvas-upload.static-before.tar.gz`（21074111 字节）已完整读回验证；679 个发布文件哈希一致，真实 HTTPS 首页和入口资源校验通过。配置校验不变，health ready，其他两个站点 200。
+- 本地部署记录位于 `Temp/dreamfactory-20261021-162000-canvas-upload/`，UI 报告 `Temp/novel-canvas-upload-qa.json`；预览与失败截图分别为 `Temp/novel-canvas-upload-pending.png`、`Temp/novel-canvas-upload-failed.png`、`Temp/novel-canvas-upload-mobile.png`。本地预览关闭。
+
+### 2026-10-22：上游无报价时手动设置图片售价（20261022-054000-manual-pricing）
+
+- `image-tasks` 的 `gpt-image-2`、`b/gpt-image-2` 在尚无本站计费规则时也开放按次、按实际输入／输出 Token 两种本站计费方式；定价 GET/PUT 不再依赖上游报价接口。右侧继续单独显示实时参考价或获取失败，不能获取参考价不会禁用左侧设置。切换计费方式清除旧字段，校验完整售价与六位小数，并保留版本并发保护。
+- 新增后台 HTTP 回归覆盖首次无报价、非法金额、未配置型号、持久化、切换单位、旧版本拒绝和实际生成结算；缺失 Token 明细仍待核对。管理端 lint/build、Go vet/build 及完整 app 包测试通过。Windows 全量检查中 mailsettings 私有文件权限、user 临时目录存在既有平台差异；在服务器隔离目录、dreamfactory 用户下 app 215 项、mailsettings 3 项、user 23 项顶层测试通过，1 项数据库测试跳过。app 的源码目录边界检查本地通过，独立 Linux 测试二进制因未附源码而排除该检查；服务器未修改业务源码。
+- Browser 插件不可用，使用既有 Playwright。本地与生产真实静态页面分别验证手动定价 8 项、原价格对照流程 9 项，覆盖无目录、失败刷新、精确提交、重开恢复、切换取消、迟到不同单位报价、手机 390px 布局及原分组／分辨率／Token 展示。API 全部 mock，未实际保存生产价格或提交付费任务。
+- 在无活动任务和钱包占用时覆盖更新原后端与管理员静态资源，保留用户端及旧哈希文件。前版本 `releases/20261021-162000-canvas-upload`，完整备份 `/var/backups/dreamfactory/20261022-054000-manual-pricing.tar.gz`（597978797 字节）已完整读回验证，切换与健康检查约 23.4 秒；原配置、售价、余额及流水核对保留，反代无修改。
+- 新进程 PID `2354140`，service active、health ready；681 个清单文件校验一致。真实管理员只读查询确认线上 `b/gpt-image-2` 返回两种手动计费选项，本站定价读取约 0.01 秒；查询前后图片服务商文件哈希一致。匿名管理员接口被拒，验证会话已退出；真实价格写入和付费调用均为零。
+- 发布产物与校验记录位于 `Temp/dreamfactory-20261022-054000-manual-pricing/`；生产 UI 报告 `Temp/manual-pricing-production-qa.json`，截图 `Temp/manual-pricing-production-desktop.png`、`Temp/manual-pricing-production-mobile.png`。本地预览已关闭。
+
+### 2026-10-22：各类模型独立设置本站售价（20261022-061000-all-model-pricing）
+
+- 扩展到全部已接入的文本、图片和视频协议：首次无上游报价仍可编辑、保存本站售价，GET/PUT 不请求上游。计费选项按真实用量能力开放：文本 Token，异步图片按次/Token，同步图片按次，雪天与 Hub 视频按次/秒/Token，易红/喵呜/H3 视频按次/秒。保留既有有效售价；按次与按秒互换保留分辨率档位并要求重新填写金额，Token 缺少真实明细仍待核对。
+- 喵呜执行校验允许本站与采购使用不同计费单位，同步目录保留本站设置；下架、协议及参数兼容检查保持有效。视频计费回执补入请求时长、分辨率和驱动明确的默认时长，旧驱动成功返回后仅结算一次，不估算 Token。
+- 管理端 lint/build、Go vet/build 及完整 app 包测试通过。服务器隔离目录中以 dreamfactory 身份运行的 app 218 项顶层测试全部通过；仅排除独立二进制未附源码的目录边界检查（该检查已在本地通过）。Windows 全量测试仍有此前 mailsettings 文件权限和 user 临时目录两项平台差异，前次 Linux 校验通过，未修改无关模块。
+- Browser 插件不可用，使用既有 Playwright。新增各类定价流程本地/生产各 8 项、原异步图片定价生产 8 项、分组与价格对照本地/生产各 9 项均通过；覆盖上游不可用、模式切换、精确载荷、持久化重开、分辨率完整性及 390px 布局，无脚本错误。使用 mock API 测试保存，未实际更改生产售价或发起付费请求。
+- 在无活动任务与钱包占用时备份并覆盖更新原后端和管理员资源，保留用户端及旧哈希文件。前版本 `releases/20261022-054000-manual-pricing`，完整备份 `/var/backups/dreamfactory/20261022-061000-all-model-pricing.tar.gz`（597978828 字节）已完整读回验证；切换与就绪检查约 23.3 秒，配置、已有售价、余额流水及反代核对保留。
+- 新进程 PID `2354319`，服务 active、health ready，682 个清单文件哈希一致。真实管理员只读核对文本 2、图片 2、视频 44 个型号，全部返回对应计费选项，定价读取合计约 0.171 秒；读取前后账号与价格不变，验证会话已退出。用户首页、管理后台及其他两个站点均 200。发布报告位于 `Temp/dreamfactory-20261022-061000-all-model-pricing/`，生产桌面/手机截图为 `Temp/all-pricing-production-desktop.png`、`Temp/all-pricing-production-mobile.png`。
+
+### 2026-10-22：完整接入文档中的七个图片型号（20261022-135000-image-models）
+
+- 统一异步 `image-tasks` 接入 `gpt-image-2`、`b/gpt-image-2` 及五个 Gemini 图片型号，精确清单见 `docs/image-tasks-api.md`。后端单一能力目录贯通模型发现、配置、路由发布和生成校验；文生图与多图参考共用幂等提交、轮询、服务器原图保存及画布历史。保持每次一张和应用参考图上限 14 张，不猜测旧别名或通配家族。
+- Lite 固定 1K，其他型号支持 1K/2K/4K；前端保留不兼容草稿并要求重选，后端在钱包占用和上游请求前校验。Gemini 隐藏并省略未定义的质量字段，本站按成功次数定价；GPT 保留既有质量和按次/实际 Token 规则。后台发现列表展示能力，删除编辑表单中的静态上游报价，实时参考价与本站售价独立。
+- 双前端 lint/build、后端 vet/build 及图片协议和 app 测试通过。服务器隔离目录以 dreamfactory 用户运行 Linux app 222 项、image_tasks 8 项顶层测试全部通过；源码边界检查本地通过，独立二进制未附源码故排除。Windows 全量后端仍有既有 mailsettings 权限和 user 临时路径两项差异；前端完整 workflow 测试 158/167 通过，9 项既有视频/文本/画布断言失败，相关新旧图片测试 7 项通过，未修改无关用例。
+- Browser 插件不可用，既有 Playwright 对本地和线上静态资源分别完成 9 项检查，覆盖七型号发现与保存、无上游报价时定价、路由发布、多图生成载荷、Lite 校验、Gemini/GPT 切换、桌面和 390px 放大编辑器。所有 API 均 mock，零真实配置写入与付费调用，无脚本错误；截图人工检查无横向溢出或控件遮挡。报告 `Temp/all-image-models-production-qa.json`。
+- 无活动生成或钱包占用时更新原实例后端及双前端；保留旧哈希文件、账号、售价、余额和流水，未修改反代或环境变量。完整备份 `/var/backups/dreamfactory/20261022-135000-image-models.tar.gz`（597978909 字节）读回验证，原版本 `releases/20261022-061000-all-model-pricing`，切换与健康检查 24.0 秒。
+- 新进程 PID `2355629`、service active、health ready；697 个发布文件哈希一致，本站用户首页、管理端及其他两个站点均 200。真实管理员登录只读验证七型号注册、协议划分、计费选项、匿名拒绝和配置不变，验证会话退出。两个现有账号的实际 `/v1/models` 查询目前均只返回已支持的 `gpt-image-2`，新型号需配置上游已授权的 Key 后获取、定价并发布；没有擅自启用或定价。
+- 发布与 Linux/只读验证报告位于 `Temp/dreamfactory-20261022-135000-image-models/`，服务器备份目录保存对应结果和验证记录。本轮未进行真实付费出图。
+
+### 2026-10-22：图片质量、比例和历史参数（20261022-152000-image-parameters）
+
+- 异步 GPT 图片任务新增上游默认、低、中、高质量；默认省略 quality，后三项提交 low/medium/high。旧 standard/hd 草稿在新请求中规范为 medium/high，历史记录不改。Gemini 明确显示“质量：由模型决定”，不发送未经文档确认的质量字段；Lite 仍限制 1K。异步比例扩展为10种，新增4:5、5:4、21:9。
+- 同步 xuetian 能力独立，保留7比例；界面默认/中/高分别省略或映射既有 standard/hd，混合渠道只发布公共选项。质量与 Gemini 按次计费校验解耦；不修改本站售价。后端在占用余额和上游提交前校验，新任务历史与请求使用一致质量。画布底栏显示参数名称，保存、重开和历史回看保留参数；管理员发现列表同步展示比例与质量范围。
+- 双前端 lint/build、图片协议和完整 app 测试、Go vet/build通过；Windows全量Go仅重现既有mailsettings权限与user临时目录失败。Linux隔离环境以dreamfactory身份执行app225项、image_tasks11项、xuetian8项顶层测试全部通过；源码目录检查本地已通过，独立测试二进制未附源码故排除。前端3项目标逻辑测试通过。
+- Browser插件不可用，使用既有Playwright检查本地与生产静态页面，各6项用户流程通过：参数选择与生成载荷、刷新恢复、历史质量、Gemini与Lite限制、1440px及390px布局；另检查管理员模型长描述桌面和手机自然换行。生产首轮脚本10秒导航等待不足，改45秒后通过，无源码变更。全部API mock，5次模拟生成，零真实配置写入和付费调用，无脚本错误。截图 `Temp/image-parameters-production-desktop.png`、`-mobile.png`、`-history.png` 已目检。
+- 无活动任务及钱包占用时更新原后端、管理端和用户端，保留旧资源；完整备份 `/var/backups/dreamfactory/20261022-152000-image-parameters.tar.gz`（597979073字节）读回验证，原版本 `releases/20261022-135000-image-models`。切换与健康检查24.8秒，配置、售价、余额及流水保持，反代与环境无改动。
+- 新PID `2355979`、service active、health ready，712个清单文件哈希一致。真实管理员只读验证两个协议的质量、比例能力及配置不变，验证会话退出；用户首页、后台及其他两个站点均200。当前两个上游Key模型发现仍只返回gpt-image-2，未擅自启用其他型号。发布记录位于 `Temp/dreamfactory-20261022-152000-image-parameters/`，服务器备份目录保存结果和验证记录。
+
+### 2026-10-23：补齐 Hub 三个可用 GPT 图片型号（20261022-161500-image25-models，UTC 发布编号）
+
+- Hub 当前 Key 实际返回 `gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`；后两个型号根据其公开图片工作台确认，同样使用 `/api/v1/image-tasks`。异步白名单扩展为9型，GPT质量提供 auto/low/medium/high/xhigh/max，默认省略quality；同步协议保持原能力。三型号首次定价默认显示按次输入框但不填金额，也可手动设置实际Token计费。
+- 定价页只列已保存配置，原服务商只有b型号，刷新报价目录不会添加型号。本次新增“添加 / 管理图片模型”入口和未保存售价守卫；模型发现默认保留本次未返回的旧型号，允许明确取消。双前端lint/build及目标参数测试通过，后端vet/build及图片/app测试通过；Windows全量仍保留既有mailsettings权限及user临时目录差异。Linux以dreamfactory用户隔离执行app228、image_tasks11、xuetian8项顶层测试全部通过，独立测试二进制仅排除已在本地通过的源码边界检查。
+- Browser插件不可用，既有Playwright对本地和生产静态资源各验证5组：定价1→4项、未保存保护、保留旧b与原价、新三行空价、三型×六档质量、比例/分辨率/参考图保存、历史及桌面/390px布局。每轮18次模拟生成，所有UI API均mock，无真实价格写入或付费调用；无脚本错误。生产7张截图已目检，本地预览关闭。
+- 在无活动任务/钱包占用时备份并更新原实例，前版本 `releases/20261022-152000-image-parameters`。完整备份 `/var/backups/dreamfactory/20261022-161500-image25-models.tar.gz`（598410729字节）读回验证，切换与就绪25.1秒；部署阶段原服务商、售价、余额流水、环境与反代保留。
+- 部署后通过真实管理员API向 `ip_bd3eac26165b7bd99db6942d` 增量追加上述三型号。现在该服务商模型价格返回4行（含原 `b/gpt-image-2`），保留原b每次¥0.25及Key、启用状态；新三行未设售价，不修改既有路由、不自动发布新分组。导入前另存0600配置备份 `.image-provider-before.json`，导入后逐字段核对仅models变更；验证会话退出。用户需自行填写本站售价并在管理分组启用对应型号后发布。
+- 新PID `2356510`、service active、health ready；727个发布文件哈希一致，两个实际服务商的模型发现/能力及本站匿名拒绝检查通过，本站与另外两个站点均200。线上admin入口 `index-C1GREFeD.js`、用户端 `index-D3O4o-pL.js`。发布/导入/验证记录位于 `Temp/dreamfactory-20261022-161500-image25-models/` 及服务器备份目录；本次真实付费生成0次。
+
+#### 同日补正：旧分组仍调用 b 型号（20261022-163500-publish-hub-images）
+
+- 使用记录 `ur_367ba479b9972c0afe12990dfdb6814f` / 请求 `29ce8d5c8385f908` 对应上游 `imgtask_8b3cee9fa66746932019d050ae0d424e`，00:22:21受理、约7.27秒后失败。显示名为 `image-2.5` 的分组 `route_9e015f81218c1d2f` 实际仍绑定 `b/gpt-image-2`；上游任务只读查询确认 `failed/no_available_account`、3个账号均不支持该型号、`billing.status=not_billed`。本站计费记录 `img_10fb40b55ef898bfdcda135c` 已释放¥0.30占用、active=false、refunded=true、实际净消费0。
+- 用户已将Hub四型号本站售价都设为按次¥0.30。保留这些售价，通过管理员API停用旧b分组（停用时activeRequests=0），并分别创建启用三个精确型号分组 `gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`。发布前再次确认当前Key的模型列表包含这三型；新分组均只绑定原Hub服务商，展示名使用真实型号，避免别名混淆。未跨型号自动替换已有画布选择、未重提失败任务。
+- 真实用户端模型接口验证三型ready=true、各¥0.30/次、六档质量齐全，已停用b不再出现在可选列表。已有画布的旧型号引用需用户刷新并重选；正文、参考素材与历史不改。服务PID保持不变，无重新部署/重启、真实生成0次、售价写入0次、画布写入0次，所有验证会话退出。
+- 路由变更前0600备份 `/var/backups/dreamfactory/20261022-163500-publish-hub-images.routes-before.json`，操作结果同目录 `.result.json`。逐项核对其他分组、服务商配置、售价和该失败任务账务保留。
+
+### 2026-10-23：图片阶段进度与原图恢复（20261022-170000-image-progress，UTC 发布编号）
+
+- 画布及编辑器用阶段百分比替换提前“图片已生成 / 下载保存”提示；上游无真实百分比时明确标注阶段进度。服务端附件、历史与完成状态同次保存，浏览器在本次新图 load+decode 前保持99%，旧图缓存不提前完成。本站图片读取暂时失败自动重试同一资产。
+- 查明两个已结算任务卡在 Hub 新成品路径 `/api/v1/image-content/{taskID}/0.png` 被旧白名单拒绝。驱动现兼容新旧同源同任务文件路径，保留签名查询串及原有公网、路径、重定向限制；恢复只读取原成品，没有重新提交生成。
+- 部署前用临时写请求限制阻止新生成，等待旧 Nginx worker 排空；将 checkpoint、画布节点、usage、已结算且 inactive 的钱包记录精确关联，只允许两个持久化下载任务继续，真正生成或排队仍阻止更新。停服后二次复核，备份 `/var/backups/dreamfactory/20261022-170000-image-progress.tar.gz`（600669526字节）并完整读回验证，切换原实例后恢复原 Nginx 字节。前版本 `releases/20261022-161500-image25-models`；中断25.9秒，完整发布31.8秒。
+- 两任务 `img_f6b5ac2a24248703bf1e58b1`、`img_0374a4dcd48affb09a597035` 已恢复为 succeeded/100，分别入库 `as_c7df47c4b3df`、`as_f0043f746fdb`。原图均3840×2160，大小9864613、11811743字节；完整PNG CRC与解压长度验证通过。历史各追加一次、画布采用新图、usage成功、checkpoint已清除；用户鉴权GET画布和原图Range验证通过。
+- 原服务商、模型售价、分组、环境配置、余额、流水和两项原始charge完整保留；每项仅一条扣费，真实生成POST为0。Linux隔离测试 app 230、image_tasks 14、xuetianai 8项通过；本地 workflow 全套、go vet/build、前端lint/build通过（全量Windows测试仅既有权限/临时目录问题）。
+- 新PID `2356974`，health ready，741个发布文件哈希一致；本站、管理页与另外两个站点均200。生产静态安全mock QA 10项通过：30/80/90阶段、刷新、慢图99、首次503资产重读、历史采用、真实失败、深浅与390px；全部API拦截，无生产写操作。用户入口 `index-ai4FIw5Y.js`，画布 `storyboard-flow-BnJbnSRq.js`。证据位于 `Temp/dreamfactory-20261022-170000-image-progress/`、`Temp/novel-image-progress-production-qa.log` 与服务器备份目录。
+
+### 2026-10-23：成品下载优化与画布另存为（20261022-173000-media-download-saveas，UTC 发布编号）
+
+- 图片成品下载与提交/查询超时分离：独立630秒、响应头90秒，同地址最多3次串行GET，强ETag和完整长度支持时安全Range续传。签名失效仅查询原任务刷新地址，并尝试同源同任务鉴权入口；遵守Retry-After，临时错误继续短退避，确认过期等才延长间隔。片段只在单次调用内保留，重启仍从持久化来源恢复同一原图。PNG/JPEG完整解码、GIF全帧及像素上限、WebP容器校验；已下载/已入库成品继续复用，不重新提交生成或扣费。
+- 画布图片工具栏、结果历史、媒体预览、视频对比及右键菜单统一另存为。支持文件选择器的浏览器选择名称和位置后流式写入，取消/失败中止临时文件，校验可用Content-Length，拒绝重定向和错误页面；不支持的浏览器输入文件名后使用原生下载，位置由浏览器设置决定。后端raw鉴权后支持download=1、安全Unicode附件名及Range，保留真实扩展名和服务器原文件。
+- 本地前端lint/build、7项针对逻辑测试通过；完整旧workflow套件另有10项既有fixture/旧语义断言失败，未扩改无关功能。后端workflow及filedownload测试、vet/build通过；Linux隔离环境dreamfactory身份执行app231、image_tasks18、xuetianai8、asset12、filedownload10项顶层测试全部通过（源码边界检查本地通过，独立二进制未附源码而排除）。
+- Browser插件不可用，既有Playwright本地及生产静态各13组检查通过，含取消竞态、网络/鉴权/写盘错误、全部媒体入口、兼容弹窗、Esc、明暗及390px。浏览器原生下载会绕过Playwright路由拦截，因此本地专用mock HTTP端点真实下载并逐字节核对PNG，生产拦截anchor handoff核对URL/名称；生产API全部mock，零付费调用与生产写入。日志 `Temp/novel-canvas-save-as-production-qa.log`，截图 `Temp/save-as-production-*.png`，临时本地服务已关闭。
+- 发布前发现根盘98%使用率。只清理45个旧 `/var/tmp/dreamfactory-*` 中与本地副本SHA256完全相同的临时测试二进制及发布压缩包，释放529540897字节；跳过8个内容不同文件，保留脚本、日志、所有发布目录、历史作品和备份。精确路径与哈希清单、清理结果存本次Temp目录及服务器staging目录，可从本地副本恢复。
+- 再次采用短暂写请求限制及Nginx旧worker排空，三次guard均确认无生成/排队/下载和钱包活动占用。完整备份 `/var/backups/dreamfactory/20261022-173000-media-download-saveas.tar.gz`（620910135字节）读回验证，覆盖原实例，前版本 `releases/20261022-170000-image-progress`；中断25.0秒、完整发布30.4秒，原反代字节恢复，配置、售价、余额及流水保持。
+- 新PID `2357252`、service active、health ready；755个发布文件哈希一致，本站/后台和另外两个站点均200。真实用户鉴权完整下载两份既有原图（9864613、11811743字节），SHA256与原件一致，Unicode附件名、Range、inline预览及匿名拒绝通过，验证会话退出；没有重新生图。入口 `index-C0iHkhVb.js`，画布 `storyboard-flow-azRNsXd7.js`。发布、Linux测试、只读验证与清理报告位于 `Temp/dreamfactory-20261022-173000-media-download-saveas/`。
+- 新完整备份及发布目录落盘后，可用空间1155220KiB（约1.10GiB），根盘仍显示98%；未删除用户作品、历史发布目录或备份来掩盖空间不足，后续容量需要继续管理。
+
+### 2026-10-23：画布所有任务与素材块重命名（20261023-124000-canvas-rename，UTC 发布编号）
+
+- 图片、视频、普通、万能、输入、输出及上传图片／视频／音频／文档共用标题编辑器，支持双击标题和右键“重命名”。标题单击只选中，重命名不移动视角或打开生成编辑器；任务体双击仍平滑居中。Enter与点击外部保存、Esc取消，空白及未变化的名字不写入，兼容中文输入法候选确认。修复画布手势阻止默认失焦导致名称不提交，以及立即点击保存读取旧标题的问题。
+- 沿用自动保存及撤销重做，只更新节点title；节点ID、连线、参考关系、附件原名及历史结果保留。用户使用文档、AGENTS.md与CLAUDE.md同步更新。前端lint/build、4项针对逻辑与渲染测试、diff检查通过；后端无改动。
+- Browser插件不可用，使用既有Playwright。本地浏览器27项检查通过，覆盖10类块、空白画布／另一块／立即保存、Enter／Esc／空名／IME、保存刷新、引用与附件不变、居中交互、明暗主题及1440×1100和390×844布局，截图人工复核。所有API均mock，未提交付费生成或写入生产工作流。
+- 仅替换原实例用户端静态文件，保留后台、后端二进制和旧哈希资源。前版本 `releases/20261022-173000-media-download-saveas`；静态备份 `/var/backups/dreamfactory/20261023-124000-canvas-rename.static-before.tar.gz`（24647228字节）完整读回验证，769个发布文件哈希一致，真实HTTPS首页与入口资源核对通过。后端PID仍为2357252、health ready，配置文件哈希不变，没有停服或重启。
+- 首次发布检查因同机word站点返回410自动回退；在旧版本再次确认该站仍为410后，改为核对其它站点发布前后状态一致，并再次完成发布。qiongzt.com前后200，word.qiongzt.com前后410，未修改这些站点或反代。发布前根盘使用率42%、可用28520552KiB，本轮未清理任何文件。
+- 用户入口 `index-BaC2LRHS.js`，画布 `storyboard-flow-D4ii3jiB.js`。发布脚本与结果位于 `Temp/dreamfactory-20261023-124000-canvas-rename/`；服务器备份目录保留对应 `.result.json` 与 `.previous`。
+- 线上真实静态资源复测27项通过，并断言上述入口与画布哈希；运行错误、控制台错误、意外网络请求均为0，6次保存全部由本地mock处理，真实API写入及付费调用为0。日志 `Temp/novel-canvas-rename-production-qa.log`，四张明暗桌面／手机截图为 `Temp/canvas-rename-production-*.png`。SSH会话退出，本地52959预览服务停止且无监听。
+
+### 2026-10-23：图片参考入口与同类模型记忆（20261023-130000-image-reference-defaults，UTC 发布编号）
+
+- 发现图片编辑栏上传、容器粘贴／拖放、资产库和画布选图走了当前输出附件路径，未进入 image.references。统一修为主动参考，支持多图上传与资产库多选；原输出、历史和画布素材上传语义保留。生成前先保存完整草稿，参考图仍由服务器鉴权读取原图，再按文档发送 image Data URL数组。底部比例／分辨率／质量取消可见标签，只保留参数值、无障碍名称及能力校验。
+- 模型选择按用户和text/image/video三类在浏览器持久化；普通与万能共用文字偏好，无偏好时回落画布最近同类已配置任务，再使用原初始规则。新建、快捷创建及AI创建沿用选择，复制、显式模板和智能改图保留来源模型；示例不写偏好。失效选择保留原引用并提示重选，不静默更换付费模型。存储写入失败保留本会话最新选择，图片目录缓存按账号隔离。
+- 后端运行代码原本已支持真实参考图，Save不会丢弃显式参考，连线取上游当前结果。新增9型号×0/1/2张图的27个HTTP场景，解码并逐字节核对出站image数组、顺序、字段、幂等及完整提交／查询／下载；应用层12场景验证保存／路由／历史，另3场景验证权限或失效引用在占费前拒绝。完整app和image_tasks包测试、go vet/build通过，仅新增测试和说明，无后端运行代码变动。
+- 生产只读核对最近两个成功任务（20:36:57、20:40:42）的历史参考快照各1张，来源为连线上游。不能把编辑栏入口遗漏断言为这两次效果不佳的原因；传图记录与测试也不保证模型的视觉遵循。本轮未重提任何真实生成、未写生产画布、未变更价格或模型配置。
+- 前端lint/build、5项目标逻辑回归与diff检查通过。Browser插件不可用，既有Playwright本地13组检查通过：上传2张、拖放、粘贴、资产库多选、画布选图共7个唯一参考保存后才提交、旧输出不变、快捷／右键新建、连接、复制、刷新、空画布、失效选择和换账号隔离。1440×1100与390×844明暗截图人工复核，手机比例／分辨率可操作；运行及控制台错误0，API全部mock。
+- 仅覆盖原实例用户端静态文件，前版本 `releases/20261023-124000-canvas-rename`。静态备份 `/var/backups/dreamfactory/20261023-130000-image-reference-defaults.static-before.tar.gz`（25133954字节）完整读回，783个发布文件哈希一致，真实HTTPS首页与入口资源核对通过。后端PID2357252及二进制哈希不变，health ready，配置哈希不变，没有停服或重启；qiongzt.com前后200，word.qiongzt.com前后410，均未修改。
+- 用户入口 `index-CZc2ere0.js`，画布 `storyboard-flow-6vcHmgtt.js`。发布与只读审计脚本、结果位于 `Temp/dreamfactory-20261023-130000-image-reference-defaults/`，服务器备份目录保留对应结果与前版本记录。本地QA日志 `Temp/novel-image-reference-preference-qa.log`，截图 `Temp/image-reference-preference-*.png`。
+- 线上静态QA共14组通过（含实际入口／画布哈希检查），运行、控制台、异常API及外部请求均0；3次上传与1次生图全部mock，真实生成及生产写入0。刷新时静态下载超过原5秒测试等待，调整测试等待至30秒后完整通过，没有改动产品代码。线上日志 `Temp/novel-image-reference-preference-production-qa.log`，截图 `Temp/image-reference-preference-production-*.png`。SSH会话退出，本地52959预览服务停止且无监听。
+
+### 2026-10-23：图片质量“自动”与默认任务名称提取（20261023-133000-image-auto-title，UTC 发布编号）
+
+- 图片质量 auto 展示由“上游默认”改为“自动”，实际参数及省略 quality 的上游语义不变。图片生成任务点击生成时，从当前完整提示词本地提取场景或人物短标题，例如“场景 · 青阳镇珍宝阁大堂”“人物 · 林天”；名称随草稿先保存，再提交生成，保存失败时不发起生成。
+- 仅处理空名、“图片”、“图片块”及带空格序号的“图片 N”。已有自定义、AI规划和已经自动命名的标题不覆盖，纯素材块不参与；已有默认任务可在下次生成时补名，旧资产及历史文件名保持，新产物沿用保存的任务标题。跳过技术风格、负面描述、引用ID、路径等；含义不明确则保留默认名称，不额外调用AI或产生费用。
+- 前端 lint/build、6项目标逻辑测试及diff检查通过，后端运行代码无变动。本地浏览器14组完整交互检查覆盖18次mock生成、手动名称保护、历史保留、即时修改提示词、继承输入、保存顺序及失败阻止提交，另在最终构建上完成6项补充检查。包含1次主动模拟保存HTTP500的预期控制台错误，其余脚本错误与意外网络请求为0；明暗1440×1100与390×844布局截图已检查。测试API全部mock，真实写入和收费生成均为0。
+- 仅覆盖原实例用户端静态资源，保留管理端、后端及旧哈希资源；前版本 `releases/20261023-130000-image-reference-defaults`。静态备份 `/var/backups/dreamfactory/20261023-133000-image-auto-title.static-before.tar.gz`（25617849字节）完整读回，796个发布文件校验一致，真实HTTPS首页及入口资源验证通过。后端PID2357252及二进制哈希不变，health ready，配置哈希不变，无停服或重启。qiongzt.com前后200、word.qiongzt.com前后410，未修改其他站点或反代。
+- 用户入口 `index-BJarIdJH.js`，画布 `storyboard-flow-6b6mkwcw.js`。发布脚本及结果位于 `Temp/dreamfactory-20261023-133000-image-auto-title/`，服务器备份目录保留结果与前版本记录。本地测试日志 `Temp/novel-image-title-auto-qa.log`、`Temp/novel-image-title-auto-final-smoke.log`，截图为 `Temp/image-title-auto-*.png`。
+- 线上真实静态资源QA 15组全部通过并核对最终哈希，18次生成全部mock；脚本错误、非预期控制台错误、异常API与阻断请求均为0。唯一HTTP500为刻意模拟保存失败，确认该流程未提交生成。47次静态GET获取11个唯一路径，不可变assets首次线上下载后在测试内复用；真实收费及生产写入为0。四张明暗桌面/手机截图已复核，日志 `Temp/novel-image-title-auto-production-qa.log`，截图 `Temp/image-title-auto-production-*.png`。SSH已退出，本轮52959预览已停止且无监听。
+
+### 2026-10-23：图片任务提交／查询中断恢复与原图取回（20261023-154000-image-task-recovery，UTC 发布编号）
+
+- 生产审计确认两次相邻请求：23:19:44 的 `8120bee09bd26365` 已取得 `imgtask_16a9a668faf7a35f4ad0d51d667e112b`，但23:20:21因查询网络错误被本站提前标记failed并退款；上游GET确认该任务23:21:05成功，费用0.20，与用户截图对应。23:20:34的 `6b10b9207471249e` 是另一次提交，返回HTTP522且旧代码未保留任务ID或幂等键，不能把它冒充前一次成功任务。
+- `image-tasks` 提交前持久保存原服务商、凭据、精确请求字节和幂等键，拿到ID后更新；域记录保存原提示词、参考图、历史身份及本站价格快照。文件存于私有 `image-submissions/`，另有0034成对SQL迁移。网络异常、429、5xx同键同体在原服务商恢复，已知ID后只GET；30分钟会话结束和重启仍继续原任务，不切换上游或虚构未扣费。仅真实failed或首次无不确定前史的明确拒绝为Terminal；超时后再拒绝、409、未知状态、过期及上游存储异常均保留记录核对，后几类长退避。
+- 启动先保护恢复记录对应的使用记录和钱包，恢复沿用原Key与售价，并服从用户／来源并发。成功费用先持久化再交给已有下载保存管线，避免重启丢账单；补齐关停注册／WaitGroup交接与启动delivery优先固定集合，防止重复恢复。秘密和参考图正文不进入公开DTO或日志，同步图片与视频协议未改。
+- 新增10组driver、5组app、2组repository顶层回归，覆盖522→成功、522后403、精确body/key、无ID/有ID重启、查询ID一致性、原价格保留、未知结果不退款、明确失败幂等退款、费用交接及双恢复竞态。最终workflow全套、go vet/build通过。全量Windows测试仍仅失败于既有mailsettings私有文件权限和user临时目录差异；Linux隔离目录以dreamfactory身份运行app238、image_tasks29、repository6项全部通过，3项数据库测试跳过；源码边界检查本地通过，独立Linux测试二进制未附源码因此排除。
+- 使用原Key只GET成功任务和原文件，完整下载16254416字节PNG，3840×2160，CRC／解码长度及SHA256验证通过。通过owner1既有资产API新增 `as_6cb291d1d39e`（工作流产物／图片（恢复）.png），原图SHA256为 `a26d62cc07aa1f34f7ca965b1e6123fd94dca226848c78bb1a238a4f77458347`。停止窗口内将旧job `img_2ad54f506413a1d24e62c4db` 补回原节点 `nmvl3qxwx1` 历史并选中；保留旧版本、当前草稿及最新522使用记录，旧请求添加恢复审计并改为成功。旧请求提示词／参数没有快照，未使用当前草稿伪造。全部钱包对象保持不变，退款保留，不补扣费用，真实生成POST为0。
+- 三次guard均确认无活动生成、下载或钱包占用后覆盖更新原后端，前端静态保持。完整备份 `/var/backups/dreamfactory/20261023-154000-image-task-recovery.tar.gz`（703627744字节）读回验证；恢复前另备份workflow／usage／wallet／asset元数据到 `recover-imgtask_16a9a668faf7a35f4ad0d51d667e112b/`。原版本 `releases/20261023-133000-image-auto-title`；中断28.1秒，总发布33.8秒，796个发布文件校验一致，原Nginx字节恢复，配置及钱包全对象不变。新PID2363950，health ready；本站首页／管理端及qiongzt.com为200，word.qiongzt.com仍410，未改其他站点。
+- 发布后真实owner接口确认恢复历史恰好一份、当前成功100%、完整原图GET的SHA256一致；匿名原图访问拒绝，验证会话退出。未提交收费生成测试。发布／Linux测试结果位于 `Temp/dreamfactory-20261023-154000-image-task-recovery/`；原图恢复脚本、四组安全／幂等fixture与结果位于 `Temp/dreamfactory-image-522-recovery/`，服务器备份目录保留恢复及发布报告。
+
+### 2026-10-24：新建图片／视频任务沿用模型及参数（20261023-163000-media-parameter-preferences，UTC 发布编号）
+
+- 按当前账号和图片／视频类型保存最近模型及对应参数快照，兼容原模型偏好。图片保存比例、分辨率、质量；视频保存模式、时长、比例、分辨率、声音、运镜及种子；不保存提示词、参考素材、首尾帧资产或历史。手选模型／参数及明确生成更新偏好，浏览和参考素材编辑不改偏好；快捷、右键与AI新建使用同一逻辑，刷新及跨画布保留。
+- 首次无偏好从当前图同类、同模型节点回落；新建时按已知能力过滤，图片目录未载入时保留安全参数并沿用编辑器能力校验。模型失效保留引用供用户重选，复制、显式模板、智能改图和已有任务不被偏好覆盖。文档及AGENTS／CLAUDE同步。
+- 前端lint/build通过，新增7组行为回归通过。本地完整workflow测试191项中180通过、11项旧断言失败：9项与2026-10-22旧日志一致，另2项为本轮未修改的原图加载回调与旧“上传当前图片”标签断言；未扩大修改范围。日志 `Temp/media-preferences-workflow-tests.log`。
+- Browser插件不可用，使用既有Playwright／Chrome：本地11组交互通过，覆盖实际参数下拉、新建、刷新、跨画布、账号隔离、自动值重置、复制及旧任务生成更新偏好；20次保存及1次生成均mock。1440×1100深浅及390×844截图检查通过，脚本异常、控制台错误、意外请求、真实付费调用及生产写入均0。脚本 `Temp/novel-media-parameter-preference-qa.cjs`，截图 `Temp/media-parameter-preference-*.png`。
+- 仅更新原实例用户静态资源，前版本 `releases/20261023-154000-image-task-recovery`；静态备份 `/var/backups/dreamfactory/20261023-163000-media-parameter-preferences.static-before.tar.gz`（26062472字节）完整读回，809个发布文件验证通过。后端PID2363950及二进制哈希不变，无重启，health ready；环境、服务商、分组与售价哈希不变，其他站点状态保持原状（qiongzt.com 200、word.qiongzt.com 410）。
+- 用户入口 `index-B-t07nR4.js`，画布 `storyboard-flow-kgOjygHy.js`。发布脚本／包位于 `Temp/dreamfactory-20261023-163000-media-parameter-preferences/`，服务器备份目录保留原版本指针及部署报告。
+- 线上真实静态资源QA同样11组通过，20次保存与1次生成全由测试模拟，无实际生产数据写入；页面异常、控制台错误、意外API与外站请求均0。桌面／手机截图已检查，日志 `Temp/media-parameter-preference-production-qa.log`，截图前缀 `media-parameter-preference-production-`。测试浏览器关闭，SSH退出，本轮52959预览停止。
+
+### 2026-10-24：GPT 图片尺寸上限修复（20261023-170000-image-size-limits，UTC 发布编号）
+
+- 核对使用记录 `ur_b003d03aea105b667c52b23db77e9903`／请求 `85ac4ecb0ee0de6c`：`gpt-image-2.5-sunburst` 任务 `imgtask_393d3653e87c7d1cbd29d5ec741548ff` 提交4096×2304，被上游以边长、总像素限制拒绝。使用原Key只GET再次确认failed／not_billed；本站job `img_2bd9433b39f97523ba20a28e` refunded=true、actualCost=0，预估¥0.30已释放，消费流水delta=0。没有重新提交失败任务或补扣费用。
+- 异步直接GPT Image2及2.5两型号独立换算尺寸，保持比例和原最长边计费档位，宽高16对齐、单边≤3840、总像素655360～8294400。4K16:9为3840×2160，9:16为2160×3840，方图2880×2880。全部30组合中27组合合法；1K的16:9／9:16／21:9无法兼顾像素下限与计费边界，在占用余额／请求上游前提示改2K或4K，不静默提高收费。b和Gemini保留原上游转换协议，已受理任务的原正文、幂等键及恢复流程不改。
+- 新增3组driver和1组app顶层回归，覆盖三GPT型号全参数矩阵、实际出站请求、低像素阻止收费与AI创建节点保留。旧自动场景生成成功fixture改为协议确实接受1K16:9的b型号，新增直接GPT拒绝分支；AI规划未指定分辨率时不会自动升到2K，宽屏默认1K需用户调整后提交。最终workflow全套、go vet/build通过；全量Windows仅既有mailsettings文件权限、user临时目录测试失败。Linux以dreamfactory隔离运行app239、image_tasks32、repository6项全部通过，3项数据库测试跳过；独立二进制排除源码边界测试，该项本地通过。
+- 后端及接口说明覆盖更新，保留163000版本的全部732个静态文件。三次guard确认无活动生成／排队／恢复任务，完整备份 `/var/backups/dreamfactory/20261023-170000-image-size-limits.tar.gz`（746693262字节）读回验证，809个发布文件哈希一致。原版本 `releases/20261023-163000-media-parameter-preferences`；后端中断28.9秒、总发布34.3秒，新PID2364517、health ready，后端SHA256 `3b37ce2f4d36aceb8dd59af10b8e64653bbcae1614c332b140031df7510b5748`。配置、本站售价、钱包全部对象和其他Nginx站点字节保持不变，临时写围栏已移除。
+- 证据与发布脚本位于 `Temp/dreamfactory-20261023-170000-image-size-limits/`；本地全量测试日志 `Temp/image-size-all-go-tests-final.log`。本轮真实付费生成0次。
+- 发布后通过真实用户模型接口验证三个GPT型号均ready且已返回新尺寸限制说明；原失败记录仍failed、actualCost=0，退款标记保持，验证会话已退出。前端资源未变，无需重复生成才能验证请求映射。
+
+### 2026-10-24：图片当前版本与连线参考一致（20261023-171500-image-current-reference，UTC 发布编号）
+
+- 只读核查最近下游请求 `21d589ef4c29d3b5`／`ur_dea5b0f62220060922bf8ee344147b20`：`唐国公府` → 图片块 `nmvl7ob741` 的生成历史记录参考资产 `as_0bcc5309afba`，与源块当前版本 `img_7e47c1d91f80ce0e97335272` 一致；快照不是空参考。历史记录不足以证明用户当时在预览窗口浏览的具体版本，不将该次效果差异直接判为漏图。
+- 修复潜在错位：画布、文字引用缩略图、图片／视频连线和进度完成判断统一以 `imageCurrentId` 选择图片；已知生成结果的迟到查询不覆盖手动选择，新结果继续正常追加选中。非空无效版本ID不静默回落其他图。历史结果入口常驻显示“历史预览 · 设为当前”，翻页仍只预览，明确采用才改变后续连线。图片后端读取定义后也校正附件投影，和视频运行入口一致；不改已受理任务参考快照。
+- 前端lint/build和新增版本一致性／迟到响应回归通过，完整workflow为193项182通过11项既有断言失败。后端workflow全套、go vet/build通过；Linux隔离运行app241、image_tasks32项通过，源码边界测试本地通过。引用契约校验覆盖三张原始图片字节、旧记号解析、历史快照，驱动HTTP测试验证全部异步图片型号实际写入Base64 image数组。
+- 本地真实浏览器9项验证通过：历史预览／采用、鼠标连线、图片／视频缩略图和模拟生成来源、刷新、延迟查询、旧附件投影及390px布局。所有API拦截模拟，真实付费调用和生产写入均0，控制台／脚本异常／意外请求均0；脚本 `Temp/novel-connected-image-version-qa.cjs`，截图 `Temp/connected-image-version-*.png`。
+- 原实例覆盖更新后端及用户静态资源，保留全部旧哈希资源与管理端。三次guard无活动生成／排队／恢复任务；备份 `/var/backups/dreamfactory/20261023-171500-image-current-reference.tar.gz`（775150183字节）完整读回。原版本 `releases/20261023-170000-image-size-limits`；新PID2364731、health ready，中断31.6秒，总发布37秒。环境、账号配置、价格、钱包和其他Nginx站点保持，临时写围栏移除。
+- 发布包与Linux验证日志位于 `Temp/dreamfactory-20261023-171500-image-current-reference/`；入口 `index-DdjmlC1q.js`，画布 `storyboard-flow-Bh7yqm-H.js`，后端SHA256 `abb0c25f0758333e2bdf954e12b921fc2f7f6da4375a7274f98f53ad8c5eb5cd`。没有重新提交历史生成任务。
+- 发布后823个manifest文件校验一致，用户页／管理端／health／qiongzt.com均200，word.qiongzt.com维持410。真实线上静态资源复测同样9项通过，API仍全部模拟、真实收费与生产写入0；原源块4张历史和下游1张历史、当前选择与参考快照保持。截图当前前缀为 `connected-image-version-`，本地截图另存 `connected-image-version-local-`；测试浏览器已关闭。
+
+### 2026-10-24：整理画布的连线分道与避让（20261023-175000-canvas-edge-routing，UTC 发布编号）
+
+- 复现旧版整理后两组长段连线重合，测试图重合长度约516px、126px。新增批量路径计算：同连接点分支错开，跨层连线分道绕过中间卡片，折叠组的相同显示端点也保留独立曲线。保留原端口、方向、边索引和任务依赖；复杂图仍允许单点交叉，不宣称任意图都可无交叉。
+- 当前图片实际尺寸、236px统一卡片宽度与折叠组几何统一参与路径计算。渲染、拖动／取消拖动、撤销重做、刷新、示例预览使用一致规则，缩放适配包含绕行路径边界；整理仅保存节点位置，不改连接关系或生成参数。拖动每帧统一重算，避免逐节点重复刷新。
+- 前端lint/build通过；纯路由6项、集成与整理相关8项针对性测试通过。完整workflow测试在新增最后一项纯路由测试前为201项190通过11项既有失败，与此前193项的11项失败逐条一致，无新增失败。密集15节点链＋13条跨层线、折叠陡曲线检测没有超过24px的平行贴合段或穿过卡片内部；3000节点链约90ms、1000路扇出约53ms。
+- 本地开发与最终静态构建各13项浏览器验证通过：整理、重复整理、撤销重做、保存刷新、平移适配、拖动取消、深浅主题、390px、折叠组、链式跨层与密集图。API全部模拟，无真实生成或业务写入；脚本 `Temp/novel-canvas-layout-qa.cjs`，本地静态报告 `Temp/canvas-layout-static-report.json`。
+- 仅覆盖原实例前端，前版 `releases/20261023-171500-image-current-reference`。静态备份 `/var/backups/dreamfactory/20261023-175000-canvas-edge-routing.static-before.tar.gz`（26998371字节）完整读回，836个合并manifest文件校验一致，保留旧哈希资源与管理端。后端未重启、PID2364731不变、health ready，后端SHA256仍为 `abb0c25f0758333e2bdf954e12b921fc2f7f6da4375a7274f98f53ad8c5eb5cd`；环境和服务商配置不变，其他站点状态保持qiongzt.com 200、word.qiongzt.com 410。
+- 用户入口 `index-C45r9m-V.js`，画布 `storyboard-flow-Dn-ZJf0-.js`。发布包、脚本和结果位于 `Temp/dreamfactory-20261023-175000-canvas-edge-routing/`；服务端结果保存在备份目录同版本 `.result.json`。
+- 线上实际静态包复测同样13项全部通过，确认加载上述新资源；控制台、脚本异常与意外请求均0，7次保存全部mock，真实业务写入和付费调用均0。报告 `Temp/canvas-layout-production-report.json`，截图 `Temp/canvas-layout-production-*.png`；测试浏览器已关闭。
+
+### 2026-10-24：大参考图上传超时与原任务恢复（20261023-194000-image-upload-timeout，UTC 发布编号）
+
+- 最新请求 `08458cace84b0a18`／`ur_6bfa6e210559e1b36ba4fc50a29e57b4`，任务 `img_c866515871b15e8c901f42a7`，画布 `wf_9b207b0855fe`／节点 `nmvlcd3tb7`（场景 · 唐国公府）。03:08:41受理，`gpt-image-2.5-sunburst`、3840×2160、max，2张原参考图Base64请求共38572691字节。持续停留submitting/10%，checkpoint没有上游taskId。模型列表GET约1.1秒正常，但发送连接47秒仅确认约6.3MB且存在大量TCP重传，原HTTP客户端60秒总超时反复截断上传；30分钟后继续原幂等记录。
+- 仅异步图片POST改为独立15分钟总超时、90秒响应头等待，克隆原公网守卫transport；GET仍60秒／30秒，每轮30分钟和原body/key恢复规则保持。重试observer向使用记录报告受控阶段、次数、耗时、请求字节数、HTTP码或原因、退避与实际完整写出状态；只有httptrace成功WroteRequest才判完整写出，不因收到提前错误响应误判。日志失败不改变生成、计费或恢复状态。
+- 最终workflow全套、go vet及build通过；全量Windows检查中的mailsettings权限与user临时路径为既有失败，新测试的瞬时0耗时断言已修复并复跑相关全套通过。Linux隔离运行app243项、image_tasks38项通过；源文件边界测试在本地通过，独立Linux测试二进制跳过该源码路径检查。6项新增driver测试覆盖大体积慢上传、查询时限、父上下文取消、诊断脱敏和提前错误响应。
+- 部署前以只读守卫精确关联原任务、节点、usage、钱包pending记录，并验证原body／幂等键／凭据摘要；仅允许这一条持久化原请求恢复，其他活跃任务阻止更新。临时写入隔离、停止前两次及停止后二次核验、完整备份读回均通过；脚本39个本地模拟用例覆盖正常恢复账务与异常拒绝。没有修改正文、参考图、凭据、价格或幂等键，也没有另建生成任务。
+- 原实例后端覆盖更新，保留全部759个前端静态文件；前版 `releases/20261023-175000-canvas-edge-routing`。备份 `/var/backups/dreamfactory/20261023-194000-image-upload-timeout.tar.gz`（928133618字节），后端中断39.3秒，总发布46.9秒。新PID2365461、health ready，SHA256 `05d9056670f7e36fb8d73504a48a13b51478475a968ac48b7c99238e6efe4202`；配置与原账单保留，启动后指定任务继续pending且未新增账单，Nginx原字节与正常写入已恢复。
+- 03:43:01后台自动继续原任务；03:44:21同一上传连接已持续约79秒、确认传输约10.3MB，超过旧60秒限制且没有重置。发布及安全恢复证据位于 `Temp/dreamfactory-20261023-194000-image-upload-timeout/`；服务器同名暂存目录的 `recovery-monitor.log` 持续记录这条原任务的状态。
+- 延长本地超时后进一步确认出口瓶颈：上游网关约133–156秒返回HTTP524，原请求仍未完整写出，持续吞吐约1Mbps；尚未确认主机套餐带宽限制，不能仅凭该现象归因于套餐。仅对已存在的上传连接试用BBR未改善速度，系统默认拥塞控制保持cubic且未修改持久化网络配置。单纯提高本站超时不能解决此链路下的大Base64请求；随后按原body、原服务商、原凭据与原幂等键通过另一网络恢复。
+- 04:00本地使用完全相同的原始请求体、原Key与幂等键提交一次，10.5秒返回202，获得 `imgtask_9c2ac62c1abcf632562380252b48c814`；同Key GET核验task/model/status后产生无密钥收据。单连接BBR试验结束，模块已卸载，可用及默认拥塞控制恢复原值；未留下网络配置变更。
+- `attach-receipt.py` 经过22项附件恢复mock及39项钱包/守卫mock，公网写隔离和旧worker排空后停止原服务，只在原checkpoint中原子补入上游taskId，保留原body/key、文件权限与所有业务数据；启动同release且不再POST。备份 `/var/backups/dreamfactory/attach-img_c866515871b15e8c901f42a7-20261023T200349Z-b877df16`；新PID2365679，health正常、写隔离已解除。04:04:39正常收到成功回执，04:04:40进入下载；本站原售价0.30元只出现一次消费流水，未手工改账。独立核验仍以文件保存、画布回填、历史唯一性及原图HTTP可读全部通过为完成条件。
+- 04:07:33原图落盘及画布回填成功，原任务succeeded/completed/100%，资产 `as_2dbc5d1a817b`，PNG 3840×2160、20848359字节，SHA256 `f56deee481cb6441bba9b30261e02d13532a6a667e5dab987a6e53b1fccdfd4a`。只读核验PNG完整chunk/CRC/IEND、当前资产与生成历史一致、历史恰一次、同上游任务收费恰一次0.30元、usage成功、提交/下载checkpoint清理全部通过。授权会话通过实际公网工作流API读取同一任务与100%状态，原图Range请求返回206、image/png及正确总长度，会话已注销。恢复传输用的本地私密请求/响应副本及远端额外压缩副本已删除；正常生产恢复备份保留。当前任务已恢复，不宣称未来大Base64请求的网络瓶颈已根治。
+
+### 2026-10-24：连线从任务块下层穿过（20261023-202000-canvas-underlay-edges，UTC 发布编号）
+
+- 根据新的交互要求，移除中间卡片障碍物检测和强制上下绕行；连线只根据端点计算，同端口分支、重合端点及共线长段仍使用独立路径。连线SVG层级为0、任务块为1，选中与悬浮层级保持，线条及其点击区域不会覆盖卡片。保留端口、折叠组、连线索引、方向、缩放边界及任务依赖，拖动与整理共用路径规则。
+- 用户使用文档与AGENTS.md／CLAUDE.md同步。前端lint/build通过；纯路由6项及相关集成17项通过。完整workflow套件202项、191通过、11项既有失败，与上一轮失败名称逐条一致，无新增失败；旧的强制绕行测试改为验证完整端口曲线边界被视口适配包含。
+- 本地开发与最终静态构建各16项浏览器验证通过，覆盖整理、重复整理、撤销重做、保存刷新、平移适配、拖动取消、明暗主题、390px、折叠组、跨层穿卡片及密集连线。几何验证确认线条穿过中间卡片，elementsFromPoint与实际点击验证卡片高于线条且正常打开编辑器；15节点链及13条跨层线没有长段可见重叠。所有业务API模拟，无真实保存或生成。
+- 仅覆盖原实例用户端静态资源，保留管理端、后端和旧哈希资源。前版 `releases/20261023-194000-image-upload-timeout`，静态备份 `/var/backups/dreamfactory/20261023-202000-canvas-underlay-edges.static-before.tar.gz`（27445567字节）完整读回，850个合并manifest文件校验一致。后端未重启，PID2365679、进程启动标记3027749592与SHA256 `05d9056670f7e36fb8d73504a48a13b51478475a968ac48b7c99238e6efe4202`保持，health ready，配置不变；另外两站发布前后状态相同。
+- 新入口 `index-DlzuF_7T.js`，画布 `storyboard-flow-D1MI2llf.js`／`storyboard-flow-BucXP9ZR.css`，文档 `docs-DCOcYXQD.js`。发布包、脚本及结果存于 `Temp/dreamfactory-20261023-202000-canvas-underlay-edges/`；服务器备份目录保留同编号 `.result.json`。本地开发及静态预览服务已停止，部署SSH会话已退出。
+- 线上实际静态资源复测16项全部通过，入口、画布JS及CSS与本次构建一致。首次刷新因公网懒加载超过测试默认5秒而超时，调整测试等待窗口为30秒后完整复跑通过，业务断言未放宽；控制台、脚本异常、意外API及外站请求均0，7次保存全部模拟，生产写入及付费调用0。报告 `Temp/canvas-underlay-production-report.json`，截图 `Temp/canvas-underlay-production-*.png`，测试浏览器已关闭。
+
+### 2026-10-24：重新生成时保留当前原图显示（20261024-034000-image-retain-preview，UTC 发布编号）
+
+- 核对 `wf_9b207b0855fe`／`nmvlcd3tb7`：已成功的 `img_c866515871b15e8c901f42a7` 及资产 `as_2dbc5d1a817b` 仍在历史并为当前选择；新请求 `img_f467a28a186db2d8c9a195c1` 处于提交中，原先全幅10%进度层遮住旧图。仅调整显示：已有另一笔当前图片时，运行中的新图进度缩为右下角提示；首次无图仍全幅，新结果保持99%直到实际加载解码完成。没有修改当前版本、生成任务、checkpoint、账务或上游请求。
+- 前端 lint/build 与5项针对性回归通过，完整构建保留既有 CSS highlight 提示。开发及最终静态构建15项浏览器检查通过，覆盖10/30/80/95%、旧附件回落、首次生成、99%加载门槛、刷新、点击、明暗与390px；零脚本/控制台错误、意外请求、真实业务写入和收费调用。浅色截图额外按像素核验原图可见，确认工具预览中蓝底现象并非浏览器输出缺陷。报告位于 Temp/image-progress-static-report.json 与 image-progress-static-pixel-check.json。
+- 仅覆盖原实例用户端静态资源，保留后台、后端及旧哈希资源。前版 `releases/20261023-202000-canvas-underlay-edges`；静态备份 `/var/backups/dreamfactory/20261024-034000-image-retain-preview.static-before.tar.gz`（27939372字节）完整读回，864个发布文件校验一致。后端PID2365679、启动标记3027749592及二进制SHA256保持，无重启，health ready，配置未变；另外两站发布前后状态保持200和410。
+- 用户入口 `index-BxDkBLiV.js`，画布 `storyboard-flow-dMhBPBQl.js`／`storyboard-flow-CrBLQ22b.css`。发布包与脚本位于 Temp/dreamfactory-20261024-034000-image-retain-preview/，服务端备份目录保留结果和前版本指针。
+- 通过用户已登录的实际线上画布刷新验证：原节点显示 `as_2dbc5d1a817b`，图片 complete=true、自然尺寸3840×2160；236×133.625px卡片内仅右下角99.7×35px进度条显示“新图生成中10%”，原场景四视图清晰可见。截图目视核验通过。该次刷新未提交生成或保存；新请求仍保留真实提交中状态，本轮不宣称已解决它的上传瓶颈。
+
+### 2026-10-24：图片任务暂停与继续（20261024-040000-image-pause，UTC 发布编号）
+
+- 为已保存原始请求的异步图片任务增加暂停、继续接口与编辑栏按钮。暂停取消本站请求和等待、释放并发名额，保留任务身份、请求正文、幂等键、上游任务ID及计费状态；原图继续显示，进度替换为“已暂停”，刷新与服务重启不自动恢复。继续使用原任务，不触发新生成；已取得成功结果时优先交付，明确失败照常清理，未知结果不误退款。
+- 补齐晚到任务ID、成功回执、失败清理、保存失败、启动读取异常及重复继续等保护。11项暂停回归与app/http/repository全套通过；root的go vet/build通过，Windows全量测试仅有既有mailsettings权限与user临时目录失败。Linux隔离测试以dreamfactory运行：app254项、image_tasks38项、repository6项通过，3项数据库用例跳过；源码边界测试本地通过，Linux独立测试二进制未附源码而排除。race检查因本机cgo构建失败未完成。
+- 前端lint/build、6项针对性逻辑回归通过；开发和最终静态构建各10项浏览器检查通过，覆盖暂停/继续、迟到轮询、刷新、错误回读、原图、明暗和390px布局。业务接口全部模拟，没有收费测试调用。使用文档及AGENTS.md/CLAUDE.md同步。
+- 覆盖更新原实例后端与用户端，保留管理端及旧哈希资源，前版为`releases/20261024-034000-image-retain-preview`。完整备份`/var/backups/dreamfactory/20261024-040000-image-pause.tar.gz`（948120624字节）读回验证；878个发布文件校验一致，后端中断41.3秒、总发布49.0秒。新PID2368166、health ready，后端SHA256为`17da27c26485cc446f45aaa47bdd9f98bdf4f8319f44a0ed5d122886b8359c42`；原配置、Nginx及账务保持，写隔离已解除。用户入口`index-Du3xbr9c.js`，画布`storyboard-flow--bpQmBMu.js`。
+- 通过用户已登录的真实画布，打开“场景 · 唐国公府”并点击“暂停图片任务”，原`img_f467a28a186db2d8c9a195c1`已持久化为running+paused，界面显示“已暂停”及“继续”，不再显示10%进度。旧资产`as_2dbc5d1a817b`仍为当前图片，浏览器确认complete=true、自然宽3840。原body/key/credential摘要均未变，仍无上游任务ID；钱包全对象与发布前备份一致，未新增消费或退款。发布脚本、Linux测试及只读暂停审计位于`Temp/dreamfactory-20261024-040000-image-pause/`及服务器同名暂存目录。
+- 实际刷新后仍显示“已暂停”，重新打开编辑器可见“继续”，截图确认原图与按钮正常。间隔超过一分钟的第二次只读审计确认usage及submission文件摘要均不变，未再写重试日志，钱包仍与备份一致。当前任务保持暂停，没有点击继续；本轮开发与静态预览服务均已停止。
+
+### 2026-10-24：图片已知售价预占与暂停任务余额恢复（20261024-043000-image-quoted-hold，UTC 发布编号）
+
+- 生产定位：账户余额96.50元，唯一未结算任务`img_f467a28a186db2d8c9a195c1`暂停后仍没有estimatedCost，钱包按未知费用占用全部可用余额。原私有提交记录已有per_request 0.30元本站售价，因此本应只占0.30元。两次新图片请求在钱包校验阶段rejected，没有上游提交或新增消费。
+- 已知图片售价按规范化请求通过BeginQuoted原子预留，每次路由提交前Reserve当前渠道；新增ReserveUnknown处理切换到未知Token费用，清除旧小额预估并保留余额保护。补上原请求分辨率到费用回执，按档位预估与结算。恢复持久化图片任务时只按原price快照和原请求尺寸补未结算预估，不引用管理员现价；暂停任务不启动worker、不发POST、不扣费或退款。
+- 4项应用层回归、4项钱包回归及子项通过，覆盖并发低价图片、分辨率结算、昂贵备用渠道拦截、未知占用切换、原价恢复、暂停及终态保护。完整workflow/wallet、go vet/build通过；Windows全量测试仍仅有既有mailsettings权限与user临时目录失败。Linux隔离测试app258项、wallet23项通过，2项数据库测试跳过；13项发布财务守卫fixture通过。没有真实付费测试。
+- 仅覆盖原后端，用户端、管理端及801个静态文件全部保持原字节，878个manifest文件校验一致。前版`releases/20261024-040000-image-pause`；完整备份`/var/backups/dreamfactory/20261024-043000-image-quoted-hold.tar.gz`（948121744字节）读回验证。新PID2368411、health ready，后端SHA256 `46f24a5b2a1e91c913cadc5898abbb2b7ddb38df71ebb0104b9e9daf9c4f306d`；后端中断43.7秒、总发布51.4秒，配置及Nginx原字节恢复。
+- 更新前后严格核对钱包：仅原charge.usage新增预估及定价字段，余额、62条原流水及其他所有账务对象不变。只读核验总额96.50、占用0.30、可用96.20，无未知占用；任务仍paused，原body/key/credential摘要及旧图片选择保持，没有上游新taskID。实际用户浏览器打开“我的余额”后确认可用¥96.20，原图任务仍显示已暂停。发布、Linux测试与余额审计结果位于`Temp/dreamfactory-20261024-043000-image-quoted-hold/`及服务器同名暂存目录。

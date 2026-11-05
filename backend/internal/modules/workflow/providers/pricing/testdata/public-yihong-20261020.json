@@ -1,0 +1,161 @@
+{
+  "source": "https://yihongapi.com",
+  "captured_on": "2026-10-20",
+  "pricing": {
+    "success": true,
+    "group_ratio": {
+      "default": 1
+    },
+    "data": [
+      {
+        "model_name": "seedance-2.0-mini-Muse",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 37.5,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "default"
+        ],
+        "billing_mode": "tiered_expr",
+        "billing_expr": "tier(\"按次\", 0.24657534246575344)"
+      },
+      {
+        "model_name": "seedance-2.5-Muse",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 37.5,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "default"
+        ],
+        "billing_mode": "tiered_expr",
+        "billing_expr": "(tier(\"按次\", 1.0273972602739727)) * 1.155555555555556"
+      },
+      {
+        "model_name": "seedance2.5 super",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 37.5,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "default"
+        ],
+        "billing_mode": "tiered_expr",
+        "billing_expr": "(tier(\"720P\", u(\"seconds\") * 0.05479452054794521)) * 1.1000000000000003",
+        "billing_usage_schema": {
+          "seconds": {
+            "type": "number",
+            "unit": "second",
+            "description": {
+              "en": "Video generation unit price",
+              "zh": "视频生成单价"
+            }
+          }
+        }
+      },
+      {
+        "model_name": "seedance2.0 fast Zeus",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 37.5,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "default"
+        ],
+        "billing_mode": "tiered_expr",
+        "billing_expr": "(u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.038356164383561646) : tier(\"720p\", u(\"seconds\") * 0.07123287671232877)) * 1.0576923076910263",
+        "billing_usage_schema": {
+          "resolution": {
+            "enum": [
+              "480p",
+              "720p"
+            ],
+            "description": {
+              "en": "Video resolution",
+              "zh": "视频分辨率"
+            }
+          },
+          "seconds": {
+            "type": "number",
+            "unit": "second",
+            "description": {
+              "en": "Video duration",
+              "zh": "视频时长"
+            }
+          }
+        }
+      },
+      {
+        "model_name": "seedance2.0 SEA",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 37.5,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "default"
+        ],
+        "billing_mode": "tiered_expr",
+        "billing_expr": "u(\"resolution\") == \"720p\" ? tier(\"720p\", u(\"seconds\") * 0.0589041095890411) : tier(\"480p\", u(\"seconds\") * 0.03972602739726027)",
+        "billing_usage_schema": {
+          "resolution": {
+            "enum": [
+              "480p",
+              "720p"
+            ],
+            "description": {
+              "en": "Video resolution",
+              "zh": "视频分辨率"
+            }
+          },
+          "seconds": {
+            "type": "number",
+            "unit": "second",
+            "description": {
+              "en": "Video duration",
+              "zh": "视频时长"
+            }
+          }
+        }
+      },
+      {
+        "model_name": "seedance2.0 mini Love",
+        "quota_type": 0,
+        "model_price": 0,
+        "model_ratio": 37.5,
+        "completion_ratio": 1,
+        "enable_groups": [
+          "default"
+        ],
+        "billing_mode": "tiered_expr",
+        "billing_expr": "u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.01780821917808219) : tier(\"720p\", u(\"seconds\") * 0.03561643835616438)",
+        "billing_usage_schema": {
+          "resolution": {
+            "enum": [
+              "480p",
+              "720p"
+            ],
+            "description": {
+              "en": "Video resolution",
+              "zh": "视频分辨率"
+            }
+          },
+          "seconds": {
+            "type": "number",
+            "unit": "second",
+            "description": {
+              "en": "Video duration",
+              "zh": "视频时长"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "status": {
+    "success": true,
+    "data": {
+      "quota_per_unit": 500000,
+      "usd_exchange_rate": 7.3
+    }
+  }
+}

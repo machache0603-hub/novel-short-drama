@@ -73,6 +73,7 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 	defer cancel()
 	// 提交只做一次，网络超时也不自动重试，避免重复计费。
 	mode, _ := modeFor(s.workflow, req.Params.Mode)
+	contract.ReportVideoStage(ctx, "submitting")
 	result, err := s.repo.Submit(ctx, mode.Workflow, body)
 	if err != nil {
 		return contract.VideoMediaDTO{}, 0, fmt.Errorf("MiniMax H3 提交失败（未自动重试，请先查 AutoDL 调用日志）: %w", err)
@@ -87,6 +88,7 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 		}
 		switch strings.ToUpper(result.Status) {
 		case "SUCCESS", "COMPLETED": // API 文档与工作流输出示例分别使用这两个成功状态。
+			contract.ReportVideoStage(ctx, "downloading")
 			media, err := s.repo.Download(ctx, result)
 			if err != nil {
 				return contract.VideoMediaDTO{}, 0, fmt.Errorf("MiniMax H3 任务 %s 已生成但下载失败，请尽快从 AutoDL 保存产物: %w", id, err)
@@ -94,7 +96,10 @@ func (s *service) GenerateVideo(ctx context.Context, req contract.VideoRequestDT
 			return media, 0, nil // 按视频计费，不能虚构文本 token 数。
 		case "FAILED", "CANCELED", "CANCELLED":
 			return contract.VideoMediaDTO{}, 0, fmt.Errorf("MiniMax H3 任务 %s 失败或已取消，请查看 AutoDL 调用日志", id)
-		case "QUEUED", "RUNNING":
+		case "QUEUED":
+			contract.ReportVideoStatus(ctx, "queued")
+		case "RUNNING":
+			contract.ReportVideoStatus(ctx, "running")
 		default:
 			return contract.VideoMediaDTO{}, 0, fmt.Errorf("MiniMax H3 任务 %s 返回未识别状态，请查看 AutoDL 调用日志", id)
 		}

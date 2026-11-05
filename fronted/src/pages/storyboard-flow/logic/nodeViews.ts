@@ -1,13 +1,17 @@
 import { currentTextResult } from './resultTextEditing'
+import { generationError } from '../../../utils/siteErrors'
 import { selectedResultState } from './nodeResultSelection'
-import { assetRawUrl } from '../../../api/asset'
+import { assetRawUrl, assetPreviewUrl } from '../../../api/asset'
 import { fmtDuration, fmtTokens, imageNodeSize, type Size } from './graph'
 import { STATE_TEXT } from './library'
-import { mediaEmptyText, mediaNotice, nodeMediaItems } from './nodeMedia'
+import { mediaEmptyText, mediaNotice, nodeMediaItems, videoPreviewState } from './nodeMedia'
 import { nodePortViews, portConnections } from './nodePorts'
 import type { FlowEdge, FlowNode, NodeRun, NodeView, RunStatus } from './types'
 import { canEditConnectedText, hasVideoInputOverride, standaloneInput } from './taskInput'
 import { upstreamTextReferences } from './upstreamTextReferences'
+import { imageGenerationProgress } from './imageGenerationProgress'
+import { currentImage } from './imageTask'
+import { videoGenerationProgress } from './videoGenerationProgress'
 
 function compactPreview(text: string, max = 180): string {
   // 只清理有限长度的头部,避免画布每次渲染都扫描数万字的完整提示词。
@@ -76,9 +80,20 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
   const canResume = Object.keys(runStates).length > 0 && runStatus !== 'running'
   const connections = portConnections(nodeById, edges)
   return nodes.map((n) => {
-    const rs = runStates[n.id]?.status === 'running' || runStates[n.id]?.status === 'queued' ? runStates[n.id] : selectedResultState(n, nodes) ?? runStates[n.id]
+    const live = runStates[n.id]
+    const selectedResult = selectedResultState(n, nodes)
+    const rs = live?.status === 'running' || live?.status === 'queued' || (n.role === 'video' && live?.status === 'failed') ? live : selectedResult ?? live
+    const mediaResult = n.role === 'video' ? videoPreviewState(n, live, selectedResult) : rs
+    const videoProgress = n.role === 'video' && !n.mediaDisplayOnly ? videoGenerationProgress(live, runStatus) : undefined
+    const runStopped = n.role !== 'image' && runStatus === 'stopped' && (live?.status === 'queued' || live?.status === 'running')
+    const videoStopped = n.role === 'video' && runStopped
     const imageStatus = n.role === 'image' ? n.imageGeneration?.status : undefined
-    const status = imageStatus === 'succeeded' ? 'done' : imageStatus === 'running' || imageStatus === 'failed' ? imageStatus : rs?.status ?? 'idle'
+    const imagePaused = imageStatus === 'running' && n.imageGeneration?.paused === true
+    const queue = n.role === 'image'
+      ? imageStatus === 'running' && !imagePaused ? n.imageGeneration?.queue : undefined
+      : runStatus === 'running' && (live?.status === 'queued' || live?.status === 'running') ? live.queue : undefined
+    const imageProgress = imageGenerationProgress(n, imageSizes)
+    const status = runStopped ? 'idle' : imagePaused ? 'paused' : imageProgress ? 'running' : imageStatus === 'succeeded' ? 'done' : imageStatus === 'running' || imageStatus === 'failed' ? imageStatus : rs?.status ?? 'idle'
     const upstreamNodes = (upstreamIdsByNode.get(n.id) ?? [])
       .map((id) => nodeById.get(id))
       .filter((candidate): candidate is FlowNode => candidate !== undefined)
@@ -115,11 +130,12 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
     // connected text 的上游正文只作为运行时上下文和顶部引用卡片，编辑器本身
     // 只承载当前节点保存的本地正文，避免把不可编辑的上游内容重复塞进输入框。
     const editorInput = hasUpstreamInput && canEditConnectedText(n) ? (n.input ?? '') : actualInput
+    const selectedImage = n.role === 'image' ? currentImage(n) : undefined
     const imageThumbs =
       n.role === 'image'
-        ? (n.attachments ?? [])
+        ? (selectedImage ? [selectedImage.attachment] : [])
             .filter((a) => a.kind === 'img')
-            .map((a) => ({ assetId: a.assetId, name: a.name, thumb: assetRawUrl(a.assetId) }))
+            .map((a) => ({ assetId: a.assetId, name: a.name, thumb: assetPreviewUrl(a.assetId) }))
         : []
     const previewSource =
       n.role === 'image'
@@ -139,10 +155,9 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
           : '输入'
     const stat1 = n.io ? (status === 'done' ? '直通' : '—') : fmtTokens(rs?.tokens ?? 0)
     const stat2 = fmtDuration(rs?.durationMs ?? 0)
-    const mediaItems = nodeMediaItems(n, rs)
+    const mediaItems = nodeMediaItems(n, mediaResult)
     const naturalImage = n.role === 'image' ? imageSizes?.get(mediaItems[0]?.assetId ?? '') : undefined
-    const imageSize = imageNodeSize(naturalImage)
-    const size = { width: 236, height: naturalImage ? (imageSize.height - 2) * 234 / (imageSize.width - 2) + 2 : 236 * 9 / 16 }
+    const size = n.role === 'image' ? imageNodeSize(naturalImage) : { width: 236, height: 236 * 9 / 16 }
     const reportedUsage = n.role === 'image' ? n.imageGeneration?.usage : rs?.usage
     const isTextTask = n.role == null || n.role === 'work' || n.role === 'universal'
     const fallbackTokens = isTextTask && rs && rs.tokens > 0 ? rs.tokens : undefined
@@ -153,15 +168,22 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       : fallbackTokens != null
         ? { tokens: fallbackTokens, settled: false }
         : undefined
-    // Older workflow JSON may contain null for optional memory declarations.
-    // Keep the canvas render path tolerant so one legacy node cannot crash the
-    // whole page before the workflow is saved back in the current shape.
-    const reads = Array.isArray(n.reads) ? n.reads : []
-    const writes = Array.isArray(n.writes) ? n.writes : []
     return {
+      queuePosition: queue?.position,
+      queueTotal: queue?.total,
       autoOutputFor: n.autoOutputFor,
+      videoProgress: videoProgress?.value,
+      videoProgressLabel: videoProgress?.label,
       usage,
-      imageError: n.role === 'image' && n.imageGeneration?.status === 'failed' ? n.imageGeneration.error || '图片生成失败，请重试' : undefined,
+      imageError: n.role === 'image' && n.imageGeneration?.status === 'failed' ? generationError(n.imageGeneration.error || '图片生成失败') : undefined,
+      imageProgress: imageProgress?.value,
+      imageProgressAssetId: imageProgress?.assetId,
+      imagePaused,
+      // Regeneration owns its status, while the selected saved image remains
+      // usable. Keep its progress separate from the full first-result overlay.
+      imageProgressCompact: imageStatus === 'running' && !imagePaused && !!selectedImage?.attachment.assetId
+        && selectedImage.id !== n.imageGeneration?.id && mediaItems[0]?.kind === 'image'
+        && mediaItems[0].assetId !== n.imageGeneration?.resultAssetId,
       imageHistoryCount: n.role === 'image' ? n.imageHistory?.length ?? (n.attachments?.length ?? 0) : 0,
       videoPreferred: n.videoPreferred,
       ...size,
@@ -196,20 +218,20 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       upstreamTextReferences: upstreamTextRefs,
       inputMode,
       statusCls: statusClsOf(status),
-      statusText: STATE_TEXT[status] ?? status,
+      statusText: runStopped ? '已停止等待' : imagePaused ? '已暂停' : STATE_TEXT[status] ?? status,
       selected: selected === n.id || multiSelected.has(n.id),
       statText: stat1 === '—' && stat2 === '—' ? '—' : `${stat1} · ${stat2}`,
       output: rs?.output ?? '',
-      outputUrl: rs?.outputAssetId ? assetRawUrl(rs.outputAssetId) : '',
-      outputMime: rs?.outputMime ?? '',
-      error: rs?.error ?? '',
+      outputUrl: mediaResult?.outputAssetId ? assetRawUrl(mediaResult.outputAssetId) : '',
+      outputMime: mediaResult?.outputMime ?? '',
+      error: generationError(rs?.error),
       role: n.role,
       imageDisplayOnly: n.imageDisplayOnly,
       mediaDisplayOnly: n.mediaDisplayOnly,
       imageThumbs,
       mediaItems,
       mediaEmptyText: mediaEmptyText(n.role, status),
-      mediaNotice: mediaNotice(n, rs),
+      mediaNotice: videoStopped ? '已停止本地等待' : videoProgress ? videoProgress.label : n.role === 'image' ? imagePaused ? '已暂停' : imageProgress?.label ?? '' : mediaNotice(n, rs) + (n.role === 'video' && mediaResult && mediaResult !== rs && (status === 'failed' || status === 'queued' || status === 'running') ? ' · 预览历史结果' : ''),
       settingsOpen: selected === n.id && settingsOpen,
       renaming: renamingNodeId === n.id,
       hasInstr: false,
@@ -229,8 +251,6 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
                   : '',
       canResume,
       runDisabled: runStatus === 'running',
-      readsText: reads.join(', '),
-      writesText: writes.join(', '),
     }
   })
 

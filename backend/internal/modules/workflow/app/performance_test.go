@@ -19,7 +19,7 @@ func TestRunUpdatesBoundedAndRetryable(t *testing.T) {
 	s := newTestService(t)
 	ctx := testWorkflowContext()
 	u, _ := ctxutil.CurrentUser(ctx)
-	r := &liveRun{id: "rn_large", wfID: "wf_large", ownerID: u.ID, status: "running", states: map[string]*NodeRunDTO{}, memory: []MemoryEntry{}}
+	r := &liveRun{id: "rn_large", wfID: "wf_large", ownerID: u.ID, status: "running", states: map[string]*NodeRunDTO{}}
 	full := strings.Repeat("中文正文", 10000)
 	for i := range 1000 {
 		id := fmt.Sprintf("n%d", i)

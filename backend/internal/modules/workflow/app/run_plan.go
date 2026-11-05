@@ -1,13 +1,16 @@
 package app
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // retainedRunStates 划定本次执行边界，其余节点只保留历史状态。
 // 只要求真正被消费的边界上游已完成；下游及独立分支不构成历史前置条件。
 func retainedRunStates(f workflowFile, from, mode string) (map[string]NodeRunDTO, error) {
 	retained := map[string]NodeRunDTO{}
-	if from == "" {
-		return retained, nil
+	if strings.TrimSpace(from) == "" || (mode != "" && mode != "single" && mode != "downstream") {
+		return nil, ErrInvalidRunScope
 	}
 	nodes := make(map[string]NodeDTO, len(f.Workflow.Nodes))
 	for _, node := range f.Workflow.Nodes {

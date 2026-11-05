@@ -15,7 +15,7 @@ func TestExecute(t *testing.T) {
 		{"空节点", "", "", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := svc.Execute(context.Background(), contract.RequestDTO{Input: tt.input, Prompt: tt.prompt, Instructions: "不应调用模型", Memory: "不应改变直通内容"})
+			result, err := svc.Execute(context.Background(), contract.RequestDTO{Input: tt.input, Prompt: tt.prompt, Instructions: "不应调用模型"})
 			if err != nil || result.Output != tt.want || result.Tokens != 0 || result.OutputAssetID != "" {
 				t.Fatalf("直通输出错误: %+v %v", result, err)
 			}

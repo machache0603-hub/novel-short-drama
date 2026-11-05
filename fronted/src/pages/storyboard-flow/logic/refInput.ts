@@ -22,13 +22,19 @@ function escapeHtml(s: string): string {
     .replaceAll('"', '&quot;')
 }
 
+// Stored line endings are distinct from the browser's trailing caret placeholder.
+// Keep CRLF/CR as one visible line break without letting HTML parsing rewrite them.
+function textHtml(text: string): string {
+  return escapeHtml(text).replace(/\r\n|\r|\n/g, value => `<br data-ref-newline="${value === '\r\n' ? 'crlf' : value === '\r' ? 'cr' : 'lf'}">`)
+}
+
 // chipHtml 单个引用卡片的 HTML;data-token 供序列化还原,data-thumb 供悬浮放大
 export function chipHtml(name: string, meta?: AttachRefMeta): string {
   const esc = escapeHtml(name)
   const thumb = meta?.thumb ? escapeHtml(meta.thumb) : ''
   const token = escapeHtml(meta?.token ?? `{{附件:${name}}}`)
   const inner = thumb
-    ? `<img src="${thumb}" alt="" draggable="false">`
+    ? `<img src="${thumb}" alt="" draggable="false" loading="lazy" decoding="async">`
     : `<span class="ref-kind">${escapeHtml(meta?.kind === 'audio' ? '音频' : meta?.kind ?? 'doc')}</span>`
   return `<span class="att-ref" contenteditable="false" title="${esc}" data-name="${esc}" data-token="${token}" data-thumb="${thumb}">${inner}<span class="ref-name">${esc}</span></span>`
 }
@@ -36,18 +42,16 @@ export function chipHtml(name: string, meta?: AttachRefMeta): string {
 // refTextToHtml 存储文本 → 编辑器 HTML:记号渲染为卡片,其余按纯文本转义。
 // {{附件:名称}} 按名称匹配 meta;{{图片:节点ID:名称}} 按完整记号匹配(meta.token)。
 export function refTextToHtml(text: string, atts: AttachRefMeta[]): string {
-  const byName = new Map(atts.filter((a) => !a.token).map((a) => [a.name, a]))
-  const byToken = new Map(atts.filter((a) => a.token).map((a) => [normalizeToken(a.token ?? ''), a]))
+  const resolveMeta = referenceMetaResolver(atts)
   let out = ''
   let last = 0
   for (const m of text.matchAll(TOKEN_RE)) {
-    out += escapeHtml(text.slice(last, m.index)).replaceAll('\n', '<br>')
+    out += textHtml(text.slice(last, m.index))
     if (m[1] === '附件') {
       const name = m[2].trim()
-      out += chipHtml(name, byName.get(name))
+      out += chipHtml(name, { name, kind: 'doc', thumb: '', ...resolveMeta(m[0]), token: m[0] })
     } else {
-      const nodeId = (m[1] === '图片' || m[1] === '任务') ? m[2].split(/[:：]/)[0].trim() : ''
-      const meta = byToken.get(normalizeToken(m[0])) ?? (nodeId ? atts.find(item => item.nodeId === nodeId) : undefined)
+      const meta = resolveMeta(m[0])
       // 资产已移除时保留原始记号，不把资产 ID 冒充文件名或绑定到另一张图片。
       if (m[1] === '参考图' && !meta) {
         out += escapeHtml(m[0])
@@ -56,11 +60,14 @@ export function refTextToHtml(text: string, atts: AttachRefMeta[]): string {
       }
       // 找不到 meta(如上游图片/角色已被移除)时用记号里的名称渲染无缩略图卡片,保住记号不丢
       const name = meta?.name ?? (m[2].split(/[::]/).pop() ?? m[2]).trim()
-      out += chipHtml(name, meta ?? { name, kind: m[1] === '角色' ? '角色' : m[1] === '任务' ? '任务' : 'img', thumb: '', token: m[0] })
+      out += chipHtml(name, meta ? { ...meta, token: m[0] } : { name, kind: m[1] === '角色' ? '角色' : m[1] === '任务' ? '任务' : 'img', thumb: '', token: m[0] })
     }
     last = m.index + m[0].length
   }
-  out += escapeHtml(text.slice(last)).replaceAll('\n', '<br>')
+  out += textHtml(text.slice(last))
+  // A final real newline needs a separate caret line. Without it, Control+End
+  // and subsequent typing can land before (and consume) the last saved newline.
+  if (/[\r\n]$/.test(text)) out += '<br>'
   return out
 }
 
@@ -72,29 +79,85 @@ function normalizeToken(token: string): string {
   })
 }
 
+// 旧图片记号的文件名可能来自历史版本；只允许单图节点按同类节点 ID 回查。
+// 普通任务的多图附件仍精确匹配完整记号，不能退回该节点的第一张图。
+export function referenceMetaResolver(atts: AttachRefMeta[]) {
+  const byName = new Map(atts.filter(meta => !meta.token).map(meta => [meta.name, meta]))
+  const byToken = new Map(atts.filter(meta => meta.token).map(meta => [normalizeToken(meta.token!), meta]))
+  const byNode = new Map<string, AttachRefMeta>()
+  for (const meta of atts) {
+    const kind = meta.token?.match(/^\{\{(图片|任务)[:：]/)?.[1]
+    const key = kind && meta.nodeId ? `${kind}:${meta.nodeId}` : ''
+    if (key && !byNode.has(key)) byNode.set(key, meta)
+  }
+  return (token: string): AttachRefMeta | undefined => {
+    const normalized = normalizeToken(token)
+    const exact = byToken.get(normalized)
+    if (exact) return exact
+    const attachment = normalized.match(/^\{\{附件:([^{}]+)\}\}$/)
+    if (attachment) return byName.get(attachment[1])
+    const node = normalized.match(/^\{\{(图片|任务):([^:：{}]+)[:：]/)
+    return node ? byNode.get(`${node[1]}:${node[2].trim()}`) : undefined
+  }
+}
+
+// 保留 contenteditable 的正文、引用 token 和光标，仅原位刷新可见信息。
+export function refreshReferenceChips(root: HTMLElement, atts: AttachRefMeta[]) {
+  const resolveMeta = referenceMetaResolver(atts)
+  for (const chip of root.querySelectorAll<HTMLElement>('.att-ref[data-token]')) {
+    const meta = resolveMeta(chip.dataset.token ?? '')
+    if (!meta) continue
+    if (chip.title !== meta.name) chip.title = meta.name
+    if (chip.dataset.name !== meta.name) chip.dataset.name = meta.name
+    const label = chip.querySelector('.ref-name')
+    if (label && label.textContent !== meta.name) label.textContent = meta.name
+    if (chip.dataset.thumb === meta.thumb) continue
+    chip.dataset.thumb = meta.thumb
+    const image = chip.querySelector('img')
+    if (meta.thumb) {
+      if (image) image.setAttribute('src', meta.thumb)
+      else {
+        const next = root.ownerDocument.createElement('img')
+        next.src = meta.thumb; next.alt = ''; next.draggable = false
+        chip.querySelector('.ref-kind')?.remove()
+        chip.prepend(next)
+      }
+    } else if (image) {
+      const kind = root.ownerDocument.createElement('span')
+      kind.className = 'ref-kind'; kind.textContent = meta.kind === 'audio' ? '音频' : meta.kind
+      image.replaceWith(kind)
+    }
+  }
+}
+
 // refHtmlToText 编辑器 DOM → 存储文本:卡片还原为 {{附件:名称}},<br>/块边界转换行
 export function refHtmlToText(root: HTMLElement): string {
-  let out = ''
-  const walk = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      out += node.textContent ?? ''
-      return
-    }
-    if (!(node instanceof HTMLElement)) return
-    if (node.classList.contains('att-ref')) {
-      out += node.dataset.token || `{{附件:${node.dataset.name ?? ''}}}`
-      return
-    }
-    if (node.tagName === 'BR') {
-      out += '\n'
-      return
-    }
-    const isBlock = node.tagName === 'DIV' || node.tagName === 'P'
-    if (isBlock && out !== '' && !out.endsWith('\n')) out += '\n'
-    node.childNodes.forEach(walk)
+  const read = (parent: Node): string => {
+    let out = '', previousBlock = false
+    const children = [...parent.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE && (node.nodeType !== Node.TEXT_NODE || node.textContent !== ''))
+    children.forEach((node, index) => {
+      const element = node instanceof HTMLElement ? node : null
+      const isChip = element?.classList.contains('att-ref')
+      const isBlock = !isChip && (element?.tagName === 'DIV' || element?.tagName === 'P')
+      // Native contenteditable inserts a trailing BR solely to hold the caret,
+      // including in an otherwise empty DIV. It is not an additional newline.
+      if (element?.tagName === 'BR' && !element.dataset.refNewline && index === children.length - 1) return
+      if (previousBlock || (isBlock && out !== '' && !/[\r\n]$/.test(out))) out += '\n'
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.textContent ?? ''
+        // With pre-wrap, Chromium can use a final literal LF instead of BR
+        // for the caret placeholder after Shift+Enter. Stored LF uses marked
+        // BR above, so only this native trailing placeholder is omitted.
+        const lastInBlock = index === children.length - 1 && (parent === root || parent instanceof HTMLElement && /^(DIV|P)$/.test(parent.tagName))
+        out += lastInBlock ? text.replace(/\n$/, '') : text
+      } else if (isChip && element) out += element.dataset.token || `{{附件:${element.dataset.name ?? ''}}}`
+      else if (element?.tagName === 'BR') out += element.dataset.refNewline === 'crlf' ? '\r\n' : element.dataset.refNewline === 'cr' ? '\r' : '\n'
+      else if (element) out += read(element)
+      previousBlock = !!isBlock
+    })
+    return out
   }
-  root.childNodes.forEach(walk)
-  return out.replaceAll(' ', ' ')
+  return read(root)
 }
 
 // caretRectIn 编辑器内光标的视口矩形(空内容时回落到容器矩形)

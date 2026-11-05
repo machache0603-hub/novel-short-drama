@@ -95,6 +95,7 @@ export function useVideoParameterSelect<Option extends VideoParameterOption>(val
     }
     const resize = () => close()
     const reposition = (event: Event) => {
+      if (event.target instanceof HTMLElement && event.target.matches('[data-editor-toolbar]') && root.current && event.target.contains(root.current)) { close(); return }
       if (event.target instanceof Node && !root.current?.contains(event.target)) setSide(preferTop && (root.current?.getBoundingClientRect().top ?? 0) > 260 ? 'top' : menuSide(root.current))
     }
     document.addEventListener('pointerdown', outside, true)

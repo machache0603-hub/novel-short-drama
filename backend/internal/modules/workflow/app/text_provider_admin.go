@@ -78,6 +78,8 @@ func (r *textProviderRegistry) saveManaged(ctx context.Context, id string, p man
 		return textProviderView{}, fmt.Errorf("请至少填写一个模型 ID")
 	}
 	p.Models = modelsList
+	// Prices are only editable through the validated, revision-checked price API.
+	p.Prices = nil
 	next := append([]managedTextProvider{}, r.managed...)
 	index := -1
 	if id != "" {
@@ -90,6 +92,7 @@ func (r *textProviderRegistry) saveManaged(ctx context.Context, id string, p man
 		}
 		p.ID = id
 		p.Enabled = next[index].Enabled
+		p.Prices = next[index].Prices
 	} else {
 		p.ID = "tp_" + randHex(12)
 		p.Enabled = false

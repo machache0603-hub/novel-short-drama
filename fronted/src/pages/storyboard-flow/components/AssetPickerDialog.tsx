@@ -1,5 +1,6 @@
 import type { FlowController } from '../logic/useStoryboardFlow'
 import styles from '../styles/assetPicker.module.css'
+import AssetPickerList from './AssetPickerList'
 
 interface AssetPickerDialogProps {
   flow: FlowController
@@ -12,6 +13,7 @@ export default function AssetPickerDialog({ flow }: AssetPickerDialogProps) {
       <div className={styles.modal} role="dialog" aria-modal="true" aria-label="从资产库选择附件">
         <div className={styles.head}>
           <h4>从资产库选择</h4>
+          <button className={styles.btn} onClick={flow.refreshPicker} disabled={flow.pickerLoading}>刷新</button>
           <button className={styles.close} aria-label="关闭" onClick={flow.closeAssetPicker}>
             ✕
           </button>
@@ -37,31 +39,7 @@ export default function AssetPickerDialog({ flow }: AssetPickerDialogProps) {
             onChange={(e) => flow.onPickerQChange(e.target.value)}
           />
         </div>
-        <div className={styles.list}>
-          {flow.pickerLoading ? (
-            <div className={styles.empty}>加载中…</div>
-          ) : flow.pickerViews.length === 0 ? (
-            <div className={styles.empty}>没有匹配的资产</div>
-          ) : (
-            flow.pickerViews.map((it) => (
-              <button
-                key={it.id}
-                className={styles.item}
-                aria-pressed={it.selected}
-                title={it.dir ? `${it.dir}/${it.name}` : it.name}
-                onClick={() => flow.togglePickerItem(it.id)}
-                onDoubleClick={() => flow.confirmPickerItemNow(it.id)}
-              >
-                {it.thumb ? (
-                  <img className={styles.thumb} src={it.thumb} alt="" loading="lazy" />
-                ) : (
-                  <span className={styles.fileKind}>{it.kind}</span>
-                )}
-                <span className={styles.name}>{it.name}</span>
-              </button>
-            ))
-          )}
-        </div>
+        <AssetPickerList key={flow.pickerViewKey} flow={flow} />
         <div className={styles.foot}>
           <span className={styles.count}>已选 {flow.pickerSelCount} 项 · 双击可直接添加</span>
           <span className={styles.flex} />

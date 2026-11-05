@@ -28,7 +28,6 @@ func (s *service) prepareNodeRequest(ctx context.Context, n NodeDTO, upIDs []str
 		if req.HasUpstream {
 			req.Input = connectedInput(textIDs, r.states)
 		}
-		req.Memory = memoryContext(r.memory)
 		r.mu.Unlock()
 		req.Input = video.ResolveInput(req.Input, n.VideoInputOverride)
 		err := s.prepareVideoReferences(ctx, n, upIDs, nodeByID, &req)
@@ -146,14 +145,12 @@ func (s *service) prepareNodeRequest(ctx context.Context, n NodeDTO, upIDs []str
 		}
 		req.Input = strings.Join(parts, "\n\n")
 	}
-	memCtx := memoryContext(r.memory)
 	r.mu.Unlock()
 
 	// Instructions and Prompt are sent through their dedicated request fields;
 	// only the actual input/upstream output is assigned to req.Input.
 	req.Instructions = instructions
 	req.Prompt = prompt
-	req.Memory = memCtx
 	req.Images, req.Audios = taskImages(attImages), taskAudios(attAudios)
 
 	return req, nil

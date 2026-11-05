@@ -142,7 +142,7 @@ func TestDisabledCodeAndBatchRetry(t *testing.T) {
 		t.Fatal("nonadmin adjusted")
 	}
 }
-func TestActualSettlementSurvivesFailureAndRetry(t *testing.T) {
+func TestSuccessfulSettlementSurvivesRetry(t *testing.T) {
 	m, ctx := fixture(t)
 	_, _ = m.svc.adjust(ctx, 1, AdjustReq{"1", "充值", "charge_12345678901"})
 	if e := m.Begin(ctx, 1, "generation1", "图片"); e != nil {

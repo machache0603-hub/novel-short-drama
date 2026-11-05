@@ -7,6 +7,8 @@ import SettingsPage from './settings'
 import SystemMonitorPage from './system-monitor'
 import AccountSettingsPage from './account-settings'
 import ModelRoutesPage from './model-routes'
+import UsageRecordsPage from './usage-records'
+import VideoApiPage from './video-api'
 import { useDashboard } from './logic/useDashboard'
 import styles from './styles/dashboard.module.css'
 
@@ -28,11 +30,13 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
       />
       <main className={styles.main}>
         {dashboard.tab === 'overview' && <OverviewPanel dashboard={dashboard} />}
+        {dashboard.tab === 'usage-records' && <UsageRecordsPage />}
         {dashboard.tab === 'users' && <UsersPanel dashboard={dashboard} currentUserID={user.id} />}
         {dashboard.tab === 'system-monitor' && <SystemMonitorPage />}
         {dashboard.tab === 'settings' && <SettingsPage />}
         {dashboard.tab === 'account-settings' && <AccountSettingsPage />}
         {dashboard.tab === 'model-routes' && <ModelRoutesPage />}
+        {dashboard.tab === 'video-api' && <VideoApiPage />}
       </main>
       {dashboard.confirm && (
         <ConfirmDialog

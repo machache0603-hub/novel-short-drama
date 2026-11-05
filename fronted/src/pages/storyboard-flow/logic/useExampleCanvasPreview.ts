@@ -1,6 +1,7 @@
 import { useCanvasSelectionLock } from './useCanvasSelectionLock'
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { edgePath } from './graph'
+import { routeWorkflowEdges } from './edgeRouting'
+import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM } from './canvasViewport'
 import { nodePortViews } from './nodePorts'
 import { exampleAssetURL, type PublishedExample } from '../../../api/exampleCanvas'
 
@@ -24,10 +25,11 @@ export function useExampleCanvasPreview(example: PublishedExample) {
    return { ...nodePortViews(node, { width: 236, height: 178 }), width: 236, height: 178, id: node.id, x: node.x, y: node.y, title: node.title, text, instructions: node.instructions, output: result?.output ?? '', kind, url: assetId ? exampleAssetURL(example.revision, assetId) : '', role: node.role || 'work' }
   })
   const map = new Map(nodes.map(node => [node.id, node]))
+  const routes = routeWorkflowEdges(workflow.edges, map)
   const edges = workflow.edges.flatMap((edge, index) => {
    const from = map.get(edge.from), to = map.get(edge.to)
    if (!from || !to) return []
-   return [{ id: index, d: edgePath(from, to, edge.fromPort, edge.toPort, edge.fromSide, edge.toSide), version: edge.kind === 'version' }]
+   return [{ id: index, d: routes[index].d, version: edge.kind === 'version' }]
   })
   const groups = (workflow.groups ?? []).flatMap(group => {
    const members = group.nodeIds.flatMap(id => map.get(id) ? [map.get(id)!] : [])
@@ -35,8 +37,11 @@ export function useExampleCanvasPreview(example: PublishedExample) {
    const x = Math.min(...members.map(node => node.x))-20, y = Math.min(...members.map(node => node.y))-42
    return [{ id: group.id, name: group.name, x, y, width: Math.max(...members.map(node => node.x+256))-x, height: Math.max(...members.map(node => node.y+198))-y }]
   })
-  const left = Math.min(0, ...nodes.map(node => node.x)) - 70, top = Math.min(0, ...nodes.map(node => node.y)) - 70
-  const width = Math.max(600, ...nodes.map(node => node.x + 306 - left)), height = Math.max(380, ...nodes.map(node => node.y + 245 - top))
+  const routeBounds = routes.flatMap(route => route.bounds ? [route.bounds] : [])
+  const left = Math.min(0, ...nodes.map(node => node.x), ...routeBounds.map(bounds => bounds.left)) - 70
+  const top = Math.min(0, ...nodes.map(node => node.y), ...routeBounds.map(bounds => bounds.top)) - 70
+  const width = Math.max(600, ...nodes.map(node => node.x + 306 - left), ...routeBounds.map(bounds => bounds.right + 70 - left))
+  const height = Math.max(380, ...nodes.map(node => node.y + 245 - top), ...routeBounds.map(bounds => bounds.bottom + 70 - top))
   return { nodes, edges, groups, left, top, width, height }
  }, [example])
  const width = view.width / zoom, height = view.height / zoom
@@ -65,5 +70,5 @@ export function useExampleCanvasPreview(example: PublishedExample) {
  }
  function fit() { setZoom(1); setPan({ x: 0, y: 0 }) }
  const active = view.nodes.find(node => node.id === selected)
- return { ...view, viewBox, active, select, close, onKeyDown, pointerDown, pointerMove, pointerUp, fit, zoomIn: () => setZoom(value => Math.min(4,value*1.2)), zoomOut: () => setZoom(value => Math.max(.4,value/1.2)), zoomLabel: `${Math.round(zoom*100)}%` }
+ return { ...view, viewBox, active, select, close, onKeyDown, pointerDown, pointerMove, pointerUp, fit, zoomIn: () => setZoom(value => Math.min(MAX_CANVAS_ZOOM,value*1.2)), zoomOut: () => setZoom(value => Math.max(MIN_CANVAS_ZOOM,value/1.2)), zoomLabel: `${Math.round(zoom*100)}%` }
 }

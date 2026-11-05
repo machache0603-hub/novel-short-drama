@@ -30,8 +30,8 @@ type NodeDTO struct {
 	Input              string              `json:"input"`                        // 本任务可编辑正文；有上游时默认与上游输出合并，{{任务:节点ID:标题}}可显式选择上游
 	InputMode          string              `json:"inputMode,omitempty"`          // 兼容旧数据；普通文本任务的 override 表示保留本块正文，非 AI 直通块仍忽略本地覆盖
 	VideoInputOverride *string             `json:"videoInputOverride,omitempty"` // 仅视频块使用；nil 跟随上游，空字符串表示本块主动清空
-	Reads              []string            `json:"reads"`                        // 声明读取的记忆池键
-	Writes             []string            `json:"writes"`                       // 声明写入的记忆池键
+	Reads              []string            `json:"reads"`                        // 旧存档兼容字段，不再参与执行
+	Writes             []string            `json:"writes"`                       // 旧存档兼容字段，不再参与执行
 	Attachments        []AttachmentDTO     `json:"attachments,omitempty"`        // 附件:引用资产库文件,运行时注入
 	// nil 兼容旧图的默认接口，空数组明确表示不提供该方向接口，不能使用 omitempty。
 	Inputs  []PortDTO `json:"inputs"`
@@ -61,11 +61,30 @@ type ImageVersionDTO struct {
 	Params     *ImageConfigDTO `json:"params,omitempty"`
 	References []AttachmentDTO `json:"references,omitempty"`
 }
+
+// ModelRequestPriceDTO is retained for clients that only display per-request prices.
+type ModelRequestPriceDTO struct {
+	Min string `json:"min,omitempty"`
+	Max string `json:"max,omitempty"`
+}
+
+// ModelPriceDTO contains site prices, never upstream costs or credentials.
+// Token input/output rates are independent ranges in CNY per million tokens.
+type ModelPriceDTO struct {
+	Mode string `json:"mode"` // per_request / per_second / per_token
+	ModelRequestPriceDTO
+	Input  *ModelRequestPriceDTO `json:"input,omitempty"`
+	Output *ModelRequestPriceDTO `json:"output,omitempty"`
+}
+
 type ImageModelDTO struct {
-	Icon  string `json:"icon,omitempty"`
-	Ref   string `json:"ref"`
-	Name  string `json:"name"`
-	Ready bool   `json:"ready"`
+	Capabilities *contract.ImageCapabilitiesDTO `json:"capabilities,omitempty"`
+	Price        *ModelPriceDTO                 `json:"price,omitempty"`
+	RequestPrice *ModelRequestPriceDTO          `json:"requestPrice,omitempty"`
+	Icon         string                         `json:"icon,omitempty"`
+	Ref          string                         `json:"ref"`
+	Name         string                         `json:"name"`
+	Ready        bool                           `json:"ready"`
 }
 type ImageModelsDTO struct {
 	List    []ImageModelDTO `json:"list"`
@@ -74,6 +93,8 @@ type ImageModelsDTO struct {
 
 // VideoParamsDTO 视频生成参数；零值使用默认，不支持的参数在请求前拒绝。
 type VideoParamsDTO struct {
+	GenerateAudio     *bool  `json:"generateAudio,omitempty"`
+	CameraMovement    string `json:"cameraMovement,omitempty"`
 	Mode              string `json:"mode,omitempty"` // text / omni（全模态·多图参考）/ frames（首尾帧）
 	Seed              *int64 `json:"seed,omitempty"` // nil 为随机；仅支持 seed 的模式使用
 	FirstFrameAssetID string `json:"firstFrameAssetId,omitempty"`
@@ -138,11 +159,11 @@ type WorkflowListItem struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-// WorkflowDetail 详情:定义 + 记忆池 + 最近一次运行快照。
+// WorkflowDetail 详情:定义 + 最近一次运行快照。
 type WorkflowDetail struct {
-	Workflow WorkflowDTO   `json:"workflow"`
-	Memory   []MemoryEntry `json:"memory"`
-	LastRun  *RunDTO       `json:"lastRun,omitempty"`
+	Workflow WorkflowDTO `json:"workflow"`
+
+	LastRun *RunDTO `json:"lastRun,omitempty"`
 }
 
 // CreateReq 新建工作流请求(自动填充默认的分镜模板)。
@@ -175,28 +196,24 @@ type GroupDTO struct {
 	Collapsed bool     `json:"collapsed"`
 }
 
-// RunReq 启动运行请求;From 非空时从该节点重跑。
+// RunReq 必须指定 From，仅运行当前任务或当前任务及下游。
 // Mode=single 只重跑当前节点;downstream/空则重跑当前及全部下游。
 type RunReq struct {
 	From string `json:"from,omitempty"`
 	Mode string `json:"mode,omitempty"`
 }
 
-// MemoryUpsertReq 手动写入/更新记忆池条目。
-type MemoryUpsertReq struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
 // ModelDTO 可选模型(key 打码后返回)。
 type ModelDTO struct {
-	ID        string `json:"id,omitempty"` // 仅用户自配置模型有
-	Ref       string `json:"ref"`          // 节点引用值:mock / platform:<id> / user:<id>
-	Name      string `json:"name"`         // 展示名
-	Source    string `json:"source"`       // builtin / platform / user
-	Base      string `json:"base,omitempty"`
-	Model     string `json:"model,omitempty"`
-	KeyMasked string `json:"keyMasked,omitempty"`
+	Price        *ModelPriceDTO        `json:"price,omitempty"`
+	RequestPrice *ModelRequestPriceDTO `json:"requestPrice,omitempty"`
+	ID           string                `json:"id,omitempty"` // 仅用户自配置模型有
+	Ref          string                `json:"ref"`          // 节点引用值:mock / platform:<id> / user:<id>
+	Name         string                `json:"name"`         // 展示名
+	Source       string                `json:"source"`       // builtin / platform / user
+	Base         string                `json:"base,omitempty"`
+	Model        string                `json:"model,omitempty"`
+	KeyMasked    string                `json:"keyMasked,omitempty"`
 }
 
 // UserModelReq 新建/更新用户模型请求;更新时 Key 传空表示保持不变。
@@ -209,6 +226,8 @@ type UserModelReq struct {
 
 // VideoModelDTO 可选视频模型(key 打码后返回)。
 type VideoModelDTO struct {
+	Price          *ModelPriceDTO          `json:"price,omitempty"`
+	RequestPrice   *ModelRequestPriceDTO   `json:"requestPrice,omitempty"`
 	Icon           string                  `json:"icon,omitempty"`
 	ReferenceReady *bool                   `json:"referenceReady,omitempty"`
 	Modes          []contract.VideoModeDTO `json:"modes,omitempty"`
@@ -297,19 +316,21 @@ type AssistResp struct {
 // NodeRunDTO 单节点运行状态。媒体类产物(如视频)存入资产库,
 // OutputAssetID/OutputMime 指向产物文件,Output 仍为文本摘要。
 type NodeRunDTO struct {
-	GenerationID      string            `json:"generationId,omitempty"`
-	InputSnapshot     *InputSnapshotDTO `json:"inputSnapshot,omitempty"`
-	Usage             *meter.Usage      `json:"usage,omitempty"`
-	VideoSnapshot     *VideoSnapshotDTO `json:"videoSnapshot,omitempty"`
-	SnapshotTruncated bool              `json:"snapshotTruncated,omitempty"`
-	OutputTruncated   bool              `json:"outputTruncated,omitempty"`
-	Status            string            `json:"status"` // idle(未参与局部运行) / queued / running / done / failed
-	Output            string            `json:"output"`
-	OutputAssetID     string            `json:"outputAssetId,omitempty"`
-	OutputMime        string            `json:"outputMime,omitempty"`
-	Tokens            int               `json:"tokens"`
-	DurationMs        int64             `json:"durationMs"`
-	Error             string            `json:"error,omitempty"`
+	Queue             *QueueStatusDTO            `json:"queue,omitempty"`
+	VideoProgress     *contract.VideoProgressDTO `json:"videoProgress,omitempty"`
+	GenerationID      string                     `json:"generationId,omitempty"`
+	InputSnapshot     *InputSnapshotDTO          `json:"inputSnapshot,omitempty"`
+	Usage             *meter.Usage               `json:"usage,omitempty"`
+	VideoSnapshot     *VideoSnapshotDTO          `json:"videoSnapshot,omitempty"`
+	SnapshotTruncated bool                       `json:"snapshotTruncated,omitempty"`
+	OutputTruncated   bool                       `json:"outputTruncated,omitempty"`
+	Status            string                     `json:"status"` // idle(未参与局部运行) / queued / running / done / failed
+	Output            string                     `json:"output"`
+	OutputAssetID     string                     `json:"outputAssetId,omitempty"`
+	OutputMime        string                     `json:"outputMime,omitempty"`
+	Tokens            int                        `json:"tokens"`
+	DurationMs        int64                      `json:"durationMs"`
+	Error             string                     `json:"error,omitempty"`
 }
 
 type InputSnapshotDTO struct {
@@ -340,7 +361,7 @@ type LogEntry struct {
 	Message string `json:"message"`
 }
 
-// MemoryEntry MCP 共享记忆池条目。
+// MemoryEntry 仅用于保留旧存档；新任务不再读取或写入共享记忆。
 type MemoryEntry struct {
 	Key       string   `json:"key"`
 	Value     string   `json:"value"`
@@ -357,15 +378,25 @@ type RunDTO struct {
 	FinishedAt string                `json:"finishedAt,omitempty"`
 	States     map[string]NodeRunDTO `json:"states"`
 	Logs       []LogEntry            `json:"logs"`
-	Memory     []MemoryEntry         `json:"memory"`
+	Memory     []MemoryEntry         `json:"memory,omitempty"`
 }
 
 // ImageGenerationDTO is server-owned; clients cannot forge task state.
 type ImageGenerationDTO struct {
-	Usage  *meter.Usage `json:"usage,omitempty"`
-	ID     string       `json:"id"`
-	Status string       `json:"status"`
-	Error  string       `json:"error,omitempty"`
+	Queue    *QueueStatusDTO `json:"queue,omitempty"`
+	Paused   bool            `json:"paused,omitempty"`
+	CanPause bool            `json:"canPause,omitempty"`
+	// Progress is a server pipeline milestone, not upstream inference telemetry.
+	// 100 and ResultAssetID are only published with the persisted canvas result.
+	Progress      int          `json:"progress"`
+	ProgressKind  string       `json:"progressKind,omitempty"`
+	ResultAssetID string       `json:"resultAssetId,omitempty"`
+	Phase         string       `json:"phase,omitempty"`
+	Notice        string       `json:"notice,omitempty"`
+	Usage         *meter.Usage `json:"usage,omitempty"`
+	ID            string       `json:"id"`
+	Status        string       `json:"status"`
+	Error         string       `json:"error,omitempty"`
 }
 
 // NodeResultDTO preserves generation results independently of the short run-log window.
@@ -385,5 +416,4 @@ type RunUpdateDTO struct {
 	States    map[string]NodeRunDTO `json:"states"`
 	Logs      []LogEntry            `json:"logs"`
 	LogOffset int                   `json:"logOffset"`
-	Memory    []MemoryEntry         `json:"memory"`
 }

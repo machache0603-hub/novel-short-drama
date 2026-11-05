@@ -1,3 +1,4 @@
+import type { CanvasDownloadBusy } from '../logic/canvasSaveFile'
 import type { DragEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { EdgeView, NodeView } from '../logic/types'
 import { IconFit, IconMinus, IconPlus } from './FlowIcons'
@@ -5,20 +6,31 @@ import GroupFrame from './GroupFrame'
 import FlowNavigation from './FlowNavigation'
 import type { GroupView } from '../logic/workflowGroups'
 import NodeCard from './NodeCard'
+import CanvasUploadCard from './CanvasUploadCard'
+import type { CanvasUploadPreview } from '../logic/useCanvasUploads'
 import EdgeLine from './EdgeLine'
 import type { EdgeActionHandler } from '../logic/useEdgeLine'
 import { useStableEvent } from '../logic/useStableEvent'
 import { useCanvasActions } from '../logic/useNodeCard'
 import type { PortContextMenuHandler } from '../logic/useNodePort'
 import { useCanvasWindow } from '../logic/useCanvasWindow'
+import { useCanvasSearch } from '../logic/useCanvasSearch'
+import type { CanvasSearchEntry } from '../logic/canvasSearch'
 import styles from '../styles/canvas.module.css'
 
 interface FlowCanvasProps {
+  workflowId: string
+  searchIndex: CanvasSearchEntry[]
+  loadSearchDetails: () => Promise<CanvasSearchEntry[]>
+  downloadBusy?: CanvasDownloadBusy
+  uploads: CanvasUploadPreview[]
+  uploadBusy: boolean
+  onUploadRetry: (batchId: string) => void
+  onUploadDismiss: (batchId: string) => void
   onImageDragOver: (event: DragEvent<HTMLDivElement>) => void
   onImageDrop: (event: DragEvent<HTMLDivElement>) => void
   onNodeImageAction: (id:string, action:string) => void
   onNodeImageHistory: (event: ReactMouseEvent, id: string) => void
-  allNodes: NodeView[]
   groups: GroupView[]
   selectionCount: number
   onGroup: () => void
@@ -32,7 +44,6 @@ interface FlowCanvasProps {
   nodeViews: NodeView[]
   edgeViews: EdgeView[]
   connecting: boolean
-  zoomPct: number
   setWrapEl: (el: HTMLDivElement | null) => void
   setWorldEl: (el: HTMLDivElement | null) => void
   setGhostEl: (el: SVGPathElement | null) => void
@@ -51,7 +62,7 @@ interface FlowCanvasProps {
   onNodeContextMenu: (e: ReactMouseEvent, id: string) => void
   onNodeSettingsClick: (e: ReactMouseEvent, id: string) => void
   onNodeDeleteClick: (e: ReactMouseEvent, id: string) => void
-  onNodeDoubleClick: (id: string) => void
+  onNodeDoubleClick: (id: string, centerViewport?: boolean) => void
   onNodeRenameStart: (id: string) => void
   onNodeRenameCommit: (id: string, title: string) => void
   onNodeRunClick: (e: ReactMouseEvent, id: string) => void
@@ -62,13 +73,15 @@ interface FlowCanvasProps {
 }
 
 export default function FlowCanvas({
+  workflowId, searchIndex, loadSearchDetails,
+  downloadBusy,
+  uploads, uploadBusy, onUploadRetry, onUploadDismiss,
   onImageDragOver, onImageDrop,
-  onNodeImageAction, onNodeImageHistory, allNodes, groups, selectionCount, onGroup, onRenameGroup, onToggleGroup, onDissolveGroup, onGroupMouseDown, onLocate, onNavigate,
+  onNodeImageAction, onNodeImageHistory, groups, selectionCount, onGroup, onRenameGroup, onToggleGroup, onDissolveGroup, onGroupMouseDown, onLocate, onNavigate,
   loaded,
   nodeViews,
   edgeViews,
   connecting,
-  zoomPct,
   setWrapEl,
   setWorldEl,
   setGhostEl,
@@ -98,8 +111,9 @@ export default function FlowCanvas({
 }: FlowCanvasProps) {
   const selectEdge = useStableEvent(onEdgeClick)
   const openEdgeMenu = useStableEvent(onEdgeContextMenu)
-  const actions = useCanvasActions({ onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick })
-  const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, compact, viewport } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
+  const actions = useCanvasActions({ downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick })
+  const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, setZoomLabelEl, compact, viewportSource } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
+  const search = useCanvasSearch(workflowId, searchIndex, groups, onLocate, loadSearchDetails)
   return (
     <div
       className={styles.wrap}
@@ -110,8 +124,9 @@ export default function FlowCanvas({
       onMouseDown={onCanvasMouseDown}
       onContextMenu={onCanvasContextMenu}
     >
+      <div className={styles.grid} data-canvas-grid="true" aria-hidden="true" />
       <div className={styles.world} ref={setWorldEl}>
-        <svg className={styles.groupSvg}>{groups.map(group => <GroupFrame key={group.id} group={group} onMove={onGroupMouseDown} onRename={onRenameGroup} onToggle={onToggleGroup} onDissolve={onDissolveGroup} />)}</svg>
+        <svg className={styles.groupSvg}>{groups.map(group => <GroupFrame key={group.id} group={group} searchMatched={search.matchedGroupIds.has(group.id)} onMove={onGroupMouseDown} onRename={onRenameGroup} onToggle={onToggleGroup} onDissolve={onDissolveGroup} />)}</svg>
         <svg className={styles.edgeSvg}>
           <defs>
             <marker id="flowArrowDefault" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
@@ -133,15 +148,16 @@ export default function FlowCanvas({
           {visibleEdges.map(({ edge, index }) => (
             <EdgeLine key={index} edge={edge} index={index} register={edgeElRef} onSelect={selectEdge} onContextMenu={openEdgeMenu} />
           ))}
-          <path className={styles.ghostEdge} ref={setGhostEl} d="" />
+          <path className={styles.ghostEdge} data-connection-preview="true" ref={setGhostEl} d="" />
         </svg>
 
         <div className={styles.marquee} ref={setMarqueeEl} aria-hidden="true" />
 
         <div>
           {visibleNodes.map((node) => (
-            <NodeCard key={node.id} node={node} actions={actions} compact={compact} />
+            <NodeCard key={node.id} node={node} actions={actions} compact={compact} searchMatched={search.matchedIds.has(node.id)} />
           ))}
+          {uploads.map(upload => <CanvasUploadCard key={upload.id} upload={upload} busy={uploadBusy} onRetry={onUploadRetry} onDismiss={onUploadDismiss} />)}
         </div>
         <svg className={styles.alignmentSvg} ref={setAlignmentEl} aria-hidden="true">
           <path className={styles.alignmentGuide} data-alignment-axis="x" d="" />
@@ -149,14 +165,14 @@ export default function FlowCanvas({
         </svg>
       </div>
 
-      <FlowNavigation nodes={allNodes} canvasNodes={nodeViews} groups={groups} viewport={viewport} selectionCount={selectionCount} onGroup={onGroup} onLocate={onLocate} onNavigate={onNavigate} />
+      <FlowNavigation search={search} canvasNodes={nodeViews} groups={groups} viewportSource={viewportSource} selectionCount={selectionCount} onGroup={onGroup} onNavigate={onNavigate} />
       {!loaded && <div className={styles.loading}>正在载入工作流…</div>}
 
       <div className={styles.tools} onMouseDown={(e) => e.stopPropagation()}>
         <button title="缩小" aria-label="缩小" onClick={zoomOut}>
           <IconMinus />
         </button>
-        <span className={styles.zoomPct}>{zoomPct}%</span>
+        <span className={styles.zoomPct} ref={setZoomLabelEl} />
         <button title="放大" aria-label="放大" onClick={zoomIn}>
           <IconPlus />
         </button>
@@ -165,7 +181,7 @@ export default function FlowCanvas({
         </button>
       </div>
       <div className={styles.hint}>单击任务编辑输入与参数 · Ctrl / ⌘ + 左键点选或框选 · 拖动选中任务可整体移动 · 右键更多操作 · 滚轮缩放</div>
-      {connecting && <div className={styles.connectTip}>正在连线：拖到目标任务块或连接点，松开连接；Esc 取消</div>}
+      {connecting && <div className={styles.connectTip}>正在连线：右侧出线接左侧，左侧出线接右侧；拖到目标任务松开，Esc 取消</div>}
     </div>
   )
 }

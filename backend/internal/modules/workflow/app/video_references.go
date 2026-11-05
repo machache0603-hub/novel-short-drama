@@ -10,9 +10,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"backend/internal/modules/workflow/internal/task/contract"
+	"backend/internal/modules/workflow/internal/task/video/miaowuai_store"
+	"backend/internal/modules/workflow/internal/task/video/nocannobb_com"
+	seedancedriver "backend/internal/modules/workflow/internal/task/video/xuetianai_com"
+	"backend/internal/modules/workflow/internal/task/video/yihongapi_com"
 )
 
 // 视频媒体使用独立的严格读取流程：最多 9 张；任何缺失/越权/超限均在付费请求前失败。
@@ -20,11 +25,29 @@ import (
 func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upstream []string, nodes map[string]NodeDTO, req *contract.RequestDTO) error {
 	seedance := s.videoModels != nil && s.videoModels.isSeedance(node.Model)
 	remoteMedia := s.videoModels != nil && s.videoModels.usesRemoteMedia(node.Model)
+	uploadedMedia := s.videoModels != nil && s.videoModels.usesUploadedMedia(node.Model)
+	miaowuMedia := s.videoModels != nil && s.videoModels.isMiaowu(s.routedRef(node.Model, "video"))
+	publicBase := ""
+	if s.videoModels != nil {
+		publicBase = s.videoModels.mediaPublicBase(s.routedRef(node.Model, "video"))
+	}
+	if a := admissionFrom(ctx, "video"); a != nil && len(a.targets) > 0 {
+		p := a.targets[0]
+		seedance = p.Protocol == seedancedriver.Protocol
+		remoteMedia = seedance || p.Protocol == videotasks.Protocol || p.Protocol == miaowu.Protocol
+		uploadedMedia = p.Protocol == yihong.Protocol
+		miaowuMedia = p.Protocol == miaowu.Protocol
+		publicBase = p.PublicBase
+	}
+	multimedia := remoteMedia || uploadedMedia
 	maxImages, maxImageBytes, maxAudioBytes := 9, maxAttachmentImgLen, maxAttachmentAudLen
 	if seedance || remoteMedia {
 		maxImages = 30
 		maxImageBytes = 30 << 20
 		maxAudioBytes = 15 << 20
+	}
+	if uploadedMedia {
+		maxImages, maxImageBytes = 30, 25<<20
 	}
 	aliases := followImageAssets(node, upstream, nodes)
 	// Prompt, hidden instructions, and editable input can all contain media
@@ -65,7 +88,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	}
 	for _, id := range upstream {
 		for _, att := range nodes[id].Attachments {
-			if nodes[id].MediaDisplayOnly && !remoteMedia && (att.Kind == "video" || att.Kind == "audio") {
+			if nodes[id].MediaDisplayOnly && !multimedia && (att.Kind == "video" || att.Kind == "audio") {
 				return fmt.Errorf("当前模型不支持连线的音视频参考素材，请选择支持该素材的模型")
 			}
 			if att.Kind == "img" || (nodes[id].MediaDisplayOnly && (att.Kind == "video" || att.Kind == "audio")) {
@@ -125,8 +148,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	}
 	texts := map[string]string{}
 	imageLabels := map[string]string{}
+	totalMediaBytes := 0
 	for _, att := range refs {
-		if att.Kind == "video" && !remoteMedia {
+		if att.Kind == "video" && !multimedia {
 			continue
 		} // 上传的视频仅供预览。
 		if frames && att.Kind == "img" && att.AssetID != req.Video.FirstFrameAssetID && (req.Video.Mode == "first" || att.AssetID != req.Video.LastFrameAssetID) {
@@ -140,12 +164,22 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			return fmt.Errorf("读取视频参考资料失败: %w", err)
 		}
 		item := contract.MediaInputDTO{AssetID: att.AssetID, Name: att.Name, Mime: file.Mime, Data: file.Data}
+		if uploadedMedia {
+			totalMediaBytes += len(file.Data)
+			if totalMediaBytes > 250<<20 {
+				return fmt.Errorf("本次参考素材合计不能超过 250MB")
+			}
+		}
 		if remoteMedia && (att.Kind == "img" || att.Kind == "audio" || att.Kind == "video") {
 			if s.videoLinks == nil {
 				return fmt.Errorf("素材签名服务未初始化")
 			}
 			item.Data = nil // Seedance uses signed URLs; do not retain all media bytes in memory.
-			item.URL, err = s.videoLinks.link(ctx, s.videoModels.mediaPublicBase(s.routedRef(node.Model, "video")), att.AssetID)
+			lifetime := time.Hour
+			if miaowuMedia {
+				lifetime = 2 * time.Hour
+			}
+			item.URL, err = s.videoLinks.linkFor(ctx, publicBase, att.AssetID, lifetime)
 			if err != nil {
 				return err
 			}
@@ -158,7 +192,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			if len(req.Images) >= maxImages {
 				return fmt.Errorf("视频参考图最多 %d 张，请移除多余图片", maxImages)
 			}
-			if remoteMedia {
+			if remoteMedia && !miaowuMedia {
 				if cfg, _, e := image.DecodeConfig(bytes.NewReader(file.Data)); e == nil {
 					ratio := float64(cfg.Width) / float64(cfg.Height)
 					if cfg.Width < 300 || cfg.Width > 6000 || cfg.Height < 300 || cfg.Height > 6000 || ratio < 0.4 || ratio > 2.5 {
@@ -181,15 +215,18 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 				return fmt.Errorf("参考音频不能超过 %dMB", maxAudioBytes>>20)
 			}
 			req.Audios = append(req.Audios, item)
-			if remoteMedia {
+			if multimedia {
 				imageLabels[att.AssetID] = fmt.Sprintf("音频%d", len(req.Audios))
 			}
 		case att.Kind == "video" || strings.HasPrefix(file.Mime, "video/"):
+			if uploadedMedia && len(file.Data) > 100<<20 {
+				return fmt.Errorf("易红参考视频不能超过 100MB")
+			}
 			if len(file.Data) == 0 || len(file.Data) > 200<<20 {
 				return fmt.Errorf("参考视频不能为空且不超过 200MB")
 			}
 			req.Videos = append(req.Videos, item)
-			if remoteMedia {
+			if multimedia {
 				imageLabels[att.AssetID] = fmt.Sprintf("视频%d", len(req.Videos))
 			}
 		case utf8.Valid(file.Data):

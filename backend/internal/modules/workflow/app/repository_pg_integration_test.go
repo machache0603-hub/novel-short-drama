@@ -39,7 +39,7 @@ func TestPostgresNodePortsRoundTrip(t *testing.T) {
 	}
 	id := detail.Workflow.ID
 	defer func() {
-		if err := s.Delete(ctx, id); err != nil {
+		if _, err := pool.Exec(ctx, "DELETE FROM workflows WHERE user_id = $1 AND wf_id = $2", owner, id); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -101,7 +101,7 @@ func TestPostgresSplitArchive(t *testing.T) {
 	id := detail.Workflow.ID
 	defer func() {
 		if id != "" {
-			if err := s.Delete(ctx, id); err != nil {
+			if _, err := pool.Exec(ctx, "DELETE FROM workflows WHERE user_id = $1 AND wf_id = $2", owner, id); err != nil {
 				t.Error(err)
 			}
 		}
@@ -110,7 +110,7 @@ func TestPostgresSplitArchive(t *testing.T) {
 	if err := s.Save(ctx, id, SaveReq{Name: "集成测试", Nodes: []NodeDTO{{ID: "n", IO: true, Input: full}}, Edges: []EdgeDTO{}}); err != nil {
 		t.Fatal(err)
 	}
-	rid, err := s.StartRun(ctx, id, "", "")
+	rid, err := s.StartRun(ctx, id, "n", "single")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestPostgresSplitArchive(t *testing.T) {
 	if err != nil || outputs["n"].Output != full {
 		t.Fatalf("持久化正文丢失: %v", err)
 	}
-	if err := s.Delete(ctx, id); err != nil {
+	if _, err := pool.Exec(ctx, "DELETE FROM workflows WHERE user_id = $1 AND wf_id = $2", owner, id); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM workflow_runs WHERE run_id=$1`, rid).Scan(&count); err != nil || count != 0 {

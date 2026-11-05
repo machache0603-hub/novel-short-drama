@@ -162,58 +162,12 @@
   height: 13px;
 }
 
-.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 500;
-}
-
-.primary:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.07);
-}
-
 /* 工作流切换下拉 */
 .wfSel {
   flex: 0 1 auto;
   width: max-content;
   min-width: 132px;
   max-width: 240px;
-}
-
-/* 删除工作流的确认态 */
-.deleteActions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-
-.iconBtn.cancelDelete {
-  width: auto;
-  padding: 0 10px;
-  font-size: 12px;
-}
-
-.deleteBtn:hover:not(:disabled),
-.iconBtn.danger {
-  color: var(--red);
-  border-color: color-mix(in srgb, var(--red) 38%, var(--line));
-  background: var(--red-weak);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--red) 9%, transparent);
-}
-
-.iconBtn.danger {
-  width: auto;
-  padding: 0 10px;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.deleteBtn:focus-visible {
-  outline-color: var(--red);
 }
 
 @media (max-width: 1450px) {
@@ -240,19 +194,17 @@
 .actionGroup { display:flex; align-items:center; gap:2px; padding:2px 4px; border:1px solid var(--line); background:var(--surface); border-radius:10px; }
 .iconBtn { width:30px; height:30px; min-width:30px; border:0; background:transparent; box-shadow:none; color:var(--ink-2); }
 .btn { height:36px; border-radius:10px; background:var(--surface); border:1px solid var(--line); box-shadow:none; }
-.primary { background:var(--surface); color:var(--ink); }
+
 .more { position:relative; }
 .more summary { list-style:none; cursor:pointer; display:grid; place-items:center; width:30px; height:30px; border-radius:6px; }
 .more summary::-webkit-details-marker { display:none; }
 .more[open] summary,.more summary:hover { background:var(--surface-2); }
 .morePanel { position:absolute; right:0; top:38px; width:240px; padding:6px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:var(--shadow); }
-.morePanel > button,.morePanel .deleteActions button { display:flex; align-items:center; gap:8px; width:100%; min-height:36px; padding:8px 12px; text-align:left; border:0; border-radius:8px; background:transparent; color:var(--ink); font:inherit; font-size:13px; }
+.morePanel > button { display:flex; align-items:center; gap:8px; width:100%; min-height:36px; padding:8px 12px; text-align:left; border:0; border-radius:8px; background:transparent; color:var(--ink); font:inherit; font-size:13px; }
 .morePanel button:hover { background:var(--surface-2); }
 .morePanel button:disabled { opacity:.4; }
 .morePanel label { display:block; padding:8px 12px; font-size:11px; color:var(--ink-3); }
 .morePanel .name { display:block; width:100%; min-width:0; padding:8px 0; color:var(--ink); }
-.morePanel .deleteActions { border-top:1px solid var(--line); padding-top:4px; }
-.morePanel .deleteBtn { color:var(--red); }
 @media(max-width:720px) { .state { display:none; } .wfSel { max-width:150px; min-width:90px; } .bar { gap:4px; } .btn { font-size:11px; padding:0 8px; } }
 @media(max-width:600px) { .actionGroup > .iconBtn:nth-child(-n+2) { display:none; } .wfSel { flex:1; min-width:72px; max-width:130px; } .bar > .flex { display:none; } .actionGroup { margin-left:auto; } .btn { white-space:nowrap; gap:3px; } }
 
@@ -260,4 +212,4 @@
 
 /* 为右上角的全局余额入口留出空间。窄屏分行，避免遮挡画布操作。 */
 .bar{right:216px}
-@media(max-width:900px){.bar{top:56px;right:12px;padding-left:0}}
+@media(max-width:900px){.bar{top:56px;right:12px;padding-left:0}.themeSwitch{position:absolute;top:-48px;left:0}}

@@ -8,6 +8,7 @@ import (
 
 	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/modules/workflow/internal/task/video/xuetianai_com"
+	"backend/internal/modules/workflow/internal/task/video/yihongapi_com"
 	"backend/internal/pkg/netguard"
 )
 
@@ -24,14 +25,15 @@ type PlatformVideo struct {
 // 按节点的模型引用(platform:<服务商>:<id> / user:<id>)解析出执行器；旧模拟配置仅保留存储。
 // 结构与文本模型的 modelRegistry 对称,但解析目标是 videoGenerator。
 type videoModelRegistry struct {
-	routes       *routeRegistry
-	managed      []managedVideoProvider
-	managedStore *videoProviderStore
-	mu           sync.Mutex
-	store        userVideoModelStore
-	platforms    []PlatformVideo
-	users        []userVideoModel
-	resolver     netguard.Resolver
+	catalogSyncing map[string]bool
+	routes         *routeRegistry
+	managed        []managedVideoProvider
+	managedStore   *videoProviderStore
+	mu             sync.Mutex
+	store          userVideoModelStore
+	platforms      []PlatformVideo
+	users          []userVideoModel
+	resolver       netguard.Resolver
 }
 
 func newVideoModelRegistry(store userVideoModelStore, platforms []PlatformVideo, resolvers ...netguard.Resolver) (*videoModelRegistry, error) {
@@ -58,12 +60,16 @@ func (r *videoModelRegistry) dto(u userVideoModel) VideoModelDTO {
 }
 
 func videoModelReadiness(dto VideoModelDTO, key string) VideoModelDTO {
-	if provider, ok := newVideoGenerator(dto.Protocol, dto.Base, key, dto.Model).(interface {
+	return videoGeneratorReadiness(dto, newVideoGenerator(dto.Protocol, dto.Base, key, dto.Model))
+}
+
+func videoGeneratorReadiness(dto VideoModelDTO, generator videoGenerator) VideoModelDTO {
+	if provider, ok := generator.(interface {
 		Modes() ([]contract.VideoModeDTO, string)
 	}); ok {
 		dto.Modes, dto.DefaultMode = provider.Modes()
 	}
-	err := videoConfigError(context.Background(), newVideoGenerator(dto.Protocol, dto.Base, key, dto.Model))
+	err := videoConfigError(context.Background(), generator)
 	dto.Ready = err == nil
 	if err != nil {
 		dto.ConfigError = err.Error()
@@ -104,8 +110,8 @@ func (r *videoModelRegistry) List(ownerIDs ...int64) []VideoModelDTO {
 			if protocol == "" {
 				protocol = seedance.Protocol
 			}
-			dto := videoModelReadiness(VideoModelDTO{Ref: "managed:" + p.ID + ":" + id, Name: p.Name + " · " + id, Source: "platform", Protocol: protocol, Model: id, Base: p.Base}, p.Key)
-			ready := p.PublicBase != ""
+			dto := managedVideoReadiness(p, VideoModelDTO{Ref: "managed:" + p.ID + ":" + id, Name: p.Name + " · " + id, Source: "platform", Protocol: protocol, Model: id, Base: p.Base})
+			ready := p.PublicBase != "" || p.Protocol == yihong.Protocol
 			dto.ReferenceReady = &ready
 			out = append(out, dto)
 		}
@@ -116,31 +122,49 @@ func (r *videoModelRegistry) List(ownerIDs ...int64) []VideoModelDTO {
 		}
 		ready := false
 		refReady := false
-		for _, m := range g.Members {
+		prices := []*modelPrice{}
+		var selected *managedVideoProvider
+		var unavailable *managedVideoProvider
+		for _, m := range sortedMembers(g) {
 			if m.Blocked {
 				continue
 			}
 			for _, p := range r.managed {
 				if p.ID == m.Provider && p.Enabled && slices.Contains(p.Models, g.Model) && p.Key != "" {
+					if unavailable == nil {
+						copy := p
+						unavailable = &copy
+					}
+					if miaowuRuntimeError(p, g.Model) != nil {
+						continue
+					}
 					ready = true
-					refReady = refReady || p.PublicBase != ""
+					if selected == nil {
+						copy := p
+						selected = &copy
+						refReady = p.PublicBase != "" || p.Protocol == yihong.Protocol
+					}
+					prices = append(prices, priceForModel(p.Prices, g.Model))
 				}
 			}
 		}
-		protocol := seedance.Protocol
-		for _, member := range g.Members {
-			for _, p := range r.managed {
-				if p.ID == member.Provider && p.Enabled && slices.Contains(p.Models, g.Model) && p.Protocol != "" {
-					protocol = p.Protocol
-					break
-				}
-			}
+		dto := VideoModelDTO{Ref: "route-video:" + g.Model, Name: g.Name, Icon: g.Icon, Model: g.Model, Protocol: seedance.Protocol, Source: "platform"}
+		if selected == nil {
+			selected = unavailable
 		}
-		dto := videoModelReadiness(VideoModelDTO{Ref: "route-video:" + g.Model, Name: g.Name, Icon: g.Icon, Model: g.Model, Protocol: protocol, Source: "platform"}, "configured")
-		dto.ConfigError = ""
-		dto.Ready = g.Enabled && ready
+		if selected != nil {
+			if selected.Protocol != "" {
+				dto.Protocol = selected.Protocol
+			}
+			dto.Base = selected.Base
+			dto = managedVideoReadiness(*selected, dto)
+			dto.Base = ""
+		}
+		dto.Price = modelDisplayPrice(prices)
+		dto.RequestPrice = requestPriceOnly(dto.Price)
+		dto.Ready = g.Enabled && ready && dto.Ready
 		dto.ReferenceReady = &refReady
-		if !dto.Ready {
+		if !dto.Ready && dto.ConfigError == "" {
 			dto.ConfigError = "路由组没有可用服务商"
 		}
 		out = append(out, dto)
@@ -251,11 +275,7 @@ func (r *videoModelRegistry) Resolve(ref string, ownerIDs ...int64) videoGenerat
 		if id, model, ok := strings.Cut(strings.TrimPrefix(ref, "managed:"), ":"); ok {
 			for _, p := range r.managed {
 				if p.ID == id && p.Enabled && slices.Contains(p.Models, model) {
-					protocol := p.Protocol
-					if protocol == "" {
-						protocol = seedance.Protocol
-					}
-					return newVideoGenerator(protocol, p.Base, p.Key, model, r.resolver)
+					return managedVideoGenerator(p, model, r.resolver)
 				}
 			}
 		}
@@ -324,6 +344,12 @@ func (s *service) videoProviderFor(ctx context.Context, ref string) videoGenerat
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return unavailableVideoGenerator{err: err}
+	}
+	if a := admissionFrom(ctx, "video"); a != nil {
+		if !s.admissionMatches(a, ref) {
+			return unavailableVideoGenerator{err: ErrInvalidVideoModel}
+		}
+		return routedVideo{s: s, model: a.group.Model}
 	}
 	if model, ok := routeModel(s.routedRef(ref, "video"), "video"); ok {
 		return routedVideo{s, model}

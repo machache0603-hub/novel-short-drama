@@ -6,7 +6,7 @@ import { useHashRoute } from './hooks/useHashRoute'
 import { useSession } from './hooks/useSession'
 import { useTheme } from './hooks/useTheme'
 import AuthPage from './pages/auth'
-import { AssetsPage, CharactersPage, DocsPage, PresetsPage, StoryboardFlowPage, WorkbenchPage } from './utils/lazyPages'
+import { ApiAccessPage, AssetsPage, CharactersPage, DocsPage, PresetsPage, StoryboardFlowPage, WorkbenchPage } from './utils/lazyPages'
 
 function App() {
   const [route, navigate] = useHashRoute()
@@ -45,8 +45,10 @@ function App() {
             <CharactersPage />
           ) : route === 'docs' ? (
             <DocsPage />
+          ) : route === 'api-access' ? (
+            <ApiAccessPage key={session.user?.id} />
           ) : (
-            <StoryboardFlowPage key={session.user?.id} userId={session.user?.id} />
+            <StoryboardFlowPage key={session.user?.id} userId={session.user?.id} theme={theme} onToggleTheme={toggleTheme} />
           )}
         </Suspense>
       </div>

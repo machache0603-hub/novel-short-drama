@@ -2,6 +2,7 @@ import type { FlowEdge, FlowNode, NodeRun, VideoParams } from './types'
 import { assetRawUrl } from '../../../api/asset'
 import { assembleEffectiveInput } from './nodeViews'
 import { upstreamNodeIndex } from './nodePorts'
+import { taskMediaSaveTarget } from './canvasSaveFile'
 
 export function videoFamilies(nodes: FlowNode[], edges: FlowEdge[]) {
   const videos = nodes.filter(node => node.role === 'video'), byId = new Map(videos.map(node => [node.id, node]))
@@ -27,6 +28,7 @@ export function preferVideo(nodes: FlowNode[], edges: FlowEdge[], id: string) {
 export function comparisonVersion(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[], states: Record<string, NodeRun>) {
   const run = states[node.id], snapshot = run?.videoSnapshot
   return { id: node.id, title: node.title, preferred: !!node.videoPreferred,
+    ...taskMediaSaveTarget({ assetId: run?.outputAssetId ?? '', name: '视频', mime: run?.outputMime, kind: 'video' }, node),
     url: run?.outputAssetId ? assetRawUrl(run.outputAssetId) : '', playable: !!run?.outputAssetId && !!run.outputMime?.startsWith('video/'),
     notice: run?.outputMime === 'image/gif' ? '历史模拟动图，无法作为视频同步播放' : run?.status === 'failed' ? '此版本生成失败' : '此版本暂无视频产物',
     prompt: snapshot && !run.snapshotTruncated ? snapshot.prompt : assembleEffectiveInput(node, new Map(nodes.map(item => [item.id, item])), upstreamNodeIndex(edges), states),
@@ -42,6 +44,8 @@ export function parameterComparison(left: { params: VideoParams; model: string; 
     ['时长', left.params.durationSec ? `${left.params.durationSec} 秒` : '默认', right.params.durationSec ? `${right.params.durationSec} 秒` : '默认'],
     ['画面比例', left.params.aspectRatio || '默认', right.params.aspectRatio || '默认'], ['分辨率', left.params.resolution || '默认', right.params.resolution || '默认'],
     ['随机种子', left.params.seed == null ? '随机' : String(left.params.seed), right.params.seed == null ? '随机' : String(right.params.seed)],
+    ['生成声音', left.params.generateAudio == null ? '默认' : left.params.generateAudio ? '有声' : '无声', right.params.generateAudio == null ? '默认' : right.params.generateAudio ? '有声' : '无声'],
+    ['运镜方式', left.params.cameraMovement || '默认', right.params.cameraMovement || '默认'],
     ['首帧', left.params.firstFrameAssetId || '未指定', right.params.firstFrameAssetId || '未指定'], ['尾帧', left.params.lastFrameAssetId || '未指定', right.params.lastFrameAssetId || '未指定'],
     ['参考素材', left.references.join('、') || '无', right.references.join('、') || '无'],
   ]

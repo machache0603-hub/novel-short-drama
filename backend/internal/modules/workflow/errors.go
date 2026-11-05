@@ -21,7 +21,6 @@ var (
 	ErrTemplateNotFound      = app.ErrTemplateNotFound
 	ErrNodeNotFound          = app.ErrNodeNotFound
 	ErrNoReusableRun         = app.ErrNoReusableRun
-	ErrEmptyMemoryKey        = app.ErrEmptyMemoryKey
 	ErrUnauthorized          = app.ErrUnauthorized
 	ErrInvalidVideoModel     = app.ErrInvalidVideoModel
 	ErrVideoModelNotFound    = app.ErrVideoModelNotFound

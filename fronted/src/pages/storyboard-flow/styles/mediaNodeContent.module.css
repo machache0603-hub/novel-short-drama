@@ -50,7 +50,8 @@
 .empty svg { width: 12px; height: 12px; }
 
 .imageLabel { position: absolute; z-index: 2; left: 0; right: 0; top: -28px; height: 24px; display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 11px; }
-.imageLabel > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imageLabel > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; }
+.imageLabel > input { height: 20px; font: inherit; }
 .imageLabel button { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); font: inherit; padding: 3px 6px; cursor: pointer; }
 .imageLabel button:hover { color: var(--accent); border-color: var(--accent); }
 
@@ -66,3 +67,17 @@
 .generationError strong { font-size: 13px; }
 .generationError span { min-height: 0; overflow-y: auto; pointer-events: auto; scrollbar-width: thin; }
 .generationError small { color: var(--ink-3); font-size: 10px; }
+
+.generationProgress { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 12px; background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--ink); text-align: center; font-size: 10px; }
+.generationProgress strong { font-size: 24px; font-weight: 500; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.generationProgress small { font-size: 9px; color: var(--ink-3); }
+.generationProgress progress { appearance: none; width: min(110px, 80%); height: 3px; border: 0; border-radius: 2px; overflow: hidden; background: var(--line); color: var(--accent); }
+.generationProgress progress::-webkit-progress-bar { background: var(--line); border-radius: 2px; }
+.generationProgress progress::-webkit-progress-value { background: var(--accent); border-radius: 2px; transition: width 240ms ease; }
+.generationProgress progress::-moz-progress-bar { background: var(--accent); border-radius: 2px; }
+.generationProgressCompact { inset: auto 7px 7px auto; max-width: calc(100% - 14px); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 9px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: color-mix(in srgb, var(--surface) 94%, transparent); box-shadow: 0 1px 5px rgba(0, 0, 0, 0.12); text-align: left; }
+.generationProgressCompact strong { font-size: 11px; }
+.generationProgressCompact progress { grid-column: 1 / -1; width: 100%; height: 2px; }
+.generationProgressCompact small { display: none; }
+.pausedNotice { position: absolute; right: 7px; bottom: 7px; z-index: 2; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink-2); background: var(--surface); font-size: 10px; }
+@media (prefers-reduced-motion: reduce) { .generationProgress progress::-webkit-progress-value { transition: none; } }

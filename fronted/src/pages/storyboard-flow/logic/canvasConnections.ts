@@ -3,6 +3,8 @@ import { edgePortId, nodePorts, portSide } from './nodePorts'
 import { wouldCycle } from './graph'
 
 export type CanvasSide = 'left' | 'right'
+export const CANVAS_PORT_OUTSET = 16
+export interface CanvasDrop { id: string; side: CanvasSide; port: HTMLElement | null }
 export function canvasSide(value: string | undefined): CanvasSide | undefined {
   return value === 'left' || value === 'right' ? value : undefined
 }
@@ -30,13 +32,30 @@ export function connectCanvasNodes(nodes: FlowNode[], edges: FlowEdge[], from: s
   return { nodes: nextNodes, edges: [...edges, edge] }
 }
 
-// A precise port drop keeps that side; the card body snaps to its nearest side.
-export function canvasDropTarget(hit: Element | null, clientX: number) {
+// Pair opposite sides for new drags. Pointer position and previously hovered
+// ports must not change the receiving side when crossing the target card.
+export function canvasDropTarget(hit: Element | null, targetSide: CanvasSide): CanvasDrop | null {
   const node = hit?.closest<HTMLElement>('[data-node-id]')
   if (!node?.dataset.nodeId) return null
-  const explicit = hit?.closest<HTMLElement>('[data-canvas-port]')
-  const bounds = node.getBoundingClientRect()
-  const side = canvasSide(explicit?.dataset.portId) ?? (clientX < bounds.left + bounds.width / 2 ? 'left' : 'right')
-  const port = explicit ?? node.querySelector<HTMLElement>(`[data-canvas-port][data-port-id="${side}"]`)
-  return { id: node.dataset.nodeId, side, port }
+  const port = node.querySelector<HTMLElement>(`[data-canvas-port][data-port-id="${targetSide}"]`)
+  return port ? { id: node.dataset.nodeId, side: targetSide, port } : null
+}
+
+// Probe a small screen-space halo; work stays bounded by eight hit tests, rather
+// than reading the layout of every port on a large canvas on each pointer move.
+export function nearbyCanvasDropTarget(clientX: number, clientY: number, sourceId: string, sourceSide: CanvasSide): CanvasDrop | null {
+  const targetSide = sourceSide === 'right' ? 'left' : 'right'
+  const hit = canvasDropTarget(document.elementFromPoint(clientX, clientY), targetSide)
+  if (hit) return hit.id === sourceId ? null : hit
+  let closest: CanvasDrop | null = null, distance = 28
+  for (const [dx, dy] of [[-20, 0], [20, 0], [0, -20], [0, 20], [-14, -14], [-14, 14], [14, -14], [14, 14]]) {
+    const drop = canvasDropTarget(document.elementFromPoint(clientX + dx, clientY + dy), targetSide)
+    if (!drop?.port || drop.id === sourceId) continue
+    const rect = drop.port.getBoundingClientRect()
+    const x = rect.left + rect.width / 2 + (drop.side === 'left' ? -CANVAS_PORT_OUTSET : CANVAS_PORT_OUTSET)
+    const y = rect.top + rect.height / 2
+    const gap = Math.hypot(clientX - x, clientY - y)
+    if (gap < distance) { closest = drop; distance = gap }
+  }
+  return closest
 }

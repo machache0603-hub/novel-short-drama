@@ -1,14 +1,17 @@
+import type { CanvasDownloadBusy } from '../logic/canvasSaveFile'
 import type { NodeResult } from '../logic/nodeResults'
 import { useResultMedia } from '../logic/useResultMedia'
+import DownloadBadge from './DownloadBadge'
 import styles from '../styles/nodeResults.module.css'
-interface Props { result: NodeResult; current: boolean; disabled: boolean; onAdopt: () => void; onClose: () => void }
-export default function ResultMedia({ result, current, disabled, onAdopt, onClose }: Props) {
+interface Props { result: NodeResult; current: boolean; disabled: boolean; onAdopt: () => void; onClose: () => void; onDownload: (result: NodeResult) => void; downloadBusy?: CanvasDownloadBusy }
+export default function ResultMedia({ result, current, disabled, onAdopt, onClose, onDownload, downloadBusy }: Props) {
  const { setVideoEl, playing, muted, time, duration, timeLabel, error, play, toggleMuted, sync, seek, failed } = useResultMedia()
  return <div className={styles.mediaFrame}>
+  {result.mime?.startsWith('image/') && <DownloadBadge assetId={result.assetId} placement="result" />}
   {result.mime?.startsWith('video/') ? <video ref={setVideoEl} src={result.url} playsInline muted preload="metadata" onTimeUpdate={sync} onLoadedMetadata={sync} onPlay={sync} onPause={sync} onEnded={sync} onError={failed} onClick={play} aria-label="生成的视频"/> : <img src={result.url} alt="生成的图片" onError={failed}/>}
-  <button className={`${styles.adopt} ${current ? styles.current : ''}`} role="checkbox" aria-checked={current} aria-label={current ? '已采用为当前结果' : '采用为当前结果'} disabled={disabled || current} onClick={onAdopt}>{current ? (result.mime?.startsWith('video/') ? '当前视频' : '当前图片') : <><span className={styles.checkCircle}/>设为当前</>}</button>
+  <button className={`${styles.adopt} ${current ? styles.current : ''}`} role="checkbox" aria-checked={current} aria-label={current ? '已采用为当前结果' : '采用为当前结果'} title={current ? '画布当前结果，连线下游使用此版本' : '当前仅预览；设为当前后，画布和连线下游使用此版本'} disabled={disabled || current} onClick={onAdopt}>{current ? (result.mime?.startsWith('video/') ? '当前视频' : '当前图片') : <><span className={styles.checkCircle}/>历史预览 · 设为当前</>}</button>
   <div className={styles.mediaTools}>
-   <a href={result.url} download aria-label="下载当前结果" title="下载"><svg viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 14v3h14v-3"/></svg></a>
+   <button onClick={()=>onDownload(result)} disabled={downloadBusy?.(result.assetId) || !result.assetId} aria-label="下载当前结果" title={downloadBusy?.(result.assetId) ? '正在保存素材' : '另存为：选择文件名和保存位置'}><svg viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 14v3h14v-3"/></svg></button>
    <button onClick={onClose} aria-label="收起生成结果" title="收起"><svg viewBox="0 0 20 20"><path d="m3 3 5 5m-5 0h5V3m9 14-5-5m5 0h-5v5"/></svg></button>
   </div>
   {result.mime?.startsWith('video/') && <div className={styles.playback}>

@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import type { FlowController } from './useStoryboardFlow'
 import type { NodeView } from './types'
 import { useVideoReferences } from './useVideoReferences'
+import { referenceDisplayItem } from './referenceDisplay'
 
 type FrameKey = 'firstFrameAssetId' | 'lastFrameAssetId'
 export function useVideoFramePicker(node: NodeView, flow: FlowController) {
@@ -23,5 +24,5 @@ export function useVideoFramePicker(node: NodeView, flow: FlowController) {
   }
   function select(key: FrameKey, assetId: string) { flow.updateVideoParams(node.id, { [key]: assetId }) }
   function pickAsset(key: FrameKey) { flow.openAssetPickerFor(node.id, 'img', key) }
-  return { refs, slots, swap, setFileEl, upload, onFile, select, pickAsset, error }
+  return { refs: refs.map(referenceDisplayItem), slots: slots.map(slot => ({ ...slot, image: slot.image ? referenceDisplayItem(slot.image) : undefined })), swap, setFileEl, upload, onFile, select, pickAsset, error }
 }

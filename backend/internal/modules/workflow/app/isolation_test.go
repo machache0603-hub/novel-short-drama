@@ -47,9 +47,6 @@ func TestWorkflowUserIsolation(t *testing.T) {
 	if _, err := svc.Get(ctx2, wf1.Workflow.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("用户二不得按 ID 读取用户一工作流: %v", err)
 	}
-	if err := svc.Delete(ctx2, wf1.Workflow.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("用户二不得删除用户一工作流: %v", err)
-	}
 
 	m1, err := svc.CreateModel(ctx1, UserModelReq{Name: "用户一模型", Base: "https://api.example.com/v1", Model: "model-a", Key: "key-a"})
 	if err != nil {

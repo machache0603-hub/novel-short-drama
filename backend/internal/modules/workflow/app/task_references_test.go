@@ -44,6 +44,7 @@ func TestConnectedTextKeepsLocalBodyWithoutExplicitReferences(t *testing.T) {
 	if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "上游与本地正文", Nodes: nodes, Edges: edges}); err != nil {
 		t.Fatal(err)
 	}
+	runScopeToEnd(t, svc, detail.Workflow.ID, "b", "single")
 	run := runToEnd(t, svc, detail.Workflow.ID)
 	if run.Status != "done" {
 		t.Fatalf("运行失败: %+v", run)
@@ -71,6 +72,7 @@ func TestConnectedTextExplicitReferenceSelectsOnlyMentionedSource(t *testing.T) 
 	if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "显式任务引用", Nodes: nodes, Edges: edges}); err != nil {
 		t.Fatal(err)
 	}
+	runScopeToEnd(t, svc, detail.Workflow.ID, "b", "single")
 	run := runToEnd(t, svc, detail.Workflow.ID)
 	if run.Status != "done" {
 		t.Fatalf("运行失败: %+v", run)
@@ -97,6 +99,7 @@ func TestTaskReferenceInHiddenInstructionStaysOutOfVisibleInput(t *testing.T) {
 	if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "指令中的任务引用", Nodes: nodes, Edges: edges}); err != nil {
 		t.Fatal(err)
 	}
+	runScopeToEnd(t, svc, detail.Workflow.ID, "b", "single")
 	run := runToEnd(t, svc, detail.Workflow.ID)
 	if run.Status != "done" {
 		t.Fatalf("运行失败: %+v", run)

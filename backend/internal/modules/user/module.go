@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"backend/internal/pkg/ctxutil"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -69,4 +71,23 @@ func (m *Module) RequireExistingUser(ctx context.Context, id int64) error {
 		return err
 	}
 	return nil
+}
+
+// ActiveAPIUser resolves a key's owner on every API request, including account suspension.
+// API keys authenticate only through their own module; they never create a browser session.
+func (m *Module) ActiveAPIUser(ctx context.Context, id int64) (ctxutil.User, error) {
+	if id <= 0 {
+		return ctxutil.User{}, ErrUnauthorized
+	}
+	u, err := m.svc.repo.UserByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, errRepoNotFound) {
+			return ctxutil.User{}, ErrUnauthorized
+		}
+		return ctxutil.User{}, err
+	}
+	if u.Status == "disabled" {
+		return ctxutil.User{}, ErrUnauthorized
+	}
+	return ctxutil.User{ID: u.ID, Name: u.Nickname, Role: u.Role}, nil
 }

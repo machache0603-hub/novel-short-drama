@@ -1,7 +1,7 @@
 import { nodeBounds, type NodeBox, type Point, type Size } from './graph'
 
 export const MIN_CANVAS_ZOOM = 0.1
-export const MAX_CANVAS_ZOOM = 1.6
+export const MAX_CANVAS_ZOOM = 8
 export interface SavedCanvasViewport { version: 1; center: Point; zoom: number }
 export interface CanvasTransform { pan: Point; zoom: number }
 // v2 重新计算默认视角：任务从工具栏下方开始排列，避免画布上方大片空白。

@@ -38,7 +38,7 @@
   color: var(--ink-3);
   border: calc(1px * var(--port-inverse, 1)) solid currentColor;
   border-radius: 50%;
-  background-color: color-mix(in srgb, var(--ink) 4%, transparent);
+  background-color: color-mix(in srgb, var(--surface) 94%, transparent);
   background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
   background-size: calc(6px * var(--port-inverse, 1)) calc(1px * var(--port-inverse, 1)), calc(1px * var(--port-inverse, 1)) calc(6px * var(--port-inverse, 1));
   background-position: center;
@@ -47,7 +47,6 @@
   transform: translate(calc(-50% + var(--hidden-x)), calc(-50% + var(--hidden-y))) scale(.5);
   transition: opacity 150ms ease, transform 150ms ease, color 120ms ease;
   pointer-events: none;
-  backdrop-filter: blur(8px);
 }
 :global([data-node-id]):hover > .port::after,
 :global([data-node-selected='true']) > .port::after,
@@ -58,6 +57,8 @@
 }
 .port:hover::after, .port:focus-visible::after { color: var(--ink); }
 .port:active::after { color: var(--ink-3); }
+.port[data-connect-target='valid']::after { color: var(--accent); background-color: var(--surface); box-shadow: 0 0 0 calc(4px * var(--port-inverse, 1)) color-mix(in srgb, var(--accent) 18%, transparent); }
+.port[data-connect-target='invalid']::after { color: var(--red); background-color: var(--surface); box-shadow: 0 0 0 calc(4px * var(--port-inverse, 1)) color-mix(in srgb, var(--red) 14%, transparent); }
 .port:focus-visible { outline: none; }
 .port:focus-visible::after { outline: calc(2px * var(--port-inverse, 1)) solid var(--ink-2); outline-offset: calc(3px * var(--port-inverse, 1)); }
 @media (prefers-reduced-motion: reduce) { .port::after { transition: none; } }

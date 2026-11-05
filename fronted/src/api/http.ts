@@ -1,11 +1,24 @@
 // 后端统一响应格式的 fetch 封装:{ code, message, data },code 为 0 表示成功。
 // 浏览器会话使用 HttpOnly Cookie，前端 JavaScript 不接触原始令牌。
 import { adminViewAPIPath, isAdminView, isAllowedAdminViewMutation } from '../utils/adminView'
+import { apiErrorMessage } from '../utils/siteErrors'
+import { publicWorkflowResponse } from '../utils/workflowPublicErrors'
 
 interface ApiEnvelope<T> {
   code: number
   message: string
   data: T
+}
+
+export class ApiError extends Error {
+  readonly code: number
+  readonly status: number
+  constructor(code: number, status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+    this.status = status
+  }
 }
 
 export async function request<T>(input: string, init?: RequestInit): Promise<T> {
@@ -37,7 +50,7 @@ export async function request<T>(input: string, init?: RequestInit): Promise<T> 
     throw new Error(`服务器响应异常(HTTP ${res.status})`)
   }
   if (body.code !== 0) {
-    throw new Error(body.message || `请求失败(HTTP ${res.status})`)
+    throw new ApiError(body.code, res.status, apiErrorMessage(body.code, body.message || '本站请求暂时无法完成，请稍后重试。'))
   }
-  return body.data
+  return publicWorkflowResponse(input, body.data)
 }

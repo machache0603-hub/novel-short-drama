@@ -8,7 +8,7 @@ export interface ApiWfNode {
   autoOutputFor?: string
   resultCurrentId?: string
   resultHistory?: { id: string; runId: string; createdAt: string; state: ApiNodeRun }[]
-  imageGeneration?: { id: string; status: string; error?: string; usage?: Usage }
+  imageGeneration?: ApiImageGeneration
   image?: ApiImageConfig
   imageDisplayOnly?: boolean
   mediaDisplayOnly?: boolean
@@ -36,12 +36,29 @@ export interface ApiWfNode {
   video?: ApiVideoParams // 视频生成参数(仅 role=video;此时 model 存视频模型引用)
 }
 
+export interface ApiQueueStatus { position: number; total: number }
+export interface ApiImageGeneration {
+  queue?: ApiQueueStatus
+  id: string
+  status: string
+  paused?: boolean
+  canPause?: boolean
+  phase?: string
+  progress?: number
+  progressKind?: 'stage'
+  resultAssetId?: string
+  notice?: string
+  error?: string
+  usage?: Usage
+}
+
+export type ApiImageQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'standard' | 'hd'
 export interface ApiImageConfig {
   prompt?: string | null // 缺省跟随上游；空字符串表示主动清空
   references?: ApiWfAttachment[] // 生图参考资料，与当前输出隔离
   aspectRatio?: string
   resolution?: string
-  quality?: 'standard' | 'hd'
+  quality?: ApiImageQuality
 }
 export interface ApiImageVersion {
   id: string
@@ -50,20 +67,35 @@ export interface ApiImageVersion {
   source: 'upload' | 'asset' | 'generated'
   prompt?: string
   model?: string
-  params?: { aspectRatio?: string; resolution?: string; quality?: 'standard' | 'hd' }
+  params?: { aspectRatio?: string; resolution?: string; quality?: ApiImageQuality }
   references?: ApiWfAttachment[]
 }
-export interface ApiImageModel { icon?: string; ref: string; name: string; ready: boolean }
-export function listImageModels() {
-  return request<{ list: ApiImageModel[]; message: string }>('/api/workflows/image-models')
+// Site prices in CNY, with the actual billing unit. Token/unknown rates are omitted.
+export interface ApiModelRequestPrice { min: string; max: string }
+export type ApiModelPrice = (ApiModelRequestPrice & { mode: 'per_request' | 'per_second' })
+  | { mode: 'per_token'; input: ApiModelRequestPrice; output: ApiModelRequestPrice }
+export interface ApiImageCapabilities {
+  resolutions: string[]
+  aspectRatios: string[]
+  qualities: string[]
+  maxReferences: number
+  defaultResolution: string
+  defaultQuality?: string
+  note?: string
 }
-// 接口预留：当前没有驱动，服务端明确拒绝，不会返回模拟产物。
+export interface ApiImageModel { icon?: string; ref: string; name: string; ready: boolean; price?: ApiModelPrice; requestPrice?: ApiModelRequestPrice; capabilities?: ApiImageCapabilities }
+export function listImageModels(signal?: AbortSignal) {
+  return request<{ list: ApiImageModel[]; message: string }>('/api/workflows/image-models', { signal })
+}
+// 提交异步生图；服务端下载保存资产后，查询接口返回可展示的结果。
 export function generateNodeImage(workflowId: string, nodeId: string) {
   return request<void>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/generate-image`, { method: 'POST' })
 }
 
 // 视频生成参数;空值表示厂商默认,不支持的参数由后端 driver 忽略
 export interface ApiVideoParams {
+	generateAudio?: boolean | null
+	cameraMovement?: string
 	mode?: 'text' | 'omni' | 'frames' | 'first'
 	seed?: number | null
 	firstFrameAssetId?: string
@@ -112,6 +144,8 @@ export interface ApiWfListItem {
 }
 
 export interface ApiNodeRun {
+  queue?: ApiQueueStatus
+  videoProgress?: { phase: string; progress: number; kind: string }
   generationId?: string
   inputSnapshot?: { prompt: string; model: string }
   usage?: Usage
@@ -133,13 +167,6 @@ export interface ApiLogEntry {
   message: string
 }
 
-export interface ApiMemoryEntry {
-  key: string
-  value: string
-  by: string
-  readBy: string[]
-  updatedAt: string
-}
 
 export interface ApiRun {
   id: string
@@ -148,7 +175,6 @@ export interface ApiRun {
   finishedAt?: string
   states: Record<string, ApiNodeRun>
   logs: ApiLogEntry[]
-  memory: ApiMemoryEntry[]
 }
 
 export interface ApiRunUpdate {
@@ -159,7 +185,6 @@ export interface ApiRunUpdate {
   states: Record<string, ApiNodeRun>
   logs: ApiLogEntry[]
   logOffset: number
-  memory?: ApiMemoryEntry[]
 }
 
 export function fetchRunUpdates(id: string, runId: string, since: number, offset: number, signal?: AbortSignal) {
@@ -168,7 +193,6 @@ export function fetchRunUpdates(id: string, runId: string, since: number, offset
 
 export interface ApiWorkflowDetail {
   workflow: ApiWorkflow
-  memory: ApiMemoryEntry[]
   lastRun?: ApiRun
 }
 
@@ -184,7 +208,7 @@ export function createWorkflow(name: string) {
 }
 
 export function getWorkflow(id: string, full = false) {
-  return request<ApiWorkflowDetail>(`/api/workflows/${encodeURIComponent(id)}${full ? '' : '?preview=1'}`).then(normalizeWorkflowDetail)
+  return request<ApiWorkflowDetail>(`/api/workflows/${encodeURIComponent(id)}${full ? '' : '?preview=1'}`, { cache: 'no-store' }).then(normalizeWorkflowDetail)
 }
 
 export function saveWorkflow(
@@ -197,16 +221,13 @@ export function saveWorkflow(
   })
 }
 
-// runWorkflow 启动运行;from 非空时可选只重跑当前节点,或重跑当前及下游。
-export function runWorkflow(id: string, from = '', mode: 'downstream' | 'single' = 'downstream') {
+// 必须指定起始任务，仅运行当前任务或当前及下游。
+export function runWorkflow(id: string, from: string, mode: 'downstream' | 'single' = 'downstream') {
+  if (!from.trim()) return Promise.reject(new Error('请先选择要运行的任务'))
   return request<{ runId: string }>(`/api/workflows/${encodeURIComponent(id)}/run`, {
     method: 'POST',
-    body: JSON.stringify(from ? { from, mode } : {}),
+    body: JSON.stringify({ from, mode }),
   })
-}
-
-export function deleteWorkflow(id: string) {
-  return request<null>(`/api/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
 export function fetchRunHistory(id: string) {
@@ -219,20 +240,6 @@ export function fetchHistoryRun(id: string, runId: string) {
 }
 export function fetchRunOutputs(id: string, runId: string, nodes: string[]) {
   return request<Record<string, ApiNodeRun>>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/outputs`, { method: 'POST', body: JSON.stringify({ nodes }) })
-}
-
-export function upsertWorkflowMemory(id: string, key: string, value: string) {
-  return request<ApiMemoryEntry[]>(`/api/workflows/${encodeURIComponent(id)}/memory`, {
-    method: 'POST',
-    body: JSON.stringify({ key, value }),
-  })
-}
-
-export function deleteWorkflowMemory(id: string, key: string) {
-  return request<ApiMemoryEntry[]>(
-    `/api/workflows/${encodeURIComponent(id)}/memory/${encodeURIComponent(key)}`,
-    { method: 'DELETE' },
-  )
 }
 
 export function fetchRun(id: string, runId: string) {
@@ -267,6 +274,8 @@ export interface ApiPresetKindResult {
 }
 
 export interface ApiModel {
+  price?: ApiModelPrice
+  requestPrice?: ApiModelRequestPrice
   id?: string
   ref: string
   name: string
@@ -283,8 +292,8 @@ export interface ModelReq {
   key: string
 }
 
-export function listModels() {
-  return request<ApiModel[]>('/api/workflows/models')
+export function listModels(signal?: AbortSignal) {
+  return request<ApiModel[]>('/api/workflows/models', { signal })
 }
 
 export function createModel(body: ModelReq) {
@@ -303,6 +312,8 @@ export function deleteModel(id: string) {
 }
 
 export interface ApiVideoModel {
+  price?: ApiModelPrice
+  requestPrice?: ApiModelRequestPrice
  icon?: string
  referenceReady?: boolean
 	modes?: ApiVideoMode[]
@@ -320,6 +331,10 @@ export interface ApiVideoModel {
 }
 
 export interface ApiVideoMode {
+ durationOptions?: number[]
+ durationDefault?: number
+ generateAudio?: boolean
+ cameraMovements?: string[]
  durationMin?: number
  videoMax?: number
  audioMax?: number
@@ -344,8 +359,8 @@ export interface VideoModelReq {
   key: string
 }
 
-export function listVideoModels() {
-  return request<{ list: ApiVideoModel[]; protocols: string[] }>('/api/workflows/video-models')
+export function listVideoModels(signal?: AbortSignal) {
+  return request<{ list: ApiVideoModel[]; protocols: string[] }>('/api/workflows/video-models', { signal })
 }
 
 export function createVideoModel(body: VideoModelReq) {
@@ -403,3 +418,6 @@ export function classifyPresetKinds(items: ApiPresetKindCandidate[]) {
 }
 
 export function getImageGeneration(workflowId: string, nodeId: string) { return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/image-generation`) }
+export function controlImageGeneration(workflowId: string, nodeId: string, generationId: string, action: 'pause' | 'resume') {
+  return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/image-generation/${action}`, { method: 'POST', body: JSON.stringify({ generationId }) })
+}

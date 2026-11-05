@@ -46,7 +46,6 @@ func (s *service) RunUpdates(ctx context.Context, id, runID string, since uint64
 		}
 	}
 	if reset || since != r.version {
-		dto.Memory = append([]MemoryEntry{}, r.memory...)
 	}
 	return dto, nil
 }

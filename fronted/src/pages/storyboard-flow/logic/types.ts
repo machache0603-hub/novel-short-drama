@@ -1,14 +1,14 @@
 import type { Usage } from '../../../api/wallet'
 // storyboard-flow 页面的公共类型定义。
 
-import type { ApiImageConfig, ApiImageVersion } from '../../../api/workflow'
+import type { ApiImageConfig, ApiImageGeneration, ApiImageVersion } from '../../../api/workflow'
 
 export interface FlowNode {
   canvasActionFor?: string
   autoOutputFor?: string // 后端为文本任务自动创建的右侧只读输出展示块来源节点
   resultCurrentId?: string
   resultHistory?: { id: string; runId: string; createdAt: string; state: NodeRun; editBase?: string }[]
-  imageGeneration?: { id: string; status: string; error?: string; usage?: Usage }
+  imageGeneration?: ApiImageGeneration
   imageDisplayOnly?: boolean
   mediaDisplayOnly?: boolean
   image?: ApiImageConfig
@@ -40,6 +40,8 @@ export interface FlowGroup { id: string; name: string; nodeIds: string[]; collap
 
 // 视频生成参数;空值表示厂商默认,不支持的参数由后端 driver 忽略
 export interface VideoParams {
+	generateAudio?: boolean | null
+	cameraMovement?: string
 	mode?: 'text' | 'omni' | 'frames' | 'first'
 	seed?: number | null
 	firstFrameAssetId?: string
@@ -80,6 +82,8 @@ export interface NodePortView extends NodePort { side: PortSide; offset: number;
 export type NodeStatus = 'idle' | 'queued' | 'running' | 'done' | 'failed'
 
 export interface NodeRun {
+  queue?: import('../../../api/workflow').ApiQueueStatus
+  videoProgress?: { phase: string; progress: number; kind: string }
   generationId?: string
   inputSnapshot?: { prompt: string; model: string }
  usage?: Usage
@@ -103,19 +107,13 @@ export interface LogEntry {
   message: string
 }
 
-export interface MemoryEntry {
-  key: string
-  value: string
-  by: string
-  readBy: string[]
-  updatedAt: string
-}
 
 export type RunStatus = 'idle' | 'running' | 'done' | 'failed' | 'stopped'
 
 export interface NodeMedia {
   assetId: string
   name: string
+  mime?: string
   url: string
   kind: 'image' | 'video' | 'audio'
   source: 'attachment' | 'output'
@@ -123,10 +121,19 @@ export interface NodeMedia {
 
 // 画布节点的展示数据(由主 hook 派生,组件只负责渲染)
 export interface NodeView {
+  queuePosition?: number
+  queueTotal?: number
+  submissionFeedback?: import('./taskCardFeedback').TaskCardMessage
+  videoProgress?: number
+  videoProgressLabel?: string
   autoOutputFor?: string
   resultCount?: number
  usage?: Usage
   imageError?: string
+  imageProgress?: number
+  imageProgressAssetId?: string
+  imageProgressCompact?: boolean
+  imagePaused?: boolean
   imageDisplayOnly?: boolean
   mediaDisplayOnly?: boolean
   imageHistoryCount?: number
@@ -180,8 +187,6 @@ export interface NodeView {
   modelRef: string // model 字段是解析后的展示名,modelRef 是节点存储的引用值
   video: VideoParams // 视频生成参数(仅 role=video 有意义;无配置时为空对象)
   extraPromptPreview: string // 视频块的补充提示词预览(卡片次要区展示;非视频块为空串)
-  readsText: string // 读取/写入记忆池的键(逗号分隔的展示文本)
-  writesText: string
 }
 
 export interface UpstreamTextReference {

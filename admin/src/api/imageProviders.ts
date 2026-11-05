@@ -5,5 +5,6 @@ export const listImageProviders = () => request<{list: ImageProvider[]; models: 
 export const saveImageProvider = (id: string, form: ProviderForm) => request<ImageProvider>(`/api/admin/image-providers${id ? '/' + encodeURIComponent(id) : ''}`, {method: id ? 'PUT' : 'POST', body: JSON.stringify(form)})
 export const enableImageProvider = (id: string, enabled: boolean) => request<void>(`/api/admin/image-providers/${encodeURIComponent(id)}/enabled`, {method:'PUT',body:JSON.stringify({enabled})})
 
-export interface DiscoveredImageModel { id: string; supported: boolean; pricing?: {mode: string; basePrice?: string; modelRatio?: string; completionRatio?: string; groups?: string[]; source: string} }
+export interface ImageModelCapabilities { resolutions: string[]; aspectRatios: string[]; qualities: string[]; maxReferences: number; defaultResolution: string; defaultQuality?: string; note?: string }
+export interface DiscoveredImageModel { id: string; supported: boolean; capabilities?: ImageModelCapabilities; pricing?: {mode: string; basePrice?: string; modelRatio?: string; completionRatio?: string; groups?: string[]; source: string} }
 export const discoverImageModels = (id: string, form: ProviderForm) => request<{models: DiscoveredImageModel[]; fetchedAt: string; pricingNotice?: string}>('/api/admin/image-providers/discover', {method:'POST',body:JSON.stringify({id,base:form.base,key:form.key,protocol:form.protocol})})

@@ -1,4 +1,4 @@
-import { assetRawUrl } from '../../../api/asset'
+import { assetPreviewUrl } from '../../../api/asset'
 import { currentImage } from './imageTask'
 import type { FlowNode, FlowEdge } from './types'
 import type { VideoReference } from './videoModes'
@@ -10,7 +10,7 @@ export function collectImageReferences(node: FlowNode, nodes: FlowNode[], edges:
     for (const item of attachments) {
       if (item.kind !== 'img' || seen.has(item.assetId)) continue
       seen.add(item.assetId)
-      refs.push({ ...item, own, source: own ? '已添加' : source.title, thumb: assetRawUrl(item.assetId), ...(own ? {} : { nodeId: source.id, previousAssetIds: source.imageHistory?.map(version => version.attachment.assetId) }) })
+      refs.push({ ...item, own, source: own ? '已添加' : source.title, thumb: assetPreviewUrl(item.assetId), ...(own ? {} : { sourceNodeId: source.id, nodeId: source.id, ...(source.role === 'image' ? { displayName: source.title, previousAssetIds: source.imageHistory?.map(version => version.attachment.assetId) ?? [] } : {}) }) })
     }
   }
   append(node, node.image?.references ?? [], true)
@@ -19,7 +19,7 @@ export function collectImageReferences(node: FlowNode, nodes: FlowNode[], edges:
     const source = nodes.find(item => item.id === edge.from)
     if (!source) continue
     const selected = source.role === 'image' ? currentImage(source) : undefined
-    append(source, selected ? [selected.attachment] : source.attachments)
+    append(source, source.role === 'image' ? selected ? [selected.attachment] : [] : source.attachments)
   }
   return refs
 }

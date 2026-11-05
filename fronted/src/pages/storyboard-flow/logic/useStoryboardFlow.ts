@@ -1,22 +1,36 @@
+import { useAssetPicker } from './useAssetPicker'
+import { useTaskDefaults } from './useTaskDefaults'
+import { applyImageTaskPreset, applyTaskDefaults, clearImageTaskPrompt, imageTaskPresets } from './taskDefaults'
+import type { TaskDefaults } from '../../../api/taskDefaults'
 import { lastCanvas, rememberCanvas } from './canvasHistory'
+import { createTaskModelPreferences, newTaskModel, newTaskSettings, taskModelKind } from './taskModelPreferences'
+import { imagePromptTitle, imageTaskTitle } from './imageTaskTitle'
 import { currentResultStates, currentTextResult, editResultText, resultTextEdits } from './resultTextEditing'
 import { formatTaskInput } from './formatTaskInput'
-import { collectImageReferences } from './imageReferences'
+import { collectImageReferences, imageReferencePrompt } from './imageReferences'
+import { prepareReferenceMatch, applyReferenceMatch, type ReferenceMatchPlan } from './referenceMatch'
+import { disconnectReferenceSource } from './disconnectReference'
 import { IMAGE_ACTION_PROMPTS, IMAGE_ACTIONS, IMAGE_PRESETS } from './imageNodeActions'
-import { resultAdoption } from './nodeResultSelection'
+import { resultAdoption, selectedResultState } from './nodeResultSelection'
 import type { NodeResult } from './nodeResults'
-import { getImageGeneration } from '../../../api/workflow'
-import { canvasImageNodes, canvasMediaError } from './canvasImages'
+import { controlImageGeneration as controlImageGenerationRequest, getImageGeneration } from '../../../api/workflow'
+import { createImageGenerationRequestGate } from './imageGenerationControl'
+import { canvasImageNodes } from './canvasImages'
+import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import type { DragEvent, ChangeEvent } from 'react'
-import { canvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide } from './canvasConnections'
+import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
 import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
 // storyboard-flow 页面主 hook:集中管理工作流定义、画布交互、运行轮询与弹层状态。
 // 画布的几何写入(节点位移、世界变换、拖拽中的连线重绘)全部走回调式 ref + 命令式 DOM,
 // 不经过 React 渲染,以满足本项目的 React Compiler lint 约束并保证拖拽流畅。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { adoptImage, appendImage, currentImage, imageFileError, imageReferenceSizeError } from './imageTask'
+import { adoptImage, appendImage, currentImage, generatedImagePatch, imageFileError, imageReferenceSizeError } from './imageTask'
 import { pollRun } from './runPolling'
+import { ApiError } from '../../../api/http'
+import { imageRunActive, runActivityReason, type RunActivityNode } from './runAvailability'
 import { useNodeResults } from './useNodeResults'
+import { useCanvasDownloads } from './useCanvasDownloads'
+import { taskMediaSaveTarget, type CanvasSaveTarget } from './canvasSaveFile'
 import { buildRunHistoryViews } from './runHistory'
 import { assistModelNotice, preferredAssistModel } from './assistModels'
 import { H3_PROTOCOL, patchVideoModelForm, selectableVideoModels, selectableVideoProtocols, videoModelDialogOptions, videoModelFormError } from './videoModels'
@@ -24,19 +38,23 @@ import { taskModelSelectOptions, workflowSelectOptions } from './flowSelect'
 import { changeVideoMode, collectVideoReferences, currentVideoMode, referenceFileError, videoReferenceLimits, videoModes } from './videoModes'
 import { inputSources, type InputSourceView } from './inputSources'
 import { preferVideo, videoFamilies } from './videoComparison'
-import { checkWorkflow, type RunCheck, type RunIntent } from './runPreflight'
-import { initialRunStates } from './runScope'
-import { createVideoVersion, shouldCreateVideoVersion } from './videoVersions'
+import { checkWorkflow, type RunCheck } from './runPreflight'
+import { executionNodeIds, initialRunStates } from './runScope'
 import { fitCanvasViewport, MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, readViewport, restoreViewport, snapshotViewport, writeViewport, type SavedCanvasViewport } from './canvasViewport'
 import { useFrameQueue } from './useFrameQueue'
+import { useCanvasPanAnimation } from './useCanvasPanAnimation'
+import { useCanvasPainting } from './useCanvasPainting'
 import { useStableEvent } from './useStableEvent'
 import type { EdgeActionEvent } from './useEdgeLine'
-import { buildNodeViews, assembleEffectiveInput } from './nodeViews'
+import { buildNodeViews, assembleAutomaticInput, assembleEffectiveInput } from './nodeViews'
+import { buildCanvasSearchIndex } from './canvasSearch'
+import { loadCanvasSearchIndex } from './canvasSearchDetails'
 import { canEditConnectedText, hasTextUpstream, editableInputPatch, hasVideoInputOverride, inputPatch, standaloneInput } from './taskInput'
 import { usePointerDrag } from '../../../hooks/usePointerDrag'
 import { alignNode } from './nodeAlignment'
 import { useAlignmentGuides } from './useAlignmentGuides'
 import { applyNodePositions, layoutWorkflow } from './workflowLayout'
+import { canvasFitBoxes, canvasNodeBoxes, routeCanvasEdges } from './canvasEdgeRouting'
 import { selectNodesInRect, toggleCtrlSelection, translateSelectedNodes } from './canvasSelection'
 import { useWorkflowGraph } from './useWorkflowGraph'
 import { isAdminView } from '../../../utils/adminView'
@@ -46,7 +64,6 @@ import { isMediaRole, nodeClickTarget, videoGenerationState } from './nodeMedia'
 import { nodePorts, PORT_SIDES, upstreamNodeIndex, withoutPortEdges } from './nodePorts'
 import type {
   ChangeEvent as ReactChangeEvent,
-  FormEvent as ReactFormEvent,
   ClipboardEvent as ReactClipboardEvent,
 	DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -59,13 +76,14 @@ import {
   placeCaretAtEnd,
   refHtmlToText,
   refTextToHtml,
+  refreshReferenceChips,
   selectMentionRange,
 } from './refInput'
-import { assetRawUrl, fetchAssetTree, listAssets, uploadAssets } from '../../../api/asset'
+import { assetPreviewUrl, uploadAssets } from '../../../api/asset'
 import { listCharacters } from '../../../api/preset'
 import type { ApiCharacter } from '../../../api/preset'
 import { createEntry, saveFile } from '../../../api/workspace'
-import type { ApiAsset, ApiDirNode } from '../../../api/asset'
+import type { ApiAsset } from '../../../api/asset'
 import {
   assistWorkflow,
   createModel,
@@ -75,8 +93,6 @@ import {
   deleteModel,
   deleteTemplate,
   deleteVideoModel,
-  deleteWorkflow as apiDeleteWorkflow,
-  deleteWorkflowMemory,
   fetchRunHistory,
   fetchHistoryRun,
   fetchRunOutputs,
@@ -90,11 +106,9 @@ import {
   stopRun,
   updateModel as apiUpdateModel,
   updateVideoModel as apiUpdateVideoModel,
-  upsertWorkflowMemory,
 } from '../../../api/workflow'
-import type { ApiModel, ApiRunSummary, ApiTemplate, ApiVideoModel, ApiWfListItem, ApiWorkflowDetail } from '../../../api/workflow'
-import { usePanelResize } from '../../../hooks/usePanelResize'
-import { NODE_H, NODE_W, edgeBounds, edgePath, edgePathTo, imageNodeSize, nodeCenter, type Size } from './graph'
+import type { ApiImageModel, ApiModel, ApiRunSummary, ApiTemplate, ApiVideoModel, ApiWfListItem, ApiWorkflowDetail } from '../../../api/workflow'
+import { NODE_H, NODE_W, edgePath, edgePathTo, nodeCenter, type Size } from './graph'
 import { BLANK_SEED, DEFAULT_WORKFLOW_NAME, ROLE_SEEDS } from './library'
 import type { NodeSeed } from './library'
 import type {
@@ -102,11 +116,11 @@ import type {
   DrawerTab,
   EdgeView,
   FlowEdge,
+  FlowGroup,
   FlowNode,
   NodeAttachment,
   NodeRole,
   LogEntry,
-  MemoryEntry,
   ModelForm,
   NodeRun,
   RunStatus,
@@ -122,16 +136,6 @@ const EMPTY_VIDEO_MODEL_FORM: VideoModelForm = { id: '', name: '', protocol: '',
 // 节点附件上传的落盘目录(资产库内)
 const ATTACH_DIR = '工作流附件'
 
-// flattenDirs 把资产库目录树摊平成下拉选项,层级用全角空格缩进表示
-function flattenDirs(nodes: ApiDirNode[], depth: number): { path: string; label: string }[] {
-  const out: { path: string; label: string }[] = []
-  for (const n of nodes) {
-    out.push({ path: n.path, label: `${'　'.repeat(depth)}${n.name}` })
-    out.push(...flattenDirs(n.children, depth + 1))
-  }
-  return out
-}
-
 function attachmentOf(a: ApiAsset): NodeAttachment {
   return { assetId: a.id, name: a.name, kind: a.kind, mime: a.mime, size: a.size }
 }
@@ -141,7 +145,6 @@ function uniqueAttachments(assets: ApiAsset[]): NodeAttachment[] {
 }
 
 
-const SIDEBAR_W_KEY = 'mojian-flow-sidebar-w'
 const DRAWER_H_KEY = 'mojian-flow-drawer-h'
 const AUTOSAVE_MS = 4000 // 自动保存的快照对比间隔
 
@@ -193,14 +196,21 @@ function errMsg(err: unknown, fallback: string): string {
 export type FlowController = ReturnType<typeof useStoryboardFlow>
 
 export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
+  const taskDefaults = useTaskDefaults(userId, isAdminView())
+  const [taskDefaultsOpen, setTaskDefaultsOpen] = useState(false)
+  function openTaskDefaults() { if (userId && !isAdminView()) setTaskDefaultsOpen(true) }
+  function closeTaskDefaults() { setTaskDefaultsOpen(false) }
+  function savedTaskDefaults(value: TaskDefaults) { taskDefaults.accept(value) }
   const { trackDrag, cancelDrag } = usePointerDrag()
   const { setAlignmentEl, drawAlignmentGuides, clearAlignmentGuides } = useAlignmentGuides()
   const { enqueue: queueFrame, flush: flushFrame } = useFrameQueue()
+  const { paintCanvas, prepareCanvas } = useCanvasPainting()
   // ---------- 工作流定义 ----------
   const [wfId, setWfId] = useState('')
   const [wfName, setWfName] = useState('')
   const graphHistory = useWorkflowGraph()
   const { nodes, edges, groups, setNodes, setEdges, setGroups } = graphHistory
+  const [remoteRunImages, setRemoteRunImages] = useState<{ workflowId: string; nodes: RunActivityNode[] }>({ workflowId: '', nodes: [] })
   const [inputSourceView, setInputSourceView] = useState<InputSourceView | null>(null)
   const [sourceRestoring, setSourceRestoring] = useState(false)
   const [comparisonNodeId, setComparisonNodeId] = useState('')
@@ -209,9 +219,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const [runCheck, setRunCheck] = useState<RunCheck | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [canvasImageUploading, setCanvasImageUploading] = useState(false)
-  const canvasUploadBusy = useRef(false)
-  const canvasUploadTarget = useRef<{ workflowId: string; sequence: number; worldX: number; worldY: number } | null>(null)
+  const canvasUploadTarget = useRef<CanvasUploadTarget | null>(null)
   const [referenceUploading, setReferenceUploading] = useState(false)
   const referenceUploadRef = useRef(false)
   const taskImageUploadsRef = useRef(0)
@@ -219,12 +227,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   // ---------- 运行状态 ----------
   const [runId, setRunId] = useState('')
   const [runStatus, setRunStatus] = useState<RunStatus>('idle')
+  const [runStarting, setRunStarting] = useState(false)
+  const [runFeedback, setRunFeedback] = useState<{ workflowId: string; nodeId: string; message: import('./taskCardFeedback').TaskCardMessage } | null>(null)
   const [runStates, setRunStates] = useState<Record<string, NodeRun>>({})
   const [logs, setLogs] = useState<LogEntry[]>([])
-  const [memory, setMemory] = useState<MemoryEntry[]>([])
 
   // ---------- 画布与界面 ----------
-  const [zoomPct, setZoomPct] = useState(100)
   const [selected, setSelected] = useState<string | null>(null)
   const [mediaPreviewNodeId, setMediaPreviewNodeId] = useState<string | null>(null)
   // 按资产缓存原始尺寸，虚拟列表卸载/重挂载或复制节点时仍使用同一比例。
@@ -246,19 +254,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   // ---------- 多工作流 / 自动保存 / 撤销删除 ----------
   const [wfList, setWfList] = useState<ApiWfListItem[]>([])
-  const [delArmed, setDelArmed] = useState(false) // 删除工作流的两段式确认态
-  const delArmTimerRef = useRef(0)
-  const cancelDeleteWorkflow = useCallback(() => {
-    window.clearTimeout(delArmTimerRef.current)
-    delArmTimerRef.current = 0
-    setDelArmed(false)
-  }, [])
-  useEffect(() => () => window.clearTimeout(delArmTimerRef.current), [])
   const lastSavedRef = useRef<{ name: string; nodes: FlowNode[]; edges: FlowEdge[]; groups: import('./types').FlowGroup[] } | null>(null)
   const saveInFlightRef = useRef<Promise<boolean> | null>(null)
   const runStartPendingRef = useRef(false)
   const graphRef = useRef<{ nodes: FlowNode[]; edges: FlowEdge[] }>({ nodes: [], edges: [] })
-  const lastModelRef = useRef('') // 最近一次手选的模型,新建节点默认继承
+  const modelPreferences = useRef(createTaskModelPreferences())
+  const imageModelCatalogs = useRef(new Map<number, ApiImageModel[]>())
   const [history, setHistory] = useState<ApiRunSummary[]>([]) // 历史列表只取摘要，点击时加载
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
@@ -266,23 +267,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const historyRequestRef = useRef(0)
   const activeRunRef = useRef({ workflowId: '', runId: '' })
   const openingRef = useRef(0)
-  const [memKey, setMemKey] = useState('') // 记忆池手动编辑表单
-  const [memValue, setMemValue] = useState('')
-  const [memoryFormOpen, setMemoryFormOpen] = useState(false)
-  const [memoryEditing, setMemoryEditing] = useState(false)
-  const [memoryBusy, setMemoryBusy] = useState(false)
-  const [memoryError, setMemoryError] = useState('')
-  const memoryRequestRef = useRef(0)
-  const memoryPendingRef = useRef(false)
-
   // ---------- 资产库选择器(为任务指令弹窗中的节点挑附件) ----------
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [pickerDirs, setPickerDirs] = useState<{ path: string; label: string }[]>([])
-  const [pickerDir, setPickerDir] = useState('')
-  const [pickerQ, setPickerQ] = useState('')
-  const [pickerKind, setPickerKind] = useState<'' | 'img' | 'video' | 'audio'>('')
-  const [pickerItems, setPickerItems] = useState<ApiAsset[]>([])
-  const [pickerLoading, setPickerLoading] = useState(false)
+  const picker = useAssetPicker(userId)
+  const { open: pickerOpen, dirs: pickerDirs, dir: pickerDir, q: pickerQ, items: pickerItems, loading: pickerLoading } = picker
   const [pickerSel, setPickerSel] = useState<Map<string, ApiAsset>>(new Map())
 
   // ---------- @ 提及附件与引用编辑器 ----------
@@ -330,18 +317,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const videoModelSavingRef = useRef(false)
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('log')
   const [drawerOpen, setDrawerOpen] = useState(true)
-  // 默认只显示画布；用户通过顶栏按钮手动展开侧栏和底部面板。
+  // 默认只显示画布；用户通过顶栏按钮手动展开底部面板。
   const [drawerVisible, setDrawerVisible] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
-  const sidebarResize = usePanelResize({
-    storageKey: SIDEBAR_W_KEY,
-    defaultWidth: 300,
-    minWidth: 260,
-    maxWidth: 440,
-  })
   const drawerElRef = useRef<HTMLDivElement | null>(null)
   const drawerHRef = useRef(readStoredSize(DRAWER_H_KEY, 190, 120, 560))
   const [toast, setToast] = useState<string | null>(null)
+  const downloads = useCanvasDownloads()
   const { menu: ctxMenu, setMenu: setCtxMenu, setMenuEl: setCtxMenuEl, onMenuKeyDown } = useFlowContextMenu()
   const [aiDialog, setAiDialog] = useState<AiDialogState | null>(null)
   const [aiPrompt, setAiPrompt] = useState('')
@@ -355,11 +336,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const edgePaths = useRef(new Map<number, SVGPathElement[]>())
   const nodeRefs = useRef(new Map<string, (el: HTMLDivElement | null) => void>())
   const edgeRefs = useRef(new Map<number, (el: SVGGElement | null) => void>())
-  const adjacentEdges = useRef(new Map<string, number[]>())
   const posRef = useRef(new Map<string, { x: number; y: number }>())
   const panRef = useRef({ x: 0, y: 0 })
   const zoomRef = useRef(1)
-  const viewportRef = useRef<{ workflowId: string; ready: boolean; autoFit: boolean; size: Size; saved: SavedCanvasViewport | null; nodes: FlowNode[] }>({ workflowId: '', ready: false, autoFit: false, size: { width: 0, height: 0 }, saved: null, nodes: [] })
+  const viewportRef = useRef<{ workflowId: string; ready: boolean; autoFit: boolean; size: Size; saved: SavedCanvasViewport | null; nodes: FlowNode[]; edges: FlowEdge[]; groups: FlowGroup[] }>({ workflowId: '', ready: false, autoFit: false, size: { width: 0, height: 0 }, saved: null, nodes: [], edges: [], groups: [] })
   const viewportSaveTimerRef = useRef(0)
   const edgesRef = useRef<FlowEdge[]>([])
   const ghostElRef = useRef<SVGPathElement | null>(null)
@@ -371,11 +351,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   useEffect(() => {
     edgesRef.current = edges
-    const index = new Map<string, number[]>()
-    edges.forEach((e, i) => {
-      for (const id of [e.from, e.to]) { const list = index.get(id) ?? []; list.push(i); index.set(id, list) }
-    })
-    adjacentEdges.current = index
     for (const index of edgeRefs.current.keys()) { if (index >= edges.length) edgeRefs.current.delete(index) }
   }, [edges])
   useEffect(() => {
@@ -389,9 +364,27 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     toastTimerRef.current = window.setTimeout(() => setToast(null), TOAST_MS)
   }, [])
 
+  const canvasUploads = useCanvasUploads({
+    dir: ATTACH_DIR,
+    canUpload: () => loaded && runStatus !== 'running',
+    isCurrent: target => target.workflowId === viewportRef.current.workflowId && target.sequence === openingRef.current,
+    onUploading: delta => { taskImageUploadsRef.current += delta },
+    onNotice: showToast,
+    onUploaded: (assets, target) => {
+      const created = canvasImageNodes(uniqueAttachments(assets), target, newNodeId, new Date().toISOString())
+      created.forEach(node => posRef.current.set(node.id, { x: node.x, y: node.y }))
+      setNodes(previous => [...previous, ...created])
+      setSelected(created[0]?.id ?? null)
+      setSelectedEdge(null)
+      setSettingsOpen(false)
+      showToast(`已添加 ${created.length} 个素材块，可拖动左右连接点连接其他任务作为参考`)
+    },
+  })
+
   /* ---------- 画布几何(命令式) ---------- */
 
   const travelGraph = useStableEvent((redo: boolean) => {
+    cancelPanAnimation()
     cancelDrag()
     flushFrame()
     clearAlignmentGuides()
@@ -413,7 +406,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       const restored = restoreViewport(result.viewport, viewportRef.current.size)
       panRef.current = restored.pan
       zoomRef.current = restored.zoom
-      setZoomPct(Math.round(restored.zoom * 100))
     }
     applyView()
     showToast(redo ? '已重做' : '已撤销')
@@ -449,6 +441,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     event.stopPropagation()
     if (event.button !== 0 || (event.target as HTMLElement).closest('button,input')) return
     event.preventDefault()
+    cancelPanAnimation()
     cancelDrag()
     const group = graphHistory.readGraph().groups.find(item => item.id === id)
     if (!group) return
@@ -458,7 +451,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const draw = () => {
       for (const [nodeId, pos] of start) { posRef.current.set(nodeId, { x: pos.x + dx, y: pos.y + dy }); positionNode(nodeId) }
       element?.setAttribute('transform', `translate(${dx} ${dy})`)
-      for (const nodeId of start.keys()) redrawEdgesFor(nodeId)
+      redrawCanvasEdges()
     }
     const move = (e: MouseEvent) => { dx = Math.round((e.clientX - event.clientX) / zoomRef.current); dy = Math.round((e.clientY - event.clientY) / zoomRef.current); queueFrame('group-drag', draw) }
     const stop = (e: MouseEvent) => {
@@ -470,6 +463,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function navigateCanvas(x: number, y: number) {
+    cancelPanAnimation()
     const wrap = wrapElRef.current
     if (!wrap) return
     viewportRef.current.autoFit = false
@@ -485,66 +479,65 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }, [])
 
-  // 离页/刷新立即保存；拖拽和缩放时防抖写入，不在每帧同步写 localStorage。
-  useEffect(() => {
-    const onHidden = () => { if (document.hidden) persistViewport() }
-    window.addEventListener('pagehide', persistViewport)
-    document.addEventListener('visibilitychange', onHidden)
-    return () => {
-      persistViewport()
-      window.removeEventListener('pagehide', persistViewport)
-      document.removeEventListener('visibilitychange', onHidden)
-    }
-  }, [persistViewport])
-
   const applyView = useCallback(() => {
     const el = worldElRef.current
-    if (el) {
-      el.style.transform = `translate(${panRef.current.x}px, ${panRef.current.y}px) scale(${zoomRef.current})`
-    }
-    // 点阵背景画在视口层并随视图同步偏移/缩放,平移到任何区域都不会消失
     const wrap = wrapElRef.current
+    const { width, height } = paintCanvas(el, wrap, panRef.current, zoomRef.current)
     if (wrap) {
-      wrap.style.setProperty('--port-inverse', String(1 / zoomRef.current))
-      const size = 12 * zoomRef.current
-      wrap.style.backgroundSize = `${size}px ${size}px`
-      wrap.style.backgroundPosition = `${panRef.current.x}px ${panRef.current.y}px`
       wrap.dispatchEvent(new CustomEvent('flowviewport', { detail: {
         x: -panRef.current.x / zoomRef.current, y: -panRef.current.y / zoomRef.current,
-        width: wrap.clientWidth / zoomRef.current, height: wrap.clientHeight / zoomRef.current, zoom: zoomRef.current,
+        width: width / zoomRef.current, height: height / zoomRef.current, zoom: zoomRef.current,
       } }))
     }
     if (viewportRef.current.ready) {
       window.clearTimeout(viewportSaveTimerRef.current)
       viewportSaveTimerRef.current = window.setTimeout(persistViewport, 250)
     }
-  }, [persistViewport])
+  }, [persistViewport, paintCanvas])
 
-  const fitViewportNodes = useStableEvent((items: FlowNode[], size: Size) => fitCanvasViewport(items.map((node) => ({
-    ...node,
-    ...(node.role === 'image' ? imageNodeSize(imageSizes.get(node.attachments?.find((item) => item.kind === 'img')?.assetId ?? '')) : { width: node.role === 'video' ? 236 : NODE_W, height: node.role === 'video' ? 236 * 9 / 16 : NODE_H }),
-  })), size))
+  const { start: animatePan, cancel: cancelPanAnimation } = useCanvasPanAnimation((pan) => {
+    panRef.current = pan
+    applyView()
+  })
+
+  // 离页/刷新/隐藏时停止动画并保存当前位置；操作时防抖保存，不在每帧写入。
+  useEffect(() => {
+    const onLeave = () => { cancelPanAnimation(); persistViewport() }
+    const onHidden = () => { if (document.hidden) onLeave() }
+    window.addEventListener('pagehide', onLeave)
+    document.addEventListener('visibilitychange', onHidden)
+    return () => {
+      onLeave()
+      window.removeEventListener('pagehide', onLeave)
+      document.removeEventListener('visibilitychange', onHidden)
+    }
+  }, [cancelPanAnimation, persistViewport])
+
+  const fitViewportNodes = useStableEvent((items: FlowNode[], size: Size, connections: FlowEdge[] = edgesRef.current, itemGroups: FlowGroup[] = graphHistory.readGraph().groups) => {
+    const boxes = canvasNodeBoxes(items, imageSizes)
+    return fitCanvasViewport(canvasFitBoxes(boxes, routeCanvasEdges(connections, boxes, itemGroups)), size)
+  })
 
   const initializeViewport = useStableEvent(() => {
     const view = viewportRef.current
     const wrap = wrapElRef.current
     if (view.ready || !view.workflowId || !wrap || wrap.clientWidth <= 0 || wrap.clientHeight <= 0) return
     view.size = { width: wrap.clientWidth, height: wrap.clientHeight }
-    const initial = view.saved ? restoreViewport(view.saved, view.size) : fitViewportNodes(view.nodes, view.size)
+    const initial = view.saved ? restoreViewport(view.saved, view.size) : fitViewportNodes(view.nodes, view.size, view.edges, view.groups)
     panRef.current = initial.pan
     zoomRef.current = initial.zoom
     view.ready = true
     applyView()
-    setZoomPct(Math.round(initial.zoom * 100))
   })
 
-  const activateViewport = useStableEvent((workflowId: string, items: FlowNode[]) => {
+  const activateViewport = useStableEvent((workflowId: string, items: FlowNode[], connections: FlowEdge[], itemGroups: FlowGroup[]) => {
+    cancelPanAnimation()
     cancelDrag()
     clearAlignmentGuides()
     flushFrame()
     persistViewport()
     const saved = readViewport(workflowId)
-    viewportRef.current = { workflowId, ready: false, autoFit: !saved, size: { width: 0, height: 0 }, saved, nodes: items }
+    viewportRef.current = { workflowId, ready: false, autoFit: !saved, size: { width: 0, height: 0 }, saved, nodes: items, edges: connections, groups: itemGroups }
     initializeViewport()
   })
 
@@ -552,11 +545,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const refitInitialViewport = useStableEvent(() => {
     const view = viewportRef.current
     if (!view.ready || !view.autoFit) return
-    const fitted = fitViewportNodes(view.nodes, view.size)
+    const fitted = fitViewportNodes(view.nodes, view.size, view.edges, view.groups)
     panRef.current = fitted.pan
     zoomRef.current = fitted.zoom
     applyView()
-    setZoomPct(Math.round(fitted.zoom * 100))
   })
   useEffect(() => {
     const frame = requestAnimationFrame(refitInitialViewport)
@@ -573,6 +565,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   // 以画布上 (cx, cy) 为锚点缩放:保持光标(或中心)下的世界坐标不动
   function zoomAt(cx: number, cy: number, z: number) {
+    cancelPanAnimation()
     viewportRef.current.autoFit = false
     const next = Math.min(MAX_CANVAS_ZOOM, Math.max(MIN_CANVAS_ZOOM, z))
     const cur = zoomRef.current
@@ -580,7 +573,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const wy = (cy - panRef.current.y) / cur
     panRef.current = { x: cx - wx * next, y: cy - wy * next }
     zoomRef.current = next
-    queueFrame('view', () => { applyView(); setZoomPct(Math.round(zoomRef.current * 100)) })
+    queueFrame('view', applyView)
   }
 
   function zoomAtCenter(z: number) {
@@ -597,6 +590,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function zoomReset() {
+    cancelPanAnimation()
     const wrap = wrapElRef.current
     if (!wrap) return
     viewportRef.current.autoFit = false
@@ -604,18 +598,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     panRef.current = fitted.pan
     zoomRef.current = fitted.zoom
     applyView()
-    setZoomPct(Math.round(fitted.zoom * 100))
   }
 
   function arrangeNodes() {
     if (!loaded || !graphRef.current.nodes.length) return
+    cancelPanAnimation()
     cancelDrag()
     flushFrame()
     clearAlignmentGuides()
     flushEditorDrafts()
+    graphHistory.flush()
     const graph = graphRef.current
+    const layoutGroups = graphHistory.readGraph().groups
     const geometry = graph.nodes.map((node) => ({ id: node.id, ...nodeGeometry(node.id)! }))
-    const result = layoutWorkflow(geometry, graph.edges)
+    const result = layoutWorkflow(geometry, graph.edges, layoutGroups)
     if (result.cycle) { showToast('连线中存在循环，暂无法按层级整理'); return }
     const next = applyNodePositions(graph.nodes, result.positions)
     if (next !== graph.nodes) {
@@ -623,16 +619,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       posRef.current = result.positions
       graphRef.current = { ...graph, nodes: next }
       setNodes(next)
-      for (const node of next) { positionNode(node.id); redrawEdgesFor(node.id) }
+      for (const node of next) positionNode(node.id)
+      redrawCanvasEdges()
     }
     const wrap = wrapElRef.current
     if (wrap) {
       viewportRef.current.autoFit = false
-      const fitted = fitCanvasViewport(applyNodePositions(geometry, result.positions), { width: wrap.clientWidth, height: wrap.clientHeight })
+      const boxes = new Map(applyNodePositions(geometry, result.positions).map(node => [node.id, node]))
+      const frames = groupViews(layoutGroups, [...boxes.values()])
+      const hidden = collapsedGroupIndex(frames)
+      const visibleBoxes = new Map([...boxes].filter(([id]) => !hidden.has(id)))
+      const fitted = fitCanvasViewport([...canvasFitBoxes(visibleBoxes, routeCanvasEdges(graph.edges, boxes, layoutGroups)), ...frames], { width: wrap.clientWidth, height: wrap.clientHeight })
       panRef.current = fitted.pan
       zoomRef.current = fitted.zoom
       applyView()
-      setZoomPct(Math.round(fitted.zoom * 100))
     }
     graphHistory.endViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
     showToast(next === graph.nodes ? '任务块已对齐，已居中显示' : `已整理 ${next.length} 个任务块，Ctrl+Z 可撤销`)
@@ -658,6 +658,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   })
 
   const setWrapEl = useCallback((el: HTMLDivElement | null) => {
+    cancelPanAnimation()
     const prev = wrapElRef.current
     if (prev) prev.removeEventListener('wheel', wheelListenerRef.current)
     if (!el) persistViewport()
@@ -674,7 +675,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       initializeViewport()
       applyView()
     }
-  }, [applyView, initializeViewport, persistViewport])
+  }, [applyView, cancelPanAnimation, initializeViewport, persistViewport])
 
   const setWorldEl = useCallback((el: HTMLDivElement | null) => {
     worldElRef.current = el
@@ -711,14 +712,17 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     marqueeElRef.current = el
   }
 
-  // 拖拽中重绘与被拖节点相连的连线(直接改 path 的 d 属性)
-  function redrawEdgesFor(nodeId: string) {
-    for (const i of adjacentEdges.current.get(nodeId) ?? []) {
-      const e = edgesRef.current[i]
-      const g = edgeEls.current.get(i)
-      if (!g) continue
-      const d = edgePath(displayedGeometry(e.from), displayedGeometry(e.to), e.fromPort, e.toPort, e.fromSide, e.toSide)
-      edgePaths.current.get(i)?.forEach((p) => p.setAttribute('d', d))
+  // Moving a card can obstruct an unrelated edge too. Re-route once after all
+  // positions in this animation frame have changed, then update mounted paths.
+  function redrawCanvasEdges() {
+    const boxes = new Map(graphRef.current.nodes.flatMap(node => {
+      const box = nodeGeometry(node.id)
+      return box ? [[node.id, box] as const] : []
+    }))
+    const routes = routeCanvasEdges(graphHistory.readGraph().edges, boxes, graphHistory.readGraph().groups)
+    for (const [index, paths] of edgePaths.current) {
+      const d = routes[index]?.d ?? ''
+      paths.forEach(path => { if (path.getAttribute('d') !== d) path.setAttribute('d', d) })
     }
   }
 
@@ -727,7 +731,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   // applyDetail 把一份工作流详情装载到画布(初始载入/切换/新建共用)。
   // 上次运行仍是 running(比如运行中刷新了页面)时恢复轮询,进度不丢。
   function applyDetail(detail: ApiWorkflowDetail) {
-    cancelDeleteWorkflow()
+    canvasUploads.reset()
+    canvasUploadTarget.current = null
     runCheckRefreshSequence.current++
     setRunCheck(null)
     setInputSourceView(null)
@@ -735,10 +740,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     inspectionSequence.current++
     setAiDialog(null)
     setInputNodeId(null)
+    setInstrNodeId(null)
     setCtxMenu(null)
     setMediaPreviewNodeId(null)
     const wf = detail.workflow
-    activateViewport(wf.id, wf.nodes)
+    setRunFeedback(null)
+    setRemoteRunImages({ workflowId: wf.id, nodes: [] })
+    activateViewport(wf.id, wf.nodes, wf.edges, wf.groups ?? [])
     activeRunRef.current = { workflowId: wf.id, runId: detail.lastRun?.id ?? '' }
     openingRef.current++
     setRunId(detail.lastRun?.id ?? '')
@@ -747,11 +755,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setWfName(wf.name)
     graphRef.current = { nodes: wf.nodes, edges: wf.edges }
     graphHistory.resetGraph({ nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? [] })
-    setMemory(detail.memory)
-    memoryRequestRef.current++
-    memoryPendingRef.current = false
-    setMemoryBusy(false)
-    cancelMemoryEdit()
     setSelected(null)
     setSelectedEdge(null)
     setSettingsOpen(false)
@@ -812,7 +815,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 		const detail = chosen
 		  ? await getWorkflow(chosen.id)
 		  : isAdminView()
-		    ? { workflow: { id: `inspect_${Date.now()}`, name: '空画布', nodes: [], edges: [], groups: [], updatedAt: '' }, memory: [] }
+		    ? { workflow: { id: `inspect_${Date.now()}`, name: '空画布', nodes: [], edges: [], groups: [], updatedAt: '' } }
 		    : await createWorkflow(DEFAULT_WORKFLOW_NAME)
         if (cancelled) return
         setModels(modelList)
@@ -835,8 +838,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     })()
     return () => {
       cancelled = true
-      memoryRequestRef.current = -1
-      memoryPendingRef.current = false
       cancelPollRef.current()
       window.clearTimeout(toastTimerRef.current)
     }
@@ -880,59 +881,15 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function onWfSelect(id: string) {
-    cancelDeleteWorkflow()
     if (id === '__new__') void createNewWorkflow()
     else void switchWorkflow(id)
-  }
-
-  function onCancelDeleteWorkflow(e: ReactMouseEvent<HTMLButtonElement>) {
-    cancelDeleteWorkflow()
-    e.currentTarget.parentElement?.querySelector('button')?.focus()
-  }
-
-  function onDeleteActionsKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
-    if (e.key !== 'Escape' || !delArmed) return
-    e.preventDefault()
-    e.stopPropagation()
-    cancelDeleteWorkflow()
-    e.currentTarget.querySelector('button')?.focus()
-  }
-
-  // 删除当前工作流:第一次点击进入确认态,3 秒内再点一次才真正删除
-  function deleteWorkflowClick() {
-    if (runStatus === 'running') {
-      showToast('运行中不能删除工作流,可先停止')
-      return
-    }
-    if (!delArmed) {
-      setDelArmed(true)
-      window.clearTimeout(delArmTimerRef.current)
-      delArmTimerRef.current = window.setTimeout(cancelDeleteWorkflow, 3000)
-      return
-    }
-    cancelDeleteWorkflow()
-    void (async () => {
-      try {
-        await apiDeleteWorkflow(wfId)
-        const rest = wfList.filter((w) => w.id !== wfId)
-        const detail = rest.length ? await getWorkflow(rest[0].id) : await createWorkflow(DEFAULT_WORKFLOW_NAME)
-        setWfList(
-          rest.length
-            ? rest
-            : [{ id: detail.workflow.id, name: detail.workflow.name, nodeCount: 0, updatedAt: detail.workflow.updatedAt }],
-        )
-        applyDetail(detail)
-        showToast('工作流已删除')
-      } catch (err) {
-        showToast(errMsg(err, '删除工作流失败'))
-      }
-    })()
   }
 
   /* ---------- 画布交互 ---------- */
 
   function onCanvasMouseDown(e: ReactMouseEvent) {
     if (e.button !== 0) return // 只响应左键:右键留给菜单,不拖画布不清选中
+    cancelPanAnimation()
     e.preventDefault() // 平移画布时不启动浏览器原生文字选择
     viewportRef.current.autoFit = false
     if (e.ctrlKey || e.metaKey) {
@@ -945,6 +902,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const sy = e.clientY
     const ox = panRef.current.x
     const oy = panRef.current.y
+    prepareCanvas(worldElRef.current)
     let moved = false
     function mv(ev: MouseEvent) {
       if (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3) moved = true
@@ -1032,6 +990,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     viewportRef.current.autoFit = false
     e.stopPropagation()
     if (e.button !== 0) return // 只响应左键:右键只弹菜单,不选中也不弹输入窗
+    // 标题点击和拖动会阻止 blur，必须在改变选中块、卸载编辑器前提交草稿。
+    flushEditorDrafts()
+    cancelPanAnimation()
     if (e.ctrlKey || e.metaKey) {
       // Ctrl/⌘ 点击是选择手势，不应触发图片原生拖拽或浏览器文本选择。
       e.preventDefault()
@@ -1093,8 +1054,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
           for (const [nodeId, position] of starts) {
             posRef.current.set(nodeId, { x: position.x + appliedDx, y: position.y + appliedDy })
             positionNode(nodeId)
-            redrawEdgesFor(nodeId)
           }
+          redrawCanvasEdges()
           drawAlignmentGuides(aligned.guides)
         })
       }
@@ -1122,13 +1083,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
         setSelected(id)
         setSelectedEdge(null)
         setMultiSelected(new Set())
-        // A body click centers the viewport; node world coordinates and zoom stay unchanged.
-        // Title gestures keep their position so the second click can still rename the title.
-        const geometry = !fromTitle ? nodeGeometry(id) : null
-        if (geometry) {
-          const center = nodeCenter(geometry)
-          navigateCanvas(center.x, center.y)
-        }
         // 视频左键打开统一输入，参数走右键入口；图片管理与普通任务输入保持原有行为。
         const target = nodeClickTarget(graphRef.current.nodes.find((node) => node.id === id)?.role, fromTitle)
         if (target && !graphRef.current.nodes.some(node => node.id === id && (node.imageDisplayOnly || node.mediaDisplayOnly))) void openNodeDetails(id)
@@ -1139,8 +1093,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       for (const [nodeId, position] of starts) {
         posRef.current.set(nodeId, { ...position })
         positionNode(nodeId)
-        redrawEdgesFor(nodeId)
       }
+      redrawCanvasEdges()
       clearAlignmentGuides()
     }
     trackDrag(mv, up, cancel)
@@ -1149,6 +1103,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   // 两侧连接点均可拖出或接入；起点为上游，终点为下游。
   function onPortMouseDown(e: ReactMouseEvent, id: string, portId: string) {
     if (e.button !== 0) return
+    cancelPanAnimation()
     e.stopPropagation()
     e.preventDefault()
     flushEditorDrafts()
@@ -1158,12 +1113,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     if (!from || !sourceNode || !fromSide) return
     connectDragRef.current = { from: id, fromPort: portId }
     setConnecting(true)
-    const sourcePortEl = (e.target as HTMLElement).closest<HTMLElement>('[data-canvas-port]')
-    const sourceOffset = { x: (fromSide === 'left' ? -22 : 22) / zoomRef.current + parseFloat(sourcePortEl?.style.getPropertyValue('--follow-x') || '0'), y: parseFloat(sourcePortEl?.style.getPropertyValue('--follow-y') || '0') }
+    let hovered: CanvasDrop | null = null
+    let previewPath = ''
 
     const clearGhost = () => {
+      hovered?.port?.removeAttribute('data-connect-target')
+      hovered = null
       const g = ghostElRef.current
-      if (g) g.setAttribute('d', '')
+      if (g) { g.setAttribute('d', ''); g.removeAttribute('data-connect-target') }
     }
     const mv = (ev: MouseEvent) => {
       if (!connectDragRef.current) return
@@ -1171,12 +1128,25 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       queueFrame('ghost', () => {
         const source = nodeGeometry(id)
         if (!connectDragRef.current || !source) return
-        const drop = canvasDropTarget(document.elementFromPoint(ev.clientX, ev.clientY), ev.clientX)
-        const input = drop?.port
-        const target = drop && drop.id !== id ? nodeGeometry(drop.id) : undefined
-        const movingSource = { ...source, x: source.x + sourceOffset.x, y: source.y + sourceOffset.y }
-        const movingTarget = target && drop ? { ...target, x: target.x + (drop.side === 'left' ? -22 : 22) / zoomRef.current + parseFloat(input?.style.getPropertyValue('--follow-x') || '0'), y: target.y + parseFloat(input?.style.getPropertyValue('--follow-y') || '0') } : target
-        const path = movingTarget ? edgePath(movingSource, movingTarget, undefined, undefined, fromSide, drop?.side) : edgePathTo(movingSource, p.x, p.y, undefined, fromSide)
+        const drop = nearbyCanvasDropTarget(ev.clientX, ev.clientY, id, fromSide)
+        if (drop?.id !== hovered?.id || drop?.side !== hovered?.side) {
+          hovered?.port?.removeAttribute('data-connect-target')
+          hovered = drop
+          previewPath = ''
+          if (drop) {
+            const graph = graphHistory.readGraph()
+            const candidate = connectCanvasNodes(graph.nodes, graph.edges, id, drop.id, fromSide, drop.side)
+            const state = candidate.error ? 'invalid' : 'valid'
+            drop.port?.setAttribute('data-connect-target', state)
+            ghostElRef.current?.setAttribute('data-connect-target', state)
+            if (candidate.edges) {
+              const boxes = new Map(graph.nodes.flatMap(node => { const box = nodeGeometry(node.id); return box ? [[node.id, box] as const] : [] }))
+              previewPath = routeCanvasEdges(candidate.edges, boxes, graph.groups).at(-1)?.d ?? ''
+            }
+          } else ghostElRef.current?.removeAttribute('data-connect-target')
+        }
+        const target = drop ? nodeGeometry(drop.id) : undefined
+        const path = previewPath || (target ? edgePath(source, target, undefined, undefined, fromSide, drop?.side) : edgePathTo(source, p.x, p.y, undefined, fromSide))
         ghostElRef.current?.setAttribute('d', path)
       })
     }
@@ -1185,11 +1155,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       window.removeEventListener('mousemove', mv)
       window.removeEventListener('mouseup', up)
       setConnecting(false)
+      const drop = nearbyCanvasDropTarget(ev.clientX, ev.clientY, id, fromSide)
       clearGhost()
       const drag = connectDragRef.current
       connectDragRef.current = null
       if (!drag) return
-      const drop = canvasDropTarget(document.elementFromPoint(ev.clientX, ev.clientY), ev.clientX)
       if (!drop) { showToast('请拖到目标任务块或连接点后松开'); return }
       const result = connectCanvasNodes(graphRef.current.nodes, graphRef.current.edges, drag.from, drop.id, fromSide, drop.side)
       if (result.error || !result.nodes || !result.edges) { showToast(result.error || '连接失败'); return }
@@ -1242,17 +1212,62 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setCtxMenu(null)
   })
 
+  function disconnectReference(targetId: string, sourceId: string) {
+    if (!loaded || !wfId || isAdminView() || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current) return
+    const target = graphHistory.readGraph().nodes.find(node => node.id === targetId)
+    if (!target || target.autoOutputFor || target.imageGeneration?.status === 'running') return
+    flushEditorDrafts()
+    graphHistory.flush() // 撤销断线时恢复的是已提交的最新草稿。
+    const graph = graphHistory.readGraph()
+    const next = disconnectReferenceSource(graph, targetId, sourceId)
+    if (next === graph) return
+    graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
+    setNodes(next.nodes)
+    setEdges(next.edges)
+    setSelectedEdge(null)
+    setMention(null)
+    showToast('已断开连线，Ctrl+Z 可撤销')
+  }
+
+  function matchingPrompt(id: string) {
+    const graph = graphHistory.readGraph()
+    const node = graph.nodes.find(item => item.id === id)
+    if (!node || node.autoOutputFor || node.imageGeneration?.status === 'running') throw new Error('当前任务不可编辑。')
+    const byId = new Map(graph.nodes.map(item => [item.id, item]))
+    const upstream = upstreamNodeIndex(graph.edges)
+    if (node.role === 'image') return imageReferencePrompt(node.image?.prompt ?? assembleAutomaticInput(node, byId, upstream, runStates), collectImageReferences(node, graph.nodes, graph.edges))
+    return node.role === 'video' ? assembleEffectiveInput(node, byId, upstream, runStates) : standaloneInput(node)
+  }
+
+  function checkReferenceMatchEditable() {
+    if (!loaded || !wfId || isAdminView() || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current) throw new Error('当前不可匹配，请等待任务运行或上传结束。')
+  }
+
+  function previewReferenceMatch(id: string) {
+    checkReferenceMatchEditable()
+    flushEditorDrafts()
+    return prepareReferenceMatch(graphHistory.readGraph(), id, matchingPrompt(id))
+  }
+
+  function confirmReferenceMatch(plan: ReferenceMatchPlan) {
+    checkReferenceMatchEditable()
+    flushEditorDrafts()
+    if (matchingPrompt(plan.targetId) !== plan.prompt) throw new Error('正文已变化，请重新匹配。')
+    const next = applyReferenceMatch(graphHistory.readGraph(), plan)
+    graphHistory.flush()
+    graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
+    setNodes(next.nodes)
+    setEdges(next.edges)
+    setMention(null)
+    showToast('已匹配参考图并更新正文，Ctrl+Z 可撤销')
+  }
+
   // Delete 删除选中连线/节点;Ctrl+S 保存;Ctrl+Z 撤销最近一次删除或整理;
   // Escape 取消拖拽连线 / 关闭右键菜单与弹窗
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         openingRef.current++
-        if (delArmTimerRef.current) {
-          e.preventDefault()
-          cancelDeleteWorkflow()
-          return
-        }
         flushEditorDrafts()
         connectDragRef.current = null
         ghostElRef.current?.setAttribute('d', '')
@@ -1398,7 +1413,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   // 右键按块类型创建:输入/输出直通块、工作块(AI)、万能块(输入 + AI + 输出全能力)
   function ctxAddBlank(kind: NodeRole) {
-    if (ctxMenu) addNodeAt(ROLE_SEEDS[kind], ctxMenu.worldX, ctxMenu.worldY)
+    if (ctxMenu) addNodeAt(ROLE_SEEDS[kind], ctxMenu.worldX, ctxMenu.worldY, true)
+    setCtxMenu(null)
+  }
+
+  function ctxAddImagePreset(id: string | null) {
+    if (ctxMenu?.kind === 'canvas') addNodeAt(ROLE_SEEDS.image, ctxMenu.worldX, ctxMenu.worldY, true, id)
     setCtxMenu(null)
   }
 
@@ -1431,6 +1451,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   // 侧边栏「画布任务」点击:定位到画布中已存在的该任务(平移视图使其居中并选中)
   function focusTask(id: string) {
+    cancelPanAnimation()
     setGroups(previous => previous.some(group => group.collapsed && group.nodeIds.includes(id)) ? previous.map(group => group.nodeIds.includes(id) ? { ...group, collapsed: false } : group) : previous)
     const pos = nodeGeometry(id)
     const wrap = wrapElRef.current
@@ -1459,16 +1480,23 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function ctxDownloadImage() {
-    const node = graphRef.current.nodes.find(item => item.id === ctxMenu?.nodeId)
+    const target = canvasDownloadTarget(ctxMenu?.nodeId)
+    if (target) downloads.start(target)
     setCtxMenu(null)
-    const attachment = node?.mediaDisplayOnly ? node.attachments?.[0] : node && currentImage(node)?.attachment
-    if (!attachment) return
-    const link = document.createElement('a')
-    link.href = assetRawUrl(attachment.assetId)
-    link.download = attachment.name
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
+  }
+  function canvasDownloadTarget(id?: string) {
+    const view = nodeViews.find(item => item.id === id)
+    const node = graphRef.current.nodes.find(item => item.id === id)
+    const target = view?.mediaItems[0] ?? (node?.mediaDisplayOnly ? node.attachments?.[0] : node && currentImage(node)?.attachment)
+    return target ? taskMediaSaveTarget(target, node) : undefined
+  }
+  function downloadResult(result: NodeResult) {
+    const node = graphRef.current.nodes.find(item => item.id === result.nodeId)
+    if (result.assetId) downloads.start(taskMediaSaveTarget({ assetId: result.assetId, mime: result.mime, name: result.name || `${node?.title || '素材'} · 生成结果` }, node))
+  }
+  function downloadPreviewMedia(target: CanvasSaveTarget) {
+    const node = graphRef.current.nodes.find(item => item.id === mediaPreviewNodeId)
+    downloads.start(taskMediaSaveTarget(target, node))
   }
 
   function ctxOpenAiPolish() {
@@ -1523,8 +1551,69 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function ctxRename() {
-    if (ctxMenu?.nodeId) { focusTask(ctxMenu.nodeId); startRenameNode(ctxMenu.nodeId) }
+    if (ctxMenu?.nodeId) startRenameNode(ctxMenu.nodeId)
     setCtxMenu(null)
+  }
+
+  async function ctxSmartRename() {
+    const id = ctxMenu?.nodeId
+    setCtxMenu(null)
+    if (!id || !loaded || !wfId || isAdminView()) return
+    const node = flushEditorDrafts().find(item => item.id === id)
+    if (!node || node.imageDisplayOnly || node.mediaDisplayOnly) return
+    const graph = graphRef.current, active = activeRunRef.current, sequence = openingRef.current
+    const stillCurrent = () => {
+      const current = graphRef.current.nodes.find(item => item.id === id)
+      return activeRunRef.current === active && openingRef.current === sequence && graphRef.current.edges === graph.edges && graphRef.current.nodes === graph.nodes &&
+        current?.title === node.title && current?.image?.prompt === node.image?.prompt &&
+        current?.input === node.input && current?.instr === node.instr && current?.videoInputOverride === node.videoInputOverride
+    }
+    try {
+      let prompt: string
+      if (node.role === 'image' && typeof node.image?.prompt === 'string') prompt = node.image.prompt
+      else if (hasVideoInputOverride(node)) prompt = node.videoInputOverride!
+      else if (canEditConnectedText(node) && standaloneInput(node).trim()) prompt = standaloneInput(node)
+      else {
+        const upstream = upstreamNodeIndex(graph.edges)
+        if (node.autoOutputFor) upstream.set(id, [node.autoOutputFor])
+        const ids = (upstream.get(id) ?? []).filter(sourceId => {
+          const source = graph.nodes.find(item => item.id === sourceId)
+          return source && source.role !== 'image' && !source.mediaDisplayOnly
+        })
+        const loadedStates = await ensureNodeOutputs(ids, false)
+        if (!stillCurrent()) return
+        let sourceNodes = graph.nodes
+        // A selected historical result may differ from the current run. Only
+        // fetch full history when that selected text is actually truncated.
+        if (ids.some(sourceId => {
+          const source = sourceNodes.find(item => item.id === sourceId)
+          return source && selectedResultState(source, sourceNodes)?.outputTruncated
+        })) {
+          const full = await getWorkflow(wfId, true)
+          if (!stillCurrent()) return
+          const stored = new Map(full.workflow.nodes.map(item => [item.id, item]))
+          sourceNodes = sourceNodes.map(item => ids.includes(item.id) && !item.resultHistory?.some(result => result.editBase !== undefined)
+            ? { ...item, resultHistory: stored.get(item.id)?.resultHistory ?? item.resultHistory } : item)
+        }
+        if (ids.some(sourceId => {
+          const source = sourceNodes.find(item => item.id === sourceId)
+          return (source && selectedResultState(source, sourceNodes) || loadedStates[sourceId] || runStates[sourceId])?.outputTruncated
+        })) throw new Error('任务正文尚未读取完整，请稍后重试智能命名')
+        prompt = assembleAutomaticInput(node, new Map(sourceNodes.map(item => [item.id, item])), upstream, { ...runStates, ...loadedStates })
+      }
+      if (!stillCurrent()) return
+      // Input may have changed in a still-open editor while upstream text loaded.
+      flushEditorDrafts()
+      if (!stillCurrent()) return
+      const title = imagePromptTitle(prompt)
+      if (!title) { showToast('未识别到场景、人物或道具名称，已保留原名'); return }
+      if (title === node.title) { showToast('当前名称已符合提示词'); return }
+      commitNodeFields(id, { title })
+      const saved = await doSave(true)
+      if (saved && activeRunRef.current === active) showToast(`已命名为「${title}」，Ctrl+Z 可撤销`)
+    } catch (error) {
+      if (stillCurrent()) showToast(errMsg(error, '智能命名失败，已保留原名'))
+    }
   }
 
   function ctxDuplicate() {
@@ -1653,6 +1742,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   function onNodeImageAction(id: string, action: string) {
     if (action === 'preview') { previewImage(id); return }
+    if (action === 'download') { const target = canvasDownloadTarget(id); if (target) downloads.start(target); return }
     const source = graphRef.current.nodes.find(n => n.id === id)
     if (!source || !(action in IMAGE_ACTION_PROMPTS)) return
     if (runStatus === 'running') { showToast('请等待当前任务完成'); return }
@@ -1663,7 +1753,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     let y = source.y
     const x = source.x + 360
     while (graphRef.current.nodes.some(n => Math.abs(n.x-x)<300 && Math.abs(n.y-y)<220)) y+=260
-    const node: FlowNode = { id:newNodeId(),title,role:'image',icon:'image',io:false,x,y,model:source.model,instructions:'',instr:'',input:'',reads:[],writes:[],image:{prompt:IMAGE_ACTION_PROMPTS[action],references:[{...attachment}],resolution:action==='enhance'?'2K':source.image?.resolution,aspectRatio:action==='expand'?'16:9':source.image?.aspectRatio,quality:source.image?.quality} }
+    const node: FlowNode = { id:newNodeId(),title,role:'image',icon:'image',io:false,x,y,model:modelForNewTask({role:'image'}),instructions:'',instr:'',input:'',reads:[],writes:[],image:{prompt:IMAGE_ACTION_PROMPTS[action],references:[{...attachment}],resolution:action==='enhance'?'2K':source.image?.resolution,aspectRatio:action==='expand'?'16:9':source.image?.aspectRatio,quality:source.image?.quality} }
     posRef.current.set(node.id,{x,y})
     setNodes(previous=>[...previous,node])
     setSelected(node.id);setSelectedEdge(null);setSettingsOpen(true);setInputNodeId(node.id);setInstrNodeId(null)
@@ -1674,8 +1764,21 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setMediaPreviewNodeId(id)
   }
 
-  function onNodeDoubleClick(id: string) {
+  function onNodeDoubleClick(id: string, centerViewport = true) {
     const node = graphRef.current.nodes.find(item => item.id === id)
+    if (!node) return
+    if (centerViewport) {
+      const wrap = wrapElRef.current
+      const geometry = nodeGeometry(id)
+      if (wrap && geometry) {
+        viewportRef.current.autoFit = false
+        flushFrame()
+        animatePan({ ...panRef.current }, () => {
+          const center = nodeCenter(nodeGeometry(id) ?? geometry)
+          return { x: wrap.clientWidth / 2 - center.x * zoomRef.current, y: wrap.clientHeight / 2 - center.y * zoomRef.current }
+        })
+      }
+    }
     if (node?.role === 'image') {
       void openNodeDetails(id)
       return
@@ -1689,7 +1792,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       void openNodeDetails(id)
       return
     }
-    toggleNodeSettings(id)
+    // 两次松手已打开编辑器，双击保持打开；键盘激活仍沿用原来的切换行为。
+    if (centerViewport) void openNodeDetails(id)
+    else toggleNodeSettings(id)
   }
 
   // 批量删除 Ctrl+框选的任务块(整体一次快照,Ctrl+Z 一次全部撤销)
@@ -1734,22 +1839,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     if (hasTextUpstream(id, graphRef.current.nodes, graphRef.current.edges) && (!node || !canEditConnectedText(node))) return
     updateInput(id, '')
     showToast('已清空输入')
-  }
-
-  // 解析逗号分隔的记忆池键列表
-  function parseKeys(text: string): string[] {
-    return text
-      .split(/[,,、]/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-  }
-
-  function updateWrites(id: string, text: string) {
-    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, writes: parseKeys(text) } : n)))
-  }
-
-  function updateReads(id: string, text: string) {
-    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, reads: parseKeys(text) } : n)))
   }
 
   function renameNodePort(id: string, direction: PortDirection, portId: string, name: string) {
@@ -1990,10 +2079,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   /* ---------- 面板显隐与拖拽调整大小 ---------- */
 
-  function toggleSidebar() {
-    setSidebarOpen((v) => !v)
-  }
-
   function toggleDrawerVisible() {
     setDrawerVisible((v) => !v)
   }
@@ -2178,7 +2263,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setVideoModelSaving(true)
     try {
       // 只保存现有模型引用，不创建自定义模型，也不向浏览器索取或复制系统 Token。
-      commitNodeFields(target.nodeId, { model: ref })
+      updateVideoModelRef(target.nodeId, ref)
       const persisted = await doSave(true)
       if (activeRunRef.current.workflowId !== target.workflowId) return
       if (persisted) closeModelDialog()
@@ -2208,7 +2293,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       await refreshVideoModels()
       resetVideoModelForm()
       if (target && activeRunRef.current.workflowId === target.workflowId && graphRef.current.nodes.some((node) => node.id === target.nodeId && node.role === 'video')) {
-        commitNodeFields(target.nodeId, { model: saved.ref })
+        updateVideoModelRef(target.nodeId, saved.ref, saved)
         const persisted = await doSave(true)
         closeModelDialog()
         showToast(persisted ? 'H3 配置已保存并绑定当前视频块。请运行视频块或整体工作流；仅运行输入不会重新生成视频。' : '模型已配置，节点绑定暂未保存，请保存工作流后重试')
@@ -2302,6 +2387,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const attachForRef = useRef<string | null>(null)
   const pickerWorkflowRef = useRef('')
   const pickerFrameRef = useRef<'firstFrameAssetId' | 'lastFrameAssetId' | undefined>(undefined)
+  const pickerImageReferenceRef = useRef(false)
 
   /* ---------- @ 提及(输入 @ 弹出菜单,插入 {{附件:名称}} / {{图片:节点ID:名称}} / {{角色:名字}} 引用) ---------- */
 
@@ -2325,7 +2411,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       assetId: a.assetId,
       name: a.name,
       kind: a.kind,
-      thumb: a.kind === 'img' ? assetRawUrl(a.assetId) : '',
+      thumb: a.kind === 'img' ? assetPreviewUrl(a.assetId) : '',
       source: '本任务附件',
     }))
     const seen = new Set(own.map((c) => c.assetId))
@@ -2348,17 +2434,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
           })
         }
       }
-      for (const a of up.attachments ?? []) {
+      const selectedImage = up.role === 'image' ? currentImage(up) : undefined
+      for (const a of selectedImage ? [selectedImage.attachment] : up.attachments ?? []) {
         if (a.kind !== 'img' || seen.has(a.assetId)) continue
         seen.add(a.assetId)
         ups.push({
           assetId: a.assetId,
-          name: a.name,
+          name: up.role === 'image' ? up.title?.trim() || a.name : a.name,
           kind: a.kind,
-          thumb: assetRawUrl(a.assetId),
+          thumb: assetPreviewUrl(a.assetId),
           token: `{{图片:${upId}:${a.name}}}`,
           nodeId: up.role === 'image' ? upId : undefined,
           source: up.title,
+          alsoMatch: [a.name],
         })
       }
     }
@@ -2368,7 +2456,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
         assetId: primary?.assetId ?? `char:${c.id}`,
         name: c.name,
         kind: '角色',
-        thumb: primary ? assetRawUrl(primary.assetId) : '',
+        thumb: primary ? assetPreviewUrl(primary.assetId) : '',
         token: `{{角色:${c.name}}}`,
         source: '角色卡',
         alsoMatch: c.aliases,
@@ -2417,9 +2505,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     if (!el || !node) return
     const text = fieldTextOf(node, target)
     const previous = editorSourcesRef.current.get(el)
+    const metas = refMetasFor(node)
+    if (previous?.id === node.id) refreshReferenceChips(el, metas)
     if (previous?.id === node.id && (el.dataset.imagePasting || previous.text === text || editorDirtyRef.current.has(target) || document.activeElement === el)) return
     editorSourcesRef.current.set(el, { id: node.id, text })
-    el.innerHTML = refTextToHtml(text, refMetasFor(node))
+    el.innerHTML = refTextToHtml(text, metas)
     if (!previous || document.activeElement === el) placeCaretAtEnd(el)
   }
 
@@ -2686,6 +2776,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     insertReferenceChip(el, name, meta)
   }
 
+  function insertConnectedImageRef(nodeId: string, assetId: string) {
+    const node = graphRef.current.nodes.find(item => item.id === nodeId)
+    if (!node) return
+    const candidate = mentionCandidatesFor(node, '').find(item => item.assetId === assetId && item.kind === 'img' && item.token)
+    if (candidate) insertMentionCandidate('input', nodeId, candidate)
+  }
+
   // 「上传文件」:触发页面根部的隐藏文件框(任务指令弹窗与输入弹窗共用)
   function pickAttachFiles() {
     attachForRef.current = instrNodeId ?? inputNodeId
@@ -2707,8 +2804,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   // 指定节点打开资产库选择器
-  function openAssetPickerFor(nodeId: string, kind: '' | 'img' | 'video' | 'audio' = '', frame?: 'firstFrameAssetId' | 'lastFrameAssetId') {
-    void openAssetPickerInto(nodeId, kind, frame)
+  function openAssetPickerFor(nodeId: string, kind: '' | 'img' | 'video' | 'audio' = '', frame?: 'firstFrameAssetId' | 'lastFrameAssetId', asImageReference = false) {
+    void openAssetPickerInto(nodeId, kind, frame, asImageReference)
   }
 
   async function onAttachFilesInput(e: ReactChangeEvent<HTMLInputElement>) {
@@ -2729,45 +2826,113 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }
 
-  function updateImageModel(id: string, model: string) { commitNodeFields(id, { model }) }
-  const imageWatchers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
-  useEffect(() => { const watchers = imageWatchers.current; return () => { for (const timer of watchers.values()) clearTimeout(timer); watchers.clear() } }, [])
+  function cacheImageModelCatalog(list: ApiImageModel[]) {
+    if (userId) imageModelCatalogs.current.set(userId, list)
+  }
+  function updateImageModel(id: string, model: string, selectedModel?: ApiImageModel) {
+    const node = graphRef.current.nodes.find(item => item.id === id)
+    if (!node || runStatus === 'running') return
+    rememberTaskModel(id, model, node.image ?? {}, selectedModel)
+    commitNodeFields(id, { model })
+  }
+  function prepareImageGeneration(id: string, prompt: string) {
+    const node = graphRef.current.nodes.find(item => item.id === id)
+    if (!node) return
+    rememberTaskModel(id, node.model, node.image ?? {})
+    const title = imageTaskTitle(node, prompt)
+    if (title && title !== node.title) commitNodeFields(id, { title })
+  }
+  const imageWatchers = useRef(new Map<string, { timer?: ReturnType<typeof setTimeout> }>())
+  const imageRequestGate = useRef(createImageGenerationRequestGate())
+  useEffect(() => { const watchers = imageWatchers.current; return () => { for (const watcher of watchers.values()) clearTimeout(watcher.timer); watchers.clear() } }, [])
+  async function readImageGeneration(workflowId: string, nodeId: string) {
+    const key = `${workflowId}:${nodeId}`
+    const revision = imageRequestGate.current.read(key)
+    if (revision == null) return undefined
+    const result = await getImageGeneration(workflowId, nodeId)
+    return imageRequestGate.current.current(key, revision) ? result : undefined
+  }
   function watchGeneratedImage(nodeId: string) {
     const workflowId = viewportRef.current.workflowId
     const key = `${workflowId}:${nodeId}`
     if (imageWatchers.current.has(key)) return
+    const watcher: { timer?: ReturnType<typeof setTimeout> } = {}
+    const active = () => imageWatchers.current.get(key) === watcher
     const check = async () => {
-      if (!imageWatchers.current.has(key)) return
+      if (!active()) return
       if (viewportRef.current.workflowId !== workflowId) { imageWatchers.current.delete(key); return }
       try {
-        const result = await getImageGeneration(workflowId, nodeId)
-        if (!imageWatchers.current.has(key)) return
+        const result = await readImageGeneration(workflowId, nodeId)
+        if (!active()) return
+        if (!result) { watcher.timer = setTimeout(() => void check(), 4000); return }
         setImageGenerationState(workflowId, nodeId, result.imageGeneration)
-        if (result.imageGeneration?.status === 'running') { imageWatchers.current.set(key, setTimeout(() => void check(), 4000)); return }
+        if (imageRunActive(result)) { watcher.timer = setTimeout(() => void check(), 4000); return }
         imageWatchers.current.delete(key)
         if (result.imageGeneration?.status === 'succeeded') applyGeneratedImage(workflowId, result)
         else if (result.imageGeneration?.error) showToast(result.imageGeneration.error)
-      } catch { if (imageWatchers.current.has(key)) imageWatchers.current.set(key, setTimeout(() => void check(), 4000)) }
+      } catch (error) {
+        if (!active()) return
+        if (error instanceof ApiError && (error.code === 60001 || error.code === 60012)) {
+          imageWatchers.current.delete(key)
+          setImageGenerationState(workflowId, nodeId, undefined)
+        } else watcher.timer = setTimeout(() => void check(), 4000)
+      }
     }
-    imageWatchers.current.set(key, setTimeout(() => void check(), 1000))
+    imageWatchers.current.set(key, watcher)
+    watcher.timer = setTimeout(() => void check(), 1000)
+  }
+  async function controlImageGeneration(nodeId: string, generationId: string, action: 'pause' | 'resume') {
+    const workflowId = viewportRef.current.workflowId
+    const node = graphRef.current.nodes.find(item => item.id === nodeId)
+    if (isAdminView() || node?.imageGeneration?.id !== generationId || node.imageGeneration.status !== 'running') throw new Error('图片任务状态已变化，请刷新后重试')
+    const key = `${workflowId}:${nodeId}`
+    const finish = imageRequestGate.current.begin(key)
+    clearTimeout(imageWatchers.current.get(key)?.timer)
+    imageWatchers.current.delete(key)
+    try {
+      const result = await controlImageGenerationRequest(workflowId, nodeId, generationId, action)
+      if (result.id !== nodeId || result.imageGeneration?.id !== generationId) throw new Error('图片任务状态已变化，请刷新后确认')
+      if (viewportRef.current.workflowId === workflowId && graphRef.current.nodes.find(item => item.id === nodeId)?.imageGeneration?.id === generationId) {
+        setImageGenerationState(workflowId, nodeId, result.imageGeneration)
+        if (result.imageGeneration.status === 'succeeded') applyGeneratedImage(workflowId, result)
+      }
+      return result
+    } finally {
+      finish()
+      // One authoritative read also reconciles an action whose response was lost.
+      if (viewportRef.current.workflowId === workflowId) watchGeneratedImage(nodeId)
+    }
   }
   function setImageGenerationState(workflowId: string, nodeId: string, state: FlowNode['imageGeneration']) {
     if (viewportRef.current.workflowId !== workflowId) return
+    setRemoteRunImages(previous => {
+      if (previous.workflowId !== workflowId || !previous.nodes.some(node => node.id === nodeId && JSON.stringify(node.imageGeneration) !== JSON.stringify(state))) return previous
+      return { ...previous, nodes: previous.nodes.map(node => node.id === nodeId ? { ...node, imageGeneration: state } : node) }
+    })
     const current = graphRef.current.nodes.find(item => item.id === nodeId)
     if (!current || JSON.stringify(current.imageGeneration) === JSON.stringify(state)) return
-    commitNodeFields(nodeId, { imageGeneration: state })
+    // Live server feedback is not a user edit. Queue movement must not trigger
+    // full-canvas autosaves; keep any unrelated unsaved edits dirty.
+    const next = graphRef.current.nodes.map(node => node.id === nodeId ? { ...node, imageGeneration: state } : node)
+    const saved = lastSavedRef.current
+    if (saved?.nodes === graphRef.current.nodes) lastSavedRef.current = { ...saved, nodes: next }
+    graphRef.current = { ...graphRef.current, nodes: next }
+    setNodes(next)
   }
   function applyGeneratedImage(workflowId: string, result: import('../../../api/workflow').ApiWfNode) {
     if (viewportRef.current.workflowId !== workflowId) return
     const current = graphRef.current.nodes.find(item => item.id === result.id)
-    if (!current || !result.imageHistory?.length) return
-    if (current.imageCurrentId === result.imageCurrentId && result.imageHistory.every(version => current.imageHistory?.some(existing => existing.id === version.id))) return
-    const imageHistory = [...new Map([...(current.imageHistory ?? []), ...result.imageHistory].map(item => [item.id, item])).values()]
-    commitNodeFields(result.id, { imageHistory, imageCurrentId: result.imageCurrentId, attachments: result.attachments })
+    if (!current) return
+    const patch = generatedImagePatch(current, result)
+    if (patch) commitNodeFields(result.id, patch)
   }
-  function updateImageConfig(id: string, patch: Partial<NonNullable<FlowNode['image']>>) {
+  function updateImageConfig(id: string, patch: Partial<NonNullable<FlowNode['image']>>, selectedModel?: ApiImageModel) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    if (node && runStatus !== 'running') commitNodeFields(id, { image: { ...node.image, ...patch } })
+    if (node && runStatus !== 'running') {
+      const image = { ...node.image, ...patch }
+      if (['aspectRatio', 'resolution', 'quality'].some(key => Object.hasOwn(patch, key))) rememberTaskModel(id, node.model, image, selectedModel)
+      commitNodeFields(id, { image })
+    }
   }
   function selectImageVersion(id: string, versionId: string) {
     const node = graphRef.current.nodes.find(item => item.id === id)
@@ -2822,59 +2987,27 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     } finally { taskImageUploadsRef.current-- }
   }
 
-  async function loadPickerList(dir: string, q: string) {
-    setPickerLoading(true)
-    try {
-      setPickerItems(await listAssets({ dir, q, kind: pickerKind }))
-    } catch (err) {
-      showToast(errMsg(err, '读取资产库失败'))
-    } finally {
-      setPickerLoading(false)
-    }
-  }
-
   async function openAssetPicker() {
     await openAssetPickerInto(instrNodeId ?? inputNodeId)
   }
 
-  async function openAssetPickerInto(nodeId: string | null, kind: '' | 'img' | 'video' | 'audio' = '', frame?: 'firstFrameAssetId' | 'lastFrameAssetId') {
+  async function openAssetPickerInto(nodeId: string | null, kind: '' | 'img' | 'video' | 'audio' = '', frame?: 'firstFrameAssetId' | 'lastFrameAssetId', asImageReference = false) {
     pickerFrameRef.current = frame
+    pickerImageReferenceRef.current = asImageReference
     attachForRef.current = nodeId
     pickerWorkflowRef.current = viewportRef.current.workflowId
-    setPickerKind(kind)
-    setPickerOpen(true)
     setPickerSel(new Map())
-    setPickerQ('')
-    setPickerDir('*') // dir="*" 为全库视图(后端约定),否则只列目录直接子项
-    setPickerLoading(true)
-    try {
-      const [tree, items] = await Promise.all([fetchAssetTree(), listAssets({ dir: '*', kind })])
-      setPickerDirs(flattenDirs(tree, 0))
-      setPickerItems(items)
-    } catch (err) {
-      showToast(errMsg(err, '读取资产库失败'))
-    } finally {
-      setPickerLoading(false)
-    }
+    picker.data.open(kind)
   }
 
-  function closeAssetPicker() {
-    setPickerOpen(false)
-  }
+  function closeAssetPicker() { picker.data.close() }
 
   function onPickerOverlayClick(e: ReactMouseEvent) {
-    if (e.target === e.currentTarget) setPickerOpen(false)
+    if (e.target === e.currentTarget) closeAssetPicker()
   }
 
-  function onPickerDirChange(dir: string) {
-    setPickerDir(dir)
-    void loadPickerList(dir, pickerQ)
-  }
-
-  function onPickerQChange(q: string) {
-    setPickerQ(q)
-    void loadPickerList(pickerDir, q)
-  }
+  const onPickerDirChange = picker.data.changeDir
+  const onPickerQChange = picker.data.changeQuery
 
   // 已选项存完整资产对象:切目录/搜索后仍保留之前的勾选
   function togglePickerItem(id: string) {
@@ -2885,7 +3018,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       } else {
         const item = pickerItems.find((a) => a.id === id)
         if (item) {
-          if (pickerFrameRef.current || graphRef.current.nodes.find(node => node.id === attachForRef.current)?.role === 'image') next.clear()
+          if (pickerFrameRef.current || !pickerImageReferenceRef.current && graphRef.current.nodes.find(node => node.id === attachForRef.current)?.role === 'image') next.clear()
           next.set(id, item)
         }
       }
@@ -2894,6 +3027,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function attachPickerSelection(nodeId: string, items: NodeAttachment[]) {
+    if (pickerImageReferenceRef.current) { addImageReferences(nodeId, items); return }
     const frame = pickerFrameRef.current
     if (!frame) { addAttachments(nodeId, items); return }
     const node = graphRef.current.nodes.find(n => n.id === nodeId)
@@ -2909,7 +3043,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   function confirmAssetPicker() {
     const nodeId = attachForRef.current
-    setPickerOpen(false)
+    closeAssetPicker()
     if (!nodeId || pickerSel.size === 0 || pickerWorkflowRef.current !== viewportRef.current.workflowId) return
     attachPickerSelection(nodeId, [...pickerSel.values()].map(attachmentOf))
     showToast(`已从资产库添加 ${pickerSel.size} 个附件`)
@@ -2920,9 +3054,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   function confirmPickerItemNow(id: string) {
     const nodeId = attachForRef.current
     const item = pickerItems.find((a) => a.id === id)
-    setPickerOpen(false)
+    closeAssetPicker()
     if (!nodeId || pickerWorkflowRef.current !== viewportRef.current.workflowId) return
-    const chosen = pickerFrameRef.current || graphRef.current.nodes.find(node => node.id === nodeId)?.role === 'image' ? new Map<string, ApiAsset>() : new Map(pickerSel)
+    const chosen = pickerFrameRef.current || !pickerImageReferenceRef.current && graphRef.current.nodes.find(node => node.id === nodeId)?.role === 'image' ? new Map<string, ApiAsset>() : new Map(pickerSel)
     if (item) chosen.set(id, item)
     if (chosen.size === 0) return
     attachPickerSelection(nodeId, [...chosen.values()].map(attachmentOf))
@@ -2978,7 +3112,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
         io: false,
         x: aiDialog.worldX ?? 300,
         y: aiDialog.worldY ?? 300,
-        model: defaultModelRef,
+        model: modelForNewTask({ role: 'work' }),
         instructions: '',
         instr: '',
         input: r.instr,
@@ -3010,7 +3144,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
           io: role === 'image',
           x,
           y,
-          model: role === 'image' || role === 'video' ? '' : defaultModelRef,
+          ...settingsForNewTask({ role }),
           instructions: spec.instructions?.trim() ?? '',
           instr: '',
           input: spec.prompt.trim(),
@@ -3018,7 +3152,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
           writes: [],
           role,
         }
-        if (role === 'image') node.image = { prompt: spec.prompt.trim(), references: [] }
+        if (role === 'image') node.image = { ...node.image, prompt: spec.prompt.trim(), references: [] }
         if (role === 'video') Object.assign(node, videoNodeDefaults(node, videoModels))
         posRef.current.set(id, { x, y })
         return node
@@ -3045,17 +3179,35 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   /* ---------- 节点增删改 ---------- */
 
-  function addNodeAt(seed: NodeSeed, x: number, y: number) {
+  function modelForNewTask(seed: Partial<NodeSeed>) {
+    return newTaskModel(seed, graphRef.current.nodes, isAdminView() ? {} : modelPreferences.current.read(userId), defaultModelRef)
+  }
+
+  function settingsForNewTask(seed: Partial<FlowNode>) {
+    return newTaskSettings(seed, graphRef.current.nodes, isAdminView() ? {} : modelPreferences.current.read(userId), defaultModelRef, videoModels, userId ? imageModelCatalogs.current.get(userId) : undefined)
+  }
+
+  function rememberTaskModel(id: string, model: string, params?: FlowNode['image'] | VideoParams, imageModel?: ApiImageModel) {
+    const node = graphRef.current.nodes.find(item => item.id === id)
+    const kind = node && taskModelKind(node)
+    const selectedImage = imageModel?.ref === model ? imageModel : userId ? imageModelCatalogs.current.get(userId)?.find(item => item.ref === model) : undefined
+    if (kind && !isAdminView()) modelPreferences.current.remember(userId, kind, model, params, selectedImage)
+  }
+
+  function addNodeAt(seed: NodeSeed, x: number, y: number, initialize = false, imagePresetId?: string | null) {
+    if (initialize && !taskDefaults.ready) { showToast(taskDefaults.error || '正在读取初始化模板，请稍后再试'); return }
+    const imagePreset = imagePresetId ? imageTaskPresets(taskDefaults.value).find(preset => preset.id === imagePresetId) : undefined
+    if (imagePresetId && !imagePreset) { showToast('此图片分类已删除，请重新选择'); return }
     const io = seed.io ?? false
-    const node: FlowNode = {
+    let node: FlowNode = {
       id: newNodeId(),
       title: seed.title,
       icon: seed.icon ?? 'custom',
       io,
       x,
       y,
-      // AI 块默认继承最近手选的模型,没有则用平台默认;直通块与视频块(内置生成器)不需要模型
-      model: io || seed.role === 'video' || seed.role === 'image' ? '' : seed.model || lastModelRef.current || defaultModelRef,
+      // 按用户和任务类型沿用最近使用的模型与参数，显式模板配置优先。
+      ...settingsForNewTask(seed),
       // 任务指令是隐藏的 system/project context，和正文输入分开保存。
       instructions: seed.instructions ?? '',
       // 模板/旧数据仍可能把正文放在 instr；standaloneInput 会在 input 为空时兼容回落。
@@ -3065,13 +3217,16 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       writes: [],
       role: seed.role,
     }
+    if (initialize && taskDefaults.value) node = applyTaskDefaults(node, taskDefaults.value)
+    if (node.role === 'image' && imagePreset) node = applyImageTaskPreset(node, imagePreset, seed.title)
+    if (node.role === 'image' && imagePresetId === null) node = clearImageTaskPrompt(node, seed.title)
     if (node.role === 'video') Object.assign(node, videoNodeDefaults(node, videoModels))
     posRef.current.set(node.id, { x, y })
     setNodes((prev) => [...prev, node])
     setSelected(node.id)
     setSelectedEdge(null)
     if (seed.role === 'image') {
-      showToast(`已添加「${seed.title}」图片块,打开任务编辑器上传/选择图片`)
+      showToast(`已添加「${node.title}」图片块，可编辑提示词或添加参考图`)
       setSettingsOpen(true)
     } else if (seed.role === 'video') {
       showToast(`已添加「${seed.title}」块，请连接上游任务或填写输入`)
@@ -3080,17 +3235,18 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }
 
-  function addNode(seed: NodeSeed) {
+  function addNode(seed: NodeSeed, initialize = false, imagePresetId?: string | null) {
     const wrap = wrapElRef.current
     const cx = wrap ? Math.round((-panRef.current.x + wrap.clientWidth / 2) / zoomRef.current) - 102 : 400
     const cy = wrap ? Math.round((-panRef.current.y + wrap.clientHeight / 2) / zoomRef.current) - 61 : 300
-    addNodeAt(seed, cx, cy)
+    addNodeAt(seed, cx, cy, initialize, imagePresetId)
   }
 
-  function addCanvasNode(kind: NodeRole) { addNode(ROLE_SEEDS[kind]) }
+  function addCanvasNode(kind: NodeRole) { addNode(ROLE_SEEDS[kind], true) }
+  function addCanvasImagePreset(id: string | null) { addNode(ROLE_SEEDS.image, true, id) }
 
   function openCanvasImageUpload() {
-    if (!loaded || runStatus === 'running' || canvasUploadBusy.current) {
+    if (!loaded || runStatus === 'running' || canvasUploads.isBusy()) {
       showToast('请等待画布载入、运行或上传完成')
       return
     }
@@ -3105,13 +3261,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     event.currentTarget.value = ''
     const target = canvasUploadTarget.current
     canvasUploadTarget.current = null
-    if (files.length && target) void uploadCanvasImages(files, target)
+    if (files.length && target) canvasUploads.start(files, target)
   }
 
   function onCanvasImageDragOver(event: DragEvent<HTMLDivElement>) {
     if (!event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
-    event.dataTransfer.dropEffect = loaded && runStatus !== 'running' && !canvasUploadBusy.current ? 'copy' : 'none'
+    event.dataTransfer.dropEffect = loaded && runStatus !== 'running' && !canvasUploads.isBusy() ? 'copy' : 'none'
   }
 
   function onCanvasImageDrop(event: DragEvent<HTMLDivElement>) {
@@ -3119,48 +3275,25 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     event.preventDefault()
     event.stopPropagation()
     const point = worldPointOf(event.clientX, event.clientY)
-    void uploadCanvasImages(Array.from(event.dataTransfer.files), { workflowId: wfId, sequence: openingRef.current, worldX: point.x - NODE_W / 2, worldY: point.y - NODE_H / 2 })
-  }
-
-  async function uploadCanvasImages(files: File[], target: { workflowId: string; sequence: number; worldX: number; worldY: number }) {
-    if (!loaded || runStatus === 'running' || canvasUploadBusy.current) { showToast('请等待画布载入、运行或上传完成'); return }
-    if (target.workflowId !== viewportRef.current.workflowId || target.sequence !== openingRef.current) return
-    const error = canvasMediaError(files)
-    if (error) { showToast(error); return }
-    canvasUploadBusy.current = true
-    setCanvasImageUploading(true)
-    taskImageUploadsRef.current++
-    showToast('正在上传素材…')
-    try {
-      const assets = await uploadAssets(ATTACH_DIR, files, files.map(file => file.name), 'rename')
-      if (target.workflowId !== viewportRef.current.workflowId || target.sequence !== openingRef.current) return
-      const created = canvasImageNodes(uniqueAttachments(assets), target, newNodeId, new Date().toISOString())
-      created.forEach(node => posRef.current.set(node.id, { x: node.x, y: node.y }))
-      setNodes(previous => [...previous, ...created])
-      setSelected(created[0]?.id ?? null)
-      setSelectedEdge(null)
-      setSettingsOpen(false)
-      showToast(`已添加 ${created.length} 个素材块，可拖动左右连接点连接其他任务作为参考`)
-    } catch (error) {
-      if (target.workflowId === viewportRef.current.workflowId && target.sequence === openingRef.current) showToast(errMsg(error, '上传素材失败'))
-    } finally {
-      canvasUploadBusy.current = false
-      setCanvasImageUploading(false)
-      taskImageUploadsRef.current--
-    }
+    canvasUploads.start(Array.from(event.dataTransfer.files), { workflowId: wfId, sequence: openingRef.current, worldX: point.x - NODE_W / 2, worldY: point.y - NODE_H / 2 })
   }
 
   function addBlankNode() {
-    addNode(BLANK_SEED)
+    addNode(BLANK_SEED, true)
   }
 
   function updateTitle(id: string, title: string) {
-    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, title } : n)))
+    const node = graphRef.current.nodes.find(item => item.id === id)
+    if (node && node.title !== title) commitNodeFields(id, { title })
   }
 
   /* ---------- 画布上直接重命名任务块(双击标题 / 右键菜单触发) ---------- */
 
   function startRenameNode(id: string) {
+    flushEditorDrafts()
+    cancelPanAnimation()
+    setSelected(id)
+    setSelectedEdge(null)
     setRenamingNodeId(id)
   }
 
@@ -3176,25 +3309,32 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function updateModel(id: string, model: string) {
-    lastModelRef.current = model // 新建节点默认继承最近手选的模型
-    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, model } : n)))
+    rememberTaskModel(id, model)
+    commitNodeFields(id, { model })
   }
 
   // 视频块选择视频模型:与文本模型共用节点的 model 字段存引用,
-  // 但不写入 lastModelRef,避免新建 AI 任务默认继承视频模型
-  function updateVideoModelRef(id: string, model: string) {
+  // 最近手选的模型按任务类型分别记录，不串入图片或文本任务。
+  function updateVideoModelRef(id: string, model: string, suppliedModel?: ApiVideoModel) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    const selectedModel = videoModels.find(item => item.ref === model)
+    if (!node) return
+    const selectedModel = suppliedModel?.ref === model ? suppliedModel : videoModels.find(item => item.ref === model)
     const capabilities = videoModes(selectedModel)
     const capability = capabilities.find(mode => mode.id === node?.video?.mode) || capabilities.find(mode => mode.id === selectedModel?.defaultMode) || capabilities[0]
     const params = capability ? changeVideoMode(node?.video ?? {}, capability) : node?.video ?? {}
-    commitNodeFields(id, { model, video: fillVideoDefaults(params, selectedModel) })
+    const video = fillVideoDefaults(params, selectedModel)
+    rememberTaskModel(id, model, video)
+    commitNodeFields(id, { model, video })
   }
 
   // 更新视频生成参数(时长/宽高比/分辨率);全部清空时移除 video 字段
   function updateVideoParams(id: string, patch: Partial<VideoParams>) {
     const n = graphRef.current.nodes.find((n) => n.id === id)
-    if (n) commitNodeFields(id, { video: fillVideoDefaults({ ...n.video, ...patch }, videoModels.find(model => model.ref === n.model)) })
+    if (n) {
+      const video = fillVideoDefaults({ ...n.video, ...patch }, videoModels.find(model => model.ref === n.model))
+      if (Object.keys(patch).some(key => key !== 'firstFrameAssetId' && key !== 'lastFrameAssetId')) rememberTaskModel(id, n.model, video)
+      commitNodeFields(id, { video })
+    }
   }
 
   function setVideoMode(id: string, modeId: string) {
@@ -3202,7 +3342,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const mode = videoModes(videoModels.find((m) => m.ref === node?.model)).find((m) => m.id === modeId)
     if (!node || !mode) return
     flushEditorDrafts()
-    commitNodeFields(id, { video: fillVideoDefaults(changeVideoMode(node.video ?? {}, mode), videoModels.find(model => model.ref === node.model)) })
+    const video = fillVideoDefaults(changeVideoMode(node.video ?? {}, mode), videoModels.find(model => model.ref === node.model))
+    rememberTaskModel(id, node.model, video)
+    commitNodeFields(id, { video })
   }
 
   function addCanvasReference(nodeId: string, sourceId: string, frame?: 'firstFrameAssetId' | 'lastFrameAssetId') {
@@ -3212,6 +3354,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const target = graph.nodes.find(n => n.id === nodeId)
     const image = source && currentImage(source)?.attachment
     if (!target || !image || nodeId === sourceId) return false
+    if (target.role === 'image') return addImageReferences(nodeId, [image])
     const limits = videoReferenceLimits(videoModels.find(m => m.ref === target.model))
     if ((image.size ?? 0) > limits.bytes) { showToast(`单张图片最多 ${limits.bytes / 1024 / 1024}MB`); return false }
     if (target.role !== 'video') { addAttachments(nodeId, [image]); return true }
@@ -3346,7 +3489,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   // 轮询运行状态。wfIdArg 必须显式传入:applyDetail 恢复轮询时 state 里的 wfId 还是旧值,
   // 定时器闭包一旦捕获旧 id 会永远查错工作流。
-  function startPolling(wfIdArg: string, rid: string) {
+  function startPolling(wfIdArg: string, rid: string, preserveLocalDefinition = false) {
     cancelPollRef.current()
     cancelPollRef.current = pollRun(wfIdArg, rid, (dto) => {
       for (const [id, state] of Object.entries(dto.states)) {
@@ -3356,71 +3499,89 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       else if (Object.keys(dto.states).length) setRunStates((prev) => ({ ...prev, ...dto.states }))
       if (dto.reset) setLogs(dto.logs)
       else if (dto.logs.length) setLogs((prev) => [...prev, ...dto.logs])
-      if (dto.memory) setMemory(dto.memory)
       void hydrateOpenOutput(dto.states)
       setRunStatus(dto.status as RunStatus)
       if (dto.status !== 'running') {
         // A text task may have planned image blocks while the run was finishing.
         // Reload only the definition so live run states and logs stay intact.
         const expected = activeRunRef.current
-        void getWorkflow(wfIdArg).then((detail) => {
+        if (!preserveLocalDefinition) void getWorkflow(wfIdArg).then((detail) => {
           if (activeRunRef.current === expected) syncWorkflowDefinition(detail)
         }).catch(() => undefined)
         showToast(dto.status === 'done' ? '本次运行已完成' : dto.status === 'failed' ? '本次运行结束:存在失败任务' : '已停止')
       }
     })
   }
-  // startRunFlow 启动运行;from 非空时可仅重跑当前,或重跑当前及全部下游。
-  async function startRunFlow(from: string, mode: 'downstream' | 'single' = 'downstream', preserveVideo = false) {
-    if (memoryPendingRef.current) { showToast('请等待记忆池操作完成'); return }
+  // Read only activity fields: another tab's definition must not overwrite the
+  // current editor draft, node positions, parameters or reference selection.
+  async function refreshRunAvailability(workflowId: string, from: string, mode: 'downstream' | 'single') {
+    const context = activeRunRef.current
+    const before = new Map(graphRef.current.nodes.map(node => [node.id, node.imageGeneration]))
+    const detail = await getWorkflow(workflowId)
+    if (activeRunRef.current !== context || context.workflowId !== workflowId) return undefined
+    const localIds = new Set(graphRef.current.nodes.map(node => node.id))
+    setRemoteRunImages({ workflowId, nodes: detail.workflow.nodes.filter(node => !localIds.has(node.id) && imageRunActive(node)).map(node => ({ id: node.id, title: node.title, role: node.role, imageGeneration: node.imageGeneration })) })
+    for (const node of detail.workflow.nodes) {
+      if (node.role !== 'image') continue
+      const local = graphRef.current.nodes.find(item => item.id === node.id)
+      // Ignore a stale read when this page started/updated a job during GET.
+      if (local && local.imageGeneration !== before.get(node.id)) continue
+      setImageGenerationState(workflowId, node.id, node.imageGeneration)
+      if (node.imageGeneration?.status === 'succeeded') applyGeneratedImage(workflowId, node)
+      if (imageRunActive(node)) watchGeneratedImage(node.id)
+    }
+    const run = detail.lastRun
+    if (run?.status === 'running') {
+      activeRunRef.current = { workflowId, runId: run.id }
+      setRunId(run.id); setRunStatus('running'); setRunStates(run.states); setLogs(run.logs)
+      startPolling(workflowId, run.id, true)
+    }
+    const scope = executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode)
+    return runActivityReason(detail.workflow.nodes, run, scope) || runActivityReason(graphRef.current.nodes, undefined, scope)
+  }
+
+  // 必须从明确的任务启动，只运行当前任务或当前及下游。
+  async function startRunFlow(from: string, mode: 'downstream' | 'single' = 'downstream') {
+    if (!from.trim()) return
     if (referenceUploadRef.current) { showToast('请等待参考图上传完成'); return }
     if (taskImageUploadsRef.current) { showToast('请等待粘贴图片上传完成'); return }
     if (!wfId || runStatus === 'running' || runStartPendingRef.current) return
     flushEditorDrafts()
-    const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from, mode, preserveVideo })
+    const busyReason = runActivityReason(graphRef.current.nodes, undefined, executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode))
+    if (busyReason) { showToast(busyReason); return }
+    const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from, mode })
     if (check.issues.length) { setRunCheck(check); return }
     setRunCheck(null)
     runStartPendingRef.current = true
+    setRunStarting(true)
     const workflowId = wfId
-    let versionCreated = false
+    const context = activeRunRef.current
     try {
-      if (preserveVideo && mode === 'single' && shouldCreateVideoVersion(graphRef.current.nodes.find((node) => node.id === from), runStates[from])) {
-        const graph = graphRef.current
-        const active = activeRunRef.current
-        const source = graph.nodes.find((node) => node.id === from)
-        const full = await ensureNodeOutputs(source && hasVideoInputOverride(source) ? [] : upstreamNodeIndex(graph.edges).get(from) ?? [])
-        if (activeRunRef.current !== active) return
-        if (graphRef.current.nodes !== graph.nodes || graphRef.current.edges !== graph.edges) throw new Error('画布已更改，请重新点击生成')
-        const geometry = new Map(graph.nodes.map((node) => [node.id, nodeGeometry(node.id) ?? { ...node, width: NODE_W, height: NODE_H }]))
-        const version = createVideoVersion(graph.nodes, graph.edges, from, newNodeId(), geometry, { ...runStates, ...full })
-        if (!version) return
-        graphRef.current = { nodes: version.nodes, edges: version.edges }
-        posRef.current.set(version.node.id, { x: version.node.x, y: version.node.y })
-        setNodes(version.nodes)
-        setEdges(version.edges)
-        setSelected(version.node.id)
-        setSelectedEdge(null)
-        from = version.node.id
-        versionCreated = true
-        setInstrNodeId(null)
-        setInputNodeId(null)
-        setMention(null)
-        focusTask(from)
+      setRunFeedback({ workflowId, nodeId: from, message: { label: '正在提交', message: '正在保存提示词并提交任务。' } })
+      if (!(await doSave(true))) {
+        if (activeRunRef.current === context) setRunFeedback({ workflowId, nodeId: from, message: { label: '提交失败', message: '保存未成功，任务尚未提交，请重试。', tone: 'error' } })
+        return
       }
-      if (!(await doSave(true))) return
       // 保存期间切走时不再启动旧工作流，防止异步请求串入新画布。
-      if (activeRunRef.current.workflowId !== workflowId) return
+      if (activeRunRef.current !== context) return
+      const waiting = await refreshRunAvailability(workflowId, from, mode)
+      if (waiting === undefined) return
+      if (waiting) { setRunFeedback(null); showToast(waiting); return }
+      const execute = executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode)
+      const lastVideo = graphRef.current.nodes.findLast(node => execute.has(node.id) && taskModelKind(node) === 'video')
+      if (lastVideo) rememberTaskModel(lastVideo.id, lastVideo.model, lastVideo.video ?? {})
       const { runId: rid } = await runWorkflow(workflowId, from, mode)
-      if (activeRunRef.current.workflowId !== workflowId) return
+      if (activeRunRef.current !== context) return
       // 同步服务端定义后，再按本次明确的执行范围初始化状态。
       try {
         const latest = await getWorkflow(workflowId)
-        if (activeRunRef.current.workflowId !== workflowId) return
+        if (activeRunRef.current !== context) return
         syncWorkflowDefinition(latest)
       } catch {
         // 运行已启动；暂时沿用本地图并继续轮询。
       }
       activeRunRef.current = { workflowId, runId: rid }
+      setRunFeedback(null)
       openingRef.current++
       const queued = initialRunStates(graphRef.current.nodes, graphRef.current.edges, runStates, from, mode)
       setRunId(rid)
@@ -3429,23 +3590,24 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       setLogs([])
       setDrawerTab('log')
       setDrawerOpen(true)
-      if (versionCreated) {
-        showToast('已在旁边新建视频版本，原视频及上下游结果保留')
-      } else if (from && mode === 'single') showToast('仅运行当前任务，上下游任务保留原结果')
+      if (from && mode === 'single') showToast(graphRef.current.nodes.find(node => node.id === from)?.role === 'video' ? '在当前视频块生成，已有结果保留，可从右上角查看' : '仅运行当前任务，上下游任务保留原结果')
       startPolling(workflowId, rid)
     } catch (err) {
-      showToast(errMsg(err, '启动运行失败'))
+      if (activeRunRef.current !== context) return
+      if (err instanceof ApiError && err.code === 60004) {
+        setRunFeedback(null)
+        try {
+          const waiting = await refreshRunAvailability(workflowId, from, mode)
+          if (waiting !== undefined) showToast(waiting || '任务状态已更新，请稍后再次点击生成。')
+        } catch { if (activeRunRef.current.workflowId === workflowId) showToast('当前画布仍有任务在运行，暂未获取到最新状态，请稍后再试。') }
+      } else setRunFeedback({ workflowId, nodeId: from, message: { label: '提交失败', message: errMsg(err, '启动运行失败'), tone: 'error' } })
     } finally {
       runStartPendingRef.current = false
+      setRunStarting(false)
+      setRunFeedback(previous => previous?.workflowId === workflowId && previous.nodeId === from && previous.message.label === '正在提交' ? null : previous)
     }
   }
 
-  function inspectRun(intent: RunIntent = { from: '', mode: 'downstream', preserveVideo: false }) {
-    runCheckRefreshSequence.current++
-    flushEditorDrafts()
-    setRunCheck(checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, intent))
-  }
-  function openRunCheck() { inspectRun() }
   function closeRunCheck() { runCheckRefreshSequence.current++; setRunCheck(null) }
   async function refreshRunCheck() {
     if (!runCheck || runCheck.refreshing) return
@@ -3474,12 +3636,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       if (sequence === runCheckRefreshSequence.current) setRunCheck(previous => previous ? { ...previous, refreshing: false, feedback: errMsg(error, '重新检查失败，请重试') } : null)
     }
   }
-  function runAfterCheck() { if (runCheck) void startRunFlow(runCheck.intent.from, runCheck.intent.mode, runCheck.intent.preserveVideo) }
+  function runAfterCheck() { if (runCheck) void startRunFlow(runCheck.intent.from, runCheck.intent.mode) }
   function locateRunIssue(id: string) { closeRunCheck(); setInstrNodeId(null); setInputNodeId(null); focusTask(id); void openNodeDetails(id) }
 
-  function onRun() {
-    void startRunFlow('')
-  }
 
   // 从指定节点续跑:该节点与其下游重跑,其余复用上次输出(网络抖动失败后省 token)
   function resumeFromNode(id: string) {
@@ -3493,10 +3652,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     void startRunFlow(id, 'downstream')
   }
 
-  // 视频再次生成时创建独立版本；普通任务仍只重跑自身。
+  // 再次生成始终重跑当前节点，视频结果由服务端追加到该节点的历史。
   function rerunOnlyNode(id: string) {
     if (!id || !graphRef.current.nodes.some(node => node.id === id)) return
-    void startRunFlow(id, 'single', true)
+    void startRunFlow(id, 'single')
   }
 
   function onNodeResumeClick(e: ReactMouseEvent, id: string) {
@@ -3504,7 +3663,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     resumeFromNode(id)
   }
 
-  // 文本卡片运行当前及已有连线下游；视频沿用单节点版本生成。
+  // 文本卡片运行当前及已有连线下游；视频仅在当前节点追加生成结果。
   function onNodeRunClick(e: ReactMouseEvent, id: string) {
     e.stopPropagation()
     const node = graphRef.current.nodes.find(node => node.id === id)
@@ -3517,7 +3676,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setCtxMenu(null)
   }
 
-  /* ---------- 产出落地 / 记忆池编辑 / 运行历史 ---------- */
+  /* ---------- 产出落地 / 运行历史 ---------- */
 
   // 把节点输出存为工作区文件(工作区「工作流产出」目录,穹智堂编辑器可直接打开)
   async function saveOutputToWorkspace(id: string) {
@@ -3549,90 +3708,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }
 
-  // 记忆池手动编辑:填表单(键/值)保存即写入持久记忆,运行时作为初始记忆被读取
-  function cancelMemoryEdit() {
-    setMemKey('')
-    setMemValue('')
-    setMemoryFormOpen(false)
-    setMemoryEditing(false)
-    setMemoryError('')
-  }
-
-  function newMemoryEntry() {
-    cancelMemoryEdit()
-    setMemoryFormOpen(true)
-  }
-
-  function editMemoryEntry(key: string) {
-    const m = memory.find((x) => x.key === key)
-    setMemKey(key)
-    setMemValue(m?.value ?? '')
-    setMemoryEditing(true)
-    setMemoryFormOpen(true)
-    setMemoryError('')
-  }
-
-  // 串行提交并隔离工作流切换后的旧响应；运行中不写持久记忆，避免被运行快照覆盖。
-  async function updateMemoryPool(request: (id: string) => Promise<MemoryEntry[]>, message: string, closeForm = false) {
-    if (!wfId || !loaded || runStatus === 'running' || runStartPendingRef.current || memoryPendingRef.current) return
-    const workflowId = wfId
-    const requestId = ++memoryRequestRef.current
-    memoryPendingRef.current = true
-    setMemoryBusy(true)
-    setMemoryError('')
-    try {
-      const entries = await request(workflowId)
-      if (requestId !== memoryRequestRef.current || workflowId !== activeRunRef.current.workflowId) return
-      setMemory(entries)
-      if (closeForm) cancelMemoryEdit()
-      showToast(message)
-    } catch (err) {
-      if (requestId === memoryRequestRef.current && workflowId === activeRunRef.current.workflowId) setMemoryError(errMsg(err, '记忆池操作失败'))
-    } finally {
-      if (requestId === memoryRequestRef.current) {
-        memoryPendingRef.current = false
-        setMemoryBusy(false)
-      }
-    }
-  }
-
-  function submitMemoryEntry(event: ReactFormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    void saveMemoryEntry()
-  }
-
-  function onMemoryPanelKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
-    // 侧栏内的删除、撤销和 Esc 不传给画布快捷键。
-    event.stopPropagation()
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-      event.preventDefault()
-      if (memoryFormOpen) void saveMemoryEntry()
-    } else if (event.key === 'Escape' && memoryFormOpen && !memoryPendingRef.current) {
-      cancelMemoryEdit()
-    } else if (event.key === 'Escape' && !memoryFormOpen) {
-      setSidebarOpen(false)
-      event.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="workflow-memory-panel"]')?.focus({ preventScroll: true })
-    }
-  }
-
-  async function saveMemoryEntry() {
-    const key = memKey.trim()
-    if (!key) {
-      setMemoryError('请填写记忆键名')
-      return
-    }
-    await updateMemoryPool((id) => upsertWorkflowMemory(id, key, memValue), `已写入记忆「${key}」,下次运行作为初始记忆`, true)
-  }
-
-  async function removeMemoryEntry(key: string) {
-    await updateMemoryPool((id) => deleteWorkflowMemory(id, key), `已删除记忆「${key}」`, memoryEditing && memKey === key)
-  }
-
-  function refreshMemoryPool() {
-    void updateMemoryPool(async (id) => (await getWorkflow(id)).memory, '记忆池已刷新')
-  }
-
-  // 抽屉标签切换:进历史标签时拉取运行历史
   function onDrawerTabClick(tab: DrawerTab) {
     setDrawerTab(tab)
     if (tab === 'history') void loadRunHistory()
@@ -3710,7 +3785,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const node = graphRef.current.nodes.find(n => n.id === id)
     if (!node) return
     commitNodeFields(id, resultAdoption(node, item))
-    if (item.state) setRunStates(previous => ({ ...previous, [id]: item.state! }))
+    if (item.state) setRunStates(previous => node.role === 'video' && previous[id]?.status === 'failed' ? previous : ({ ...previous, [id]: item.state! }))
     showToast('已采用此结果，提示词与生成参数已恢复')
   }
   function addResultToCanvas(id: string, item: NodeResult) {
@@ -3727,8 +3802,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     showToast('已添加到画布，可连接其他任务作为参考')
   }
   const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas })
+  const canvasSearchIndex = useMemo(() => buildCanvasSearchIndex(nodes, nodeById, upstreamIdsByNode, runStates), [nodes, nodeById, upstreamIdsByNode, runStates])
+  const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
-  const nodeViews = useMemo(() => baseNodeViews.map(node => ({...node,resultCount:resultHistory.ready || node.role === 'image' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready])
+  const nodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])
   const canvasGroups = useMemo(() => groupViews(groups, nodeViews), [groups, nodeViews])
   const foldedNodes = useMemo(() => collapsedGroupIndex(canvasGroups), [canvasGroups])
   const canvasNodeViews = useMemo(() => nodeViews.filter(node => !foldedNodes.has(node.id)), [nodeViews, foldedNodes])
@@ -3740,11 +3817,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     return pos ? { ...pos, width: view?.width ?? NODE_W, height: view?.height ?? NODE_H, inputPorts: view?.inputPorts, outputPorts: view?.outputPorts } : undefined
   })
 
-  const displayedGeometry = useStableEvent((id: string) => {
-    const group = graphHistory.readGraph().groups.find(item => item.collapsed && item.nodeIds.includes(id))
-    return group ? groupViews([group], group.nodeIds.flatMap(nodeId => { const box = nodeGeometry(nodeId); return box ? [{ id: nodeId, ...box }] : [] }))[0] : nodeGeometry(id)
-  })
-
   const historyViews = useMemo(() => buildRunHistoryViews(history, runId), [history, runId])
 
   // 资产库选择器的展示数据(缩略图地址在这里拼好,组件不碰网络层)
@@ -3753,21 +3825,21 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     name: a.name,
     kind: a.kind,
     dir: a.dir,
-    thumb: a.kind === 'img' ? assetRawUrl(a.id) : '',
+    thumb: a.kind === 'img' ? assetPreviewUrl(a.id, 256) : '',
+    version: a.previewVersion ?? a.updatedAt,
     selected: pickerSel.has(a.id),
   }))
 
-  const edgeViews: EdgeView[] = useMemo(() => edges.map((e) => {
-    const groupA = foldedNodes.get(e.from), groupB = foldedNodes.get(e.to)
-    const a = groupA ?? nodeViewById.get(e.from)
-    const b = groupB ?? nodeViewById.get(e.to)
+  const routingBoxes = useMemo(() => canvasNodeBoxes(nodes, imageSizes), [nodes, imageSizes])
+  const routedEdges = useMemo(() => routeCanvasEdges(edges, routingBoxes, groups), [edges, routingBoxes, groups])
+  const edgeViews: EdgeView[] = useMemo(() => edges.map((e, index) => {
     const fromSt = runStates[e.from]?.status
     const toSt = runStates[e.to]?.status
     let kind: EdgeView['kind'] = ''
     if (toSt === 'running') kind = 'active'
     else if (fromSt === 'done' && (toSt === 'done' || toSt === 'running')) kind = 'done'
-    return { hidden: !!groupA && groupA.id === groupB?.id, d: edgePath(a, b, e.fromPort, e.toPort, e.fromSide, e.toSide), kind, version: e.kind === 'version', selected: selectedEdge === e, bounds: edgeBounds(a, b, e.fromPort, e.toPort, e.fromSide, e.toSide) }
-  }), [edges, nodeViewById, foldedNodes, runStates, selectedEdge])
+    return { ...routedEdges[index], kind, version: e.kind === 'version', selected: selectedEdge === e }
+  }), [edges, routedEdges, runStates, selectedEdge])
 
   const doneCount = nodes.filter((n) => runStates[n.id]?.status === 'done').length
   const wfStateText =
@@ -3800,7 +3872,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       assetId: a.assetId,
       name: a.name,
       kind: a.kind,
-      thumb: a.kind === 'img' ? assetRawUrl(a.assetId) : '',
+      thumb: a.kind === 'img' ? assetPreviewUrl(a.assetId) : '',
     }))
   const instrAttachViews = toAttachViews(instrNode)
   const inputAttachViews = toAttachViews(inputNode)
@@ -3817,6 +3889,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const mentionActive = Math.min(mention?.active ?? 0, Math.max(mentionItems.length - 1, 0))
 
   return {
+    taskDefaultsOpen, openTaskDefaults, closeTaskDefaults, savedTaskDefaults, loadedTaskDefaults: taskDefaults.accept, canSetTaskDefaults: !!userId && !isAdminView(),
+    taskDefaultsValue: taskDefaults.value, loadedTaskDefaultsCatalog: taskDefaults.acceptCatalog,
+    taskDefaultsCatalog: { ...(loaded ? { text: { items: models, loadedAt: 0 }, video: { items: videoModels, loadedAt: 0 } } : {}), ...taskDefaults.catalog },
+    userId,
     flushEditorDrafts,
     inputSourceView,
     sourceRestoring,
@@ -3833,7 +3909,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     comparisonEdges: edges,
     hasVideoNodes: nodes.some(node => node.role === 'video'),
     runCheck,
-    openRunCheck,
     closeRunCheck,
     refreshRunCheck,
     runAfterCheck,
@@ -3845,9 +3920,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     wfStateText,
     runStatus,
     saving,
+    runStarting,
+    runActivityHint: runActivityReason([...nodes, ...(remoteRunImages.workflowId === wfId ? remoteRunImages.nodes.filter(node => !nodeById.has(node.id)) : [])], { status: runStatus, states: runStates }),
     onSave,
     arrangeNodes,
-    onRun,
     onStop,
     // 任务指令(节点级)
     instrNode,
@@ -3860,8 +3936,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     instrAttachViews,
     inputAttachViews,
     insertAttachRef,
+    insertConnectedImageRef,
     insertUpstreamRef,
     removeAttachment,
+    disconnectReference,
+    previewReferenceMatch,
+    confirmReferenceMatch,
+    canDisconnectReferences: loaded && !!wfId && !isAdminView() && runStatus !== 'running' && !referenceUploading,
     mentionOpenFor,
     mentionItems,
     mentionActive,
@@ -3894,10 +3975,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     onNodeImageHistory,
     resultHistory,
     updateImageConfig,
+    cacheImageModelCatalog,
     updateImageModel,
+    prepareImageGeneration,
     applyGeneratedImage,
     setImageGenerationState,
     watchGeneratedImage,
+    readImageGeneration,
+    controlImageGeneration,
     saveImageDraft: () => doSave(true),
     selectImageVersion,
     addImageReferences,
@@ -3910,6 +3995,15 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     pickerQ,
     pickerViews,
     pickerLoading,
+    pickerLoadingMore: picker.loadingMore,
+    pickerNext: picker.next,
+    pickerTotal: picker.total,
+    pickerError: picker.error,
+    pickerViewKey: picker.viewKey,
+    pickerPreviews: picker.previews,
+    loadMorePicker: picker.data.loadMore,
+    retryPicker: picker.data.retry,
+    refreshPicker: picker.data.refresh,
     pickerSelCount: pickerSel.size,
     openAssetPicker,
     closeAssetPicker,
@@ -3923,6 +4017,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     loaded,
     nodeViews,
     canvasNodeViews,
+    canvasSearchIndex,
+    loadCanvasSearchDetails,
     canvasGroups,
     groups,
     selectionCount: multiSelected.size || (selected ? 1 : 0),
@@ -3938,7 +4034,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     redoEdit,
     edgeViews,
     connecting,
-    zoomPct,
     zoomIn,
     zoomOut,
     zoomReset,
@@ -3964,8 +4059,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     updateInput,
     restoreVideoInput,
     resetNodeInput,
-    updateWrites,
-    updateReads,
     renameNodePort,
     setNodePortSide,
     removeNodePort,
@@ -3981,7 +4074,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     onMenuKeyDown,
     ctxCanResume: Object.keys(runStates).length > 0 && runStatus !== 'running',
     ctxCanRun: runStatus !== 'running',
+    ctxCanSmartRename: loaded && !!wfId && !isAdminView(),
     ctxCanViewMedia: nodeViews.some((node) => node.id === ctxMenu?.nodeId && node.mediaItems.length > 0),
+    ctxCanDownloadMedia: !!canvasDownloadTarget(ctxMenu?.nodeId),
+    ctxDownloadAssetId: canvasDownloadTarget(ctxMenu?.nodeId)?.assetId,
+    downloads,
+    downloadResult,
+    downloadPreviewMedia,
     ctxVideoRunLabel: contextNodeView ? videoGenerationState(contextNodeView).generationLabel : '生成视频',
     ctxViewMedia,
     ctxRunNode,
@@ -3992,13 +4091,17 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     ctxUseTemplate,
     ctxDeleteTemplate,
     ctxAddBlank,
+    ctxAddImagePreset, addCanvasImagePreset, imagePresets: imageTaskPresets(taskDefaults.value),
     addCanvasNode,
     ctxSaveTemplate,
     openCanvasImageUpload,
     onCanvasImageInput,
     onCanvasImageDragOver,
     onCanvasImageDrop,
-    canvasImageUploading,
+    canvasImageUploading: canvasUploads.uploading,
+    canvasUploadPreviews: canvasUploads.previews,
+    retryCanvasUpload: canvasUploads.retry,
+    dismissCanvasUpload: canvasUploads.dismiss,
     ctxOpenAiPolish,
     ctxOpenAiCreateNodes,
     ctxDownloadImage,
@@ -4076,6 +4179,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     startRenameNode,
     commitRenameNode,
     ctxRename,
+    ctxSmartRename,
     updateInstr,
     updateModel,
     updateVideoModelRef,
@@ -4088,22 +4192,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     toggleOutputExpanded,
     copyNodeOutput,
     // 面板显隐与拖拽调整
-    sidebarOpen,
-    toggleSidebar,
     drawerVisible,
     toggleDrawerVisible,
-    setSidebarEl: sidebarResize.setPanelEl,
     setDrawerEl,
-    onSidebarResizeStart: sidebarResize.onResizeStart,
     onDrawerResizeStart,
     // 多工作流管理
     wfList,
     workflowChoices: workflowSelectOptions(wfList),
     onWfSelect,
-    delArmed,
-    deleteWorkflowClick,
-    onCancelDeleteWorkflow,
-    onDeleteActionsKeyDown,
     // 续跑与产出落地
     resumeFromNode,
     rerunOnlyNode,
@@ -4113,24 +4209,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     ctxResume,
     saveOutputToWorkspace,
     saveOutputToAsset,
-    // 记忆池编辑与运行历史
+    // 运行历史
     nodes,
-    memoryFormOpen,
-    memoryEditing,
-    memoryBusy,
-    memoryError,
-    newMemoryEntry,
-    cancelMemoryEdit,
-    submitMemoryEntry,
-    onMemoryPanelKeyDown,
-    refreshMemoryPool,
-    memKey,
-    memValue,
-    setMemKey,
-    setMemValue,
-    saveMemoryEntry,
-    editMemoryEntry,
-    removeMemoryEntry,
     onDrawerTabClick,
     historyViews,
     historyLoading,
@@ -4151,7 +4231,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     drawerOpen,
     setDrawerOpen,
     logs,
-    memory,
     // 提示
     toast,
   }

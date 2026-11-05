@@ -1,6 +1,11 @@
-.frames { display:flex; align-items:center; gap:0; min-height:48px; }
+.frames { display:flex; align-items:center; gap:0; min-height:48px; padding:4px 4px 0 0; }
 .file { display:none; }
-.slotGroup { display:flex; align-items:center; }
+.slotGroup { position:relative; display:flex; align-items:center; }
+.disconnect { position:absolute; top:-4px; right:-4px; z-index:2; display:grid; place-items:center; width:20px; height:20px; padding:0; border:1px solid var(--line); border-radius:50%; color:var(--ink); background:var(--surface); font-size:14px; line-height:1; cursor:pointer; }
+.disconnect:hover:not(:disabled) { color:var(--red); border-color:var(--red); }
+.disconnect:disabled { opacity:.45; cursor:default; }
+.disconnect:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+@media (pointer:coarse) { .disconnect { width:24px; height:24px; } }
 .slot { position:relative; }
 .slot summary { width:48px; height:48px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden; border:1px solid #ffffff08; border-radius:9px; background:#ffffff05; color:#b8b8b8; cursor:pointer; list-style:none; transition:background 160ms,border-color 160ms; }
 .slot summary::-webkit-details-marker { display:none; }
