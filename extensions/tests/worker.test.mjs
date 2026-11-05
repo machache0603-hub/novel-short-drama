@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 
-test('worker submits once and pauses failed media transfers until explicit retry', async () => {
+test('worker resumes existing videos and automatically prepares a Work canvas for new tasks', async () => {
   const values = {}; let listener, alarm; let job = null; let submits = 0, downloads = 0, hasDocument = false
+  let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
@@ -12,7 +13,14 @@ test('worker submits once and pauses failed media transfers until explicit retry
     permissions: { contains: async () => true },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async () => {} },
-    tabs: { create: async () => ({ id: 1 }), get: async () => ({ id: 1, status: 'complete', url: job?.phase === 'preparing' ? 'https://www.doubao.com/chat/' : 'https://www.doubao.com/chat/session' }), sendMessage: async (_, message) => {
+    tabs: { create: async ({ url }) => { tabURL = url; return { id: 1 } }, get: async () => ({ id: 1, status: 'complete', url: tabURL }), sendMessage: async (_, message) => {
+      if (message.channel === 'mojian-canvas') {
+        if (message.command === 'prepare-work') return { ok: true, pageURL: tabURL }
+        if (message.command === 'select-canvas') return { ok: true }
+        if (message.command === 'prepare-canvas-submit') return { ok: true, draft: 'create a canvas' }
+        if (message.command === 'submit-canvas') { canvasSubmits++; tabURL = 'https://www.doubao.com/chat/987654321'; return { ok: true } }
+        return canvasSubmits ? { ok: true, ready: true, sessionURL: tabURL } : { ok: true, needsSubmit: true }
+      }
       if (['enter', 'prepare'].includes(message.command)) return { ok: true }
       if (message.command === 'commit') { submits++; return { ok: true, sessionURL: 'https://www.doubao.com/chat/session' } }
       return { ok: true, sessionURL: 'https://www.doubao.com/chat/session', videoURL: 'https://media.example/result.mp4' }
@@ -30,20 +38,22 @@ test('worker submits once and pauses failed media transfers until explicit retry
   const message = value => new Promise(resolve => listener(value, { id: 'fixture', url: 'chrome-extension://fixture/popup.html' }, resolve))
   const tick = async () => { alarm({ name: 'video-queue' }); await wait(20) }
   await message({ type: 'pair', origin: 'https://canvas.example', code: 'one', name: 'test' }); await wait(20)
-  job = { id: 'br_test', phase: 'queued', references: [], prompt: 'line one\nline two', params: { durationSec: 15, resolution: '720p', aspectRatio: '16:9' } }
+  job = { id: 'br_test', phase: 'accepted', sessionUrl: 'https://www.doubao.com/chat/session', references: [], prompt: 'line one\nline two', params: { durationSec: 15, resolution: '720p', aspectRatio: '16:9' } }
+  values.local = { jobId: job.id, intent: true, sessionURL: job.sessionUrl, tabId: 1 }
   await tick(); await tick(); await tick()
-  assert.equal(submits, 1); assert.equal(downloads, 1); assert.equal(values.local.transferring, true)
+  assert.equal(submits, 0); assert.equal(downloads, 1); assert.equal(values.local.transferring, true)
   await tick(); assert.equal(downloads, 1)
   await message({ type: 'transfer-error', jobId: job.id, errorCode: 'download' })
-  await tick(); await tick(); assert.equal(downloads, 1); assert.equal(submits, 1)
+  await tick(); await tick(); assert.equal(downloads, 1); assert.equal(submits, 0)
   await message({ type: 'continue' }); await wait(20); await tick()
-  assert.equal(downloads, 2); assert.equal(submits, 1)
-  values.canvasURL = 'https://www.doubao.com/chat/work-canvas'
+  assert.equal(downloads, 2); assert.equal(submits, 0)
   job = { ...job, id: 'br_canvas', phase: 'queued', sessionUrl: undefined }
-  await tick(); await tick()
+  for (let i = 0; i < 10; i++) await tick()
   assert.equal(job.phase, 'attention')
   assert.equal(values.local.errorCode, 'canvas_adapter')
-  assert.equal(submits, 1, 'a work canvas must not be sent to the surrounding chat editor')
+  assert.equal(canvasSubmits, 1)
+  assert.equal(values.canvasURL, 'https://www.doubao.com/chat/987654321')
+  assert.equal(submits, 0, 'a work canvas must not be sent to the surrounding chat editor')
   // A message originating in a provider tab cannot change site credentials.
   assert.equal(listener({ type: 'pair' }, { id: 'fixture', url: 'https://www.doubao.com/chat/session' }, () => assert.fail('untrusted sender')), false)
 })

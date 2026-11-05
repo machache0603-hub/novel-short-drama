@@ -1,0 +1,58 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { advanceCanvasCreation } from '../doubao-browser/canvas-creation.js'
+
+function harness({ loseSelect = false, loseSubmit = false, startsOnSelection = false } = {}) {
+  let saved = { id: 'op-one', phase: 'opening' }, now = 100, tab = null, selected = false, submitted = false, ready = false
+  const counts = { tabs: 0, select: 0, submit: 0 }
+  const session = 'https://www.doubao.com/chat/98765432101234567'
+  const io = {
+    now: () => now, save: async state => { saved = structuredClone(state) }, getTab: async () => tab,
+    createTab: async url => { counts.tabs++; tab = { id: counts.tabs, url, status: 'complete' }; return tab },
+    call: async (_, command) => {
+      if (command === 'prepare-work') return { ok: true, pageURL: tab.url }
+      if (command === 'select-canvas') { assert.equal(saved.selectIntent, true); counts.select++; selected = true; if (startsOnSelection) { submitted = true; tab.url = session }; if (loseSelect) throw new Error('lost acknowledgement'); return { ok: true } }
+      if (command === 'prepare-canvas-submit') return { ok: true, draft: 'fixture creation draft' }
+      if (command === 'submit-canvas') { assert.equal(saved.submitIntent, true); counts.submit++; submitted = true; tab.url = session; if (loseSubmit) throw new Error('lost acknowledgement'); return { ok: true } }
+      if (command === 'observe-canvas') return submitted ? { ok: true, sessionURL: session, ready } : { ok: true, needsSubmit: selected, needsSelection: !selected }
+      assert.fail(command)
+    },
+  }
+  return { counts, session, state: () => saved, tick: async () => advanceCanvasCreation(structuredClone(saved), io), ready: () => { ready = true }, close: () => { tab = null }, time: n => { now = n }, resume: () => { saved.errorCode = ''; saved.startedAt = now } }
+}
+test('automatically creates a canvas, waits for readiness and records the generated conversation ID', async () => {
+  const h = harness()
+  for (let i = 0; i < 9; i++) await h.tick()
+  assert.equal(h.state().phase, 'waiting')
+  assert.equal(h.state().sessionURL, h.session)
+  assert.deepEqual(h.counts, { tabs: 1, select: 1, submit: 1 })
+  h.ready(); await h.tick()
+  assert.equal(h.state().phase, 'ready')
+  await h.tick(); assert.equal(h.counts.submit, 1)
+})
+test('lost click acknowledgements and repeated worker restarts do not create a second canvas', async () => {
+  const h = harness({ loseSelect: true, loseSubmit: true })
+  for (let i = 0; i < 12; i++) await h.tick()
+  assert.equal(h.state().phase, 'waiting')
+  assert.deepEqual(h.counts, { tabs: 1, select: 1, submit: 1 })
+  h.time(16 * 60 * 1000); await h.tick()
+  assert.equal(h.state().errorCode, 'canvas_timeout')
+  h.resume(); h.close(); await h.tick(); await h.tick()
+  assert.equal(h.state().sessionURL, h.session)
+  h.ready(); await h.tick()
+  assert.equal(h.state().phase, 'ready')
+  assert.deepEqual(h.counts, { tabs: 2, select: 1, submit: 1 })
+})
+test('closed tab with an unconfirmed creation intent never opens a new work task', async () => {
+  const h = harness({ loseSelect: true })
+  await h.tick(); await h.tick(); await h.tick(); h.close(); await h.tick()
+  assert.equal(h.state().errorCode, 'canvas_uncertain')
+  assert.deepEqual(h.counts, { tabs: 1, select: 1, submit: 0 })
+})
+test('a skill that starts creation immediately does not receive an additional send click', async () => {
+  const h = harness({ startsOnSelection: true, loseSelect: true })
+  for (let i = 0; i < 6; i++) await h.tick()
+  h.ready(); await h.tick()
+  assert.equal(h.state().phase, 'ready')
+  assert.deepEqual(h.counts, { tabs: 1, select: 1, submit: 0 })
+})

@@ -1,0 +1,154 @@
+// Isolated-world adapter for Work -> Skills -> Create canvas. This module never
+// uploads media, sets video parameters or submits a video prompt.
+(() => {
+  if (globalThis.mojianCanvasAdapter) return
+  globalThis.mojianCanvasAdapter = true
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const visible = el => !!el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
+  const text = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '').trim()
+  const compact = value => (value || '').replace(/\s+/g, '')
+  const controls = container => [...container.querySelectorAll('button,[role="button"],[role="tab"],[role="menuitem"],[role="option"],a[href]')].filter(visible)
+  const one = values => { if (values.length !== 1) throw new Error('page_changed'); return values[0] }
+  const home = () => ['/', '/chat', '/chat/'].includes(location.pathname) && !location.search && !location.hash
+  const currentSession = () => /^\/chat\/\d+$/.test(location.pathname) && !location.search && !location.hash ? location.origin + location.pathname : ''
+  const root = () => one([...document.querySelectorAll('#input-engine-container')].filter(visible))
+  const editor = () => one([...root().querySelectorAll('textarea,[contenteditable="true"]')].filter(visible))
+  const editorText = el => el instanceof HTMLTextAreaElement ? el.value : el.innerText
+  const userMessages = () => [...document.querySelectorAll('[data-testid="send_message"],[data-message-author-role="user"]')].filter(visible)
+  const replies = () => [...document.querySelectorAll('[data-testid="receive_message"],[data-message-author-role="assistant"]')].filter(visible)
+  let acted = false
+  function guard(payload) {
+    if (location.origin !== 'https://www.doubao.com' || !(home() || currentSession())) throw new Error('page_changed')
+    if (payload.sessionURL && location.href !== payload.sessionURL) throw new Error('canvas_uncertain')
+    if ([...document.querySelectorAll('[class*="captcha"],[data-testid*="safety_authorization_dialog"]')].some(visible)) throw new Error('verification')
+    if (controls(document).some(el => /^(登录|登录豆包|立即登录)$/.test(text(el)))) throw new Error('login')
+  }
+  function click(el, consequential = false) {
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.getAttribute('data-disabled') === 'true' || el.getAttribute('target') === '_blank') throw new Error('page_changed')
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const rect = el.getBoundingClientRect()
+    if (!el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) throw new Error('page_changed')
+    if (consequential) acted = true
+    el.click()
+  }
+  function skillEntry() {
+    const entries = controls(document).filter(el => /^创建画布(?:\s|$)/.test(text(el)))
+    if (entries.length) return one(entries)
+    // Some skill menus use a selectable row without an ARIA role. Match its
+    // exact leaf title, never a conversation message mentioning this phrase.
+    const menus = [...document.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]')].filter(visible)
+    const leaves = menus.flatMap(menu => [...menu.querySelectorAll('span,div')]).filter(el => visible(el) && !el.children.length && text(el) === '创建画布')
+    return one([...new Set(leaves)])
+  }
+  const selectedSkill = () => [...root().querySelectorAll('[contenteditable="false"],[data-testid],button,[role="button"]')].some(el => visible(el) && /^(创建画布|\/create-canvas)$/.test(text(el)))
+  function requireEmpty() {
+    if (userMessages().length || editorText(editor()).trim() || [...root().querySelectorAll('img')].some(el => visible(el) && !el.closest('[aria-hidden="true"]') && el.getBoundingClientRect().width > 32)) throw new Error('page_changed')
+  }
+  async function waitFor(read, payload) {
+    const deadline = Date.now() + 8000
+    while (Date.now() < deadline) {
+      guard(payload)
+      try { const value = read(); if (value) return value } catch { /* Wait for UI hydration only. */ }
+      await pause(200)
+    }
+    throw new Error('page_changed')
+  }
+  async function prepareWork(payload) {
+    guard(payload)
+    if (!home() && location.href !== payload.initialURL) throw new Error('page_changed')
+    await waitFor(editor, payload)
+    requireEmpty()
+    let skills = [...document.querySelectorAll('[data-testid="general-agent-skill-button"]')].filter(visible)
+    if (!skills.length) {
+      const start = controls(document).filter(el => /^新工作任务(?:\s|$)/.test(text(el)))
+      const work = start.length ? start : controls(document).filter(el => text(el) === '工作')
+      click(one(work)); await waitFor(() => one([...document.querySelectorAll('[data-testid="general-agent-skill-button"]')].filter(visible)), payload); requireEmpty()
+      skills = [...document.querySelectorAll('[data-testid="general-agent-skill-button"]')].filter(visible)
+    }
+    if (!skills.length) skills = controls(root()).filter(el => text(el) === '技能')
+    click(one(skills)); await waitFor(skillEntry, payload)
+    return { ok: true, pageURL: location.href }
+  }
+  async function selectCanvas(payload) {
+    guard(payload)
+    if (location.href !== payload.initialURL) throw new Error('page_changed')
+    requireEmpty()
+    click(skillEntry(), true)
+    return { ok: true }
+  }
+  function draftOwned(payload) {
+    const value = compact(editorText(editor()))
+    const remaining = value.replace(compact(payload.request), '').replace('/create-canvas', '').replace('创建画布', '')
+    return remaining === '' && value.includes(compact(payload.request))
+  }
+  async function prepareSubmit(payload) {
+    guard(payload)
+    if (location.href !== payload.initialURL || userMessages().length || !selectedSkill()) throw new Error('canvas_uncertain')
+    const el = editor()
+    if (!draftOwned(payload)) {
+      if (!['', '创建画布', '/create-canvas'].includes(compact(editorText(el)))) throw new Error('page_changed')
+      el.focus()
+      if (el instanceof HTMLTextAreaElement) {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, payload.request)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      } else {
+        // Preserve the selected skill chip; append only to this blank draft.
+        const range = document.createRange(); range.selectNodeContents(el); range.collapse(false)
+        const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range)
+        document.execCommand('insertText', false, payload.request)
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: payload.request }))
+      }
+      await pause(200)
+    }
+    if (!draftOwned(payload) || !selectedSkill()) throw new Error('page_changed')
+    return { ok: true, draft: editorText(el) }
+  }
+  function submitCanvas(payload) {
+    guard(payload)
+    if (location.href !== payload.initialURL || userMessages().length || !selectedSkill() || !draftOwned(payload) || editorText(editor()) !== payload.draft) throw new Error('canvas_uncertain')
+    const exact = root().querySelector('#flow-end-msg-send')
+    const send = visible(exact) ? exact : one(controls(root()).filter(el => /^(发送|发送消息|提交)$/.test(text(el))))
+    click(send, true)
+    return { ok: true }
+  }
+  function creationScope(payload) {
+    const messages = userMessages()
+    if (!currentSession() || messages.length !== 1 || !(compact(messages[0].innerText).includes(compact(payload.request)) || /^(创建画布|\/create-canvas)$/.test(compact(messages[0].innerText)))) return false
+    return true
+  }
+  function renderedCanvas() {
+    const surfaces = [...document.querySelectorAll('canvas,.react-flow,[role="region"][aria-label*="画布"]')].filter(el => visible(el) && el.getBoundingClientRect().width > 200 && el.getBoundingClientRect().height > 120)
+    if (surfaces.length && /画布/.test(document.body.innerText) && !surfaces.some(el => el.closest('[aria-busy="true"]'))) return true
+    // A frame alone (or a changed conversation ID) does not prove readiness.
+    for (const frame of [...document.querySelectorAll('iframe')].filter(visible)) {
+      try {
+        const doc = frame.contentDocument
+        if (doc?.readyState === 'complete' && /画布/.test(frame.title + doc.body.innerText) && [...doc.querySelectorAll('canvas,.react-flow')].some(el => el.getBoundingClientRect().width > 200 && el.getBoundingClientRect().height > 120)) return true
+      } catch { /* Cross-origin canvas contents require separate adaptation. */ }
+    }
+    return false
+  }
+  const openEntries = () => replies().flatMap(el => controls(el)).filter(el => /^(打开|进入|查看)画布$/.test(text(el)))
+  function observeCanvas(payload) {
+    guard(payload)
+    if (creationScope(payload)) return { ok: true, sessionURL: currentSession(), ready: renderedCanvas(), openCanvas: !renderedCanvas() && openEntries().length === 1 }
+    if (userMessages().length) throw new Error('canvas_uncertain')
+    if (currentSession() && location.href !== payload.initialURL) return { ok: true }
+    return { ok: true, needsSubmit: selectedSkill(), needsSelection: !selectedSkill() }
+  }
+  function openCanvas(payload) {
+    guard(payload)
+    if (!creationScope(payload)) throw new Error('canvas_uncertain')
+    click(one(openEntries()))
+    return { ok: true }
+  }
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-canvas') return false
+    const handlers = { 'prepare-work': prepareWork, 'select-canvas': selectCanvas, 'prepare-canvas-submit': prepareSubmit, 'submit-canvas': submitCanvas, 'observe-canvas': observeCanvas, 'open-canvas': openCanvas }
+    const handler = handlers[message.command]
+    if (!handler) return false
+    acted = false
+    Promise.resolve().then(() => handler(message.payload)).then(reply).catch(error => reply({ ok: false, acted, code: ['login', 'verification', 'canvas_uncertain'].includes(error.message) ? error.message : 'page_changed' }))
+    return true
+  })
+})()

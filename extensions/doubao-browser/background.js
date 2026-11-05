@@ -1,7 +1,9 @@
 import { VIDEO_PAGE, actionFor, entryURL, legacyVideoPage, mediaOrigin, sessionURL, siteOrigin, submissionStarted } from './core.js'
 import { pageStructure } from './diagnostics.js'
+import { advanceCanvasCreation, canvasPending } from './canvas-creation.js'
 
 let working = false
+let canvasTimer
 const storage = chrome.storage.local
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
@@ -12,6 +14,28 @@ const api = async (config, path, body = {}, method = 'POST') => {
   return envelope.data
 }
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra })
+async function canvasStep(jobId = '') {
+  const { canvasCreation: saved } = await storage.get('canvasCreation')
+  const initial = saved || { id: crypto.randomUUID(), jobId, phase: 'opening' }
+  if (saved?.jobId && saved.jobId !== jobId && canvasPending(saved)) {
+    const paused = { ...saved, errorCode: 'canvas_stopped' }; await storage.set({ canvasCreation: paused }); return paused
+  }
+  if (!saved) await storage.set({ canvasCreation: initial })
+  const state = await advanceCanvasCreation(initial, {
+    now: Date.now,
+    save: canvasCreation => storage.set({ canvasCreation }),
+    getTab: id => chrome.tabs.get(id).catch(() => null),
+    createTab: url => chrome.tabs.create({ url, active: false }),
+    call: async (tabId, command, payload) => {
+      const tab = await chrome.tabs.get(tabId)
+      if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('任务页面已切换')
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['canvas-adapter.js'] })
+      return chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload })
+    },
+  })
+  if (state.phase === 'ready') await storage.set({ canvasURL: state.sessionURL })
+  return state
+}
 async function tabCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('任务页面已关闭或切换')
@@ -28,14 +52,18 @@ async function openTaskPage() {
   if (working) throw new Error('正在同步任务页面，请稍后再打开')
   working = true
   try {
-    const { currentJob: current, local: stored, landingTabId, canvasURL } = await storage.get(['currentJob', 'local', 'landingTabId', 'canvasURL'])
+    const { currentJob: current, local: stored, landingTabId, canvasURL, canvasCreation } = await storage.get(['currentJob', 'local', 'landingTabId', 'canvasURL', 'canvasCreation'])
     const job = current && !['done', 'failed', 'stopped'].includes(current.phase) ? current : null
     const local = job ? stored?.jobId === job.id ? stored : { jobId: job.id } : null
     const started = job && submissionStarted(job, local)
     const pinned = job ? sessionURL(job.sessionUrl || local.sessionURL) : ''
-    const entry = sessionURL(canvasURL) || VIDEO_PAGE
-    const tabId = job ? local.tabId : landingTabId
+    const entry = sessionURL(canvasCreation?.sessionURL) || sessionURL(canvasURL) || VIDEO_PAGE
+    const tabId = job ? local.tabId || canvasCreation?.tabId : canvasCreation?.tabId || landingTabId
     let tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null
+    if (!started && canvasPending(canvasCreation) && canvasCreation.selectIntent && !tab && !canvasCreation.sessionURL) throw new Error('画布创建结果待确认，请找回原任务页面后继续检查，不会重新创建。')
+    if (!started && canvasPending(canvasCreation) && tab) {
+      await chrome.tabs.update(tab.id, { active: true }); return { ok: true }
+    }
     if (!started && entry !== VIDEO_PAGE && tab?.url !== entry) {
       // Reuse an exact user-bound canvas, without selecting another conversation.
       const matches = await chrome.tabs.query({ url: 'https://www.doubao.com/*' })
@@ -53,20 +81,9 @@ async function openTaskPage() {
     }
     if (job) await saveLocal({ ...local, ...(started ? { intent: true } : {}), ...(pinned ? { sessionURL: pinned } : {}), tabId: tab.id })
     else await storage.set({ landingTabId: tab.id })
+    if (!started && canvasPending(canvasCreation)) await storage.set({ canvasCreation: { ...canvasCreation, tabId: tab.id } })
     return { ok: true }
   } finally { working = false }
-}
-async function references(config, job) {
-  const result = []
-  for (const reference of job.references) {
-    const response = await fetch(`${config.origin}/api/browser-video/jobs/${job.id}/references/${encodeURIComponent(reference.assetId)}`, { credentials: 'omit', headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(30000) })
-    if (!response.ok) throw new Error('读取参考图片失败')
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    if (bytes.length > 5 * 1024 * 1024) throw new Error('参考图片超过 5MB')
-    let binary = ''; for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
-    result.push({ name: reference.name, mime: reference.mime, base64: btoa(binary) })
-  }
-  return result
 }
 async function download(config, job, local) {
   const permission = mediaOrigin(local.videoURL)
@@ -82,11 +99,11 @@ async function tick() {
   if (working) return
   working = true
   try {
-    const { config, local: stored, canvasURL } = await storage.get(['config', 'local', 'canvasURL'])
+    const { config, local: stored, canvasURL, canvasMode, canvasCreation } = await storage.get(['config', 'local', 'canvasURL', 'canvasMode', 'canvasCreation'])
     if (!config?.token) return
     const job = await api(config, '/claim')
     await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
-    if (!job) return
+    if (!job) { if (canvasMode !== 'manual' && canvasPending(canvasCreation) && !canvasCreation.errorCode) await canvasStep(); return }
     let local = stored?.jobId === job.id ? stored : { jobId: job.id }
     const action = actionFor(job, local)
     if (action === 'reconcile') {
@@ -95,35 +112,24 @@ async function tick() {
     }
     if (action === 'attention') return
     if (action === 'prepare') {
-      // Work canvases have their own node editor. The chat adapter must never
-      // submit a canvas request to the surrounding work conversation.
-      if (sessionURL(canvasURL)) {
+      // Default: create the Work canvas automatically and discover its new URL.
+      // Old chat-video submission is intentionally not a fallback for a canvas.
+      if (canvasMode === 'manual' && sessionURL(canvasURL)) {
         if (!local.tabId) { const tab = await chrome.tabs.create({ url: canvasURL, active: false }); local.tabId = tab.id }
-        await failAttention(config, job, local, 'page_changed')
-        await saveLocal({ ...local, errorCode: 'canvas_adapter' }); return
+      } else {
+        const creation = await canvasStep(job.id)
+        local = { ...local, tabId: creation.tabId }
+        await saveLocal(local)
+        if (creation.errorCode) {
+          await failAttention(config, job, local, ['login', 'verification'].includes(creation.errorCode) ? creation.errorCode : 'page_changed')
+          await saveLocal({ ...local, errorCode: creation.errorCode }); return
+        }
+        if (creation.phase !== 'ready') return
       }
-      if (!local.tabId) { const tab = await chrome.tabs.create({ url: VIDEO_PAGE, active: false }); local.tabId = tab.id; await saveLocal(local); return }
-      const tab = await chrome.tabs.get(local.tabId).catch(() => null)
-      if (!tab) { local.tabId = null; await saveLocal(local); return }
-      if (tab.status !== 'complete') return
-      if (legacyVideoPage(tab.url)) { await chrome.tabs.update(tab.id, { url: VIDEO_PAGE }); return }
-      if (!entryURL(tab.url)) { await failAttention(config, job, local, 'page_changed'); return }
-      // Resolve the current site's visible video skill before reading attachments.
-      const entered = await tabCall(local.tabId, 'enter', {})
-      if (!entered.ok) { await failAttention(config, job, local, entered.code || 'page_changed'); return }
-      const prepared = await tabCall(local.tabId, 'prepare', { job, images: await references(config, job) })
-      if (!prepared.ok) { await failAttention(config, job, local, prepared.code || 'page_changed'); return }
-      // Persist intent on both sides BEFORE the only click. Neither timeout nor
-      // extension/browser restart is permitted to automatically click again.
-      local = { ...local, intent: true, prompt: job.prompt, prepared: true }
-      await saveLocal(local)
-      await report(config, job, 'submitting')
-      const result = await tabCall(local.tabId, 'commit', { job })
-      if (!result.ok) { await failAttention(config, job, local, 'uncertain'); return }
-      local = { ...local, sessionURL: sessionURL(result.sessionURL) }
-      await saveLocal(local)
-      if (!local.sessionURL) { await failAttention(config, job, local, 'uncertain'); return }
-      await report(config, job, 'accepted', { sessionUrl: local.sessionURL }); return
+      // Creation completion is separate from video generation. Never submit into
+      // the outer work chat while the canvas node adapter is unverified.
+      await failAttention(config, job, local, 'page_changed')
+      await saveLocal({ ...local, errorCode: 'canvas_adapter' }); return
     }
     if (action === 'observe') {
       if (['download', 'result_parameters'].includes(local.errorCode)) return
@@ -148,7 +154,15 @@ async function tick() {
       else if (observed.failed) await report(config, job, 'failed', { errorCode: 'generation' })
     }
   } catch { await storage.set({ connectionError: '连接暂时中断，系统保留原任务，请检查网页或网络。不会自动重复生成。' }) }
-  finally { working = false }
+  finally {
+    working = false
+    const { config, canvasCreation } = await storage.get(['config', 'canvasCreation'])
+    if (config?.token && canvasPending(canvasCreation) && !canvasCreation.errorCode) {
+      clearTimeout(canvasTimer)
+      canvasTimer = setTimeout(() => { void tick() }, 5000)
+      canvasTimer.unref?.()
+    }
+  }
 }
 
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'video-queue') void tick() })
@@ -166,40 +180,56 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         if (pending) throw new Error('请先完成或停止当前任务，再连接其他网站')
       }
       const paired = await api({ origin }, '/pair', { code: message.code, name: message.name })
-      await storage.set({ config: { origin, ...paired }, local: null, currentJob: null }); void tick(); return { ok: true }
+      await storage.set({ config: { origin, ...paired }, local: null, currentJob: null, canvasCreation: null, canvasMode: 'auto', canvasURL: '' }); void tick(); return { ok: true }
     }
-    if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL']); return { origin: config?.origin, job: currentJob, local, connectionError, lastSync, canvasURL } }
+    if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL', 'canvasCreation', 'canvasMode']); return { origin: config?.origin, job: currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } }
     if (message.type === 'open-page') return openTaskPage()
+    if (message.type === 'create-canvas') {
+      if (working) throw new Error('正在同步任务，请稍后重试')
+      working = true
+      try {
+        const { config, currentJob, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
+        if (!config?.token) throw new Error('请先连接画布网站')
+        const activeJob = currentJob && !['done', 'failed', 'stopped'].includes(currentJob.phase) ? currentJob : null
+        if (activeJob && submissionStarted(activeJob, local?.jobId === activeJob.id ? local : null)) throw new Error('请先完成或停止当前视频任务')
+        if (canvasPending(canvasCreation)) throw new Error('已有画布正在创建，请打开原页面或继续检查')
+        await storage.set({ canvasMode: 'auto', canvasURL: '', canvasCreation: { id: crypto.randomUUID(), jobId: activeJob?.id || '', phase: 'opening' } })
+        if (activeJob?.phase === 'attention') { await report(config, activeJob, 'preparing'); await saveLocal({ jobId: activeJob.id }) }
+      } finally { working = false }
+      void tick(); return { ok: true }
+    }
     if (message.type === 'bind-canvas') {
       if (working) throw new Error('正在同步任务，请稍后再绑定画布')
       working = true
       try {
         const url = sessionURL(message.url)
         if (!url) throw new Error('请填写已创建完成的豆包画布所在会话网址')
-        const { currentJob, local } = await storage.get(['currentJob', 'local'])
+        const { currentJob, local, canvasCreation } = await storage.get(['currentJob', 'local', 'canvasCreation'])
+        if (canvasPending(canvasCreation)) throw new Error('画布正在创建，请保留原任务并继续检查')
         if (currentJob && !['done', 'failed', 'stopped'].includes(currentJob.phase) && submissionStarted(currentJob, local?.jobId === currentJob.id ? local : null)) throw new Error('当前任务已经提交，请先完成或停止该任务，再更换画布')
-        await storage.set({ canvasURL: url }); return { ok: true }
+        await storage.set({ canvasURL: url, canvasMode: 'manual', canvasCreation: null }); return { ok: true }
       } finally { working = false }
     }
     if (message.type === 'inspect-page') {
-      const { canvasURL } = await storage.get('canvasURL')
-      const url = sessionURL(canvasURL)
-      if (!url) throw new Error('请先绑定已创建的豆包画布网址')
+      const { canvasURL, canvasCreation } = await storage.get(['canvasURL', 'canvasCreation'])
+      const url = sessionURL(canvasCreation?.sessionURL) || sessionURL(canvasURL)
       const tabs = await chrome.tabs.query({ url: 'https://www.doubao.com/*' })
-      const matches = tabs.filter(tab => tab.url === url && tab.status === 'complete')
+      const matches = tabs.filter(tab => (url ? tab.url === url : tab.id === canvasCreation?.tabId) && tab.status === 'complete')
       const tab = matches.find(tab => tab.active) || matches[0]
       if (!tab) throw new Error('请先打开已绑定画布，等待画布加载完成后再检查')
       const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageStructure })
       return { report: results[0]?.result }
     }
     if (message.type === 'continue') {
-      const { config, currentJob: job, local } = await storage.get(['config', 'currentJob', 'local'])
+      const { config, currentJob: job, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
+      if (canvasCreation?.errorCode) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job?.id || '' } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
       if (job?.phase === 'attention' && !submissionStarted(job, local)) { await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '' }) }
       if (local && (local.transferring || ['download', 'result_parameters'].includes(local.errorCode))) await saveLocal({ ...local, errorCode: '', transferring: false })
       void tick(); return { ok: true }
     }
     if (message.type === 'disconnect') {
-      const { config } = await storage.get('config')
+      const { config, canvasCreation } = await storage.get(['config', 'canvasCreation'])
+      if (canvasPending(canvasCreation) && canvasCreation.selectIntent) throw new Error('画布创建结果尚未确认，请先检查原任务页面')
       if (config?.token) {
         let job
         try { job = await api(config, '/claim') } catch (error) { if (error.code !== 60015) throw new Error('网络连接失败，请恢复连接后重试') }

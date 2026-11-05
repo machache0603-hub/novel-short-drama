@@ -1,0 +1,54 @@
+// Browser plugin unavailable: isolated Playwright fixture. No real account,
+// provider generation, credentials or work quota are used by this test.
+import { readFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { CANVAS_REQUEST } from '../doubao-browser/canvas-creation.js'
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const page = await browser.newPage()
+const script = await readFile(new URL('../doubao-browser/canvas-adapter.js', import.meta.url), 'utf8')
+await page.route('https://www.doubao.com/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><title>Work canvas fixture</title>
+<button id="new-work">新工作任务 Ctrl J</button><div id="messages"></div>
+<div id="input-engine-container"><div contenteditable="true" id="draft"></div><button id="flow-end-msg-send">发送</button></div>
+<script>
+window.chrome={runtime:{id:'test',onMessage:{addListener(fn){window.listener=fn}}}};window.skillClicks=0;window.submits=0;
+const root=document.querySelector('#input-engine-container'),draft=document.querySelector('#draft');
+document.querySelector('#new-work').onclick=()=>{if(document.querySelector('[data-testid="general-agent-skill-button"]'))return;const skills=document.createElement('button');skills.dataset.testid='general-agent-skill-button';skills.textContent='技能';root.append(skills);skills.onclick=()=>{const menu=document.createElement('div');menu.setAttribute('role','listbox');const entry=document.createElement('div');entry.setAttribute('role','option');entry.textContent='创建画布 在无限画布中自由创建图片与视频';menu.append(entry);document.body.append(menu);entry.onclick=()=>{window.skillClicks++;const chip=document.createElement('span');chip.contentEditable='false';chip.textContent='创建画布';draft.append(chip);menu.remove()}}};
+document.querySelector('#flow-end-msg-send').onclick=()=>{window.submits++;const user=document.createElement('div');user.dataset.testid='send_message';user.innerText=draft.innerText;const reply=document.createElement('div');reply.dataset.testid='receive_message';reply.innerText='正在创建画布';document.querySelector('#messages').append(user,reply);draft.innerHTML='';window.generatedID=String(Date.now())+String(Math.floor(Math.random()*100000));history.pushState({},'','/chat/'+window.generatedID)};
+</script>` }))
+const payload = { id: 'test-operation', request: CANVAS_REQUEST }
+async function call(command, extra = {}) {
+  return page.evaluate(({ command, payload }) => new Promise(resolve => window.listener({ channel: 'mojian-canvas', command, payload }, { id: 'test' }, resolve)), { command, payload: { ...payload, ...extra } })
+}
+try {
+  await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
+  const prepared = await call('prepare-work'); assert.equal(prepared.ok, true, JSON.stringify(prepared))
+  payload.initialURL = prepared.pageURL
+  assert.equal((await call('select-canvas')).ok, true)
+  assert.equal(await page.evaluate(() => window.skillClicks), 1)
+  assert.equal((await call('observe-canvas')).needsSubmit, true)
+  const draft = await call('prepare-canvas-submit'); assert.equal(draft.ok, true, JSON.stringify(draft))
+  payload.draft = draft.draft
+  assert.equal(await page.locator('#draft [contenteditable=false]').count(), 1, 'selected skill chip is preserved')
+  assert.equal((await call('submit-canvas')).ok, true)
+  assert.equal(await page.evaluate(() => window.submits), 1)
+  let observed = await call('observe-canvas')
+  assert.equal(observed.ok, true, JSON.stringify(observed)); assert.equal(observed.ready, false)
+  assert.equal(observed.sessionURL, 'https://www.doubao.com/chat/' + await page.evaluate(() => window.generatedID))
+  payload.sessionURL = observed.sessionURL
+  assert.equal((await call('submit-canvas')).ok, false)
+  assert.equal(await page.evaluate(() => window.submits), 1)
+  await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 600; canvas.height = 300; document.querySelector('[data-testid=receive_message]').append(canvas) })
+  observed = await call('observe-canvas'); assert.equal(observed.ready, true)
+  assert.equal((await call('observe-canvas', { sessionURL: 'https://www.doubao.com/chat/111' })).ok, false)
+
+  await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
+  await page.locator('#draft').fill('用户原有草稿')
+  assert.equal((await call('prepare-work', { sessionURL: '' })).ok, false)
+  assert.equal(await page.locator('#draft').innerText(), '用户原有草稿')
+  assert.equal(await page.evaluate(() => window.submits), 0)
+  await page.locator('#draft').fill('')
+  await page.evaluate(() => { const login = document.createElement('button'); login.textContent = '登录'; document.body.append(login) })
+  const blocked = await call('prepare-work', { sessionURL: '' }); assert.equal(blocked.code, 'login'); assert.equal(blocked.acted, false)
+  console.log('PASS: Work > Skills > Create canvas, preserved skill chip, one request, dynamic session ID, readiness wait, exact-session recovery, user draft and login guards')
+} finally { await browser.close() }
