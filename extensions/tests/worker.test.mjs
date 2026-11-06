@@ -7,6 +7,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0, canvasSubmitted = false, openedTabs = 0
   let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false
   const phases = []
+  let tabActive = false, activations = 0
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
@@ -15,8 +16,10 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     permissions: { contains: async () => true },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async () => {} },
-    tabs: { query: async () => openedTabs ? [{ id: 1, status: 'complete', url: tabURL }] : [], update: async (_, { url }) => { tabURL = url; return { id: 1, url, status: 'complete' } }, create: async ({ url }) => { openedTabs++; tabURL = url; return { id: 1 } }, get: async () => ({ id: 1, status: 'complete', url: tabURL }), sendMessage: async (_, message) => {
+    windows: { get: async () => ({ focused: true, state: 'normal' }), update: async () => {} },
+    tabs: { query: async () => openedTabs ? [{ id: 1, status: 'complete', url: tabURL }] : [], update: async (_, { url, active }) => { if (url) tabURL = url; if (active !== undefined) { tabActive = active; if (active) activations++ } return { id: 1, windowId: 2, url: tabURL, status: 'complete', active: tabActive } }, create: async ({ url }) => { openedTabs++; tabURL = url; tabActive = false; return { id: 1 } }, get: async () => ({ id: 1, windowId: 2, status: 'complete', url: tabURL, active: tabActive }), sendMessage: async (_, message) => {
       if (message.channel === 'mojian-canvas') {
+        assert.equal(tabActive, true, 'canvas preparation must activate its page before interacting')
         if (message.command === 'discover-canvases') return { ok: true, ready: true, urls: [] }
         if (message.command === 'probe-canvas') return { ok: true, ready: canvasSubmitted, sessionURL: tabURL, notCanvas: !canvasSubmitted }
         if (message.command === 'prepare-work') { canvasSubmitted = false; return { ok: true, pageURL: tabURL } }
@@ -26,6 +29,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
         return canvasSubmitted ? { ok: true, ready: true, sessionURL: tabURL } : { ok: true, needsSubmit: true }
       }
       if (message.channel === 'mojian-video-node-v1') {
+        if (!['observe', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'input engine must be visible before preparing a video')
         if (message.command === 'create-node') return { ok: true, nodeId: message.payload.job.id + '-node' }
         if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
         if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
@@ -65,6 +69,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   job = { id: 'br_test', phase: 'accepted', sessionUrl: 'https://www.doubao.com/chat/session', references: [], prompt: 'line one\nline two', params: { durationSec: 15, resolution: '720p', aspectRatio: '16:9' } }
   values.local = { jobId: job.id, intent: true, sessionURL: job.sessionUrl, tabId: 1 }
   await tick(); await tick(); await tick()
+  assert.equal(activations, 0, 'polling an accepted video does not take browser focus')
   assert.equal(submits, 0); assert.equal(downloads, 1); assert.equal(values.local.transferring, true)
   await tick(); assert.equal(downloads, 1)
   await message({ type: 'transfer-error', jobId: job.id, errorCode: 'download' })
@@ -82,6 +87,11 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(values.local.canvasNodeId, 'br_canvas-node')
   assert.equal(values.local.sessionURL, cache.url, 'receipt is recorded only after the video submit')
   assert.equal(submits, 1, 'one submit to the bound video node')
+  assert.ok(activations > 0, 'preparation activates the exact task tab')
+  tabActive = false
+  const beforeObserve = activations
+  await tick()
+  assert.equal(activations, beforeObserve, 'generation polling leaves the user on their chosen page')
   const previousCreation = values.canvasCreation.id
   delete values.canvasURL; delete values.canvasCreation; delete values.local
   openedTabs = 0; tabURL = 'https://www.doubao.com/chat/'

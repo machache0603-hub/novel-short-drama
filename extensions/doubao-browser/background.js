@@ -4,6 +4,7 @@ import { canvasPending } from './canvas-creation.js'
 import { advanceCanvasPreparation, startCanvasPreparation } from './canvas-selection.js'
 import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
+import { activateTaskTab } from './task-tab.js'
 
 let working = false
 let canvasTimer
@@ -40,6 +41,7 @@ async function canvasStep(config, job) {
     call: async (tabId, command, payload) => {
       const tab = await chrome.tabs.get(tabId)
       if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('任务页面已切换')
+      await activateTaskTab(tab)
       await chrome.scripting.executeScript({ target: { tabId }, files: ['canvas-adapter.js'] })
       return chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload })
     },
@@ -63,6 +65,7 @@ async function tabCall(tabId, command, payload) {
 async function nodeCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
+  if (!['observe', 'recover-node'].includes(command)) await activateTaskTab(tab)
   await chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] })
   return chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command, payload })
 }

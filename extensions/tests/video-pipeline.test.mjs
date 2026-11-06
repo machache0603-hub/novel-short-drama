@@ -67,6 +67,25 @@ test('lost node or submit response cannot duplicate nodes or generation', async 
   }
 })
 
+test('an editor readiness failure keeps the already checkpointed node across restart', async () => {
+  const f = fixture(), original = f.io.call
+  await advanceVideoPreparation(f.job, f.local, f.io)
+  assert.equal(f.local.canvasNodeId, 'owned-node')
+  f.io.call = async (command, payload) => {
+    await original(command, payload)
+    return { ok: false, code: 'page_changed', step: 'select-video-node' }
+  }
+  await assert.rejects(advanceVideoPreparation(f.job, structuredClone(f.local), f.io), error => error.step === 'select-video-node')
+  assert.equal(f.local.canvasNodeId, 'owned-node')
+  assert.equal(f.local.videoStep, 'parameters')
+  assert.equal(f.local.intent, undefined)
+  f.io.call = original
+  await advanceVideoPreparation(f.job, structuredClone(f.local), f.io)
+  assert.equal(f.local.videoStep, 'references')
+  assert.equal(f.calls.filter(c => c.command === 'create-node').length, 1)
+  assert.equal(f.events.length, 0)
+})
+
 test('stopped task and failed parameter verification never submit', async () => {
   const f = fixture()
   f.io.confirmActive = async () => { throw new Error('stopped') }

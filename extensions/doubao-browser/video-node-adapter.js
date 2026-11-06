@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.7-v8'
+  const version = '0.1.9-v2'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   const created = prior?.created || new Map(), committed = prior?.committed || new Set()
@@ -133,8 +133,10 @@
     })
     const id = c.dataset.canvasGenerationItemId
     created.set(payload.job.id, id)
-    await waitFor(() => visible(editor(c)))
-    if (!untouched(id) || readEditor(c) || cards(c).length) throw new Error('page_changed')
+    // Checkpoint the owned node before waiting for its separate input engine.
+    // A background tab can expose the node while leaving its editor hidden.
+    // configure/select waits for that editor; resuming must use this same ID.
+    await waitFor(() => untouched(id))
     return { ok: true, nodeId: id }
   }
   async function recoverNode(payload) {
@@ -269,6 +271,8 @@
   const listener = (message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command
+    // The worker activates the task tab. Windows can still report an occluded
+    // document as hidden; use actual control readiness, not visibilityState.
     Promise.resolve().then(() => handlers[message.command](message.payload)).then(reply).catch(error => reply({ ok: false, step, code: ['login', 'verification', 'parameters', 'uncertain'].includes(error.message) ? error.message : 'page_changed' }))
     return true
   }

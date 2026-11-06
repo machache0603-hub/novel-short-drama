@@ -33,10 +33,18 @@ const call = (command, extra = {}) => page.evaluate(({ command, payload }) => ne
 }), { command, payload: { ...payload, ...extra } })
 try {
   await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
+  // Windows occlusion may report hidden despite available controls. Readiness
+  // must follow the editor itself, not block forever on document visibility.
+  await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }))
+  // The real Work canvas exposes a node before its input engine hydrates.
+  // Creation must checkpoint that node without waiting for visible controls.
+  await page.addStyleTag({ content: '[data-canvas-generation-composer] [contenteditable] { visibility: hidden }' })
   const created = await call('create-node'); assert.equal(created.ok, true, JSON.stringify(created)); payload.nodeId = created.nodeId
+  assert.equal(await page.locator('[data-canvas-generation-composer] [contenteditable]').isVisible(), false)
   assert.equal((await call('recover-node')).nodeId, payload.nodeId)
   assert.equal((await call('create-node')).code, 'uncertain')
   assert.equal(await page.evaluate(() => creates), 1)
+  await page.evaluate(() => { setTimeout(() => document.querySelector('[data-canvas-generation-composer] [contenteditable]').style.visibility = 'visible', 500) })
   const configured = await call('configure'); assert.equal(configured.ok, true, JSON.stringify(configured))
   assert.equal(await page.locator('#params').innerText(), '16:9 · 15s')
   const file = { mime: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=' }
