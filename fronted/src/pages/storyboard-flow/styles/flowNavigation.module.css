@@ -40,3 +40,4 @@
 .nodeRect[data-search-match='true'], .groupRect[data-search-match='true'] { fill: var(--canvas-search-color); opacity: 1; stroke: var(--canvas-search-color); stroke-width: 1; vector-effect: non-scaling-stroke; }
 @media(max-width:720px) { .search input { width: min(224px, calc(100vw - 104px)); } }
 @media(max-width:900px) { .navigation { top: 104px; } }
+.selectionHint { position: absolute; top: 40px; right: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-2); white-space: nowrap; font-size: 12px; }

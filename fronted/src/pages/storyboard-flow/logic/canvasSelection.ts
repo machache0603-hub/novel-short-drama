@@ -1,10 +1,26 @@
-import { overlapsBox, type NodeBox } from './graph'
+import { NODE_H, NODE_W, overlapsBox, type NodeBox } from './graph'
 
 export interface SelectionRect {
   left: number
   top: number
   right: number
   bottom: number
+}
+
+export function selectionBounds(ids: Iterable<string>, getBox: (id: string) => NodeBox | undefined): SelectionRect | null {
+  let bounds: SelectionRect | null = null
+  for (const id of ids) {
+    const box = getBox(id)
+    if (!box) continue
+    const right = box.x + (box.width ?? NODE_W), bottom = box.y + (box.height ?? NODE_H)
+    if (!bounds) bounds = { left: box.x, top: box.y, right, bottom }
+    else bounds = { left: Math.min(bounds.left, box.x), top: Math.min(bounds.top, box.y), right: Math.max(bounds.right, right), bottom: Math.max(bounds.bottom, bottom) }
+  }
+  return bounds
+}
+
+export function pointInSelection(rect: SelectionRect | null, point: { x: number; y: number }): boolean {
+  return !!rect && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
 }
 
 /**

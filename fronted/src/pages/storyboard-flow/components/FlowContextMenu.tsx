@@ -1,4 +1,6 @@
 import CanvasCreateMenu from './CanvasCreateMenu'
+import CanvasClassification from './CanvasClassification'
+import type { CanvasClassificationTools } from '../logic/canvasClassification'
 import EdgeCutButton from './EdgeCutButton'
 import type { KeyboardEvent } from 'react'
 import type { ApiTemplate } from '../../../api/workflow'
@@ -10,6 +12,8 @@ import styles from '../styles/contextMenu.module.css'
 
 interface FlowContextMenuProps {
   menu: CtxMenuState | null
+  classification?: CanvasClassificationTools
+  onGroup?: () => void
   onUndo?: () => void
   onRedo?: () => void
   canUndo?: boolean
@@ -49,6 +53,7 @@ interface FlowContextMenuProps {
 
 export default function FlowContextMenu({
   menu,
+  classification, onGroup,
   templates, onUndo, onRedo, canUndo, canRedo,
   setMenuEl,
   onMenuKeyDown,
@@ -85,7 +90,14 @@ export default function FlowContextMenu({
       <div className={styles.caption} title={menu.title}>
         {menu.kind === 'node' ? '任务 · ' : menu.kind === 'template' ? '模板 · ' : ''}{menu.title}
       </div>
-      {menu.kind === 'edge' ? (
+      {classification && classification.imageCount > 0 && <><CanvasClassification tools={classification} /><div className={styles.sep} /></>}
+      {menu.kind === 'selection' ? (
+        <>
+          <button role="menuitem" onClick={onGroup} disabled={!classification?.enabled}><FlowIcon name="custom" />创建分组</button>
+          <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
+          <button role="menuitem" disabled={!canUndo} onClick={onUndo}><span className={styles.createIcon}>↶</span>撤销<span className={styles.shortcut}>Ctrl+Z</span></button>
+        </>
+      ) : menu.kind === 'edge' ? (
         <button role="menuitem" className={styles.danger} onClick={onDeleteEdge}><IconTrash />删除连线</button>
       ) : menu.kind === 'port' ? (
         <>

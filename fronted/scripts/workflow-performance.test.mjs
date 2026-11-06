@@ -1010,6 +1010,20 @@ test('整理与撤销仅应用坐标，保留后续编辑内容、附件以及�
   assert.equal(nodes[0].x, 1)
 })
 
+test('持久选区命中内部空白、跟随选中节点位移并忽略删除的节点', () => {
+  const { selectionBounds, pointInSelection } = logic('canvasSelection')
+  const boxes = new Map([['a', { x: 10, y: 20, width: 100, height: 80 }], ['b', { x: 300, y: 40, width: 100, height: 160 }]])
+  const ids = new Set(['a', 'b', 'deleted'])
+  const rect = selectionBounds(ids, id => boxes.get(id))
+  assert.deepEqual(rect, { left: 10, top: 20, right: 400, bottom: 200 })
+  assert.equal(pointInSelection(rect, { x: 200, y: 100 }), true, '节点间空白属于整个选区')
+  assert.equal(pointInSelection(rect, { x: 401, y: 100 }), false)
+  boxes.set('b', { ...boxes.get('b'), x: 360 })
+  assert.equal(selectionBounds(ids, id => boxes.get(id)).right, 460)
+  assert.equal(selectionBounds([], id => boxes.get(id)), null)
+  assert.equal(pointInSelection(null, { x: 0, y: 0 }), false)
+})
+
 test('Ctrl/Cmd 框选只命中相交任务，按画布迭代顺序返回并忽略缺失几何', () => {
   const { selectNodesInRect } = logic('canvasSelection')
   const boxes = new Map([

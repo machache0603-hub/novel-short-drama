@@ -58,6 +58,7 @@ import { applyNodePositions } from './workflowLayout'
 import { layoutWorkflowByCategory } from './workflowCategoryLayout'
 import { canvasFitBoxes, canvasNodeBoxes, routeCanvasEdges } from './canvasEdgeRouting'
 import { selectNodesInRect, toggleCtrlSelection, translateSelectedNodes } from './canvasSelection'
+import { useSelectionOutline } from './useSelectionOutline'
 import { useWorkflowGraph } from './useWorkflowGraph'
 import { isAdminView } from '../../../utils/adminView'
 import { videoTaskPaused } from './videoGenerationProgress'
@@ -403,7 +404,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     posRef.current = new Map(result.graph.nodes.map(node => [node.id, { x: node.x, y: node.y }]))
     setSelected(null)
     setSelectedEdge(null)
-    setMultiSelected(new Set())
+    setMultiSelected(previous => new Set([...previous].filter(id => result.graph.nodes.some(node => node.id === id))))
     setSettingsOpen(false)
     setInstrNodeId(null)
     setInputNodeId(null)
@@ -435,7 +436,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
     flushEditorDrafts()
     graphHistory.flush()
-    const ids = multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])
+    const ids = new Set(ctxMenu?.kind === 'selection' ? ctxMenu.nodeIds : ctxMenu?.kind === 'node' && ctxMenu.nodeId ? [ctxMenu.nodeId] : multiSelected.size ? multiSelected : selected ? [selected] : [])
+    setCtxMenu(null)
     const graph = graphHistory.readGraph()
     const next = classifyImages(graph.nodes, ids, category)
     if (next === graph.nodes) return
@@ -447,8 +449,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function createGroup() {
+    if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
     flushEditorDrafts()
-    const ids = multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])
+    const ids = ctxMenu?.kind === 'selection' ? new Set(ctxMenu.nodeIds) : multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])
+    setCtxMenu(null)
     if (!ids.size) { showToast('请先 Ctrl / ⌘ 点选或框选任务'); return }
     const existing = graphHistory.readGraph().groups
     if (existing.some(group => group.nodeIds.some(id => ids.has(id)))) { showToast('选中的任务已属于分组，请先解散原分组'); return }
@@ -749,6 +753,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   // Moving a card can obstruct an unrelated edge too. Re-route once after all
   // positions in this animation frame have changed, then update mounted paths.
   function redrawCanvasEdges() {
+    repaintSelection()
     const boxes = new Map(graphRef.current.nodes.flatMap(node => {
       const box = nodeGeometry(node.id)
       return box ? [[node.id, box] as const] : []
@@ -793,6 +798,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setSelectedEdge(null)
     setSettingsOpen(false)
     setHistory([])
+    setMultiSelected(new Set())
     historyRequestRef.current++
     setHistoryLoading(false)
     setHistoryError('')
@@ -948,6 +954,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       window.removeEventListener('mousemove', mv)
       window.removeEventListener('mouseup', up)
       if (!moved) {
+        if (insideSelection(worldPointOf(sx, sy))) return
         flushEditorDrafts()
         openingRef.current++
         setInstrNodeId(null)
@@ -962,7 +969,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   // Ctrl/Cmd + 左键拖出选框:世界坐标下绘制虚线框(直接改 DOM,不经渲染),
-  // 松开时把与选框相交的任务块加入多选,可用 Delete 批量删除
+  // 松开时保留选框及与其相交的任务，可右键批量分类，点击选区外取消
   function startMarqueeSelect(e: ReactMouseEvent) {
     flushEditorDrafts()
     setSettingsOpen(false)
@@ -970,6 +977,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setInputNodeId(null)
     const wrap = wrapElRef.current
     if (!wrap) return
+    setSelecting(true)
     const rect = wrap.getBoundingClientRect()
     const toWorld = (cx: number, cy: number) => ({
       x: (cx - rect.left - panRef.current.x) / zoomRef.current,
@@ -1006,17 +1014,21 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       const y2 = Math.max(start.y, cur.y)
       const hidden = collapsedGroupIndex(groupViews(graphHistory.readGraph().groups, graphRef.current.nodes))
       const hit = selectNodesInRect([...posRef.current.keys()].filter(id => !hidden.has(id)), nodeGeometry, { left: x1, right: x2, top: y1, bottom: y2 })
+      retainSelectionRect({ left: x1, right: x2, top: y1, bottom: y2 }, hit)
+      setSelecting(false)
       setSelectionMode(false)
       setMultiSelected(hit)
       setSelected(null)
       setSelectedEdge(null)
       setSettingsOpen(false)
-      if (hit.size > 0) showToast(`已框选 ${hit.size} 个任务块，可设置图片分类或创建分组`)
+      if (hit.size > 0) showToast(`已框选 ${hit.size} 个任务块，右键选区可设置分类`)
     }
     // Escape、窗口失焦或被另一种画布拖拽打断时只清理选框，不改变已有选择。
     function cancel() {
       active = false
       setSelectionMode(false)
+      setSelecting(false)
+      repaintSelection()
       cur = start
       if (box) {
         box.style.display = 'none'
@@ -1118,6 +1130,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
           setMultiSelected(new Set())
         }
       } else {
+        if (multiSelected.has(id)) return
         if (selected !== id) {
           setSettingsOpen(false)
           setOutputExpanded(false)
@@ -1218,6 +1231,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   function openEdgeAction(event: EdgeActionEvent, index: number, action: 'cut' | 'menu') {
     stopContextMenu(event)
+    const selectionAnchor = contextMenuAnchor(event)
+    if (insideSelection(worldPointOf(selectionAnchor.x, selectionAnchor.y))) {
+      if (action === 'menu') openSelectionMenu(selectionAnchor)
+      return
+    }
     const edge = graphHistory.readGraph().edges[index]
     if (!edge) return
     openingRef.current++
@@ -1354,6 +1372,16 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   /* ---------- 右键菜单 ---------- */
 
+  function openSelectionMenu(anchor: { x: number; y: number }) {
+    const ids = [...multiSelected].filter(id => graphRef.current.nodes.some(node => node.id === id))
+    if (!ids.length) return
+    flushEditorDrafts()
+    setSettingsOpen(false)
+    setSelectedEdge(null)
+    const p = worldPointOf(anchor.x, anchor.y)
+    setCtxMenu({ ...anchor, kind: 'selection', title: `已选 ${ids.length} 个任务块`, nodeIds: ids, worldX: p.x, worldY: p.y })
+  }
+
   // 屏幕坐标 → 画布世界坐标
   function worldPointOf(clientX: number, clientY: number) {
     const wrap = wrapElRef.current
@@ -1368,13 +1396,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   function onCanvasContextMenu(e: ReactMouseEvent) {
     if (keepTextContextMenu(e)) return
     stopContextMenu(e)
+    const anchor = contextMenuAnchor(e)
+    const p = worldPointOf(anchor.x, anchor.y)
+    if (insideSelection(p)) { openSelectionMenu(anchor); return }
     flushEditorDrafts()
     setSelected(null)
     setSelectedEdge(null)
     setMultiSelected(new Set())
     setSettingsOpen(false)
-    const anchor = contextMenuAnchor(e)
-    const p = worldPointOf(anchor.x, anchor.y)
     // 新节点以点击处为中心
     setCtxMenu({ ...anchor, kind: 'canvas', title: '画布操作', worldX: p.x - NODE_W / 2, worldY: p.y - NODE_H / 2 })
   }
@@ -1382,6 +1411,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   function onNodeContextMenu(e: ReactMouseEvent, id: string) {
     if (keepTextContextMenu(e)) return
     stopContextMenu(e)
+    const anchor = contextMenuAnchor(e)
+    if (multiSelected.has(id) || insideSelection(worldPointOf(anchor.x, anchor.y))) { openSelectionMenu(anchor); return }
     const node = graphRef.current.nodes.find((n) => n.id === id)
     if (!node) { setCtxMenu(null); return }
     flushEditorDrafts()
@@ -1399,6 +1430,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   function onPortContextMenu(e: ReactMouseEvent | ReactKeyboardEvent, id: string, direction: PortDirection, portId: string) {
     stopContextMenu(e)
+    const anchor = contextMenuAnchor(e)
+    if (multiSelected.has(id)) { openSelectionMenu(anchor); return }
     flushEditorDrafts()
     const graph = graphRef.current
     const node = graph.nodes.find((item) => item.id === id)
@@ -3874,6 +3907,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const view = nodeViewById.get(id)
     return pos ? { ...pos, width: view?.width ?? NODE_W, height: view?.height ?? NODE_H, inputPorts: view?.inputPorts, outputPorts: view?.outputPorts } : undefined
   })
+  const outlineIds = useMemo(() => new Set([...multiSelected].filter(id => nodeViewById.has(id) && !foldedNodes.has(id))), [multiSelected, nodeViewById, foldedNodes])
+  const { setSelectionEl, repaintSelection, setSelecting, retainSelectionRect, insideSelection } = useSelectionOutline(outlineIds, nodeGeometry)
+  const ctxImageIds = new Set(ctxMenu?.kind === 'selection' ? ctxMenu.nodeIds : ctxMenu?.kind === 'node' && ctxMenu.nodeId ? [ctxMenu.nodeId] : [])
+  const ctxImages = selectedImages(nodes, ctxImageIds)
 
   const historyViews = useMemo(() => buildRunHistoryViews(history, runId), [history, runId])
 
@@ -4091,6 +4128,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       onToggle: toggleSelectionMode,
       onCategory: setSelectedImageCategory,
     } satisfies CanvasSelectionTools,
+    ctxClassification: {
+      enabled: loaded && !!wfId && !isAdminView() && runStatus !== 'running',
+      imageCount: ctxImages.length,
+      category: selectionImageCategory(ctxImages),
+      onCategory: setSelectedImageCategory,
+    },
     createGroup,
     renameGroup,
     toggleGroup,
@@ -4111,6 +4154,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setGhostEl,
     setAlignmentEl,
     setMarqueeEl,
+    setSelectionEl,
     nodeElRef,
     onImageSize,
     edgeElRef,

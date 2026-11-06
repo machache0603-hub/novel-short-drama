@@ -51,6 +51,7 @@ interface FlowCanvasProps {
   setGhostEl: (el: SVGPathElement | null) => void
   setAlignmentEl: (el: SVGSVGElement | null) => void
   setMarqueeEl: (el: HTMLDivElement | null) => void
+  setSelectionEl: (el: HTMLDivElement | null) => void
   nodeElRef: (id: string) => (el: HTMLDivElement | null) => void
   onImageSize: (assetId: string, width: number, height: number) => void
   edgeElRef: (i: number) => (el: SVGGElement | null) => void
@@ -91,6 +92,7 @@ export default function FlowCanvas({
   setGhostEl,
   setAlignmentEl,
   setMarqueeEl,
+  setSelectionEl,
   nodeElRef,
   onImageSize,
   edgeElRef,
@@ -158,6 +160,7 @@ export default function FlowCanvas({
         </svg>
 
         <div className={styles.marquee} ref={setMarqueeEl} aria-hidden="true" />
+        <div className={styles.selectionOutline} ref={setSelectionEl} data-selection-outline="true" aria-hidden="true" />
 
         <div>
           {visibleNodes.map((node) => (

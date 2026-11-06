@@ -4,7 +4,6 @@ import type { GroupView } from '../logic/workflowGroups'
 import { useFlowNavigation } from '../logic/useFlowNavigation'
 import type { CanvasSearch } from '../logic/useCanvasSearch'
 import styles from '../styles/flowNavigation.module.css'
-import CanvasClassification from './CanvasClassification'
 import type { CanvasSelectionTools } from '../logic/canvasClassification'
 
 interface Props { search: CanvasSearch; canvasNodes: NodeView[]; groups: GroupView[]; viewportSource: CanvasViewportSource; selectionCount: number; selectionTools: CanvasSelectionTools; onGroup: () => void; onNavigate: (x: number, y: number) => void }
@@ -26,7 +25,7 @@ export default function FlowNavigation({ search, canvasNodes, groups, viewportSo
       </div>
       <button className={styles.groupButton} aria-label="框选参考图" aria-pressed={selectionTools.mode} disabled={!selectionTools.enabled} title="点击后拖动框选，Esc 取消" onClick={selectionTools.onToggle}>框选</button>
       <button className={styles.groupButton} disabled={!selectionCount} title="Ctrl / ⌘ 点选或框选后创建分组" onClick={onGroup}>＋ 分组{selectionCount > 0 && ` (${selectionCount})`}</button>
-      {(selectionTools.mode || selectionTools.imageCount > 0) && <CanvasClassification tools={selectionTools} />}
+      {selectionTools.mode && <span className={styles.selectionHint}>拖动框选 · 右键选区设置分类</span>}
     </div>
     <div className={styles.minimap} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
       <button className={styles.mapHeading} aria-expanded={nav.mapOpen} onClick={nav.toggleMap}>小地图<span>{nav.mapOpen ? '收起' : '展开'}</span></button>

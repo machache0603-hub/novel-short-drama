@@ -266,6 +266,15 @@
   z-index: 5;
 }
 
+.selectionOutline {
+  position: absolute;
+  border: 1.5px solid var(--accent, var(--ink-3));
+  border-radius: 5px;
+  pointer-events: none;
+  z-index: 5;
+}
+.selectionOutline[hidden] { display: none; }
+
 /* 画布上重命名任务块时,标题位置换成同尺寸的输入框 */
 .titleInput {
   flex: 1;

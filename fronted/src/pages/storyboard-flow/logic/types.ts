@@ -236,7 +236,8 @@ export type DrawerTab = 'log' | 'history'
 export interface CtxMenuState {
   x: number
   y: number
-  kind: 'canvas' | 'node' | 'template' | 'port' | 'edge'
+  kind: 'canvas' | 'node' | 'template' | 'port' | 'edge' | 'selection'
+  nodeIds?: string[]
   edge?: FlowEdge
   edgeAction?: 'cut' | 'menu'
   title: string

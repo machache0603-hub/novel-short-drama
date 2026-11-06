@@ -6,13 +6,15 @@ export const IMAGE_CATEGORY_CHOICES: { value: ImageCategoryChoice; label: string
   { value: 'prop', label: '道具' }, { value: 'other', label: '其他图片' },
   { value: 'auto', label: '自动识别' },
 ]
-export interface CanvasSelectionTools {
+export interface CanvasClassificationTools {
   enabled: boolean
-  mode: boolean
   imageCount: number
   category: ImageCategoryChoice | 'mixed'
-  onToggle: () => void
   onCategory: (category: ImageCategoryChoice) => void
+}
+export interface CanvasSelectionTools extends CanvasClassificationTools {
+  mode: boolean
+  onToggle: () => void
 }
 export function selectedImages(nodes: readonly FlowNode[], ids: ReadonlySet<string>) {
   return nodes.filter(node => ids.has(node.id) && (node.role === 'image' || node.imageDisplayOnly))

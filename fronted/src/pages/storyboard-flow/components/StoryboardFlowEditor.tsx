@@ -72,6 +72,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           setGhostEl={flow.setGhostEl}
           setAlignmentEl={flow.setAlignmentEl}
           setMarqueeEl={flow.setMarqueeEl}
+          setSelectionEl={flow.setSelectionEl}
           nodeElRef={flow.nodeElRef}
           onImageSize={flow.onImageSize}
           edgeElRef={flow.edgeElRef}
@@ -106,6 +107,8 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       <FlowContextMenu
         onUndo={flow.undoEdit} onRedo={flow.redoEdit} canUndo={flow.canUndo} canRedo={flow.canRedo}
         menu={flow.ctxMenu}
+        classification={flow.ctxClassification}
+        onGroup={flow.createGroup}
         templates={flow.templates}
         setMenuEl={flow.setCtxMenuEl}
         onMenuKeyDown={flow.onMenuKeyDown}
