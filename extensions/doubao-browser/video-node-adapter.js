@@ -1,0 +1,276 @@
+// Work canvas video nodes only. Never target the surrounding chat composer.
+(() => {
+  const prior = globalThis.mojianVideoNodeAdapter
+  const version = '0.1.7-v7'
+  if (prior?.version === version) return
+  if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
+  const created = prior?.created || new Map(), committed = prior?.committed || new Set()
+  let step = ''
+  const visible = el => !!el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
+  const label = el => (el.getAttribute('aria-label') || el.title || el.innerText || '').trim()
+  const one = list => { if (list.length !== 1) throw new Error('page_changed'); return list[0] }
+  const normalized = text => text.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').trim()
+  const surface = () => one([...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible))
+  function guard(payload) {
+    if (!/^https:\/\/www\.doubao\.com\/chat\/\d+$/.test(location.href) || location.href !== payload.canvasURL) throw new Error('page_changed')
+    if ([...document.querySelectorAll('[class*="captcha"],[data-testid*="safety_authorization_dialog"]')].some(visible)) throw new Error('verification')
+    if ([...document.querySelectorAll('button,[role="button"]')].some(el => visible(el) && /^(登录|登录豆包|立即登录)$/.test(label(el)))) throw new Error('login')
+    return surface()
+  }
+  function waitFor(read, timeout = 20000) {
+    return new Promise((resolve, reject) => {
+      let observer, timer, interval
+      const finish = (err, value) => { observer?.disconnect(); clearTimeout(timer); clearInterval(interval); err ? reject(err) : resolve(value) }
+      const check = () => { try { const value = read(); if (value) finish(null, value) } catch { /* hydration */ } }
+      observer = new MutationObserver(check); observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true })
+      timer = setTimeout(() => finish(new Error('page_changed')), timeout)
+      interval = setInterval(check, 500); check()
+    })
+  }
+  function hitPoint(el) {
+    const r = el.getBoundingClientRect()
+    // The canvas footer can cover the middle of the floating send button.
+    // Use a genuinely exposed point inside this exact control, never its overlay.
+    for (const [dx, dy] of [[.5,.5],[.15,.5],[.85,.5],[.5,.15],[.5,.85],[.08,.5],[.92,.5],[.15,.15],[.85,.85]]) {
+      const x = r.x + r.width * dx, y = r.y + r.height * dy
+      if (el.contains(document.elementFromPoint(x, y))) return { x, y }
+    }
+    return null
+  }
+  async function click(el, beforeDispatch = () => {}) {
+    if (!visible(el) || el.disabled || el.getAttribute('aria-disabled') === 'true' || el.getAttribute('data-disabled') === 'true') throw new Error('page_changed')
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const point = await waitFor(() => hitPoint(el))
+    beforeDispatch()
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      const init = { bubbles: true, cancelable: true, button: 0, buttons: type.endsWith('down') ? 1 : 0, clientX: point.x, clientY: point.y }
+      el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, { ...init, pointerType: 'mouse', pointerId: 1, isPrimary: true }) : new MouseEvent(type, init))
+    }
+  }
+  const nodes = () => [...surface().querySelectorAll('.react-flow__node[data-id]')]
+  const node = id => one(nodes().filter(el => el.dataset.id === id))
+  const composer = id => one([...surface().querySelectorAll('[data-canvas-generation-composer="video"]')].filter(el => visible(el) && el.dataset.canvasGenerationItemId === id))
+  const editor = c => one([...c.querySelectorAll('[contenteditable="true"],textarea')].filter(visible))
+  function readEditor(c) {
+    const el = editor(c)
+    // innerText adds a second visual break for an empty DIV/P in Chromium.
+    // Read paragraph boundaries explicitly so blank lines compare as authored.
+    const read = parent => {
+      let text = '', previousBlock = false
+      const children = [...parent.childNodes].filter(n => n.nodeType !== Node.COMMENT_NODE && (n.nodeType !== Node.TEXT_NODE || n.textContent))
+      children.forEach((n, index) => {
+        const block = /^(DIV|P)$/.test(n.nodeName)
+        if (n.nodeName === 'BR' && index === children.length - 1) return
+        if (previousBlock || block && text && !text.endsWith('\n')) text += '\n'
+        text += n.nodeType === Node.TEXT_NODE ? n.textContent : n.nodeName === 'BR' ? '\n' : read(n)
+        previousBlock = block
+      })
+      return text
+    }
+    return normalized(el instanceof HTMLTextAreaElement ? el.value : read(el))
+  }
+  const cards = c => [...c.querySelectorAll('[data-testid="attachment-image-card"]')]
+  const referenceName = (job, index) => `mojian-${job.id}-${index + 1}.${/jpeg/.test(job.references[index].mime) ? 'jpg' : /webp/.test(job.references[index].mime) ? 'webp' : 'png'}`
+  async function select(payload) {
+    guard(payload)
+    try { composer(payload.nodeId) } catch { await click(node(payload.nodeId)) }
+    return waitFor(() => {
+      const c = composer(payload.nodeId)
+      return visible(editor(c)) && c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')?.innerText && c.querySelector('button[data-creation-params-panel-id]') ? c : null
+    })
+  }
+  const resource = id => one([...node(id).querySelectorAll('[data-canvas-open-resource-id]')].filter(el => el.dataset.canvasOpenResourceId === `video:${id}`))
+  const untouched = id => resource(id).dataset.canvasGenerationState === 'pending' && !node(id).querySelector('video[src],source[src]')
+  function menuFor(button) {
+    return one([...document.querySelectorAll('[role="menu"]')].filter(el => visible(el) && el.getAttribute('aria-labelledby') === button.id))
+  }
+  async function openMenu(button) {
+    try { return menuFor(button) } catch { /* wait for exiting overlays */ }
+    await waitFor(() => {
+      if (!visible(button)) return false
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const r = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })
+    await click(button)
+    return waitFor(() => menuFor(button))
+  }
+  function closeMenu(menu) {
+    menu.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', code: 'Escape' }))
+  }
+  function expectedModel(job) {
+    if (!['seedance-2.0', 'seedance-2.0-fast'].includes(job.model)) throw new Error('parameters')
+    return job.model.endsWith('-fast') ? 'Seedance 2.0 Fast' : 'Seedance 2.0'
+  }
+  function verifyParams(c, job) {
+    const model = c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')
+    const params = c.querySelector('button[data-creation-params-panel-id]')
+    if (model?.innerText.replace(/\s+/g, '') !== `模型${expectedModel(job)}`.replace(/\s+/g, '') ||
+      params?.innerText.replace(/\s+/g, '') !== `${job.params.aspectRatio}·${job.params.durationSec}s` || job.params.resolution !== '720p') throw new Error('parameters')
+    // Current webpage has no resolution selector. Preserve its native quality;
+    // the transfer step checks the actual movie instead of inventing a control.
+  }
+  function verifyReferences(c, job, count) {
+    const list = cards(c)
+    if (list.length !== count) throw new Error('page_changed')
+    for (let i = 0; i < count; i++) {
+      const im = list[i].querySelector('img')
+      if (!im || im.alt !== referenceName(job, i) || !im.complete || !im.naturalWidth || list[i].querySelector('[role="progressbar"],[aria-busy="true"]')) throw new Error('page_changed')
+    }
+    if (/上传中|正在上传|上传失败/.test(c.innerText)) throw new Error('page_changed')
+  }
+  async function checkCanvas(payload) { guard(payload); return { ok: true } }
+  async function createNode(payload) {
+    const s = guard(payload)
+    if (created.has(payload.job.id)) throw new Error('uncertain')
+    const old = new Set(nodes().map(el => el.dataset.id))
+    created.set(payload.job.id, '')
+    await click(one([...s.querySelectorAll('[data-canvas-bottom-toolbar] button[aria-label="视频生成"]')].filter(visible)))
+    const c = await waitFor(() => {
+      const list = [...s.querySelectorAll('[data-canvas-generation-composer="video"]')].filter(el => visible(el) && !old.has(el.dataset.canvasGenerationItemId))
+      if (list.length !== 1) return null
+      return list[0]
+    })
+    const id = c.dataset.canvasGenerationItemId
+    created.set(payload.job.id, id)
+    await waitFor(() => visible(editor(c)))
+    if (!untouched(id) || readEditor(c) || cards(c).length) throw new Error('page_changed')
+    return { ok: true, nodeId: id }
+  }
+  async function recoverNode(payload) {
+    guard(payload)
+    const id = created.get(payload.job.id)
+    if (!id || !untouched(id)) throw new Error('uncertain')
+    return { ok: true, nodeId: id }
+  }
+  async function configure(payload) {
+    step = 'select-video-node'
+    const c = await select(payload), { job } = payload
+    step = 'check-video-parameters'
+    if (!untouched(payload.nodeId) || ![5, 10, 15].includes(job.params.durationSec) || !['16:9', '9:16', '1:1'].includes(job.params.aspectRatio) || job.params.resolution !== '720p') throw new Error('parameters')
+    const model = c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')
+    const expected = expectedModel(job)
+    if (model.innerText.replace(/\s+/g, '') !== `模型${expected}`.replace(/\s+/g, '')) {
+      step = 'select-video-model'
+      const menu = await openMenu(model)
+      const item = one([...menu.querySelectorAll('[role="menuitem"]')].filter(el => [...el.querySelectorAll('span')].some(span => span.textContent.trim() === expected)))
+      await click(item)
+      const selected = await waitFor(() => {
+        if ([...document.querySelectorAll('[data-testid="settings_modal"] iframe')].some(el => /\/member\/subscription(?:\?|$)/.test(el.getAttribute('src') || ''))) return 'upgrade'
+        return model.innerText.replace(/\s+/g, '') === `模型${expected}`.replace(/\s+/g, '') ? 'selected' : ''
+      })
+      if (selected === 'upgrade') { step = 'model-access'; throw new Error('parameters') }
+    }
+    const button = c.querySelector('button[data-creation-params-panel-id]')
+    step = 'open-video-parameters'
+    const menu = await openMenu(button)
+    step = 'select-video-ratio'
+    await click(one([...menu.querySelectorAll('button')].filter(el => el.innerText.trim() === job.params.aspectRatio)))
+    const section = one([...menu.querySelectorAll('section')].filter(el => el.innerText.includes('时长')))
+    const slider = one([...section.querySelectorAll('[role="slider"]')])
+    step = 'select-video-duration'
+    // Derive the discrete slider bounds from visible labels, not pixel offsets.
+    const values = [...section.innerText.matchAll(/(\d+)s/g)].map(m => Number(m[1]))
+    const low = Math.min(...values), high = Math.max(...values)
+    const min = Number(slider.getAttribute('aria-valuemin')), max = Number(slider.getAttribute('aria-valuemax'))
+    if (!Number.isFinite(low) || high - low !== max - min || job.params.durationSec < low || job.params.durationSec > high) throw new Error('parameters')
+    slider.focus()
+    slider.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Home', code: 'Home' }))
+    await waitFor(() => Number(slider.getAttribute('aria-valuenow')) === min)
+    for (let i = low; i < job.params.durationSec; i++) {
+      slider.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight', code: 'ArrowRight' }))
+      await waitFor(() => Number(slider.getAttribute('aria-valuenow')) === min + i - low + 1)
+    }
+    closeMenu(menu)
+    step = 'verify-video-parameters'
+    await waitFor(() => { verifyParams(c, job); return true })
+    return { ok: true }
+  }
+  async function checkReference(payload) {
+    const c = await select(payload)
+    await waitFor(() => { verifyReferences(c, payload.job, payload.index + 1); return true }, 90000)
+    return { ok: true }
+  }
+  async function uploadReference(payload) {
+    const c = await select(payload), { job, index, file } = payload
+    if (!untouched(payload.nodeId)) throw new Error('uncertain')
+    verifyReferences(c, job, index)
+    const button = c.querySelector('[data-testid="upload_file_button"]')
+    // The menu trigger is the observed wrapper; aria-labelledby points to it.
+    const trigger = button.closest('[data-slot="dropdown-menu-trigger"]') || button
+    const menu = await openMenu(trigger)
+    const before = new Set(document.querySelectorAll('input[type="file"]'))
+    await click(one([...menu.querySelectorAll('[role="menuitem"]')].filter(el => el.innerText.trim() === '上传文件')))
+    const input = await waitFor(() => {
+      const inputs = [...document.querySelectorAll('input[type="file"]')].filter(el => !before.has(el) && /image|\.png|\.jpg/.test(el.accept))
+      return inputs.length === 1 ? inputs[0] : null
+    })
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([Uint8Array.from(atob(file.base64), ch => ch.charCodeAt(0))], referenceName(job, index), { type: file.mime }))
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    return checkReference(payload)
+  }
+  async function preparePrompt(payload) {
+    const c = await select(payload), { job } = payload
+    if (!untouched(payload.nodeId)) throw new Error('uncertain')
+    verifyReferences(c, job, job.references.length); verifyParams(c, job)
+    const existing = readEditor(c)
+    if (existing && existing !== normalized(job.prompt)) throw new Error('page_changed')
+    if (!existing) {
+      const el = editor(c); el.focus()
+      if (el instanceof HTMLTextAreaElement) {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, job.prompt)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      } else {
+        const range = document.createRange(); range.selectNodeContents(el)
+        const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range)
+        document.execCommand('insertText', false, job.prompt)
+      }
+    }
+    await waitFor(() => readEditor(c) === normalized(job.prompt))
+    return verify(payload)
+  }
+  async function verify(payload) {
+    const c = await select(payload)
+    if (!untouched(payload.nodeId) || committed.has(payload.job.id)) throw new Error('uncertain')
+    verifyParams(c, payload.job); verifyReferences(c, payload.job, payload.job.references.length)
+    if (readEditor(c) !== normalized(payload.job.prompt)) throw new Error('page_changed')
+    const send = c.querySelector('[data-testid="chat_input_send_button"]')
+    if (!visible(send) || send.disabled || send.getAttribute('aria-disabled') === 'true' || send.getAttribute('data-disabled') === 'true') throw new Error('parameters')
+    send.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    await waitFor(() => hitPoint(send))
+    return { ok: true }
+  }
+  function observe(payload) {
+    guard(payload)
+    const n = node(payload.nodeId), r = resource(payload.nodeId)
+    const state = r.dataset.canvasGenerationState || ''
+    // In the current canvas the resource stays "pending" while its loading
+    // overlay explicitly reports generation. This status belongs to this node.
+    const loading = n.querySelector('[data-canvas-loading-transition="loading"] [role="status"]')
+    const generating = loading?.getAttribute('aria-label') === '正在生成视频' || ['generating', 'running', 'processing'].includes(state)
+    const queued = /排队|等待生成/.test(loading?.getAttribute('aria-label') || '')
+    const urls = [...new Set([...n.querySelectorAll('video,video source')].map(el => el.currentSrc || el.src).filter(Boolean))]
+    if (urls.length > 1) throw new Error('uncertain')
+    const failed = ['failed', 'error'].includes(state) || /生成失败|无法生成|额度不足/.test(n.innerText)
+    const accepted = generating || queued || failed || !!urls.length || ['queued', 'generating', 'running', 'processing', 'succeeded', 'completed', 'done', 'ready', 'failed', 'error'].includes(state)
+    return { ok: true, accepted, generating, failed, videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
+  }
+  async function commit(payload) {
+    await verify(payload)
+    const c = composer(payload.nodeId)
+    // One and only one click, with no Enter fallback or auto retry.
+    await click(c.querySelector('[data-testid="chat_input_send_button"]'), () => committed.add(payload.job.id))
+    return { ok: true, accepted: false }
+  }
+  const handlers = { 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe }
+  const listener = (message, sender, reply) => {
+    if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
+    step = message.command
+    Promise.resolve().then(() => handlers[message.command](message.payload)).then(reply).catch(error => reply({ ok: false, step, code: ['login', 'verification', 'parameters', 'uncertain'].includes(error.message) ? error.message : 'page_changed' }))
+    return true
+  }
+  globalThis.mojianVideoNodeAdapter = { version, listener, created, committed }
+  chrome.runtime.onMessage.addListener(listener)
+})()

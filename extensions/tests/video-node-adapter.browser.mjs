@@ -1,0 +1,74 @@
+// Isolated Playwright fixture using controls observed in the real Work canvas.
+// The live Chrome session is tested separately; this fixture consumes no quota.
+import { readFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const page = await browser.newPage()
+const script = await readFile(new URL('../doubao-browser/video-node-adapter.js', import.meta.url), 'utf8')
+await page.route('https://www.doubao.com/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8">
+<style>button,[role=menuitem],[role=slider]{display:block;min-height:24px}[role=menu]{position:fixed;right:0;top:0;background:white;padding:8px;z-index:100}[contenteditable]{min-height:30px}img{width:20px;height:20px}</style>
+<div id="input-engine-container"><div contenteditable="true" id="chat">用户原有工作对话草稿</div><button id="outer-send">发送</button></div>
+<div role="application" aria-label="无限画布"><div class="react-flow__node" data-id="old"><video src="https://media.example/old.mp4"></video></div><div data-canvas-bottom-toolbar><button aria-label="视频生成">视频生成</button></div></div>
+<script>
+window.listeners=[];window.chrome={runtime:{id:'test',onMessage:{addListener(fn){listeners.push(fn)},removeListener(fn){listeners=listeners.filter(x=>x!==fn)}}}};window.submits=0;window.creates=0;window.uploads=0;window.chatSubmits=0;
+document.querySelector('#outer-send').onclick=()=>chatSubmits++;
+const app=document.querySelector('[role=application]');
+function menu(button,html){document.querySelector('[role=menu]')?.remove();const m=document.createElement('div');m.role='menu';m.setAttribute('aria-labelledby',button.id);m.innerHTML=html;document.body.append(m);m.onkeydown=e=>{if(e.key==='Escape')m.remove()};return m}
+document.querySelector('[aria-label="视频生成"]').onclick=()=>{
+creates++;const id='owned-'+creates;const n=document.createElement('div');n.className='react-flow__node';n.dataset.id=id;n.innerHTML='<div data-canvas-open-resource-id="video:'+id+'" data-canvas-generation-state="pending"></div>';app.append(n);
+document.querySelector('[data-canvas-generation-composer]')?.remove();const c=document.createElement('div');c.dataset.canvasGenerationComposer='video';c.dataset.canvasGenerationItemId=id;
+c.innerHTML='<div id="input-engine-container"><div contenteditable="true"></div><div class="cards"></div><button id="model" data-input-engine-actionbar-control-key="video-model">模型\\nSeedance 2.0 Mini</button><button id="params" data-creation-params-panel-id="params">自动 · 10s</button><div id="upload" data-slot="dropdown-menu-trigger"><button data-testid="upload_file_button">上传</button></div><button data-testid="chat_input_send_button">生成</button></div>';
+app.append(c);let ratio='自动',duration=10;
+const model=c.querySelector('#model');model.onclick=()=>{const m=menu(model,'<div role="menuitem"><span>Seedance 2.0</span><span>升级</span></div><div role="menuitem"><span>Seedance 2.0 Fast</span></div>');for(const item of m.children)item.onclick=()=>{const name=item.querySelector('span').textContent;if(name==='Seedance 2.0'){const dialog=document.createElement('div');dialog.dataset.testid='settings_modal';dialog.innerHTML='<iframe src="https://www.doubao.com/member/subscription"></iframe>';document.body.append(dialog)}else model.innerText='模型\\n'+name;m.remove()}};
+const params=c.querySelector('#params');params.onclick=()=>{const m=menu(params,'<section>比例<button>16:9</button><button>9:16</button><button>1:1</button></section><section>时长 <span role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="11" aria-valuenow="'+(duration-4)+'"></span>4s 15s</section>');for(const b of m.querySelectorAll('button'))b.onclick=()=>{ratio=b.innerText;params.innerText=ratio+' · '+duration+'s'};const slider=m.querySelector('[role=slider]');slider.onkeydown=e=>{if(e.key==='Home')duration=4;if(e.key==='ArrowRight')duration++;slider.setAttribute('aria-valuenow',duration-4);params.innerText=ratio+' · '+duration+'s'}};
+const upload=c.querySelector('#upload');upload.onclick=()=>{const m=menu(upload,'<div role="menuitem">上传文件</div>');m.firstChild.onclick=e=>{e.stopPropagation();m.remove();const input=document.createElement('input');input.type='file';input.accept='.png,.jpg';input.hidden=true;document.body.append(input);input.onchange=()=>{uploads++;const card=document.createElement('div');card.dataset.testid='attachment-image-card';const im=document.createElement('img');im.alt=input.files[0].name;im.src=URL.createObjectURL(input.files[0]);card.append(im);c.querySelector('.cards').append(card)}}};
+c.querySelector('[data-testid=chat_input_send_button]').onclick=()=>{submits++;n.firstChild.dataset.canvasGenerationState='generating'};
+};
+</script>` }))
+const job = { id: 'test-job', model: 'seedance-2.0-fast', prompt: '参考图1：林壮\n\n镜头 1：保留换行 & < >', params: { aspectRatio: '16:9', durationSec: 15, resolution: '720p' }, references: [{ mime: 'image/png', assetId: 'one' }] }
+let payload = { job, canvasURL: 'https://www.doubao.com/chat/12345' }
+const call = (command, extra = {}) => page.evaluate(({ command, payload }) => new Promise(resolve => {
+  const handler = window.listeners.at(-1);handler({ channel: 'mojian-video-node-v1', command, payload }, { id: 'test' }, resolve)
+}), { command, payload: { ...payload, ...extra } })
+try {
+  await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
+  const created = await call('create-node'); assert.equal(created.ok, true, JSON.stringify(created)); payload.nodeId = created.nodeId
+  assert.equal((await call('recover-node')).nodeId, payload.nodeId)
+  assert.equal((await call('create-node')).code, 'uncertain')
+  assert.equal(await page.evaluate(() => creates), 1)
+  const configured = await call('configure'); assert.equal(configured.ok, true, JSON.stringify(configured))
+  assert.equal(await page.locator('#params').innerText(), '16:9 · 15s')
+  const file = { mime: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=' }
+  const uploaded = await call('upload-reference', { index: 0, file }); assert.equal(uploaded.ok, true, JSON.stringify(uploaded))
+  assert.equal((await call('check-reference', { index: 0 })).ok, true)
+  assert.equal(await page.evaluate(() => uploads), 1)
+  const prepared = await call('prepare-prompt'); assert.equal(prepared.ok, true, JSON.stringify({ ...prepared, editor: await page.locator('[data-canvas-generation-composer] [contenteditable]').evaluate(e => ({ text: e.innerText, html: e.innerHTML })) }))
+  assert.equal((await call('verify')).ok, true, 'logical blank lines preserved despite Chromium innerText paragraph spacing')
+  assert.match(await page.locator('[data-canvas-generation-composer] [contenteditable]').innerHTML(), /林壮<div><br><\/div><div>镜头/)
+  assert.equal(await page.locator('#chat').innerText(), '用户原有工作对话草稿')
+  assert.equal((await call('observe')).accepted, false, 'old video is excluded')
+  await page.evaluate(() => {
+    const b = document.querySelector('[data-canvas-generation-composer] [data-testid=chat_input_send_button]'), r = b.getBoundingClientRect()
+    const cover = document.createElement('div'); cover.id = 'footer-cover'
+    Object.assign(cover.style, { position: 'fixed', zIndex: '200', background: '#ccc', left: r.x + r.width * .12 + 'px', top: r.y + 'px', width: r.width * .88 + 'px', height: r.height + 'px' })
+    document.body.append(cover)
+    cover.onclick = () => { throw Error('must not click covering toolbar') }
+  })
+  assert.equal((await call('commit')).ok, true)
+  await page.locator('#footer-cover').evaluate(e => e.remove())
+  assert.equal((await call('commit')).ok, false)
+  const observed = await call('observe'); assert.equal(observed.accepted, true); assert.equal(observed.generating, true); assert.equal(observed.videoURL, '')
+  await page.evaluate(id => { const n = document.querySelector('[data-id="'+id+'"]'); n.firstChild.dataset.canvasGenerationState = 'pending'; n.insertAdjacentHTML('beforeend', '<div data-canvas-loading-transition="loading"><div role="status" aria-label="正在生成视频">30%</div></div>') }, payload.nodeId)
+  assert.equal((await call('observe')).generating, true, 'real pending resource with loading overlay is active generation')
+  await page.evaluate(id => { const v = document.createElement('video'); v.src = 'https://media.example/new.mp4'; document.querySelector('[data-id="'+id+'"]').append(v) }, payload.nodeId)
+  assert.equal((await call('observe')).videoURL, 'https://media.example/new.mp4')
+  assert.equal(await page.evaluate(() => submits), 1); assert.equal(await page.evaluate(() => chatSubmits), 0)
+  assert.equal((await call('observe', { canvasURL: 'https://www.doubao.com/chat/222' })).ok, false)
+  assert.equal((await call('observe', { nodeId: 'missing' })).ok, false)
+  await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
+  payload = { ...payload, nodeId: (await call('create-node')).nodeId, job: { ...job, model: 'seedance-2.0' } }
+  const blocked = await call('configure'); assert.equal(blocked.code, 'parameters'); assert.equal(blocked.step, 'model-access')
+  assert.equal(await page.evaluate(() => submits), 0)
+  console.log('PASS: exact video node, real menu and slider layout, uploaded reference ordering, preserved prompt/chat, single submit, model upgrade pause, old-result exclusion')
+} finally { await browser.close() }

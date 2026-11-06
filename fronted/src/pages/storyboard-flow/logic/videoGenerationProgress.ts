@@ -41,7 +41,7 @@ const pauseReasons: Record<string, string> = {
   browser_canvas_adapter: '画布已就绪，视频提交与回传尚未接通。可结束本次任务后重新测试。',
   browser_login: '个人账号需要登录。请在浏览器中登录后，使用扩展继续检查。',
   browser_verification: '个人账号需要验证。请在浏览器中完成验证后，使用扩展继续检查。',
-  browser_parameters: '网页参数与本次任务不匹配。请核对参数，或结束本次任务后修改并重试。',
+  browser_parameters: '当前账号未能使用所选模型或参数。请打开个人账号页面核对，或结束本次任务后选择可用模型并重试。',
   browser_page_changed: '未能识别个人账号页面控件。请使用扩展继续检查，或结束本次任务后重试。',
   browser_uncertain: '尚未确认请求是否已提交，请先检查个人账号中的任务，避免重复生成。',
   browser_download: '视频回传未完成。请使用扩展继续检查，避免重新生成。',

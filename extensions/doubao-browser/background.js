@@ -3,6 +3,7 @@ import { pageStructure } from './diagnostics.js'
 import { canvasPending } from './canvas-creation.js'
 import { advanceCanvasPreparation, startCanvasPreparation } from './canvas-selection.js'
 import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
+import { advanceVideoPreparation } from './video-pipeline.js'
 
 let working = false
 let canvasTimer
@@ -59,8 +60,32 @@ async function tabCall(tabId, command, payload) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['adapter.js'] })
   return chrome.tabs.sendMessage(tabId, { channel: 'mojian-video', command, payload })
 }
-async function failAttention(config, job, local, code) {
-  await saveLocal({ ...local, errorCode: code })
+async function nodeCall(tabId, command, payload) {
+  const tab = await chrome.tabs.get(tabId)
+  if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] })
+  return chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command, payload })
+}
+async function readReference(config, job, ref) {
+  const response = await fetch(`${config.origin}/api/browser-video/jobs/${encodeURIComponent(job.id)}/references/${encodeURIComponent(ref.assetId)}`, { credentials: 'omit', headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(120000) })
+  if (!response.ok || Number(response.headers.get('content-length')) > 30 * 1024 * 1024 || !response.body) throw new Error('parameters')
+  const reader = response.body.getReader(), chunks = []; let length = 0
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break
+    length += value.length
+    if (length > 30 * 1024 * 1024) { await reader.cancel(); throw new Error('parameters') }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(length); let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length }
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768))
+  const mime = response.headers.get('content-type')?.split(';')[0] || ref.mime
+  if (!length || !/^image\/(png|jpeg|webp)$/.test(mime)) throw new Error('parameters')
+  return { base64: btoa(binary), mime }
+}
+async function failAttention(config, job, local, code, errorStep = '') {
+  await saveLocal({ ...local, errorCode: code, errorStep })
   await report(config, job, 'attention', { errorCode: code })
 }
 async function openTaskPage() {
@@ -139,10 +164,24 @@ async function tick() {
         await saveLocal({ ...local, errorCode: creation.errorCode }); return
       }
       if (creation.phase !== 'ready') return
-      // Creation completion is separate from video generation. Never submit into
-      // the outer work chat while the canvas node adapter is unverified.
-      await failAttention(config, job, local, 'canvas_adapter')
-      await saveLocal({ ...local, errorCode: 'canvas_adapter' }); return
+      local = { ...local, canvasSessionURL: creation.sessionURL, errorCode: '', errorStep: '' }
+      await saveLocal(local)
+      try {
+        local = await advanceVideoPreparation(job, local, {
+          save: saveLocal,
+          call: (command, payload) => nodeCall(local.tabId, command, payload),
+          readReference: ref => readReference(config, job, ref),
+          confirmActive: async () => {
+            const current = await api(config, '/claim')
+            if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted) throw new Error('uncertain')
+          },
+          report: (phase, extra) => report(config, job, phase, extra),
+        })
+      } catch (error) {
+        const latest = (await storage.get('local')).local
+        await failAttention(config, job, latest, ['login', 'verification', 'parameters', 'uncertain'].includes(error.message) ? error.message : 'page_changed', error.step)
+      }
+      return
     }
     if (action === 'observe') {
       if (['download', 'result_parameters'].includes(local.errorCode)) return
@@ -155,9 +194,21 @@ async function tick() {
       const tab = await chrome.tabs.get(local.tabId).catch(() => null)
       if (!tab) { local.tabId = null; await saveLocal(local); return }
       if (tab.status !== 'complete') return
-      const observed = await tabCall(local.tabId, 'observe', { job, sessionURL: local.sessionURL })
+      const observed = local.canvasNodeId
+        ? await nodeCall(local.tabId, 'observe', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL || local.sessionURL })
+        : await tabCall(local.tabId, 'observe', { job, sessionURL: local.sessionURL })
       if (!observed.ok) { if (job.phase !== 'attention') await failAttention(config, job, local, observed.code || 'uncertain'); return }
       if (!local.sessionURL) { local.sessionURL = sessionURL(observed.sessionURL); await saveLocal(local) }
+      if (local.canvasNodeId && !observed.accepted) {
+        // The webpage can take time to acknowledge its send click. Keep watching
+        // the same node briefly; never return to preparation or click again.
+        if (local.submissionStartedAt && Date.now() - local.submissionStartedAt < 90000) return
+        if (job.phase !== 'attention') await failAttention(config, job, local, 'uncertain')
+        return
+      }
+      if (observed.accepted && local.errorCode && !local.downloadPermission) {
+        local = { ...local, errorCode: '', errorStep: '' }; await saveLocal(local)
+      }
       if (['submitting', 'attention'].includes(job.phase)) { await report(config, job, 'accepted', { sessionUrl: local.sessionURL }); return }
       if (observed.videoURL) {
         local.videoURL = observed.videoURL; await saveLocal(local)
@@ -170,7 +221,8 @@ async function tick() {
   finally {
     working = false
     const { config, currentJob, canvasCreation } = await storage.get(['config', 'currentJob', 'canvasCreation'])
-    if (config?.token && currentJob?.phase === 'preparing' && canvasCreation?.jobId === currentJob.id && canvasPending(canvasCreation) && !canvasCreation.errorCode) {
+    const { local } = await storage.get('local')
+    if (config?.token && currentJob && !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local))) {
       clearTimeout(canvasTimer)
       canvasTimer = setTimeout(() => { void tick() }, 5000)
       canvasTimer.unref?.()
@@ -211,7 +263,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message.type === 'continue') {
       const { config, currentJob: job, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
       if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', probeStartedAt: Date.now(), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
-      if (job?.phase === 'attention' && !submissionStarted(job, local)) { await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '' }) }
+      if (job?.phase === 'attention' && !submissionStarted(job, local)) { await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '' }) }
       if (local && (local.transferring || ['download', 'result_parameters'].includes(local.errorCode))) await saveLocal({ ...local, errorCode: '', transferring: false })
       void tick(); return { ok: true }
     }

@@ -24,6 +24,12 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
         if (message.command === 'submit-canvas') { canvasSubmits++; canvasSubmitted = true; tabURL = 'https://www.doubao.com/chat/987654321'; return { ok: true } }
         return canvasSubmitted ? { ok: true, ready: true, sessionURL: tabURL } : { ok: true, needsSubmit: true }
       }
+      if (message.channel === 'mojian-video-node-v1') {
+        if (message.command === 'create-node') return { ok: true, nodeId: message.payload.job.id + '-node' }
+        if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
+        if (message.command === 'observe') return { ok: true, accepted: true, generating: true, sessionURL: tabURL }
+        return { ok: true }
+      }
       if (['enter', 'prepare'].includes(message.command)) return { ok: true }
       if (message.command === 'commit') { submits++; return { ok: true, sessionURL: 'https://www.doubao.com/chat/session' } }
       return { ok: true, sessionURL: 'https://www.doubao.com/chat/session', videoURL: 'https://media.example/result.mp4' }
@@ -66,14 +72,15 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(downloads, 2); assert.equal(submits, 0)
   job = { ...job, id: 'br_canvas', phase: 'queued', sessionUrl: undefined }
   for (let i = 0; i < 20; i++) await tick()
-  assert.equal(job.phase, 'attention')
-  assert.equal(values.local.errorCode, 'canvas_adapter')
+  assert.equal(job.phase, 'generating')
+  assert.equal(values.local.errorCode, '')
   assert.equal(canvasSubmits, 1)
   assert.equal(values.canvasURL, 'https://www.doubao.com/chat/987654321')
   assert.equal(cache.url, values.canvasURL)
   assert.equal(cacheWrites, 1, 'a lost save response is recovered from the next claim without another write')
-  assert.equal(values.local.sessionURL, undefined, 'cache is not a video submission receipt')
-  assert.equal(submits, 0, 'a work canvas must not be sent to the surrounding chat editor')
+  assert.equal(values.local.canvasNodeId, 'br_canvas-node')
+  assert.equal(values.local.sessionURL, cache.url, 'receipt is recorded only after the video submit')
+  assert.equal(submits, 1, 'one submit to the bound video node')
   const previousCreation = values.canvasCreation.id
   delete values.canvasURL; delete values.canvasCreation; delete values.local
   openedTabs = 0; tabURL = 'https://www.doubao.com/chat/'
@@ -85,9 +92,9 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(values.canvasCreation.reused, true)
   assert.equal(values.canvasURL, cache.url, 'cleared extension cache is restored from the server')
   assert.equal(cacheWrites, 1)
-  assert.equal(submits, 0)
+  assert.equal(submits, 2)
   cache = { url: 'https://www.doubao.com/chat/555666777', revision: 2 }
-  job.phase = 'preparing'
+  job = { ...job, id: 'br_third', phase: 'queued', sessionUrl: undefined }
   for (let i = 0; i < 10; i++) await tick()
   assert.equal(values.canvasURL, cache.url, 'a newer server record supersedes an old ready selection')
   assert.equal(cacheWrites, 1, 'resync does not overwrite the newer server record')
