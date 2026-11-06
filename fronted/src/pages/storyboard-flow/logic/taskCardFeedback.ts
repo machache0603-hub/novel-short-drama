@@ -52,7 +52,12 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
   if (error && node.statusCls === 'stFailed') return { label: node.role === 'video' ? '视频生成失败' : node.role === 'image' ? '图片生成失败' : '任务执行失败', message: error, tone: 'error', full }
   if (node.imagePaused) return { label: '已暂停', message: '可继续原任务', full }
   if (Number.isInteger(node.queuePosition) && Number.isInteger(node.queueTotal) && node.queuePosition! > 0 && node.queueTotal! >= node.queuePosition!) return { label: '排队中', queue: `${node.queuePosition}/${node.queueTotal}`, full }
-  if (node.videoProgress != null && node.videoProgress < 100) return { label: node.videoProgressLabel || '处理中', progress: node.videoProgress, full }
+  if (node.videoProgress != null && node.videoProgress < 100) {
+    const label = node.videoProgressLabel || '处理中'
+    return /^第 \d+\/\d+ 张参考图/.test(label)
+      ? { label: '准备参考素材', message: label, progress: node.videoProgress, full }
+      : { label, progress: node.videoProgress, full }
+  }
   if (node.imageProgress != null) return { label: node.imageProgressCompact ? '新图生成中' : '图片生成中', progress: node.imageProgress, full }
   if (node.statusCls === 'stRunning' || node.statusCls === 'stQueued') return { label: node.statusCls === 'stQueued' ? '排队中' : '处理中', full }
   if (node.videoProgress === 100 || node.statusCls === 'stDone') return { label: '已完成', tone: 'done' }

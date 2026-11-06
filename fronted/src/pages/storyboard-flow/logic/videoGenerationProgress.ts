@@ -19,7 +19,7 @@ export function videoGenerationProgress(state: NodeRun | undefined, runStatus: R
   if (runStatus !== 'running' || !['queued', 'running'].includes(state.status)) return undefined
   const progress = state.videoProgress
   if (progress?.kind === 'stage' && stages[progress.phase] && Number.isFinite(progress.progress)) {
-    return { value: Math.max(0, Math.min(99, Math.round(progress.progress))), label: stages[progress.phase] }
+    return { value: Math.max(0, Math.min(99, Math.round(progress.progress))), label: progress.label || stages[progress.phase] }
   }
   // Older in-flight runs have no progress field. Only use states already reported by the provider.
   if (state.usage?.taskId) {
@@ -49,6 +49,6 @@ const pauseReasons: Record<string, string> = {
   browser_generation: '个人账号任务需要处理。请检查任务结果，或结束本次任务。',
 }
 
-export function videoPauseReason(phase?: string) {
-  return pauseReasons[phase ?? ''] ?? '请在浏览器扩展中继续检查，或结束本次任务后重新发送。'
+export function videoPauseReason(phase?: string, label?: string) {
+  return label || pauseReasons[phase ?? ''] || '请在浏览器扩展中继续检查，或结束本次任务后重新发送。'
 }

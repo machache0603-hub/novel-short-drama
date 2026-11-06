@@ -145,7 +145,7 @@ export interface ApiWfListItem {
 
 export interface ApiNodeRun {
   queue?: ApiQueueStatus
-  videoProgress?: { phase: string; progress: number; kind: string }
+  videoProgress?: { phase: string; progress: number; kind: string; label?: string }
   generationId?: string
   inputSnapshot?: { prompt: string; model: string }
   usage?: Usage

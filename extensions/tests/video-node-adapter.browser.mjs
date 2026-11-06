@@ -48,7 +48,20 @@ try {
   const configured = await call('configure'); assert.equal(configured.ok, true, JSON.stringify(configured))
   assert.equal(await page.locator('#params').innerText(), '16:9 · 15s')
   const file = { mime: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=' }
-  const uploaded = await call('upload-reference', { index: 0, file }); assert.equal(uploaded.ok, true, JSON.stringify(uploaded))
+  const bytes = Buffer.concat([Buffer.from(file.base64, 'base64'), Buffer.alloc(19573215 - Buffer.from(file.base64, 'base64').length)])
+  const stagedFile = { mime: file.mime, key: 'test-job|one', size: bytes.length, staged: true }
+  assert.equal((await call('stage-reference', { index: 0, file: stagedFile })).offset, 0)
+  assert.equal((await call('append-reference', { index: 0, file: stagedFile, chunk: { offset: 1, bytes: 1, base64: 'AA==' } })).code, 'reference_transfer')
+  for (let offset = 0; offset < bytes.length; offset += 512 * 1024) {
+    const data = bytes.subarray(offset, offset + 512 * 1024), chunk = { offset, bytes: data.length, base64: data.toString('base64') }
+    assert.equal((await call('append-reference', { index: 0, file: stagedFile, chunk })).offset, offset + data.length)
+    if (!offset) {
+      assert.equal((await call('append-reference', { index: 0, file: stagedFile, chunk })).offset, data.length, 'duplicate chunk is idempotent')
+      await page.addScriptTag({ content: script })
+      assert.equal((await call('stage-reference', { index: 0, file: stagedFile })).offset, data.length, 'adapter reinjection retains chunk progress')
+    }
+  }
+  const uploaded = await call('upload-reference', { index: 0, file: stagedFile }); assert.equal(uploaded.ok, true, JSON.stringify(uploaded))
   assert.equal((await call('check-reference', { index: 0 })).ok, true)
   assert.equal(await page.evaluate(() => uploads), 1)
   const prepared = await call('prepare-prompt'); assert.equal(prepared.ok, true, JSON.stringify({ ...prepared, editor: await page.locator('[data-canvas-generation-composer] [contenteditable]').evaluate(e => ({ text: e.innerText, html: e.innerHTML })) }))

@@ -198,6 +198,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if (event.Phase == "accepted" || event.Phase == "generating" || event.Phase == "downloading") && j.SessionURL == "" {
 		return browserError("缺少原任务页面，不能确认提交成功")
 	}
+	if !validBrowserPreparation(event.Preparation, len(j.References)) {
+		return browserError("无效的准备进度")
+	}
 	if event.Phase == "attention" || event.Phase == "failed" {
 		if browserMessages[event.ErrorCode] == "" {
 			return browserError("无效的任务提示")
@@ -206,6 +209,7 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	} else {
 		j.ErrorCode = ""
 	}
+	j.Preparation = event.Preparation
 	j.Phase = event.Phase
 	if event.Phase == "submitting" {
 		j.SubmissionStarted = true
@@ -218,6 +222,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		st.Error = browserMessages[j.ErrorCode]
 	} else {
 		st.VideoProgress = contract.VideoStage(j.Phase)
+	}
+	if st.VideoProgress != nil && (j.Phase == "preparing" || j.Phase == "attention") {
+		st.VideoProgress.Label = browserPreparationLabel(*j)
 	}
 	if j.Phase == "failed" {
 		st.Status = "failed"

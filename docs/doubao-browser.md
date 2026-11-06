@@ -2,7 +2,7 @@
 
 画布顶部「更多 → 豆包个人账号」下载扩展，解压后用 Chrome / Edge 开发者模式加载。在同一浏览器登录豆包，生成一次性连接码并粘贴到扩展。连接码有效期五分钟，仅可使用一次；网站只保存连接凭证摘要，不读取或保存豆包 Cookie、密码。正常使用不需要 Codex、CLI 或远程调试端口。
 
-升级到 0.1.9：将新版 ZIP 覆盖到原解压目录，在浏览器扩展管理页重新加载并核对版本。保留原扩展目录和身份，不要先卸载，配对及任务记录才能保留。
+升级到 0.1.10：将新版 ZIP 覆盖到原解压目录，在浏览器扩展管理页重新加载并核对版本。保留原扩展目录和身份，不要先卸载，配对及任务记录才能保留。
 
 ## 网站发送、自动复用和创建
 
@@ -10,7 +10,7 @@
 
 画布网址按“网站用户 + 已保存连接 ID”保存到后台。PostgreSQL 使用现有 workflow_browser_video.payload，无数据库时沿用 WORKFLOW_DATA/browser-video 原子文件；包含 revision 和更新时间。同值幂等、版本检查防止旧连接覆盖新地址。每次使用前核验登录态和画布，明确不可访问才清除；登录、网络和布局异常暂停，不据此创建新画布。缓存网址不等同于视频提交回执。解除连接删除对应缓存，重新配对属于新连接；名称相同不合并。导航中不可见的更早会话不扫描。
 
-## 画布视频节点（0.1.9）
+## 画布视频节点（0.1.10）
 
 video-pipeline.js 逐步保存创建、参数、素材、提示词和提交状态。video-node-adapter.js 只操作无限画布内与本次节点 ID 对应的编辑器，排除外层工作聊天和其他视频结果。创建响应丢失只恢复已记录节点，不新建第二个；节点信息在本机丢失时暂停核对。
 
@@ -21,6 +21,10 @@ video-pipeline.js 逐步保存创建、参数、素材、提示词和提交状�
 模型使用实际菜单精确选择 Seedance 2.0 / Fast；时长通过网页滑块设置，比例通过参数菜单设置，然后读取控件复核。账号出现模型升级页时停止，并在扩展说明所选模型需要升级，不自动切换型号。当前真实网页没有分辨率选项，使用网页默认画质；回传检查实际时长、画幅及短边至少 700 像素，不宣称已通过网页设置为 720p，也不以提示词冒充参数。
 
 参考图按网站鉴权后的顺序逐张读取上传，名称包含任务和序号以核验顺序。本站上限为 9 张、单张 30MiB、合计 200MiB；不是豆包官方限制，仍以网页是否接受为准。PNG/JPEG/WebP 支持，音频、视频附件和首尾帧暂不开放。上传响应丢失只检查已有素材，不再上传一份。提交前核对参考数量、顺序、上传完成、提示词和参数；换行以段落语义读取，避免 Chromium innerText 重复空行导致误判。
+
+0.1.10 将参考图读取移到扩展的 offscreen 页面，避免依赖短生命周期的后台 service worker。每张图按流读取，90 秒没有新数据或总计超过 10 分钟才暂停；检查文件长度、格式并实际解码，完整文件按网站、任务和资产 ID 缓存到 IndexedDB。最多暂存一张，上传后、任务结束或换任务时清理，超过两小时的缓存不复用；凭证不写入素材缓存。传给豆包页的每个消息最多携带 512KiB 图片数据，重载后台后可续传已经确认的分块，不再把整张大图放进单个消息。
+
+明确在派发上传前失败的操作允许继续准备；上传已派发或响应丢失时只核对原节点附件，不能自动再传一张。输入框未就绪、图片读取超时、文件解码、分块传输、上传及连接中断分别显示固定提示。任务块、扩展和管理员记录显示具体步骤与参考图序号，下载时显示实际读取字节数；不透传网页原始错误和地址。
 
 网页菜单动画及浮动编辑器可能覆盖按钮，扩展先等待并确认按钮实际可点击的区域。提交意图在网站及扩展持久化后，只派发一次生成操作，不以 Enter 或重试发送兜底。不确定结果仅观察原节点。节点生成时资源属性可能仍是 pending，必须同时读取同一节点内的“正在生成视频”状态层；网页百分比不作为本站渲染百分比。“审核不通过”按失败终态处理；旧暂停任务先核对受理记录，再报告失败并释放运行锁，不自动重新生成。扩展使用固定文案说明审核失败，不转发页面原文或网址。
 
@@ -40,12 +44,15 @@ video-pipeline.js 逐步保存创建、参数、素材、提示词和提交状�
 
 前端构建自动从 extensions/doubao-browser 生成 ZIP，不提交生成物。Node 回归覆盖单次提交、丢失响应、停止、缓存隔离和串行处理；独立 Playwright 页面复现实际节点、菜单、滑块、上传、换行、按钮遮挡、模型升级以及旧结果排除。真实页面已经核验创建入口、复用画布、Fast / 16:9 / 15 秒、9 张参考图（含约 19MB 图片）、完整提示词和生成受理；此次真实请求最终显示审核不通过，失败终态已回传并释放任务，没有产生视频；成片下载和回传尚未完成真实验收，不将模拟测试等同于真实验收。
 
+0.1.10 的独立浏览器测试覆盖 19,573,215 字节图片实际解码、512KiB 分块上传、重复分块、后台重载后缓存恢复、任务隔离、停止清理和解码失败重试。此次更新按用户要求未重新提交真实生成，不能据此声称成片回传已完成实测。
+
 ```powershell
 node --test extensions/tests/*.test.mjs
 $env:PLAYWRIGHT_MODULE = 'file:///path/to/playwright/index.mjs'
 node extensions/tests/adapter.browser.mjs
 node extensions/tests/canvas-adapter.browser.mjs
 node extensions/tests/video-node-adapter.browser.mjs
+node extensions/tests/reference-transfer.browser.mjs
 ```
 
-调研参考：[Chrome 扩展跨域请求](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)、[codex-doubao-bridge](https://github.com/xinyu68/codex-doubao-bridge)。本项目为独立实现，未使用其本地服务和私有协议。
+调研参考：[Chrome 扩展跨域请求](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)、[扩展后台生命周期](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle)、[codex-doubao-bridge](https://github.com/xinyu68/codex-doubao-bridge)、[doubao-studio](https://github.com/dorakoo/doubao-studio)。采用控件复核、分步骤恢复与独立传输思路，代码独立实现，未引入私有接口或第三方本地服务。

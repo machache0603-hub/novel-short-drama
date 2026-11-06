@@ -1,11 +1,17 @@
+import { preparationError, preparationCodes } from './preparation-errors.js'
 // Durable, one-step-at-a-time orchestration. Only the node adapter can touch the
 // provider page. Never recover an uncertain click by sending the request again.
 export async function advanceVideoPreparation(job, initial, io) {
   let local = initial
-  const save = async patch => { local = { ...local, ...patch }; await io.save(local) }
+  const save = async patch => {
+    local = { ...local, ...patch }
+    try { await io.save(local) } catch { throw preparationError('preparation_storage', 'save-checkpoint', local.videoStep === 'references' && local.referenceIndex < job.references.length ? local.referenceIndex + 1 : 0) }
+  }
   const call = async (command, extra = {}) => {
-    const result = await io.call(command, { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, ...extra })
-    if (!result?.ok) { const error = new Error(result?.code || 'page_changed'); error.step = result?.step || command; throw error }
+    let result
+    try { result = await io.call(command, { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, ...extra }) }
+    catch (error) { if (!error.step) error.step = command; if (extra.index !== undefined) error.referenceNumber = extra.index + 1; if (!preparationCodes.has(error.message)) throw preparationError('page_connection', command, extra.index + 1 || 0); throw error }
+    if (!result?.ok) { const error = new Error(result?.code || 'page_changed'); error.step = result?.step || command; error.referenceNumber = extra.index + 1 || 0; error.safeToRetryUpload = result?.uploadDispatched === false; throw error }
     return result
   }
   if (local.intent) return local
@@ -33,12 +39,27 @@ export async function advanceVideoPreparation(job, initial, io) {
     if (local.uploadIntent === index) {
       await call('check-reference', { index })
     } else {
-      const file = await io.readReference(job.references[index], index)
+      let file
+      try { file = await io.readReference(job.references[index], index) }
+      catch (error) { error.step ||= 'read-reference'; error.referenceNumber = index + 1; throw error }
+      if (!file) return local
+      if (io.stageReference) {
+        await io.progress?.({ step: 'transfer-reference', referenceNumber: index + 1 })
+        await io.stageReference(index, file, call)
+      }
       await io.confirmActive()
+      await io.progress?.({ step: 'upload-reference', referenceNumber: index + 1 })
       await save({ uploadIntent: index })
-      await call('upload-reference', { index, file })
+      try { await call('upload-reference', { index, file }) }
+      catch (error) {
+        // Only an explicit pre-dispatch response permits another upload.
+        // Missing responses retain intent and only inspect existing previews.
+        if (error.safeToRetryUpload) await save({ uploadIntent: null })
+        throw error
+      }
     }
     await save({ referenceIndex: index + 1, uploadIntent: null })
+    await io.releaseReference?.()
     return local
   }
   if (local.videoStep === 'prompt') {

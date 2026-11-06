@@ -98,3 +98,29 @@ test('stopped task and failed parameter verification never submit', async () => 
   assert.equal(f.local.intent, undefined)
   assert.equal(f.events.length, 0)
 })
+
+test('pending download does not set upload intent; failed read keeps the original node', async () => {
+  const f = fixture()
+  await advanceVideoPreparation(f.job, f.local, f.io); await advanceVideoPreparation(f.job, f.local, f.io)
+  f.io.readReference = async () => null
+  await advanceVideoPreparation(f.job, f.local, f.io)
+  assert.equal(f.local.uploadIntent, undefined)
+  f.io.readReference = async () => { throw Error('reference_timeout') }
+  await assert.rejects(advanceVideoPreparation(f.job, f.local, f.io), e => e.message === 'reference_timeout' && e.step === 'read-reference' && e.referenceNumber === 1)
+  assert.equal(f.local.canvasNodeId, 'owned-node')
+  assert.equal(f.calls.filter(c => c.command === 'upload-reference').length, 0)
+  assert.equal(f.events.length, 0)
+})
+
+test('only explicit pre-dispatch failure allows retrying an upload', async () => {
+  const f = fixture(), original = f.io.call
+  await advanceVideoPreparation(f.job, f.local, f.io); await advanceVideoPreparation(f.job, f.local, f.io)
+  f.io.call = async (command, payload) => command === 'upload-reference' ? { ok: false, code: 'editor_not_ready', uploadDispatched: false } : original(command, payload)
+  await assert.rejects(advanceVideoPreparation(f.job, f.local, f.io), /editor_not_ready/)
+  assert.equal(f.local.uploadIntent, null)
+  f.io.call = original
+  await advanceVideoPreparation(f.job, f.local, f.io)
+  assert.equal(f.local.referenceIndex, 1)
+  assert.equal(f.calls.filter(c => c.command === 'create-node').length, 1)
+  assert.equal(f.events.length, 0)
+})

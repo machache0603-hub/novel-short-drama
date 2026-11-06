@@ -1,0 +1,9 @@
+export const preparationCodes = new Set(['login', 'verification', 'parameters', 'uncertain', 'page_changed', 'page_connection', 'editor_not_ready', 'reference_download', 'reference_timeout', 'reference_size', 'reference_decode', 'reference_transfer', 'reference_upload', 'preparation_storage', 'connection'])
+
+export function preparationError(code, step, referenceNumber = 0) {
+  return Object.assign(new Error(code), { step, referenceNumber })
+}
+
+export function preparationFailure(error) {
+  return { code: preparationCodes.has(error?.message) ? error.message : 'connection', step: error?.step || '', referenceNumber: error?.referenceNumber || 0 }
+}

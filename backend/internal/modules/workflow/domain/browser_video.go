@@ -34,24 +34,25 @@ type BrowserVideoReference struct {
 }
 
 type BrowserVideoJob struct {
-	ID                string                  `json:"id"`
-	WorkflowID        string                  `json:"workflowId"`
-	NodeID            string                  `json:"nodeId"`
-	DeviceID          string                  `json:"deviceId"`
-	Title             string                  `json:"title"`
-	Model             string                  `json:"model"`
-	Prompt            string                  `json:"prompt"`
-	Params            VideoParamsDTO          `json:"params"`
-	References        []BrowserVideoReference `json:"references"`
-	Phase             string                  `json:"phase"`
-	SubmissionStarted bool                    `json:"submissionStarted,omitempty"`
-	SessionURL        string                  `json:"sessionUrl,omitempty"`
-	ErrorCode         string                  `json:"errorCode,omitempty"`
-	Revision          uint64                  `json:"revision"`
-	Run               RunDTO                  `json:"run"`
-	ResultAssetID     string                  `json:"resultAssetId,omitempty"`
-	ResultName        string                  `json:"resultName,omitempty"`
-	Published         bool                    `json:"published,omitempty"`
+	ID                string                   `json:"id"`
+	WorkflowID        string                   `json:"workflowId"`
+	NodeID            string                   `json:"nodeId"`
+	DeviceID          string                   `json:"deviceId"`
+	Title             string                   `json:"title"`
+	Model             string                   `json:"model"`
+	Prompt            string                   `json:"prompt"`
+	Params            VideoParamsDTO           `json:"params"`
+	References        []BrowserVideoReference  `json:"references"`
+	Phase             string                   `json:"phase"`
+	SubmissionStarted bool                     `json:"submissionStarted,omitempty"`
+	SessionURL        string                   `json:"sessionUrl,omitempty"`
+	ErrorCode         string                   `json:"errorCode,omitempty"`
+	Preparation       *BrowserVideoPreparation `json:"preparation,omitempty"`
+	Revision          uint64                   `json:"revision"`
+	Run               RunDTO                   `json:"run"`
+	ResultAssetID     string                   `json:"resultAssetId,omitempty"`
+	ResultName        string                   `json:"resultName,omitempty"`
+	Published         bool                     `json:"published,omitempty"`
 	// Server-only durable audit checkpoint, omitted from worker claim responses.
 	UsageRecord *UsageRecord `json:"usageRecord,omitempty"`
 	// Populated only in the claim response; persisted on the device, not the job.
@@ -71,7 +72,17 @@ type BrowserVideoPairing struct {
 }
 
 type BrowserVideoEvent struct {
-	Phase      string `json:"phase"`
-	SessionURL string `json:"sessionUrl,omitempty"`
-	ErrorCode  string `json:"errorCode,omitempty"`
+	Phase       string                   `json:"phase"`
+	SessionURL  string                   `json:"sessionUrl,omitempty"`
+	ErrorCode   string                   `json:"errorCode,omitempty"`
+	Preparation *BrowserVideoPreparation `json:"preparation,omitempty"`
+}
+
+// Fixed step identifiers and counts only; never persist raw browser exceptions,
+// prompts, asset names, page addresses or credentials in diagnostics.
+type BrowserVideoPreparation struct {
+	Step            string `json:"step"`
+	ReferenceNumber int    `json:"referenceNumber,omitempty"`
+	ReceivedBytes   int64  `json:"receivedBytes,omitempty"`
+	TotalBytes      int64  `json:"totalBytes,omitempty"`
 }

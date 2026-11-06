@@ -5,6 +5,8 @@ import { advanceCanvasPreparation, startCanvasPreparation } from './canvas-selec
 import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab } from './task-tab.js'
+import { preparationFailure, preparationError } from './preparation-errors.js'
+import { ensureTransferDocument, readCachedReference, stageCachedReference, referenceRequest } from './reference-client.js'
 
 let working = false
 let canvasTimer
@@ -65,31 +67,14 @@ async function tabCall(tabId, command, payload) {
 async function nodeCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
-  if (!['observe', 'recover-node'].includes(command)) await activateTaskTab(tab)
+  if (!['observe', 'recover-node', 'stage-reference', 'append-reference'].includes(command)) await activateTaskTab(tab)
   await chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] })
   return chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command, payload })
 }
-async function readReference(config, job, ref) {
-  const response = await fetch(`${config.origin}/api/browser-video/jobs/${encodeURIComponent(job.id)}/references/${encodeURIComponent(ref.assetId)}`, { credentials: 'omit', headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(120000) })
-  if (!response.ok || Number(response.headers.get('content-length')) > 30 * 1024 * 1024 || !response.body) throw new Error('parameters')
-  const reader = response.body.getReader(), chunks = []; let length = 0
-  for (;;) {
-    const { done, value } = await reader.read(); if (done) break
-    length += value.length
-    if (length > 30 * 1024 * 1024) { await reader.cancel(); throw new Error('parameters') }
-    chunks.push(value)
-  }
-  const bytes = new Uint8Array(length); let offset = 0
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length }
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768))
-  const mime = response.headers.get('content-type')?.split(';')[0] || ref.mime
-  if (!length || !/^image\/(png|jpeg|webp)$/.test(mime)) throw new Error('parameters')
-  return { base64: btoa(binary), mime }
-}
-async function failAttention(config, job, local, code, errorStep = '') {
-  await saveLocal({ ...local, errorCode: code, errorStep })
-  await report(config, job, 'attention', { errorCode: code })
+async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0) {
+  const preparation = { step: errorStep, referenceNumber }
+  await saveLocal({ ...local, errorCode: code, errorStep, preparation })
+  await report(config, job, 'attention', { errorCode: code, preparation })
 }
 async function openTaskPage() {
   // Serialize with preparation so opening the popup cannot replace an in-flight
@@ -136,7 +121,7 @@ async function download(config, job, local) {
     await saveLocal({ ...local, downloadPermission: permission, errorCode: 'download_permission' }); return
   }
   await saveLocal({ ...local, downloadPermission: null, errorCode: '', transferring: true })
-  if (!await chrome.offscreen.hasDocument()) await chrome.offscreen.createDocument({ url: 'transfer.html', reasons: ['BLOBS'], justification: '下载已生成的视频并回传到用户的原画布任务，避免后台休眠中断传输' })
+  await ensureTransferDocument()
   await chrome.runtime.sendMessage({ target: 'transfer', config, jobId: job.id, videoURL: local.videoURL, params: job.params })
 }
 
@@ -148,7 +133,10 @@ async function tick() {
     if (!config?.token) return
     const job = await api(config, '/claim')
     await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
-    if (!job) return
+    if (!job) {
+      if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
+      return
+    }
     let local = stored?.jobId === job.id ? stored : { jobId: job.id }
     const action = actionFor(job, local)
     if (action === 'reconcile') {
@@ -170,19 +158,32 @@ async function tick() {
       local = { ...local, canvasSessionURL: creation.sessionURL, errorCode: '', errorStep: '' }
       await saveLocal(local)
       try {
+        const confirmActive = async () => {
+          let current
+          try { current = await api(config, '/claim') } catch { throw preparationError('connection', 'check-task') }
+          if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted) throw preparationError('uncertain', 'check-task')
+        }
+        const progress = async preparation => {
+          const latest = (await storage.get('local')).local
+          await saveLocal({ ...latest, preparation })
+          await report(config, job, 'preparing', { preparation })
+        }
         local = await advanceVideoPreparation(job, local, {
-          save: saveLocal,
-          call: (command, payload) => nodeCall(local.tabId, command, payload),
-          readReference: ref => readReference(config, job, ref),
-          confirmActive: async () => {
-            const current = await api(config, '/claim')
-            if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted) throw new Error('uncertain')
+          save: async next => {
+            const latest = (await storage.get('local')).local
+            await saveLocal({ ...next, preparation: latest?.jobId === next.jobId ? latest.preparation : next.preparation })
           },
+          call: (command, payload) => nodeCall(local.tabId, command, payload),
+          readReference: (ref, index) => readCachedReference(config, job, ref, index, progress),
+          stageReference: (index, file, call) => stageCachedReference(config, job, index, file, call, confirmActive),
+          releaseReference: async () => { await referenceRequest('clear').catch(() => {}) },
+          confirmActive, progress,
           report: (phase, extra) => report(config, job, phase, extra),
         })
       } catch (error) {
         const latest = (await storage.get('local')).local
-        await failAttention(config, job, latest, ['login', 'verification', 'parameters', 'uncertain'].includes(error.message) ? error.message : 'page_changed', error.step)
+        const failure = preparationFailure(error)
+        await failAttention(config, job, latest, failure.code, failure.step, failure.referenceNumber || (latest.videoStep === 'references' ? (latest.referenceIndex || 0) + 1 : 0))
       }
       return
     }
@@ -243,7 +244,7 @@ chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'video-queue') v
 chrome.runtime.onStartup.addListener(() => { void chrome.alarms.create('video-queue', { periodInMinutes: 0.5 }); void tick() })
 chrome.runtime.onInstalled.addListener(() => { void chrome.alarms.create('video-queue', { periodInMinutes: 0.5 }) })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('')) || message.target === 'transfer') return false
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('')) || ['transfer', 'reference-transfer'].includes(message.target)) return false
   const run = async () => {
     if (message.type === 'pair') {
       const origin = siteOrigin(message.origin)
@@ -272,7 +273,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message.type === 'continue') {
       const { config, currentJob: job, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
       if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', probeStartedAt: Date.now(), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
-      if (job?.phase === 'attention' && !submissionStarted(job, local)) { await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '' }) }
+      if (job?.phase === 'attention' && !submissionStarted(job, local)) {
+        if (await chrome.offscreen.hasDocument()) await referenceRequest('retry')
+        await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '' })
+      }
       if (local && (local.transferring || ['download', 'result_parameters'].includes(local.errorCode))) await saveLocal({ ...local, errorCode: '', transferring: false })
       void tick(); return { ok: true }
     }

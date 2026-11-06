@@ -66,6 +66,12 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 	if r.Error != "" {
 		label += "：" + r.Error
 	}
+	if (phase == "preparing" || phase == "attention") && browserPreparationLabel(j) != "" {
+		label = browserPreparationLabel(j)
+		if phase == "attention" {
+			r.Error = label
+		}
+	}
 	progress := &domain.UsageProgress{Phase: phase, Label: label, UpdatedAt: now}
 	if phase != "attention" && phase != "failed" && phase != "stopped" {
 		if stage := contract.VideoStage(phase); stage != nil {

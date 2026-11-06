@@ -4,6 +4,7 @@ import "context"
 
 // VideoProgressDTO describes completed processing stages, not an upstream render percentage.
 type VideoProgressDTO struct {
+	Label    string `json:"label,omitempty"`
 	Phase    string `json:"phase"`
 	Progress int    `json:"progress"`
 	Kind     string `json:"kind"`

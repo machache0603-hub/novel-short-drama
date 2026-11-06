@@ -1,10 +1,11 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.9-v2'
+  const version = '0.1.10'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   const created = prior?.created || new Map(), committed = prior?.committed || new Set()
+  const staged = prior?.staged || new Map()
   let step = ''
   const visible = el => !!el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
   const label = el => (el.getAttribute('aria-label') || el.title || el.innerText || '').trim()
@@ -77,7 +78,7 @@
     return waitFor(() => {
       const c = composer(payload.nodeId)
       return visible(editor(c)) && c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')?.innerText && c.querySelector('button[data-creation-params-panel-id]') ? c : null
-    })
+    }).catch(() => { throw new Error('editor_not_ready') })
   }
   const resource = id => one([...node(id).querySelectorAll('[data-canvas-open-resource-id]')].filter(el => el.dataset.canvasOpenResourceId === `video:${id}`))
   const untouched = id => resource(id).dataset.canvasGenerationState === 'pending' && !node(id).querySelector('video[src],source[src]')
@@ -189,14 +190,61 @@
     return { ok: true }
   }
   async function checkReference(payload) {
+    step = 'select-video-node'
     const c = await select(payload)
-    await waitFor(() => { verifyReferences(c, payload.job, payload.index + 1); return true }, 90000)
+    step = 'check-reference'
+    await waitFor(() => { verifyReferences(c, payload.job, payload.index + 1); return true }, 90000).catch(() => { throw new Error('reference_upload') })
     return { ok: true }
   }
+  function stageKey(payload) { return `${payload.job.id}:${payload.nodeId}:${payload.index}` }
+  function stageFile(payload) {
+    const value = staged.get(stageKey(payload))
+    if (!value || value.key !== payload.file.key || value.size !== payload.file.size || value.mime !== payload.file.mime) throw new Error('reference_transfer')
+    return value
+  }
+  async function stageReference(payload) {
+    guard(payload)
+    if (!untouched(payload.nodeId)) throw new Error('uncertain')
+    const { file, index, job } = payload
+    if (!job.references[index] || !file.staged || !Number.isInteger(file.size) || file.size < 1 || file.size > 30 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.mime)) throw new Error('reference_size')
+    let value = staged.get(stageKey(payload))
+    if (!value || value.key !== file.key || value.size !== file.size || value.mime !== file.mime) {
+      staged.clear()
+      value = { key: file.key, size: file.size, mime: file.mime, chunks: [], offset: 0 }
+      staged.set(stageKey(payload), value)
+    }
+    return { ok: true, offset: value.offset }
+  }
+  async function appendReference(payload) {
+    guard(payload)
+    const value = stageFile(payload), { chunk } = payload
+    if (!untouched(payload.nodeId) || !Number.isInteger(chunk.offset) || chunk.offset < 0 || chunk.offset >= value.size || typeof chunk.base64 !== 'string' || chunk.base64.length > 700000) throw new Error('reference_transfer')
+    const bytes = Uint8Array.from(atob(chunk.base64), ch => ch.charCodeAt(0))
+    if (!bytes.length || bytes.length !== chunk.bytes || bytes.length > 512 * 1024 || chunk.offset + bytes.length > value.size) throw new Error('reference_transfer')
+    // A lost chunk acknowledgment can be replayed without appending it twice.
+    if (chunk.offset < value.offset) {
+      const old = value.chunks.find(c => c.offset === chunk.offset)?.bytes
+      if (!old || old.length !== bytes.length || !old.every((v, i) => v === bytes[i])) throw new Error('reference_transfer')
+    } else {
+      if (chunk.offset !== value.offset) throw new Error('reference_transfer')
+      value.chunks.push({ offset: chunk.offset, bytes }); value.offset += bytes.length
+    }
+    return { ok: true, offset: value.offset }
+  }
   async function uploadReference(payload) {
+    step = 'select-video-node'
     const c = await select(payload), { job, index, file } = payload
     if (!untouched(payload.nodeId)) throw new Error('uncertain')
     verifyReferences(c, job, index)
+    let bytes
+    if (file.staged) {
+      const value = stageFile(payload)
+      if (value.offset !== value.size) throw new Error('reference_transfer')
+      bytes = value.chunks.map(c => c.bytes)
+    } else {
+      bytes = [Uint8Array.from(atob(file.base64), ch => ch.charCodeAt(0))]
+    }
+    step = 'open-reference-upload'
     const button = c.querySelector('[data-testid="upload_file_button"]')
     // The menu trigger is the observed wrapper; aria-labelledby points to it.
     const trigger = button.closest('[data-slot="dropdown-menu-trigger"]') || button
@@ -208,10 +256,13 @@
       return inputs.length === 1 ? inputs[0] : null
     })
     const transfer = new DataTransfer()
-    transfer.items.add(new File([Uint8Array.from(atob(file.base64), ch => ch.charCodeAt(0))], referenceName(job, index), { type: file.mime }))
+    transfer.items.add(new File(bytes, referenceName(job, index), { type: file.mime }))
     input.files = transfer.files
+    payload.uploadEvidence.dispatched = true
     input.dispatchEvent(new Event('change', { bubbles: true }))
-    return checkReference(payload)
+    const result = await checkReference(payload)
+    staged.delete(stageKey(payload))
+    return result
   }
   async function preparePrompt(payload) {
     const c = await select(payload), { job } = payload
@@ -267,15 +318,16 @@
     await click(c.querySelector('[data-testid="chat_input_send_button"]'), () => committed.add(payload.job.id))
     return { ok: true, accepted: false }
   }
-  const handlers = { 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe }
+  const handlers = { 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe }
   const listener = (message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command
+    const uploadEvidence = { dispatched: false }
     // The worker activates the task tab. Windows can still report an occluded
     // document as hidden; use actual control readiness, not visibilityState.
-    Promise.resolve().then(() => handlers[message.command](message.payload)).then(reply).catch(error => reply({ ok: false, step, code: ['login', 'verification', 'parameters', 'uncertain'].includes(error.message) ? error.message : 'page_changed' }))
+    Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence })).then(reply).catch(error => reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), code: ['login', 'verification', 'parameters', 'uncertain', 'editor_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' }))
     return true
   }
-  globalThis.mojianVideoNodeAdapter = { version, listener, created, committed }
+  globalThis.mojianVideoNodeAdapter = { version, listener, created, committed, staged }
   chrome.runtime.onMessage.addListener(listener)
 })()
