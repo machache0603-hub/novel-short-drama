@@ -34,9 +34,28 @@ function sharedRails(links: readonly (Link | undefined)[]) {
       return Math.max(0, 1 - (gap / 64) ** 2) ** 2
     }
     group.sort((a, b) => a.low - b.low || a.high - b.high || a.link.key.localeCompare(b.link.key))
+    // Reserve the direct route for local connections before assigning branch
+    // lanes. A long edge encountered first must not bow the next short link.
+    const direct = new Set<Link>(), separation = new Map<Link, number>()
+    let active: Interval[] = []
+    for (const item of group) {
+      active = active.filter(other => other.high > item.low)
+      const conflicts = active.filter(other => proximity(item, other) > 0)
+      if (conflicts.every(other => other.high - other.low > item.high - item.low)) {
+        for (const other of conflicts) {
+          direct.delete(other.link)
+          separation.set(other.link, proximity(item, other))
+        }
+        active = active.filter(other => !conflicts.includes(other))
+        direct.add(item.link); active.push(item)
+      } else {
+        separation.set(item.link, Math.max(...conflicts.map(other => proximity(item, other))))
+      }
+    }
     const tracks: Interval[][] = []
     for (const item of group) {
-      let strength = 0, track = 0
+      if (direct.has(item.link)) { rails.set(item.link, { axis, offset: 0 }); continue }
+      let strength = separation.get(item.link) ?? 0, track = 1
       for (; track < tracks.length; track++) {
         tracks[track] = tracks[track].filter(other => other.high > item.low)
         const conflict = tracks[track].reduce((maximum, other) => Math.max(maximum, proximity(item, other)), 0)

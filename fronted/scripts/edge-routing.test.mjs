@@ -108,6 +108,22 @@ test('出入同一个连接点的并行线保留端点并使用不同曲线', ()
   assertBounds(routes)
 })
 
+test('相邻对齐节点的短连接优先直行，外侧长连接不能把它挤弯', () => {
+  for (const reverse of [false, true]) {
+    const boxes = new Map([0, 450, 1050, 1600].map((position, i) => [String(i), box(reverse ? -position : position, 0)]))
+    const sides = reverse ? { fromSide: 'left', toSide: 'right' } : {}
+    const direct = edge('1', '2', sides)
+    const links = [edge('0', '3', sides), edge('0', '2', sides), direct, edge('1', '3', sides)]
+    for (const edges of [links, [...links].reverse()]) {
+      const routes = routeWorkflowEdges(edges, boxes)
+      const index = edges.indexOf(direct), points = samples(routes[index].d)
+      assert.ok(points.every(p => Math.abs(p.y - points[0].y) < .001), `adjacent connection should remain straight: reverse=${reverse}, ${routes[index].d}`)
+      assert.equal(routes[index].d, edgePath(boxes.get('1'), boxes.get('2'), undefined, undefined, direct.fromSide, direct.toSide))
+      assertBounds(routes); assertNoSharedRail(routes)
+    }
+  }
+})
+
 test('中间任务的位置和宽高不改变连线，保留反向接口和旧上下接口', () => {
   for (const variant of ['wide', 'reversed', 'vertical']) {
     const a = box(0, 200), b = box(1100, 200)
