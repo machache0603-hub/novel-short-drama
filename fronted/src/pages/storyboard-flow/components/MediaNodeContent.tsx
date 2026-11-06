@@ -14,7 +14,7 @@ export default function MediaNodeContent({ node, onNaturalSize }: Props) {
       <div className={styles.stage}>
         {node.role === 'image' && node.mediaItems[0]?.assetId && <DownloadBadge assetId={node.mediaItems[0].assetId} />}
         {node.mediaItems[0] ? (
-          <MediaPreview key={node.mediaItems[0].url} media={node.mediaItems[0]} canvasPreview fit={node.role === 'video' ? 'cover' : 'contain'} onNaturalSize={onNaturalSize} hideStatus={node.imageProgress != null || node.videoProgress != null && node.videoProgress < 100} retryImage={node.imageProgressAssetId === node.mediaItems[0].assetId} />
+          <MediaPreview key={node.mediaItems[0].url} media={node.mediaItems[0]} canvasPreview fit={node.role === 'video' ? 'cover' : 'contain'} onNaturalSize={onNaturalSize} hideStatus={node.videoPaused || node.imageProgress != null || node.videoProgress != null && node.videoProgress < 100} retryImage={node.imageProgressAssetId === node.mediaItems[0].assetId} />
         ) : (
           <div className={styles.empty}>
             <FlowIcon name={node.role === 'video' ? 'shot' : 'image'} />

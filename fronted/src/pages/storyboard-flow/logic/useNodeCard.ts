@@ -9,6 +9,7 @@ import type { PortContextMenuHandler } from './useNodePort'
 import { assetPreviewUrl } from '../../../api/asset'
 
 export interface CanvasActions {
+onNodeStopVideo?: (id: string) => Promise<void>
 downloadBusy?: CanvasDownloadBusy
 onNodeImageAction: (id:string, action:string) => void
 onNodeImageHistory: (event: MouseEvent, id: string) => void
@@ -29,6 +30,8 @@ onNodeRenameCommit: (id: string, title: string) => void
 export interface NodeCardProps { node: NodeView; actions: CanvasActions; compact: boolean; searchMatched?: boolean }
 
 export function useCanvasActions(handlers: CanvasActions) {
+  const hasVideoControl = !!handlers.onNodeStopVideo
+  const stopVideo = useStableEvent(async (id: string) => { await handlers.onNodeStopVideo?.(id) })
   const downloadBusy = handlers.downloadBusy
   const onNodeImageAction = useStableEvent(handlers.onNodeImageAction)
   const onNodeImageHistory = useStableEvent(handlers.onNodeImageHistory)
@@ -45,11 +48,11 @@ export function useCanvasActions(handlers: CanvasActions) {
   const onNodeRenameCommit = useStableEvent(handlers.onNodeRenameCommit)
   const onNodeRunClick = useStableEvent(handlers.onNodeRunClick)
   const onNodeResumeClick = useStableEvent(handlers.onNodeResumeClick)
-  return useMemo(() => ({ downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick }), [downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick])
+  return useMemo(() => ({ onNodeStopVideo: hasVideoControl ? stopVideo : undefined, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick }), [hasVideoControl, stopVideo, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick])
 }
 
 // 只比较卡片真正渲染的字段，详情正文变化不应刷新没有展示它的卡片。
-const CARD_KEYS = ['submissionFeedback','error','resultCount','imageError','videoProgress', 'videoProgressLabel', 'imageProgress','imageProgressAssetId','imageProgressCompact','imagePaused','mediaDisplayOnly','imageDisplayOnly','imageHistoryCount','videoPreferred','id','title','icon','io','model','statusCls','selected','roleText','statusText','previewLabel','preview','extraPromptPreview','inputPreview','role','statText','canResume','runDisabled','settingsOpen','renaming','mediaEmptyText','mediaNotice'] as const
+const CARD_KEYS = ['submissionFeedback','error','resultCount','imageError','videoProgress', 'videoProgressLabel', 'videoPaused', 'imageProgress','imageProgressAssetId','imageProgressCompact','imagePaused','mediaDisplayOnly','imageDisplayOnly','imageHistoryCount','videoPreferred','id','title','icon','io','model','statusCls','selected','roleText','statusText','previewLabel','preview','extraPromptPreview','inputPreview','role','statText','canResume','runDisabled','settingsOpen','renaming','mediaEmptyText','mediaNotice'] as const
 export function equalNodeCard(a: NodeCardProps, b: NodeCardProps) {
   if (a.searchMatched !== b.searchMatched || a.node.queuePosition !== b.node.queuePosition || a.node.queueTotal !== b.node.queueTotal) return false
   return a.actions === b.actions && a.compact === b.compact && a.node.x === b.node.x && a.node.y === b.node.y && a.node.width === b.node.width && a.node.height === b.node.height && CARD_KEYS.every((key) => a.node[key] === b.node[key]) && equalMediaItems(a.node.mediaItems, b.node.mediaItems) && equalPortViews(a.node.canvasPorts, b.node.canvasPorts) && equalPortViews(a.node.inputPorts, b.node.inputPorts) && equalPortViews(a.node.outputPorts, b.node.outputPorts) &&

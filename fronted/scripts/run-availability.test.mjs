@@ -8,6 +8,12 @@ const module = { exports: {} }
 new Function('module', 'exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module, module.exports)
 const { runActivityReason } = module.exports
 const image = (phase, paused = false) => ({ id: 'image', title: '营地', role: 'image', imageGeneration: { status: 'running', phase, paused } })
+
+test('legacy browser attention is explained as paused rather than still generating', () => {
+  const nodes=[{id:'video',title:'38'}], states={video:{status:'running',videoProgress:{phase:'browser_page_changed'}}}
+  assert.match(runActivityReason(nodes,{status:'running',states}), /38.*已暂停.*结束本次任务/)
+  assert.equal(runActivityReason(nodes,{status:'stopped',states}), '')
+})
 test('all active image phases block video; finished, failed and idle images release it', () => {
   for (const phase of ['queued', 'submitting', 'generating', 'downloading', 'saving', 'publishing']) assert.match(runActivityReason([image(phase)]), /图片任务「营地」/)
   for (const status of ['succeeded', 'failed', 'stopped']) assert.equal(runActivityReason([{ ...image('completed'), imageGeneration: { status } }]), '')

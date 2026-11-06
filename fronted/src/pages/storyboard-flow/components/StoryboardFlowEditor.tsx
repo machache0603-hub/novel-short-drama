@@ -89,6 +89,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           onNodeRenameCommit={flow.commitRenameNode}
           onNodeRunClick={flow.onNodeRunClick}
           onNodeResumeClick={flow.onNodeResumeClick}
+          onNodeStopVideo={flow.canStopVideo ? flow.stopPausedVideo : undefined}
           zoomIn={flow.zoomIn}
           zoomOut={flow.zoomOut}
           zoomReset={flow.zoomReset}

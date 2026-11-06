@@ -67,6 +67,7 @@ interface FlowCanvasProps {
   onNodeRenameCommit: (id: string, title: string) => void
   onNodeRunClick: (e: ReactMouseEvent, id: string) => void
   onNodeResumeClick: (e: ReactMouseEvent, id: string) => void
+  onNodeStopVideo?: (id: string) => Promise<void>
   zoomIn: () => void
   zoomOut: () => void
   zoomReset: () => void
@@ -105,13 +106,14 @@ export default function FlowCanvas({
   onNodeRenameCommit,
   onNodeRunClick,
   onNodeResumeClick,
+  onNodeStopVideo,
   zoomIn,
   zoomOut,
   zoomReset,
 }: FlowCanvasProps) {
   const selectEdge = useStableEvent(onEdgeClick)
   const openEdgeMenu = useStableEvent(onEdgeContextMenu)
-  const actions = useCanvasActions({ downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick })
+  const actions = useCanvasActions({ onNodeStopVideo, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick })
   const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, setZoomLabelEl, compact, viewportSource } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
   const search = useCanvasSearch(workflowId, searchIndex, groups, onLocate, loadSearchDetails)
   return (

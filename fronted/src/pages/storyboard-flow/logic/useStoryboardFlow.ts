@@ -58,6 +58,7 @@ import { canvasFitBoxes, canvasNodeBoxes, routeCanvasEdges } from './canvasEdgeR
 import { selectNodesInRect, toggleCtrlSelection, translateSelectedNodes } from './canvasSelection'
 import { useWorkflowGraph } from './useWorkflowGraph'
 import { isAdminView } from '../../../utils/adminView'
+import { videoTaskPaused } from './videoGenerationProgress'
 import { collapsedGroupIndex, groupViews } from './workflowGroups'
 import { contextMenuAnchor, keepTextContextMenu, stopContextMenu, useFlowContextMenu } from './useFlowContextMenu'
 import { isMediaRole, nodeClickTarget, videoGenerationState } from './nodeMedia'
@@ -3778,6 +3779,21 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }
 
+  async function stopPausedVideo(nodeId: string) {
+    const active = activeRunRef.current
+    if (isAdminView() || !loaded || !active.workflowId || !active.runId.startsWith('br_') || !videoTaskPaused(runStates[nodeId], runStatus)) {
+      throw new Error('任务状态已变化，请刷新后重试。')
+    }
+    // Stop only this recorded run. Keep local edits while the terminal status
+    // arrives; ending a browser wait never resubmits or discards the draft.
+    flushEditorDrafts()
+    cancelPollRef.current()
+    try { await stopRun(active.workflowId, active.runId) }
+    finally {
+      if (activeRunRef.current === active) startPolling(active.workflowId, active.runId, true)
+    }
+  }
+
   /* ---------- 派生视图数据 ---------- */
 
   const modelNames = useMemo(() => new Map(models.map((m) => [m.ref, m.name])), [models])
@@ -3839,15 +3855,15 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const fromSt = runStates[e.from]?.status
     const toSt = runStates[e.to]?.status
     let kind: EdgeView['kind'] = ''
-    if (toSt === 'running') kind = 'active'
+    if (toSt === 'running' && !videoTaskPaused(runStates[e.to], runStatus)) kind = 'active'
     else if (fromSt === 'done' && (toSt === 'done' || toSt === 'running')) kind = 'done'
     return { ...routedEdges[index], kind, version: e.kind === 'version', selected: selectedEdge === e }
-  }), [edges, routedEdges, runStates, selectedEdge])
+  }), [edges, routedEdges, runStates, runStatus, selectedEdge])
 
   const doneCount = nodes.filter((n) => runStates[n.id]?.status === 'done').length
   const wfStateText =
     runStatus === 'running'
-      ? `运行中 · ${doneCount}/${nodes.length}`
+      ? nodeViews.some(node => node.videoPaused) ? '已暂停 · 等待处理' : `运行中 · ${doneCount}/${nodes.length}`
       : runStatus === 'done'
         ? doneCount === nodes.length ? `已完成 · 全部 ${nodes.length} 个任务` : `本次运行已完成 · 全图 ${doneCount}/${nodes.length} 个任务完成`
         : runStatus === 'failed'
@@ -3929,6 +3945,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     onSave,
     arrangeNodes,
     onStop,
+    stopPausedVideo,
+    canStopVideo: loaded && !!wfId && !isAdminView() && runId.startsWith('br_'),
     // 任务指令(节点级)
     instrNode,
     instrNodeView,

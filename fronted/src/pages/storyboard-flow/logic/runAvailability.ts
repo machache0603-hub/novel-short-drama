@@ -1,7 +1,7 @@
 import type { FlowNode } from './types'
 
 export type RunActivityNode = Pick<FlowNode, 'id' | 'title' | 'role' | 'imageGeneration'>
-type RunActivity = { status: string; states?: Record<string, { status: string }> }
+type RunActivity = { status: string; states?: Record<string, { status: string; videoProgress?: { phase: string } }> }
 
 const deliveryPhases = new Set(['downloading', 'saving', 'publishing'])
 export function imageRunActive(node: RunActivityNode) {
@@ -15,6 +15,7 @@ export function runActivityReason(nodes: readonly RunActivityNode[], run?: RunAc
   if (run?.status === 'running') {
     const current = nodes.find(node => run.states?.[node.id]?.status === 'running')
       ?? nodes.find(node => run.states?.[node.id]?.status === 'queued')
+    if (current && run.states?.[current.id]?.videoProgress?.phase.startsWith('browser_')) return `任务「${current.title || '未命名任务'}」已暂停，请结束本次任务后重新发送，或在浏览器扩展中继续检查。`
     return current ? `任务「${current.title || '未命名任务'}」正在运行，完成后可继续生成。` : '当前画布还有任务正在运行，完成后可继续生成。'
   }
   const image = nodes.find(imageRunActive)

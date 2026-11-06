@@ -4,7 +4,7 @@ import type { NodeView } from './types'
 export interface TaskCardMessage {
   label: string
   message?: string
-  tone?: 'status' | 'error' | 'done'
+  tone?: 'status' | 'error' | 'done' | 'paused'
   progress?: number
   queue?: string
   full?: boolean
@@ -48,6 +48,7 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
   if (node.submissionFeedback) return node.submissionFeedback
   const full = (node.role === 'video' || node.role === 'image') && !node.mediaItems.length
   const error = node.imageError || node.error
+  if (node.videoPaused) return { label: '已暂停', message: error || '请在浏览器扩展中继续检查，或结束本次任务后重新发送。', tone: 'paused', full }
   if (error && node.statusCls === 'stFailed') return { label: node.role === 'video' ? '视频生成失败' : node.role === 'image' ? '图片生成失败' : '任务执行失败', message: error, tone: 'error', full }
   if (node.imagePaused) return { label: '已暂停', message: '可继续原任务', full }
   if (Number.isInteger(node.queuePosition) && Number.isInteger(node.queueTotal) && node.queuePosition! > 0 && node.queueTotal! >= node.queuePosition!) return { label: '排队中', queue: `${node.queuePosition}/${node.queueTotal}`, full }

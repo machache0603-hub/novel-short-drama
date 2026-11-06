@@ -575,6 +575,38 @@ test('图片任务暂停后保留旧图且停止进度展示，继续同任务�
   assert.equal(node.imageCurrentId, 'previous')
 })
 
+test('个人账号暂停兼容旧10%状态，停止后解锁，恢复后才显示真实阶段', () => {
+  const { videoGenerationProgress, videoPauseReason, videoTaskPaused } = logic('videoGenerationProgress')
+  const { taskCardStatus } = logic('taskCardFeedback')
+  const Feedback = load(resolve(root, 'src/pages/storyboard-flow/components/TaskCardFeedback.tsx')).default
+  const opts=fixture(1), node=opts.nodes[0]
+  node.role='video';opts.runStatus='running'
+  for (const phase of ['browser_page_changed','browser_canvas_adapter','browser_login','browser_uncertain','browser_download']) {
+    const live={status:'running',output:'',tokens:0,durationMs:0,error:'当前任务需要检查',videoProgress:{kind:'stage',phase,progress:10},queue:{position:1,total:2}}
+    opts.runStates={[node.id]:live}
+    const before=structuredClone(live), view=buildNodeViews(opts)[0]
+    assert.equal(videoTaskPaused(live,'running'),true)
+    assert.equal(videoGenerationProgress(live,'running'),undefined)
+    assert.equal(view.statusCls,'stIdle');assert.equal(view.statusText,'已暂停')
+    assert.equal(view.queuePosition,undefined);assert.equal(view.videoProgress,undefined)
+    assert.equal(taskCardStatus(view).label,'已暂停')
+    assert.equal(view.error,videoPauseReason(phase))
+    assert.doesNotMatch(view.error,/当前任务需要检查|https?:\/\//)
+    const html=renderToString(React.createElement(Feedback,{node:view,onStopVideo:async()=>{}}))
+    assert.match(html,/结束本次任务/);assert.doesNotMatch(html,/<progress|10%|阶段进度/)
+    const readOnly=renderToString(React.createElement(Feedback,{node:view}))
+    assert.doesNotMatch(readOnly,/<button/)
+    assert.deepEqual(live,before)
+  }
+  opts.runStatus='stopped'
+  let view=buildNodeViews(opts)[0]
+  assert.equal(view.videoPaused,false);assert.equal(view.runDisabled,false);assert.equal(view.videoProgress,undefined)
+  assert.equal(taskCardStatus(view).label,'已停止等待')
+  opts.runStatus='running';opts.runStates[node.id]={status:'running',videoProgress:{kind:'stage',phase:'generating',progress:35}}
+  view=buildNodeViews(opts)[0]
+  assert.equal(view.videoPaused,false);assert.equal(view.videoProgress,35)
+})
+
 test('图片任务暂停权限只取后端 canPause，暂停后只能继续原任务', () => {
   const { imageGenerationControl } = logic('imageGenerationControl')
   for (const state of [undefined, { status: 'running' }, { status: 'failed', canPause: true }, { status: 'succeeded', paused: true, canPause: true }]) {

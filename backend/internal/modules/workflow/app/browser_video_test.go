@@ -147,6 +147,41 @@ func TestBrowserDurableQueueNoResubmitAndScope(t *testing.T) {
 	}
 }
 
+func TestBrowserAttentionStopReleasesWorkflowForExplicitRetry(t *testing.T) {
+	s, ctx, token, device := browserFixture(t)
+	wf, id := browserWorkflow(t, s, ctx, device)
+	if _, err := s.ClaimBrowserVideo(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateBrowserVideo(ctx, token, id, domain.BrowserVideoEvent{Phase: "attention", ErrorCode: "page_changed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(ctx, wf, "video", "single"); err == nil {
+		t.Fatal("paused job silently submitted twice")
+	}
+	if err := s.StopRun(ctx, wf, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StopRun(ctx, wf, id); err != nil {
+		t.Fatal("stop must be idempotent", err)
+	}
+	run, err := s.RunStatus(ctx, wf, id)
+	if err != nil || run.Status != "stopped" || run.States["video"].VideoProgress != nil {
+		t.Fatal(run, err)
+	}
+	if err := s.UpdateBrowserVideo(ctx, token, id, domain.BrowserVideoEvent{Phase: "preparing"}); err == nil {
+		t.Fatal("late worker event revived the stopped job")
+	}
+	next, err := s.StartRun(ctx, wf, "video", "single")
+	if err != nil || next == id {
+		t.Fatal(next, err)
+	}
+	job, err := s.ClaimBrowserVideo(ctx, token)
+	if err != nil || job.ID != next || job.SubmissionStarted || !strings.Contains(job.Prompt, "第一行\n第二行 & 特殊字符") {
+		t.Fatal(job, err)
+	}
+}
+
 func TestBrowserReturnIsIdempotentAndPreservesHistory(t *testing.T) {
 	s, ctx, token, device := browserFixture(t)
 	assets := &externalTestAssets{files: map[string]AssetFile{}}

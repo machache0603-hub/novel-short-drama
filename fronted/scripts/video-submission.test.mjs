@@ -12,6 +12,15 @@ const view = { canGenerate: true, generationLabel: '生成视频', generationHin
 const flow = { runStarting: false, referenceUploading: false, saving: true }
 const composer = { loading: false, restoring: false, pastingImages: false }
 
+test('paused browser task explains how to retry and keeps the card control visible', () => {
+  const paused = useVideoSubmission({...node, videoPaused:true, runDisabled:true}, {...view,canGenerate:false}, flow, composer, '')
+  assert.equal(paused.disabled, true)
+  assert.equal(paused.statusLabel, '已暂停')
+  assert.match(paused.hint, /结束本次任务后重新发送/)
+  assert.equal(paused.cardMessage, '', 'editor must not cover the task card stop button')
+  assert.equal(useVideoSubmission(node, view, flow, composer, '').disabled, false)
+})
+
 test('autosave does not disable video submission; actual submission blocks repeat clicks with a visible reason', () => {
   const idle = useVideoSubmission(node, view, flow, composer, '')
   assert.equal(idle.disabled, false)

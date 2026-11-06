@@ -11,7 +11,7 @@ import { canEditConnectedText, hasVideoInputOverride, standaloneInput } from './
 import { upstreamTextReferences } from './upstreamTextReferences'
 import { imageGenerationProgress } from './imageGenerationProgress'
 import { currentImage } from './imageTask'
-import { videoGenerationProgress } from './videoGenerationProgress'
+import { videoGenerationProgress, videoPauseReason, videoTaskPaused } from './videoGenerationProgress'
 
 function compactPreview(text: string, max = 180): string {
   // 只清理有限长度的头部,避免画布每次渲染都扫描数万字的完整提示词。
@@ -85,15 +85,16 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
     const rs = live?.status === 'running' || live?.status === 'queued' || (n.role === 'video' && live?.status === 'failed') ? live : selectedResult ?? live
     const mediaResult = n.role === 'video' ? videoPreviewState(n, live, selectedResult) : rs
     const videoProgress = n.role === 'video' && !n.mediaDisplayOnly ? videoGenerationProgress(live, runStatus) : undefined
+    const videoPaused = n.role === 'video' && !n.mediaDisplayOnly && videoTaskPaused(live, runStatus)
     const runStopped = n.role !== 'image' && runStatus === 'stopped' && (live?.status === 'queued' || live?.status === 'running')
     const videoStopped = n.role === 'video' && runStopped
     const imageStatus = n.role === 'image' ? n.imageGeneration?.status : undefined
     const imagePaused = imageStatus === 'running' && n.imageGeneration?.paused === true
     const queue = n.role === 'image'
       ? imageStatus === 'running' && !imagePaused ? n.imageGeneration?.queue : undefined
-      : runStatus === 'running' && (live?.status === 'queued' || live?.status === 'running') ? live.queue : undefined
+      : !videoPaused && runStatus === 'running' && (live?.status === 'queued' || live?.status === 'running') ? live.queue : undefined
     const imageProgress = imageGenerationProgress(n, imageSizes)
-    const status = runStopped ? 'idle' : imagePaused ? 'paused' : imageProgress ? 'running' : imageStatus === 'succeeded' ? 'done' : imageStatus === 'running' || imageStatus === 'failed' ? imageStatus : rs?.status ?? 'idle'
+    const status = runStopped ? 'idle' : imagePaused || videoPaused ? 'paused' : imageProgress ? 'running' : imageStatus === 'succeeded' ? 'done' : imageStatus === 'running' || imageStatus === 'failed' ? imageStatus : rs?.status ?? 'idle'
     const upstreamNodes = (upstreamIdsByNode.get(n.id) ?? [])
       .map((id) => nodeById.get(id))
       .filter((candidate): candidate is FlowNode => candidate !== undefined)
@@ -173,6 +174,7 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       queueTotal: queue?.total,
       autoOutputFor: n.autoOutputFor,
       videoProgress: videoProgress?.value,
+      videoPaused,
       videoProgressLabel: videoProgress?.label,
       usage,
       imageError: n.role === 'image' && n.imageGeneration?.status === 'failed' ? generationError(n.imageGeneration.error || '图片生成失败') : undefined,
@@ -218,20 +220,20 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       upstreamTextReferences: upstreamTextRefs,
       inputMode,
       statusCls: statusClsOf(status),
-      statusText: runStopped ? '已停止等待' : imagePaused ? '已暂停' : STATE_TEXT[status] ?? status,
+      statusText: runStopped ? '已停止等待' : imagePaused || videoPaused ? '已暂停' : STATE_TEXT[status] ?? status,
       selected: selected === n.id || multiSelected.has(n.id),
       statText: stat1 === '—' && stat2 === '—' ? '—' : `${stat1} · ${stat2}`,
       output: rs?.output ?? '',
       outputUrl: mediaResult?.outputAssetId ? assetRawUrl(mediaResult.outputAssetId) : '',
       outputMime: mediaResult?.outputMime ?? '',
-      error: generationError(rs?.error),
+      error: videoPaused ? videoPauseReason(live?.videoProgress?.phase) : generationError(rs?.error),
       role: n.role,
       imageDisplayOnly: n.imageDisplayOnly,
       mediaDisplayOnly: n.mediaDisplayOnly,
       imageThumbs,
       mediaItems,
       mediaEmptyText: mediaEmptyText(n.role, status),
-      mediaNotice: videoStopped ? '已停止本地等待' : videoProgress ? videoProgress.label : n.role === 'image' ? imagePaused ? '已暂停' : imageProgress?.label ?? '' : mediaNotice(n, rs) + (n.role === 'video' && mediaResult && mediaResult !== rs && (status === 'failed' || status === 'queued' || status === 'running') ? ' · 预览历史结果' : ''),
+      mediaNotice: videoStopped ? '已停止本地等待' : videoPaused ? '已暂停' : videoProgress ? videoProgress.label : n.role === 'image' ? imagePaused ? '已暂停' : imageProgress?.label ?? '' : mediaNotice(n, rs) + (n.role === 'video' && mediaResult && mediaResult !== rs && (status === 'failed' || status === 'queued' || status === 'running') ? ' · 预览历史结果' : ''),
       settingsOpen: selected === n.id && settingsOpen,
       renaming: renamingNodeId === n.id,
       hasInstr: false,
