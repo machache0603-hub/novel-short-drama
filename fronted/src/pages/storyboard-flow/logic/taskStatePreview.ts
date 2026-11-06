@@ -1,5 +1,6 @@
 import type { FlowGroup, FlowNode, NodeRole, NodeView } from './types'
 import { videoPauseReason } from './videoGenerationProgress'
+import { siteErrors, walletError } from '../../../utils/siteErrors'
 
 // Presentation fixtures only. Never put these states in workflow runs, image
 // generations, usage records or browser queues.
@@ -18,19 +19,37 @@ const done: Partial<NodeView> = { statusCls: 'stDone', statusText: '完成' }
 const paused = (phase: string): Partial<NodeView> => ({ statusCls: 'stIdle', statusText: '已暂停', videoPaused: true, error: videoPauseReason(phase) })
 
 const errors: [string, string, string][] = [
-  ['model', '未选择模型', '请先选择可用的生成模型。'],
-  ['balance', '余额不足', '当前可用余额不足，请充值后重试。'],
-  ['quota', '账号额度不足', '当前账号可用额度不足，请检查账号状态后重试。'],
-  ['permission', '模型权限不足', '当前账号无法使用所选模型，请选择有权限的模型。'],
+  ['model', '模型不可用', siteErrors.model],
+  ['balance', '本站余额不足', walletError],
+  ['quota', '服务额度不足', siteErrors.unavailable],
+  ['permission', '服务鉴权异常', siteErrors.unavailable],
   ['reference', '参考图缺失', '第 2 张参考图已不可用，请重新选择素材后发送。'],
   ['size', '参考图超限', '第 1 张参考图超过当前模型的单张大小限制，请更换或压缩图片。'],
   ['format', '素材格式错误', '参考素材格式不受支持，请使用当前模型支持的格式。'],
-  ['parameters', '参数不匹配', '当前模型不支持所选时长、画幅或分辨率，请调整参数。'],
-  ['network', '网络连接失败', '暂时无法连接生成服务，请稍后重试。'],
-  ['timeout', '请求超时', '等待生成结果超时，请先检查原任务状态，避免重复提交。'],
-  ['review', '内容审核未通过', '本次内容审核未通过，请修改提示词或参考素材后重新发送。'],
-  ['save', '结果保存失败', '生成结果暂时无法保存，请稍后重试保存。'],
+  ['parameters', '参数不匹配', siteErrors.parameters],
+  ['network', '网络连接失败', siteErrors.failed],
+  ['timeout', '请求超时', siteErrors.timeout],
+  ['review', '内容审核未通过', siteErrors.content],
+  ['save', '结果保存待核对', siteErrors.uncertain],
 ]
+
+// Titles describe synthetic test scenarios; card bodies reuse the production
+// public messages. Raw provider diagnostics must never be bundled or displayed.
+const serviceErrors: [string, string, string][] = [
+  ['quota', '服务额度不足', siteErrors.unavailable],
+  ['auth', '服务鉴权异常', siteErrors.unavailable],
+  ['busy', '请求限流或服务繁忙', siteErrors.busy],
+  ['timeout', '生成服务响应超时', siteErrors.timeout],
+  ['content', '内容检查未通过', siteErrors.content],
+  ['parameters', '参数或参考素材被拒绝', siteErrors.parameters],
+  ['model', '模型不可用', siteErrors.model],
+  ['uncertain', '提交或查询结果待确认', siteErrors.uncertain],
+  ['download', '成片下载结果待确认', siteErrors.uncertain],
+  ['save', '成片保存结果待确认', siteErrors.uncertain],
+  ['gateway', '生成服务内部错误', siteErrors.failed],
+  ['unknown', '未识别的服务错误', siteErrors.failed],
+]
+const serviceRoles: [NodeRole, string][] = [['image', '图片'], ['video', '视频'], ['work', '文字']]
 
 export const taskStateSections: PreviewSection[] = [
   { key: 'empty', name: '01 · 六类任务空态', cases: roles.map(([role, name]) => item(`${role}-empty`, `${name} · 正常空任务`, role)) },
@@ -89,6 +108,10 @@ export const taskStateSections: PreviewSection[] = [
     item('image-reference', '图片 · 仅参考素材', 'image', { imageDisplayOnly: true }, 'image'),
     item('video-reference', '视频 · 仅参考素材', 'video', { mediaDisplayOnly: true }, 'video'),
   ] },
+  ...serviceRoles.map(([role, name], index) => ({
+    key: `${role}-service-errors`, name: `${index + 14} · ${name}生成服务错误`,
+    cases: serviceErrors.map(([key, title, text]) => item(`${role}-service-${key}`, `${name} · ${title}`, role, failed(text))),
+  })),
 ]
 
 const idFor = (key: string) => `preview_${key}`

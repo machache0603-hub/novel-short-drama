@@ -71,3 +71,37 @@ test('all six empty types, queues, pauses, decimal progress and saved results us
   assert.match(markup, /结束本次任务/)
   assert.doesNotMatch(markup, /progressbar/)
 })
+
+test('service failure previews match real public error projection for images, videos and text', () => {
+  const { base } = fixture(), views = taskStatePreviewViews(base)
+  const byId = new Map(views.map(n => [n.id, n]))
+  const { generationError, apiErrorMessage, walletError } = load(resolve(root, 'src/utils/siteErrors.ts'))
+  const Feedback = load(resolve(root, 'src/pages/storyboard-flow/components/TaskCardFeedback.tsx')).default
+  const diagnostics = {
+    quota: 'HTTP 403 insufficient user quota', auth: 'HTTP 401 Unauthorized',
+    busy: 'HTTP 429 rate limit exceeded', timeout: 'context deadline exceeded',
+    content: 'content_policy_violation', parameters: 'invalid_parameter: reference image',
+    uncertain: '查询失败：403 insufficient user quota', download: '下载失败：HTTP 502',
+    save: 'save video task output: disk failure', gateway: 'HTTP 502 bad gateway', unknown: 'unrecognized failure',
+  }
+  for (const role of ['image', 'video', 'work']) {
+    const section = taskStateSections.find(s => s.key === `${role}-service-errors`)
+    assert.equal(section.cases.length, 12)
+    for (const example of section.cases) {
+      const key = example.key.slice(`${role}-service-`.length)
+      const expected = key === 'model' ? apiErrorMessage(60027, 'private-config') : generationError(`${diagnostics[key]} VendorPrivate https://private.invalid?key=hidden-secret`)
+      const node = byId.get(`preview_${example.key}`), status = taskCardStatus(node)
+      assert.equal(status.message, expected, example.key)
+      assert.equal(status.tone, 'error')
+      assert.equal(node.runDisabled, true)
+      const html = renderToString(React.createElement(Feedback, { node }))
+      assert.ok(html.includes(expected), example.key)
+      assert.doesNotMatch(html, /VendorPrivate|private\.invalid|hidden-secret|HTTP|insufficient|上游/)
+      assert.doesNotMatch(JSON.stringify(example), /VendorPrivate|private\.invalid|hidden-secret/)
+    }
+  }
+  const quota = taskCardStatus(byId.get('preview_video-error-quota')).message
+  assert.equal(quota, generationError('HTTP 403 insufficient user quota'))
+  assert.doesNotMatch(quota, /充值/)
+  assert.equal(taskCardStatus(byId.get('preview_video-error-balance')).message, walletError)
+})

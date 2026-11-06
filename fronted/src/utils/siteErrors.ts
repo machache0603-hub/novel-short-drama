@@ -12,7 +12,7 @@ export const siteErrors = {
   failed: '本次生成未完成，请检查任务设置或联系本站客服。',
 } as const
 const messages = new Set<string>(Object.values(siteErrors))
-const walletError = '可用余额不足，请充值或等待当前任务结算；待核对消费请联系管理员处理'
+export const walletError = '可用余额不足，请充值或等待当前任务结算；待核对消费请联系管理员处理'
 const walletReviewError = '有已结束任务的费用待核对，暂不能提交费用未知的任务；已明确报价且可用余额足够的任务仍可提交，请联系管理员核对旧账单。'
 
 export function generationError(raw?: string): string {
