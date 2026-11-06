@@ -1,12 +1,12 @@
 const notices = {
-  direct_reference_adapter: '暂时无法接入本次素材，请保留原页面后继续检查', direct_reference_auth: '本次素材上传授权未确认，请检查个人账号页面', direct_reference_upload: '服务器素材上传结果待核对，未通过本机重新上传',
+  direct_reference_adapter: '素材上传准备失败，无需手动授权，请保留原页面后继续检查', direct_reference_auth: '本次素材上传授权未确认，请检查个人账号页面', direct_reference_upload: '服务器素材上传结果待核对，未通过本机重新上传',
   reference_download: '参考图读取失败，请检查网络后继续', reference_timeout: '参考图读取超时，请检查网络后继续',
   reference_size: '参考图超过本站单张 30MiB 限额', reference_decode: '参考图无法解码，请检查图片文件',
   reference_transfer: '参考图传输未完成，可继续检查原节点', reference_upload: '参考图上传尚未确认，请在原节点核对后继续检查',
   editor_not_ready: '视频输入框尚未就绪，继续检查会重新激活原页面', page_connection: '扩展与任务页面通信中断，请打开原页面后继续检查',
   preparation_storage: '浏览器未能保存准备进度，请检查存储空间', connection: '网站连接暂时中断，请检查网络后继续',
 }
-const stages = { 'read-reference': '读取参考图', 'decode-reference': '检查参考图文件', 'transfer-reference': '传输参考图', 'upload-reference': '上传参考图', 'check-reference': '确认参考图上传', 'direct-metadata': '服务器检查素材', 'direct-prepare': '申请上传授权', 'direct-upload': '服务器直传素材', 'direct-commit': '确认素材上传', 'direct-bind': '关联任务参考图' }
+const stages = { 'read-reference': '读取参考图', 'decode-reference': '检查参考图文件', 'transfer-reference': '传输参考图', 'upload-reference': '上传参考图', 'check-reference': '确认参考图上传', 'direct-metadata': '服务器检查素材', 'direct-prepare': '准备素材上传', 'direct-upload': '服务器直传素材', 'direct-commit': '确认素材上传', 'direct-bind': '关联任务参考图' }
 export function preparationStatus(local, job) {
   const p = local?.preparation || job?.preparation
   const message = notices[local?.errorCode] || (!local?.errorCode && stages[p?.step])

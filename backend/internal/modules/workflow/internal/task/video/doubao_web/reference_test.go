@@ -17,11 +17,23 @@ func TestReferenceUploadRestrictsTargetAndHeaders(t *testing.T) {
 	if err := Validate(ticket); err != nil {
 		t.Fatal(err)
 	}
+	regional := ticket
+	regional.URL = "https://tos-d-x-lf.snssdk.com/upload/v1/service/object.png"
+	if err := Validate(regional); err != nil {
+		t.Fatal("网页分配的另一上传主机被错误拒绝", err)
+	}
 	for _, raw := range []string{"http://tos-hl-x.snssdk.com/upload/v1/service/a", "https://127.0.0.1/upload/v1/service/a", "https://tos-hl-x.snssdk.com.evil.example/upload/v1/service/a", "https://tos-hl-x.snssdk.com:444/upload/v1/service/a", "https://tos-hl-x.snssdk.com/upload/v1/service/../a", "https://tos-hl-x.snssdk.com/upload/v1/service/%2e%2e/a", "https://tos-hl-x.snssdk.com/other/service/a", ticket.URL + "?token=secret"} {
 		bad := ticket
 		bad.URL = raw
 		if Validate(bad) == nil {
 			t.Errorf("accepted invalid target %q", raw)
+		}
+	}
+	for _, raw := range []string{"https://tos-d-x-lf.snssdk.com.evil.example/upload/v1/service/a", "https://unverified.snssdk.com/upload/v1/service/a", "https://tos-d-x-lf.snssdk.com:443/upload/v1/service/a", "https://tos-d-x-lf.snssdk.com/upload/v1/service/%2e%2e/a", "https://user@tos-d-x-lf.snssdk.com/upload/v1/service/a", regional.URL + "#fragment"} {
+		bad := regional
+		bad.URL = raw
+		if Validate(bad) == nil {
+			t.Errorf("accepted invalid regional target %q", raw)
 		}
 	}
 	bad := ticket
@@ -39,6 +51,9 @@ func TestReferenceUploadRestrictsTargetAndHeaders(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"code":2000}`)), Header: make(http.Header)}, nil
 	})}}
 	if err := u.Upload(context.Background(), ticket, "image/png", []byte("123456789")); err != nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	if err := u.Upload(context.Background(), regional, "image/png", []byte("123456789")); err != nil || calls != 2 {
 		t.Fatal(err, calls)
 	}
 }

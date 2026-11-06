@@ -24,6 +24,13 @@ export async function directReferencePage(command, payload) {
       return crypto.subtle.sign('HMAC', imported, encoder.encode(text))
     }
     const encode = text => encodeURIComponent(text).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+    // 网页会分配不同地区的上传主机，只接受已实际核验的地址。
+    // 与服务端 doubao_web.Validate 保持一致，不开放任意域名代理。
+    const uploadURL = (host, uri) => {
+      if (!['tos-hl-x.snssdk.com', 'tos-d-x-lf.snssdk.com'].includes(host) || typeof uri !== 'string' || uri.length < 8 || !uri.includes('/') || uri.length + 11 > 512) return ''
+      if (uri.split('/').some(part => !/^[A-Za-z0-9_.-]+$/.test(part) || part === '.' || part === '..')) return ''
+      return `https://${host}/upload/v1/${uri}`
+    }
     async function request(action, body, uploader) {
       if (uploader.tokenExpired) await uploader.refreshToken()
       const token = uploader.stsToken
@@ -95,13 +102,17 @@ export async function directReferencePage(command, payload) {
         const ownerHash = await sha(String(owner))
         const saved = payload.savedTicket
         if (saved) {
-          if (saved.ownerHash !== ownerHash || saved.sha256 !== payload.meta.sha256 || !saved.id || !saved.sessionKey || saved.url !== `https://tos-hl-x.snssdk.com/upload/v1/${saved.uri}`) throw new Error('uncertain')
+          let savedURL
+          try { savedURL = new URL(saved.url) } catch { throw new Error('uncertain') }
+          const expectedURL = uploadURL(savedURL.host, saved.uri)
+          if (saved.ownerHash !== ownerHash || saved.sha256 !== payload.meta.sha256 || !saved.id || !saved.sessionKey || !expectedURL || saved.url !== expectedURL) throw new Error('uncertain')
           record = { ...saved, owner, uploader }
         } else {
           const result = await request('ApplyImageUpload', null, uploader)
           const address = result.UploadAddress, info = address?.StoreInfos?.[0], host = address?.UploadHosts?.[0]
-          if (address?.StoreInfos?.length !== 1 || !info?.StoreUri || !info.Auth || host !== 'tos-hl-x.snssdk.com' || !address.SessionKey) throw new Error('direct_reference_adapter')
-          record = { owner, ownerHash, sha256: payload.meta.sha256, id: crypto.randomUUID(), uri: info.StoreUri, authorization: info.Auth, url: `https://${host}/upload/v1/${info.StoreUri}`, sessionKey: address.SessionKey, uploader }
+          const url = uploadURL(host, info?.StoreUri)
+          if (address?.StoreInfos?.length !== 1 || !url || !info.Auth || !address.SessionKey) throw new Error('direct_reference_adapter')
+          record = { owner, ownerHash, sha256: payload.meta.sha256, id: crypto.randomUUID(), uri: info.StoreUri, authorization: info.Auth, url, sessionKey: address.SessionKey, uploader }
         }
         record.expiresAt = Date.now() + 2 * 60 * 60 * 1000
         state.records.set(key, record)

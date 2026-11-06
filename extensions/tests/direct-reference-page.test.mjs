@@ -1,0 +1,85 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import { webcrypto } from 'node:crypto'
+import { directReferencePage } from '../doubao-browser/direct-reference-page.js'
+import { preparationStatus } from '../doubao-browser/preparation-status.js'
+
+function fixture(host, uri = 'service/reference.png') {
+  let requests = 0
+  const runtime = { getAttachmentParams: () => ({ chatId: 'input-engine-one' }), actions: { addAttachmentDirectly() {}, getAttachments: () => [] }, attachmentsStore: {} }
+  const input = { __reactFiber$test: { dependencies: { firstContext: { memoizedValue: runtime } } } }
+  const composer = { dataset: { canvasGenerationItemId: 'node' }, getClientRects: () => [1], contains: el => el === input, querySelector: () => input }
+  const node = { dataset: { id: 'node' }, querySelector: selector => selector === '[data-canvas-open-resource-id]' ? { dataset: { canvasGenerationState: 'pending' } } : null }
+  const surface = { getClientRects: () => [1], querySelectorAll: selector => selector.startsWith('.react-flow__node') ? [node] : [composer] }
+  const uploader = { tokenExpired: false, stsToken: { AccessKeyId: 'test-id', SecretAccessKey: 'test-secret', SessionToken: 'test-session' }, authToken: { service_id: 'test-service' }, client: { config: { region: 'test-region' } } }
+  const modules = { MMT: { H: { ResourceRegister() {} } }, NE: { a: () => 'account-one' }, M0: { a: async () => ({ getUploader: async () => uploader }) } }
+  const chunks = []
+  chunks.push = entry => entry[2](id => modules[id])
+  const sandbox = {
+    location: { href: 'https://www.doubao.com/chat/123' }, document: { querySelectorAll: () => [surface] },
+    __LOADABLE_LOADED_CHUNKS__: chunks, crypto: webcrypto, TextEncoder, URL, AbortSignal,
+    setTimeout() {}, fetch: async url => {
+      requests++
+      assert.equal(new URL(url, sandbox.location.href).searchParams.get('Action'), 'ApplyImageUpload')
+      return { ok: true, json: async () => ({ Result: { UploadAddress: { StoreInfos: [{ StoreUri: uri, Auth: 'single-file-auth' }], UploadHosts: [host], SessionKey: 'one-upload-session' } } }) }
+    },
+  }
+  const run = vm.runInNewContext(`(${directReferencePage.toString()})`, sandbox)
+  const payload = { canvasURL: sandbox.location.href, nodeId: 'node', index: 0, job: { id: 'job' }, meta: { sha256: 'same-image', mime: 'image/png', size: 1024 } }
+  return { run, payload, sandbox, get requests() { return requests } }
+}
+
+for (const host of ['tos-hl-x.snssdk.com', 'tos-d-x-lf.snssdk.com']) {
+  test(`网页分配 ${host} 时准备成功，页面重载后恢复同一上传授权`, async () => {
+    const f = fixture(host)
+    const first = await f.run('prepare', f.payload)
+    assert.equal(first.ok, true)
+    assert.equal(first.ticket.url, `https://${host}/upload/v1/service/reference.png`)
+    assert.equal(f.requests, 1)
+    f.sandbox.__mojianDirectReferences.records.clear()
+    const recovered = await f.run('prepare', { ...f.payload, savedTicket: first.ticket })
+    assert.equal(recovered.ok, true)
+    assert.equal(recovered.ticket.id, first.ticket.id)
+    assert.equal(recovered.ticket.url, first.ticket.url)
+    assert.equal(f.requests, 1)
+  })
+}
+
+test('新授权拒绝未核验主机与异常单文件路径', async () => {
+  const invalid = [
+    ['tos-d-x-lf.snssdk.com.evil.example'], ['unverified.snssdk.com'], ['127.0.0.1'],
+    ['tos-d-x-lf.snssdk.com:443'], ['user@tos-d-x-lf.snssdk.com'],
+    ['tos-d-x-lf.snssdk.com', 'service/../reference.png'], ['tos-d-x-lf.snssdk.com', 'service/%2e%2e/reference.png'],
+    ['tos-d-x-lf.snssdk.com', 'service/reference.png?token=secret'], ['tos-d-x-lf.snssdk.com', 'service//reference.png'],
+  ]
+  for (const [host, uri] of invalid) {
+    const f = fixture(host, uri)
+    const result = await f.run('prepare', f.payload)
+    assert.equal(result.ok, false, `${host}/${uri}`)
+    assert.equal(result.code, 'direct_reference_adapter')
+    assert.equal(result.ticket, undefined)
+  }
+})
+
+test('恢复授权时校验主机、路径、账号与原素材，不重新申请上传', async () => {
+  const f = fixture('tos-d-x-lf.snssdk.com')
+  const first = await f.run('prepare', f.payload)
+  for (const patch of [
+    { url: first.ticket.url.replace('https:', 'http:') }, { url: first.ticket.url + '?key=secret' },
+    { url: first.ticket.url.replace('tos-d-x-lf.snssdk.com', 'unverified.snssdk.com') },
+    { uri: 'service/different.png' }, { ownerHash: 'other-account' }, { sha256: 'different-image' },
+  ]) {
+    f.sandbox.__mojianDirectReferences.records.clear()
+    const result = await f.run('prepare', { ...f.payload, savedTicket: { ...first.ticket, ...patch } })
+    assert.equal(result.ok, false, JSON.stringify(patch))
+    assert.equal(result.code, 'uncertain')
+    assert.equal(f.requests, 1)
+  }
+})
+
+test('上传准备与适配错误不会要求用户寻找授权按钮', () => {
+  const job = { references: [{}], preparation: { step: 'direct-prepare', referenceNumber: 1 } }
+  assert.match(preparationStatus({}, job), /准备素材上传/)
+  assert.match(preparationStatus({ errorCode: 'direct_reference_adapter' }, job), /无需手动授权/)
+})

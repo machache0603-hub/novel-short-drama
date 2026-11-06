@@ -32,7 +32,7 @@ func NewUploader() *Uploader {
 // 不提供任意网址或请求头代理。仅允许已核验的图片上传主机和单文件路径。
 func Validate(t Ticket) error {
 	u, err := netguard.PublicHTTPSURL(t.URL)
-	if err != nil || u.Host != "tos-hl-x.snssdk.com" || u.RawQuery != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/upload/v1/") || len(u.Path) > 512 {
+	if err != nil || (u.Host != "tos-hl-x.snssdk.com" && u.Host != "tos-d-x-lf.snssdk.com") || u.RawQuery != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/upload/v1/") || len(u.Path) > 512 {
 		return ErrUpload
 	}
 	key := strings.TrimPrefix(u.Path, "/upload/v1/")

@@ -6,7 +6,7 @@ import (
 )
 
 var browserPreparationSteps = map[string]string{
-	"direct-metadata": "服务器检查素材", "direct-prepare": "申请上传授权", "direct-upload": "服务器直传素材", "direct-commit": "确认素材上传", "direct-bind": "关联任务参考图", "direct-release": "清理上传授权",
+	"direct-metadata": "服务器检查素材", "direct-prepare": "准备素材上传", "direct-upload": "服务器直传素材", "direct-commit": "确认素材上传", "direct-bind": "关联任务参考图", "direct-release": "清理上传授权",
 	"read-reference": "读取参考图", "decode-reference": "检查参考图文件", "transfer-reference": "传输参考图",
 	"stage-reference": "准备参考图传输", "append-reference": "传输参考图", "upload-reference": "上传参考图", "check-reference": "确认参考图上传", "open-reference-upload": "打开参考图上传入口",
 	"check-task": "核对任务状态", "save-checkpoint": "保存任务进度", "check-canvas": "核对画布", "create-node": "创建视频节点", "recover-node": "恢复原视频节点",

@@ -411,7 +411,7 @@ var browserMessages = map[string]string{
 	"reference_decode":         "参考图无法解码，请检查图片文件后重试",
 	"reference_transfer":       "参考图分块传输未完成，可继续检查原节点",
 	"reference_upload":         "尚未确认参考图上传完成，请在原节点核对后继续检查",
-	"direct_reference_adapter": "暂时无法接入本次素材，请保留原页面后继续检查",
+	"direct_reference_adapter": "素材上传准备失败，无需手动授权，请保留原页面后继续检查",
 	"direct_reference_auth":    "本次素材上传授权未确认，请检查个人账号页面",
 	"direct_reference_upload":  "服务器素材上传结果待核对，未通过本机重新上传",
 	"editor_not_ready":         "视频输入框尚未就绪，请保留原页面后继续检查",
