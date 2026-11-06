@@ -36,6 +36,7 @@ export async function advanceVideoPreparation(job, initial, io) {
   if (local.videoStep === 'references') {
     const index = local.referenceIndex || 0
     if (index >= job.references.length) { await save({ videoStep: 'prompt' }); return local }
+    if (io.directReference && local.uploadIntent !== index) return io.directReference(local)
     if (local.uploadIntent === index) {
       await call('check-reference', { index })
     } else {

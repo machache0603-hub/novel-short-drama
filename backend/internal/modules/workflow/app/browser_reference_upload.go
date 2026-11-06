@@ -1,0 +1,248 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/md5"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/jpeg"
+	_ "image/png"
+	"regexp"
+	"time"
+
+	"backend/internal/modules/workflow/domain"
+	doubaoweb "backend/internal/modules/workflow/internal/task/video/doubao_web"
+	"backend/internal/pkg/ctxutil"
+	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
+)
+
+func browserImageMetadata(mime string, data []byte) (domain.BrowserReferenceMetadata, error) {
+	var out domain.BrowserReferenceMetadata
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "png" && format != "jpeg" && format != "webp") || mime != "image/"+format || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
+		return out, browserError("参考图格式无效或像素过大，请检查原任务素材")
+	}
+	out = domain.BrowserReferenceMetadata{Size: int64(len(data)), Mime: mime, Width: cfg.Width, Height: cfg.Height, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), MD5: fmt.Sprintf("%x", md5.Sum(data))}
+	decoded, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return domain.BrowserReferenceMetadata{}, browserError("参考图文件无法解码，请检查原任务素材")
+	}
+	w, h := cfg.Width, cfg.Height
+	if max(w, h) > 256 {
+		w, h = max(1, w*256/max(w, h)), max(1, h*256/max(w, h))
+	}
+	preview := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.ApproxBiLinear.Scale(preview, preview.Bounds(), decoded, decoded.Bounds(), draw.Src, nil)
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, preview, &jpeg.Options{Quality: 70}); err != nil {
+		return domain.BrowserReferenceMetadata{}, err
+	}
+	out.Preview = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
+	return out, nil
+}
+
+func (s *service) BrowserReferenceMetadata(ctx context.Context, token, jobID, assetID string) (domain.BrowserReferenceMetadata, error) {
+	release, err := s.acquireBrowserImageSlot(ctx)
+	if err != nil {
+		return domain.BrowserReferenceMetadata{}, err
+	}
+	defer release()
+	_, mime, data, err := s.BrowserReference(ctx, token, jobID, assetID)
+	if err != nil {
+		return domain.BrowserReferenceMetadata{}, err
+	}
+	return browserImageMetadata(mime, data)
+}
+
+// 大图解码限制为一次一个，避免多个连接同时占用大量内存。
+func (s *service) acquireBrowserImageSlot(ctx context.Context) (func(), error) {
+	s.browserMu.Lock()
+	if s.browserImageSlots == nil {
+		s.browserImageSlots = make(chan struct{}, 1)
+	}
+	slots := s.browserImageSlots
+	s.browserMu.Unlock()
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// 调用时持有 browserMu。仅当前准备任务可以直传自己的参考图。
+func (s *service) browserUploadJob(ctx context.Context, token, jobID, assetID string) (int64, string, domain.BrowserVideoState, int, error) {
+	owner, device, state, err := s.browserAuth(ctx, token)
+	if err != nil {
+		return 0, "", state, -1, err
+	}
+	i := browserJobIndex(state, jobID, device)
+	if i < 0 || state.Jobs[i].Phase != "preparing" || state.Jobs[i].SubmissionStarted {
+		return 0, "", state, -1, browserError("任务不在素材准备阶段，不能上传")
+	}
+	for _, ref := range state.Jobs[i].References {
+		if ref.AssetID == assetID {
+			return owner, device, state, i, nil
+		}
+	}
+	return 0, "", state, -1, ErrUnauthorized
+}
+
+func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, assetID string, req domain.BrowserReferenceUploadRequest) (domain.BrowserReferenceUpload, error) {
+	var empty domain.BrowserReferenceUpload
+	ticket := doubaoweb.Ticket{URL: req.URL, Authorization: req.Authorization}
+	if !regexp.MustCompile(`^[a-zA-Z0-9-]{16,64}$`).MatchString(req.ID) || doubaoweb.Validate(ticket) != nil {
+		return empty, browserError("本次参考图上传授权无效，请检查个人账号页面")
+	}
+	target := fmt.Sprintf("%x", sha256.Sum256([]byte(req.URL)))
+	waiting := domain.BrowserReferenceUpload{ID: req.ID, AssetID: assetID, SHA256: req.SHA256, Phase: "waiting"}
+	s.browserMu.Lock()
+	owner, device, state, i, err := s.browserUploadJob(ctx, token, jobID, assetID)
+	if err != nil {
+		s.browserMu.Unlock()
+		return empty, err
+	}
+	for _, old := range state.Jobs[i].ReferenceUploads {
+		if old.AssetID != assetID {
+			continue
+		}
+		if old.ID != req.ID || old.Target != target || old.SHA256 != req.SHA256 {
+			s.browserMu.Unlock()
+			return empty, browserError("参考图已有上传记录，请核对原上传，不会重复发送")
+		}
+		if old.Phase == "uploading" && !s.browserUploads[jobID+":"+assetID] {
+			old.Phase = "uncertain"
+		}
+		s.browserMu.Unlock()
+		return old, nil
+	}
+	if len(s.browserUploads) >= 2 {
+		s.browserMu.Unlock()
+		return waiting, nil
+	}
+	s.browserMu.Unlock()
+	release, err := s.acquireBrowserImageSlot(ctx)
+	if err != nil {
+		return empty, err
+	}
+	defer release()
+	_, mime, data, err := s.BrowserReference(ctx, token, jobID, assetID)
+	if err != nil {
+		return empty, err
+	}
+	meta, err := browserImageMetadata(mime, data)
+	if err != nil {
+		return empty, err
+	}
+	if meta.SHA256 != req.SHA256 {
+		return empty, browserError("参考图内容已变更，请重新核对原任务素材")
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	owner, device, state, i, err = s.browserUploadJob(ctx, token, jobID, assetID)
+	if err != nil {
+		return empty, err
+	}
+	for _, old := range state.Jobs[i].ReferenceUploads {
+		if old.AssetID == assetID {
+			return empty, browserError("参考图正在上传，请读取本次上传进度")
+		}
+	}
+	if len(s.browserUploads) >= 2 {
+		return waiting, nil
+	}
+	receipt := domain.BrowserReferenceUpload{ID: req.ID, AssetID: assetID, SHA256: meta.SHA256, Target: target, Phase: "uploading", UpdatedAt: nowStr()}
+	state.Jobs[i].ReferenceUploads = append(state.Jobs[i].ReferenceUploads, receipt)
+	if err := s.saveBrowserState(ctx, owner, state); err != nil {
+		return empty, err
+	}
+	if s.browserUploads == nil {
+		s.browserUploads = make(map[string]bool)
+	}
+	key := jobID + ":" + assetID
+	s.browserUploads[key] = true
+	upload := s.browserUpload
+	if upload == nil {
+		upload = doubaoweb.NewUploader().Upload
+	}
+	// 共用应用的关闭信号及后台等待组；授权不落盘、不写日志。
+	if !s.startImageBackground(func() { s.runBrowserReferenceUpload(owner, device, jobID, receipt, ticket, mime, data, upload) }) {
+		delete(s.browserUploads, key)
+		return empty, browserError("服务正在重启，请稍后核对本次上传")
+	}
+	return receipt, nil
+}
+
+func (s *service) BrowserReferenceUploadStatus(ctx context.Context, token, jobID, assetID string) (domain.BrowserReferenceUpload, error) {
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	_, _, state, i, err := s.browserUploadJob(ctx, token, jobID, assetID)
+	if err != nil {
+		return domain.BrowserReferenceUpload{}, err
+	}
+	for _, result := range state.Jobs[i].ReferenceUploads {
+		if result.AssetID == assetID {
+			if result.Phase == "uploading" && !s.browserUploads[jobID+":"+assetID] {
+				result.Phase = "uncertain"
+			}
+			return result, nil
+		}
+	}
+	return domain.BrowserReferenceUpload{Phase: "none", AssetID: assetID}, nil
+}
+
+func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, receipt domain.BrowserReferenceUpload, ticket doubaoweb.Ticket, mime string, data []byte, upload func(context.Context, doubaoweb.Ticket, string, []byte) error) {
+	ctx, cancel := context.WithTimeout(s.imageDeliveryCtx, 2*time.Minute)
+	defer cancel()
+	done := make(chan struct{})
+	defer close(done)
+	// 停止本站任务后中断传输，晚到结果不能复活任务。
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.browserMu.Lock()
+				st, e := s.browserVideos.Load(ctx, owner)
+				i := browserJobIndex(st, jobID, device)
+				active := e == nil && i >= 0 && st.Jobs[i].Phase == "preparing" && !st.Jobs[i].SubmissionStarted
+				s.browserMu.Unlock()
+				if !active {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	err := upload(ctx, ticket, mime, data)
+	receipt.Phase = "uploaded"
+	if err != nil {
+		receipt.Phase = "uncertain"
+	}
+	receipt.UpdatedAt = nowStr()
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	defer delete(s.browserUploads, jobID+":"+receipt.AssetID)
+	persistCtx, end := context.WithTimeout(context.Background(), 5*time.Second)
+	defer end()
+	state, loadErr := s.browserVideos.Load(persistCtx, owner)
+	i := browserJobIndex(state, jobID, device)
+	if loadErr != nil || i < 0 || browserTerminal(state.Jobs[i]) {
+		return
+	}
+	for n, old := range state.Jobs[i].ReferenceUploads {
+		if old.ID == receipt.ID {
+			state.Jobs[i].ReferenceUploads[n] = receipt
+		}
+	}
+	_ = s.saveBrowserState(ctxutil.WithCurrentUser(persistCtx, ctxutil.User{ID: owner}), owner, state)
+}

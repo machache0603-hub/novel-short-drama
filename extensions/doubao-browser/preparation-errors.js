@@ -1,4 +1,4 @@
-export const preparationCodes = new Set(['login', 'verification', 'parameters', 'uncertain', 'page_changed', 'page_connection', 'editor_not_ready', 'reference_download', 'reference_timeout', 'reference_size', 'reference_decode', 'reference_transfer', 'reference_upload', 'preparation_storage', 'connection'])
+export const preparationCodes = new Set(['login', 'verification', 'parameters', 'uncertain', 'page_changed', 'page_connection', 'editor_not_ready', 'reference_download', 'reference_timeout', 'reference_size', 'reference_decode', 'reference_transfer', 'reference_upload', 'preparation_storage', 'connection', 'direct_reference_adapter', 'direct_reference_auth', 'direct_reference_upload'])
 
 export function preparationError(code, step, referenceNumber = 0) {
   return Object.assign(new Error(code), { step, referenceNumber })

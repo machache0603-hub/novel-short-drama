@@ -14,6 +14,7 @@ import (
 	"backend/internal/modules/workflow/domain/contracts"
 	"backend/internal/modules/workflow/internal/task/contract"
 	imagegen "backend/internal/modules/workflow/internal/task/image"
+	doubaoweb "backend/internal/modules/workflow/internal/task/video/doubao_web"
 	"backend/internal/modules/workflow/repository"
 	"backend/internal/pkg/ctxutil"
 )
@@ -104,6 +105,9 @@ type Service interface {
 type service struct {
 	browserMu              sync.Mutex
 	browserVideos          *repository.BrowserVideoStore
+	browserUploads         map[string]bool
+	browserImageSlots      chan struct{}
+	browserUpload          func(context.Context, doubaoweb.Ticket, string, []byte) error
 	taskDefaults           *repository.TaskDefaultsStore
 	imageSubmissions       *repository.ImageSubmissionStore
 	imageResumeTask        func(context.Context, contract.ImageTaskSubmission) (imagegen.MediaDTO, error)

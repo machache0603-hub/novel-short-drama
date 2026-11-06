@@ -56,7 +56,8 @@ type BrowserVideoJob struct {
 	// Server-only durable audit checkpoint, omitted from worker claim responses.
 	UsageRecord *UsageRecord `json:"usageRecord,omitempty"`
 	// Populated only in the claim response; persisted on the device, not the job.
-	CanvasCache *BrowserVideoCanvasCache `json:"canvasCache,omitempty"`
+	CanvasCache      *BrowserVideoCanvasCache `json:"canvasCache,omitempty"`
+	ReferenceUploads []BrowserReferenceUpload `json:"referenceUploads,omitempty"`
 }
 
 type BrowserVideoState struct {

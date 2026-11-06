@@ -6,7 +6,9 @@ import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab } from './task-tab.js'
 import { preparationFailure, preparationError } from './preparation-errors.js'
-import { ensureTransferDocument, readCachedReference, stageCachedReference, referenceRequest } from './reference-client.js'
+import { ensureTransferDocument, referenceRequest } from './reference-client.js'
+import { advanceDirectReference } from './direct-reference.js'
+import { directReferencePage } from './direct-reference-page.js'
 
 let working = false
 let canvasTimer
@@ -67,9 +69,15 @@ async function tabCall(tabId, command, payload) {
 async function nodeCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
-  if (!['observe', 'recover-node', 'stage-reference', 'append-reference'].includes(command)) await activateTaskTab(tab)
+  if (!['observe', 'recover-node', 'stage-reference', 'append-reference', 'check-reference'].includes(command)) await activateTaskTab(tab)
   await chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] })
   return chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command, payload })
+}
+async function directReferenceCall(tabId, command, payload) {
+  const tab = await chrome.tabs.get(tabId)
+  if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', `direct-${command}`, payload.index + 1)
+  const results = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: directReferencePage, args: [command, payload] })
+  return results[0]?.result
 }
 async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0) {
   const preparation = { step: errorStep, referenceNumber }
@@ -135,6 +143,11 @@ async function tick() {
     await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
     if (!job) {
       if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
+      if (stored?.directReference) {
+        const direct = stored.directReference
+        await directReferenceCall(stored.tabId, 'release', { canvasURL: stored.canvasSessionURL, nodeId: stored.canvasNodeId, job: { id: stored.jobId }, index: direct.index, meta: direct.meta }).catch(() => {})
+        await saveLocal({ ...stored, directReference: null })
+      }
       return
     }
     let local = stored?.jobId === job.id ? stored : { jobId: job.id }
@@ -168,14 +181,22 @@ async function tick() {
           await saveLocal({ ...latest, preparation })
           await report(config, job, 'preparing', { preparation })
         }
-        local = await advanceVideoPreparation(job, local, {
-          save: async next => {
+        const savePreparation = async next => {
             const latest = (await storage.get('local')).local
             await saveLocal({ ...next, preparation: latest?.jobId === next.jobId ? latest.preparation : next.preparation })
-          },
+        }
+        // 清理旧版完整图片缓存；新版不再启动原图读取和分块传输。
+        if (await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
+        local = await advanceVideoPreparation(job, local, {
+          save: savePreparation,
           call: (command, payload) => nodeCall(local.tabId, command, payload),
-          readReference: (ref, index) => readCachedReference(config, job, ref, index, progress),
-          stageReference: (index, file, call) => stageCachedReference(config, job, index, file, call, confirmActive),
+          directReference: next => advanceDirectReference(job, next, {
+            save: savePreparation, progress, confirmActive,
+            api: (path, body, method) => api(config, path, body, method),
+            page: (command, payload) => directReferenceCall(next.tabId, command, payload),
+            checkReference: index => nodeCall(next.tabId, 'check-reference', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL, index }).then(result => { if (!result?.ok) throw preparationError(result?.code || 'reference_upload', 'check-reference', index + 1) }),
+            release: payload => directReferenceCall(next.tabId, 'release', payload).catch(() => {}),
+          }),
           releaseReference: async () => { await referenceRequest('clear').catch(() => {}) },
           confirmActive, progress,
           report: (phase, extra) => report(config, job, phase, extra),
@@ -234,7 +255,7 @@ async function tick() {
     const { local } = await storage.get('local')
     if (config?.token && currentJob && !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local))) {
       clearTimeout(canvasTimer)
-      canvasTimer = setTimeout(() => { void tick() }, 5000)
+      canvasTimer = setTimeout(() => { void tick() }, currentJob.phase === 'preparing' ? 1000 : 5000)
       canvasTimer.unref?.()
     }
   }
@@ -274,7 +295,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const { config, currentJob: job, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
       if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', probeStartedAt: Date.now(), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
       if (job?.phase === 'attention' && !submissionStarted(job, local)) {
-        if (await chrome.offscreen.hasDocument()) await referenceRequest('retry')
+        if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
         await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '' })
       }
       if (local && (local.transferring || ['download', 'result_parameters'].includes(local.errorCode))) await saveLocal({ ...local, errorCode: '', transferring: false })

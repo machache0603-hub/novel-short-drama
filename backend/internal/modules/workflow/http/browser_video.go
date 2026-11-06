@@ -19,6 +19,9 @@ type browserService interface {
 	ClaimBrowserVideo(context.Context, string) (*domain.BrowserVideoJob, error)
 	UpdateBrowserCanvas(context.Context, string, domain.BrowserVideoCanvasUpdate) (domain.BrowserVideoCanvasCache, error)
 	BrowserReference(context.Context, string, string, string) (string, string, []byte, error)
+	BrowserReferenceMetadata(context.Context, string, string, string) (domain.BrowserReferenceMetadata, error)
+	BrowserReferenceUpload(context.Context, string, string, string, domain.BrowserReferenceUploadRequest) (domain.BrowserReferenceUpload, error)
+	BrowserReferenceUploadStatus(context.Context, string, string, string) (domain.BrowserReferenceUpload, error)
 	UpdateBrowserVideo(context.Context, string, string, domain.BrowserVideoEvent) error
 	BrowserUploadCheck(context.Context, string, string) error
 	CompleteBrowserVideo(context.Context, string, string, []byte) error
@@ -104,6 +107,22 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", mime)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write(data)
+	})
+	mux.HandleFunc("GET /api/browser-video/jobs/{jobId}/references/{assetId}/metadata", func(w http.ResponseWriter, r *http.Request) {
+		result, err := svc.BrowserReferenceMetadata(r.Context(), browserToken(r), r.PathValue("jobId"), r.PathValue("assetId"))
+		browserResponse(w, result, err)
+	})
+	mux.HandleFunc("PUT /api/browser-video/jobs/{jobId}/references/{assetId}/direct-upload", func(w http.ResponseWriter, r *http.Request) {
+		var req domain.BrowserReferenceUploadRequest
+		if !decodeBrowser(w, r, &req) {
+			return
+		}
+		result, err := svc.BrowserReferenceUpload(r.Context(), browserToken(r), r.PathValue("jobId"), r.PathValue("assetId"), req)
+		browserResponse(w, result, err)
+	})
+	mux.HandleFunc("GET /api/browser-video/jobs/{jobId}/references/{assetId}/direct-upload", func(w http.ResponseWriter, r *http.Request) {
+		result, err := svc.BrowserReferenceUploadStatus(r.Context(), browserToken(r), r.PathValue("jobId"), r.PathValue("assetId"))
+		browserResponse(w, result, err)
 	})
 	mux.HandleFunc("POST /api/browser-video/jobs/{jobId}/events", func(w http.ResponseWriter, r *http.Request) {
 		var event domain.BrowserVideoEvent

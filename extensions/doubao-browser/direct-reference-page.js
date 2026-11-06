@@ -1,0 +1,155 @@
+// 在网页主世界内调用原生上传授权和附件接口；原图字节不进入浏览器。
+export async function directReferencePage(command, payload) {
+  try {
+    if (location.href !== payload.canvasURL || !/^https:\/\/www\.doubao\.com\/chat\/\d+$/.test(location.href)) throw new Error('page_changed')
+    const chunks = globalThis.__LOADABLE_LOADED_CHUNKS__
+    if (!Array.isArray(chunks)) throw new Error('direct_reference_adapter')
+    let require
+    chunks.push([[`mojian-direct-${crypto.randomUUID()}`], {}, r => { require = r }])
+    if (!require) throw new Error('direct_reference_adapter')
+    const api = require('MMT').H
+    const owner = require('NE').a()
+    if (!owner || typeof api?.ResourceRegister !== 'function') throw new Error('direct_reference_adapter')
+    const state = globalThis.__mojianDirectReferences ||= { records: new Map() }
+    const key = `${payload.job.id}:${payload.nodeId}:${payload.index}`
+    if (command === 'release') { state.records.delete(key); return { ok: true } }
+    for (const [k, item] of state.records) if (item.expiresAt && item.expiresAt < Date.now()) state.records.delete(k)
+    const name = `mojian-${payload.job.id}-${payload.index + 1}.${payload.meta.mime === 'image/jpeg' ? 'jpg' : payload.meta.mime === 'image/webp' ? 'webp' : 'png'}`
+    const encoder = new TextEncoder()
+    const hex = data => [...new Uint8Array(data)].map(b => b.toString(16).padStart(2, '0')).join('')
+    const sha = async text => hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
+    const hmac = async (key, text) => {
+      const material = typeof key === 'string' ? encoder.encode(key) : key
+      const imported = await crypto.subtle.importKey('raw', material, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+      return crypto.subtle.sign('HMAC', imported, encoder.encode(text))
+    }
+    const encode = text => encodeURIComponent(text).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+    async function request(action, body, uploader) {
+      if (uploader.tokenExpired) await uploader.refreshToken()
+      const token = uploader.stsToken
+      if (!token.AccessKeyId || !token.SecretAccessKey || !token.SessionToken) throw new Error('direct_reference_auth')
+      const params = { Action: action, Version: '2018-08-01', ServiceId: uploader.authToken.service_id }
+      if (action === 'ApplyImageUpload') Object.assign(params, { NeedFallback: 'true', FileSize: String(payload.meta.size), FileExtension: name.slice(name.lastIndexOf('.')) })
+      const query = Object.keys(params).sort().map(k => `${encode(k)}=${encode(params[k])}`).join('&')
+      const date = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '')
+      const text = body ? JSON.stringify(body) : ''
+      const hash = await sha(text)
+      const headers = { 'x-amz-date': date, 'x-amz-security-token': token.SessionToken }
+      if (body) headers['x-amz-content-sha256'] = hash
+      const names = Object.keys(headers).sort()
+      const canonical = [body ? 'POST' : 'GET', '/top/v1', query, names.map(k => `${k}:${headers[k]}\n`).join(''), names.join(';'), hash].join('\n')
+      const region = uploader.client.config.region
+      if (typeof region !== 'string' || !region) throw new Error('direct_reference_adapter')
+      const scope = `${date.slice(0, 8)}/${region}/imagex/aws4_request`
+      let signing = await hmac(`AWS4${token.SecretAccessKey}`, date.slice(0, 8))
+      for (const part of [region, 'imagex', 'aws4_request']) signing = await hmac(signing, part)
+      const signature = hex(await hmac(signing, ['AWS4-HMAC-SHA256', date, scope, await sha(canonical)].join('\n')))
+      headers.Authorization = `AWS4-HMAC-SHA256 Credential=${token.AccessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}`
+      if (body) headers['Content-Type'] = 'application/json'
+      const response = await fetch(`/top/v1?${query}`, { method: body ? 'POST' : 'GET', headers, ...(body ? { body: text } : {}), credentials: 'same-origin', signal: AbortSignal.timeout(20000) })
+      const result = await response.json()
+      if (!response.ok || result.ResponseMetadata?.Error || !result.Result) throw new Error('direct_reference_auth')
+      return result.Result
+    }
+    function context() {
+      if (location.href !== payload.canvasURL || require('NE').a() !== owner) throw new Error('page_changed')
+      const surfaces = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(e => e.getClientRects().length)
+      if (surfaces.length !== 1) throw new Error('direct_reference_adapter')
+      const nodes = [...surfaces[0].querySelectorAll('.react-flow__node[data-id]')].filter(e => e.dataset.id === payload.nodeId)
+      const composers = [...surfaces[0].querySelectorAll('[data-canvas-generation-composer="video"]')].filter(e => e.dataset.canvasGenerationItemId === payload.nodeId && e.getClientRects().length)
+      if (nodes.length !== 1 || composers.length !== 1) throw new Error('direct_reference_adapter')
+      const resource = nodes[0].querySelector('[data-canvas-open-resource-id]')
+      if (resource?.dataset.canvasGenerationState !== 'pending' || nodes[0].querySelector('video[src], [data-canvas-loading-transition="loading"]')) throw new Error('uncertain')
+      const c = composers[0]
+      let el = c.querySelector('[contenteditable="true"],textarea'), fiber
+      while (el && c.contains(el)) {
+        const property = Object.keys(el).find(k => k.startsWith('__reactFiber$'))
+        if (property) { fiber = el[property]; break }
+        el = el.parentElement
+      }
+      const contexts = new Set()
+      for (let depth = 0; fiber && depth < 25; depth++, fiber = fiber.return) {
+        for (let dep = fiber.dependencies?.firstContext; dep; dep = dep.next) {
+          const value = dep.memoizedValue
+          if (value?.getAttachmentParams && value?.actions?.addAttachmentDirectly && value.attachmentsStore) contexts.add(value)
+        }
+      }
+      if (contexts.size !== 1) throw new Error('direct_reference_adapter')
+      const runtime = [...contexts][0], params = runtime.getAttachmentParams()
+      if (!params.chatId?.startsWith('input-engine-')) throw new Error('direct_reference_adapter')
+      return { c, runtime, params, attachments: runtime.actions.getAttachments(params) }
+    }
+    // 切换节点后编辑器可能延迟挂载；只等待原节点，不激活窗口或创建替代节点。
+    const deadline = Date.now() + 6000
+    for (;;) {
+      try { context(); break } catch (error) {
+        if (error.message !== 'direct_reference_adapter' || Date.now() >= deadline) throw error
+        await new Promise(resolve => setTimeout(resolve, 150))
+      }
+    }
+    let record = state.records.get(key)
+    if (record && (record.owner !== owner || record.sha256 !== payload.meta.sha256)) throw new Error('uncertain')
+    if (command === 'prepare') {
+      if (!record) {
+        const uploader = await (await require('M0').a('attachmentUploadStoreService')).getUploader('image')
+        const ownerHash = await sha(String(owner))
+        const saved = payload.savedTicket
+        if (saved) {
+          if (saved.ownerHash !== ownerHash || saved.sha256 !== payload.meta.sha256 || !saved.id || !saved.sessionKey || saved.url !== `https://tos-hl-x.snssdk.com/upload/v1/${saved.uri}`) throw new Error('uncertain')
+          record = { ...saved, owner, uploader }
+        } else {
+          const result = await request('ApplyImageUpload', null, uploader)
+          const address = result.UploadAddress, info = address?.StoreInfos?.[0], host = address?.UploadHosts?.[0]
+          if (address?.StoreInfos?.length !== 1 || !info?.StoreUri || !info.Auth || host !== 'tos-hl-x.snssdk.com' || !address.SessionKey) throw new Error('direct_reference_adapter')
+          record = { owner, ownerHash, sha256: payload.meta.sha256, id: crypto.randomUUID(), uri: info.StoreUri, authorization: info.Auth, url: `https://${host}/upload/v1/${info.StoreUri}`, sessionKey: address.SessionKey, uploader }
+        }
+        record.expiresAt = Date.now() + 2 * 60 * 60 * 1000
+        state.records.set(key, record)
+        setTimeout(() => { if (state.records.get(key) === record) state.records.delete(key) }, 2 * 60 * 60 * 1000)
+      }
+      return { ok: true, ticket: { id: record.id, url: record.url, authorization: record.authorization, sha256: record.sha256, uri: record.uri, sessionKey: record.sessionKey, ownerHash: record.ownerHash } }
+    }
+    if (!record || record.id !== payload.ticketId) throw new Error('direct_reference_adapter')
+    if (command === 'commit') {
+      if (!record.result) {
+        const result = await request('CommitImageUpload', { SessionKey: record.sessionKey }, record.uploader)
+        const item = result.Results?.find(r => r.Uri === record.uri || r.ImageUri === record.uri)
+        if (Number(item?.UriStatus) !== 2000) throw new Error('direct_reference_upload')
+        record.result = item
+        delete record.authorization
+      }
+      return { ok: true }
+    }
+    if (command === 'bind') {
+      if (!record.result) throw new Error('direct_reference_upload')
+      const { runtime, params, attachments } = context()
+      const existing = attachments.filter(a => a.fileName === name)
+      if (existing.length > 1 || attachments.length !== payload.index + existing.length) throw new Error('uncertain')
+      const store = require('ge').c('attachmentUploadStore')
+      let attachment = existing[0]
+      if (attachment && store.getState().preprocessTaskMap[attachment.localKey]?.key !== record.uri) throw new Error('uncertain')
+      if (!attachment) {
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(payload.meta.preview) || payload.meta.preview.length > 150000) throw new Error('direct_reference_adapter')
+        runtime.actions.addAttachmentDirectly({ ...params, type: 'image', fileName: name, fileKey: record.uri, size: payload.meta.size, blobUrl: payload.meta.preview, from: 'canvas_video_generation' })
+        attachment = runtime.actions.getAttachments(params).find(a => a.fileName === name)
+        if (!attachment) throw new Error('direct_reference_adapter')
+      }
+      const localKey = attachment.localKey
+      const update = fields => store.setState(s => ({ ...s, preprocessTaskMap: { ...s.preprocessTaskMap, [localKey]: { ...s.preprocessTaskMap[localKey], ...fields } } }))
+      update({ loading: true, md5: payload.meta.md5, uploadResult: { ImageUri: record.uri, ImageWidth: payload.meta.width, ImageHeight: payload.meta.height } })
+      const result = await api.ResourceRegister({ tenant_id: '5', scene_id: '148', resource_list: [{ uri: record.uri, resource_type: require('ev').a.Image, meta: { image_meta: { data: { md5: payload.meta.md5, identifier: localKey }, parse_extra: {}, image_info: { width: payload.meta.width, height: payload.meta.height, format: payload.meta.mime.slice(6), size: payload.meta.size, md5: payload.meta.md5, file_name: name } } } }] })
+      if (Number(result.code) !== 0 || !result.data?.[record.uri]?.resource_id) throw new Error('direct_reference_upload')
+      if (owner !== require('NE').a() || location.href !== payload.canvasURL) throw new Error('uncertain')
+      context()
+      update({ loading: false, failed: false, percent: 100 })
+      const nativeStates = require('Dl').attachmentStatesSelector(runtime.actions.getAttachments(params), store.getState())
+      const ready = nativeStates.find(item => item.localKey === localKey)
+      if (!ready || ready.fileKey !== record.uri || ready.status !== 'Normal' || ready.uploadPercent !== 100 || ready.size !== payload.meta.size) throw new Error('direct_reference_adapter')
+      record.bound = true
+      return { ok: true }
+    }
+    throw new Error('direct_reference_adapter')
+  } catch (error) {
+    return { ok: false, code: ['page_changed', 'uncertain', 'direct_reference_adapter', 'direct_reference_auth', 'direct_reference_upload'].includes(error.message) ? error.message : 'direct_reference_adapter' }
+  }
+}
