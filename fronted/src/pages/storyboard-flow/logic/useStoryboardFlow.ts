@@ -2921,14 +2921,26 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const imageWatchers = useRef(new Map<string, { timer?: ReturnType<typeof setTimeout> }>())
   const imageRequestGate = useRef(createImageGenerationRequestGate())
   useEffect(() => { const watchers = imageWatchers.current; return () => { for (const watcher of watchers.values()) clearTimeout(watcher.timer); watchers.clear() } }, [])
-  async function readImageGeneration(workflowId: string, nodeId: string) {
+  async function readImageGeneration(workflowId: string, nodeId: string, remoteNode = false) {
+    const sequence = openingRef.current
+    const active = () => viewportRef.current.workflowId === workflowId && openingRef.current === sequence
+      && (remoteNode || graphHistory.readGraph().nodes.some(node => node.id === nodeId && node.role === 'image'))
+    // 新建/复制节点会立即打开编辑器，自动保存可能尚未发出或仍在等待响应。
+    // 仅查询服务器已确认保存的节点；undefined 让现有轮询稍后再检查。
+    // remoteNode 仅用于工作流详情已确认存在、但当前页尚未载入的外部任务。
+    if (!active() || (!remoteNode && !lastSavedRef.current?.nodes.some(node => node.id === nodeId && node.role === 'image'))) return undefined
     const key = `${workflowId}:${nodeId}`
     const revision = imageRequestGate.current.read(key)
     if (revision == null) return undefined
-    const result = await getImageGeneration(workflowId, nodeId)
-    return imageRequestGate.current.current(key, revision) ? result : undefined
+    try {
+      const result = await getImageGeneration(workflowId, nodeId)
+      return active() && imageRequestGate.current.current(key, revision) ? result : undefined
+    } catch (error) {
+      if (!active() || !imageRequestGate.current.current(key, revision)) return undefined
+      throw error
+    }
   }
-  function watchGeneratedImage(nodeId: string) {
+  function watchGeneratedImage(nodeId: string, remoteNode = false) {
     const workflowId = viewportRef.current.workflowId
     const key = `${workflowId}:${nodeId}`
     if (imageWatchers.current.has(key)) return
@@ -2936,9 +2948,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const active = () => imageWatchers.current.get(key) === watcher
     const check = async () => {
       if (!active()) return
-      if (viewportRef.current.workflowId !== workflowId) { imageWatchers.current.delete(key); return }
+      if (viewportRef.current.workflowId !== workflowId || (!remoteNode && !graphHistory.readGraph().nodes.some(node => node.id === nodeId && node.role === 'image'))) { imageWatchers.current.delete(key); return }
       try {
-        const result = await readImageGeneration(workflowId, nodeId)
+        const result = await readImageGeneration(workflowId, nodeId, remoteNode)
         if (!active()) return
         if (!result) { watcher.timer = setTimeout(() => void check(), 4000); return }
         setImageGenerationState(workflowId, nodeId, result.imageGeneration)
@@ -3604,7 +3616,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       if (local && local.imageGeneration !== before.get(node.id)) continue
       setImageGenerationState(workflowId, node.id, node.imageGeneration)
       if (node.imageGeneration?.status === 'succeeded') applyGeneratedImage(workflowId, node)
-      if (imageRunActive(node)) watchGeneratedImage(node.id)
+      if (imageRunActive(node)) watchGeneratedImage(node.id, !local)
     }
     const run = detail.lastRun
     if (run?.status === 'running') {
@@ -3702,7 +3714,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
         if (local && !local.attachments?.some(item => item.kind === 'img') && node.attachments?.some(item => item.kind === 'img')) {
           commitNodeFields(node.id, { attachments: node.attachments, imageHistory: node.imageHistory, imageCurrentId: node.imageCurrentId })
         }
-        if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id)
+        if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id, !local)
       }
       setModels(nextModels)
       setVideoModels(nextVideoModels.list)
