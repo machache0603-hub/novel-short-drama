@@ -569,3 +569,5 @@
   box-shadow: 0 0 8px var(--canvas-search-glow), 0 0 22px var(--canvas-search-glow);
 }
 @media (forced-colors: active) { .node[data-search-match='true'][data-node-id] { outline-color: Highlight; } }
+
+@media (max-width: 600px) { .wrap[data-read-only=true] .hint { display: none; } }

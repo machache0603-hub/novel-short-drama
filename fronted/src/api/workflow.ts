@@ -128,6 +128,7 @@ export interface ApiWfEdge {
 export interface ApiWfPort { id: string; name: string; side?: 'left' | 'right' | 'top' | 'bottom' }
 
 export interface ApiWorkflow {
+  previewKind?: string
   groups?: ApiWfGroup[]
   id: string
   name: string

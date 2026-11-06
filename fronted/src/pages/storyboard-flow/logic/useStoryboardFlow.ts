@@ -1,3 +1,4 @@
+import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
 import { useAssetPicker } from './useAssetPicker'
 import { useTaskDefaults } from './useTaskDefaults'
 import { applyImageTaskPreset, applyTaskDefaults, clearImageTaskPrompt, imageTaskPresets } from './taskDefaults'
@@ -215,6 +216,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   // ---------- 工作流定义 ----------
   const [wfId, setWfId] = useState('')
   const [wfName, setWfName] = useState('')
+  const [statePreview, setStatePreview] = useState(false)
+  const [previewSection, setPreviewSection] = useState('preview_group_empty')
   const graphHistory = useWorkflowGraph()
   const { nodes, edges, groups, setNodes, setEdges, setGroups } = graphHistory
   const [remoteRunImages, setRemoteRunImages] = useState<{ workflowId: string; nodes: RunActivityNode[] }>({ workflowId: '', nodes: [] })
@@ -637,6 +640,24 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     applyView()
   }
 
+  function focusPreviewSection(id: string) {
+    const group = groups.find(value => value.id === id)
+    const wrap = wrapElRef.current
+    if (!statePreview || !group || !wrap) return
+    cancelPanAnimation()
+    setGroups(previous => previous.map(value => value.id === id && value.collapsed ? { ...value, collapsed: false } : value))
+    viewportRef.current.autoFit = false
+    const fitted = fitViewportNodes(nodes.filter(node => group.nodeIds.includes(node.id)), { width: wrap.clientWidth, height: wrap.clientHeight }, [], [group])
+    panRef.current = fitted.pan
+    zoomRef.current = fitted.zoom
+    setPreviewSection(id)
+    applyView()
+  }
+  function selectPreviewNode(event: ReactMouseEvent, id: string) {
+    event.stopPropagation()
+    setSelected(id)
+  }
+
   function arrangeNodes() {
     if (!loaded || !graphRef.current.nodes.length || isAdminView()) return
     cancelPanAnimation()
@@ -783,9 +804,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setCtxMenu(null)
     setMediaPreviewNodeId(null)
     const wf = detail.workflow
+    const preview = wf.previewKind === TASK_STATE_PREVIEW
+    setStatePreview(preview)
+    setPreviewSection('preview_group_empty')
     setRunFeedback(null)
     setRemoteRunImages({ workflowId: wf.id, nodes: [] })
-    activateViewport(wf.id, wf.nodes, wf.edges, wf.groups ?? [])
+    const initialNodes = preview ? wf.nodes.filter(node => wf.groups?.[0]?.nodeIds.includes(node.id)) : wf.nodes
+    activateViewport(wf.id, initialNodes, wf.edges, wf.groups ?? [])
     activeRunRef.current = { workflowId: wf.id, runId: detail.lastRun?.id ?? '' }
     openingRef.current++
     setRunId(detail.lastRun?.id ?? '')
@@ -1349,6 +1374,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
         autosaveRef.current.save(false)
         return
       }
+      if (statePreview) return
       const target = e.target as HTMLElement
       if (target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"]')) return
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
@@ -1370,7 +1396,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     return () => document.removeEventListener('keydown', onKey)
     // removeNode 每次渲染重建(内部经 graphRef/函数式 setState 取最新数据),不进依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedEdge, selected, multiSelected, showToast, removeEdge])
+  }, [selectedEdge, selected, multiSelected, showToast, removeEdge, statePreview])
 
   /* ---------- 右键菜单 ---------- */
 
@@ -3520,7 +3546,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   /* ---------- 保存 / 运行 / 停止 ---------- */
 
   async function doSave(silent: boolean) {
-    if (!wfId) return false
+    if (!wfId || statePreview) return false
     const snap = { name: wfName, nodes: flushEditorDrafts(), edges: graphRef.current.edges, groups: graphHistory.readGraph().groups }
     const saved = lastSavedRef.current
     if (!saveInFlightRef.current && saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
@@ -3556,7 +3582,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   useEffect(() => {
     graphRef.current = { nodes, edges }
     autosaveRef.current = {
-      dirty: () => loaded && lastSavedRef.current !== null &&
+      dirty: () => !statePreview && loaded && lastSavedRef.current !== null &&
         (editorDirtyRef.current.size > 0 || lastSavedRef.current.name !== wfName || lastSavedRef.current.nodes !== nodes || lastSavedRef.current.edges !== edges || lastSavedRef.current.groups !== groups),
       save: (silent = true) => {
         if (!saving) void doSave(silent)
@@ -3938,7 +3964,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const canvasSearchIndex = useMemo(() => buildCanvasSearchIndex(nodes, nodeById, upstreamIdsByNode, runStates), [nodes, nodeById, upstreamIdsByNode, runStates])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
-  const nodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])
+  const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])
+  const nodeViews = useMemo(() => statePreview ? taskStatePreviewViews(liveNodeViews) : liveNodeViews, [statePreview, liveNodeViews])
   const canvasGroups = useMemo(() => groupViews(groups, nodeViews), [groups, nodeViews])
   const foldedNodes = useMemo(() => collapsedGroupIndex(canvasGroups), [canvasGroups])
   const canvasNodeViews = useMemo(() => nodeViews.filter(node => !foldedNodes.has(node.id)), [nodeViews, foldedNodes])
@@ -4195,6 +4222,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     zoomIn,
     zoomOut,
     zoomReset,
+    statePreview, previewSection, focusPreviewSection, selectPreviewNode,
     setWrapEl,
     setWorldEl,
     setGhostEl,

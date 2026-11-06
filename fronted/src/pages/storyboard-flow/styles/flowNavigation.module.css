@@ -41,3 +41,5 @@
 @media(max-width:720px) { .search input { width: min(224px, calc(100vw - 104px)); } }
 @media(max-width:900px) { .navigation { top: 104px; } }
 .selectionHint { position: absolute; top: 40px; right: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-2); white-space: nowrap; font-size: 12px; }
+
+.navigation[data-read-only=true] { top: 12px; }

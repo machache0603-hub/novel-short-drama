@@ -20,6 +20,7 @@ import styles from '../styles/canvas.module.css'
 import type { CanvasSelectionTools } from '../logic/canvasClassification'
 
 interface FlowCanvasProps {
+  readOnly?: boolean
   workflowId: string
   searchIndex: CanvasSearchEntry[]
   loadSearchDetails: () => Promise<CanvasSearchEntry[]>
@@ -77,7 +78,7 @@ interface FlowCanvasProps {
 }
 
 export default function FlowCanvas({
-  workflowId, searchIndex, loadSearchDetails,
+  readOnly = false, workflowId, searchIndex, loadSearchDetails,
   selectionTools,
   downloadBusy,
   uploads, uploadBusy, onUploadRetry, onUploadDismiss,
@@ -125,6 +126,7 @@ export default function FlowCanvas({
     <div
       className={styles.wrap}
       data-canvas-connecting={connecting}
+      data-read-only={readOnly}
       data-selection-mode={selectionTools.mode}
       ref={setCanvasWrapEl}
       onDragOver={onImageDragOver}
@@ -134,7 +136,7 @@ export default function FlowCanvas({
     >
       <div className={styles.grid} data-canvas-grid="true" aria-hidden="true" />
       <div className={styles.world} ref={setWorldEl}>
-        <svg className={styles.groupSvg}>{groups.map(group => <GroupFrame key={group.id} group={group} searchMatched={search.matchedGroupIds.has(group.id)} onMove={onGroupMouseDown} onRename={onRenameGroup} onToggle={onToggleGroup} onDissolve={onDissolveGroup} />)}</svg>
+        <svg className={styles.groupSvg}>{groups.map(group => <GroupFrame readOnly={readOnly} key={group.id} group={group} searchMatched={search.matchedGroupIds.has(group.id)} onMove={onGroupMouseDown} onRename={onRenameGroup} onToggle={onToggleGroup} onDissolve={onDissolveGroup} />)}</svg>
         <svg className={styles.edgeSvg}>
           <defs>
             <marker id="flowArrowDefault" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
@@ -174,7 +176,7 @@ export default function FlowCanvas({
         </svg>
       </div>
 
-      <FlowNavigation search={search} canvasNodes={nodeViews} groups={groups} viewportSource={viewportSource} selectionCount={selectionCount} selectionTools={selectionTools} onGroup={onGroup} onNavigate={onNavigate} />
+      <FlowNavigation readOnly={readOnly} search={search} canvasNodes={nodeViews} groups={groups} viewportSource={viewportSource} selectionCount={selectionCount} selectionTools={selectionTools} onGroup={onGroup} onNavigate={onNavigate} />
       {!loaded && <div className={styles.loading}>正在载入工作流…</div>}
 
       <div className={styles.tools} onMouseDown={(e) => e.stopPropagation()}>
@@ -189,7 +191,7 @@ export default function FlowCanvas({
           <IconFit />
         </button>
       </div>
-      <div className={styles.hint}>单击任务编辑输入与参数 · Ctrl / ⌘ + 左键点选或框选 · 拖动选中任务可整体移动 · 右键更多操作 · 滚轮缩放</div>
+      <div className={styles.hint}>{readOnly ? '样式示例 · 顶部切换测试分区 · 拖动空白处平移 · 滚轮缩放 · 刷新保留示例' : '单击任务编辑输入与参数 · Ctrl / ⌘ + 左键点选或框选 · 拖动选中任务可整体移动 · 右键更多操作 · 滚轮缩放'}</div>
       {connecting && <div className={styles.connectTip}>正在连线：右侧出线接左侧，左侧出线接右侧；拖到目标任务松开，Esc 取消</div>}
     </div>
   )

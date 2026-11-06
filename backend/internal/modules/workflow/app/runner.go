@@ -83,6 +83,9 @@ func (s *service) startRun(ctx context.Context, id, from, mode string) (string, 
 	if err != nil {
 		return "", fmt.Errorf("start run of %s: %w", id, err)
 	}
+	if f.Workflow.PreviewKind != "" {
+		return "", ErrWorkflowPreview
+	}
 	if len(f.Workflow.Nodes) == 0 {
 		return "", ErrEmptyFlow
 	}

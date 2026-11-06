@@ -25,6 +25,11 @@
 | `admin/` | 管理后台前端 | React 19 + TypeScript + Vite |
 | `backend/` | 后端服务 | Go 1.26,标准库 `net/http`,数据库 PostgreSQL(驱动 pgx/v5) |
 
+
+### 任务块样式测试画布
+
+- 指定账号的测试画布持久保存 `previewKind: "task-states-v1"`、空闲节点与分组；108 个样式示例仅在 `taskStatePreview.ts` 派生，复用真实任务块组件，不写入真实运行、使用记录或个人账号队列。顶部切换分区，支持主题、搜索、平移缩放；生成、上传与编辑禁用，服务端保存和执行在收费前拒绝（60032）。普通保存请求不能修改预览标记，归属鉴权不变。维护与验证见 `docs/task-state-preview.md`。
+
 ## 常用命令
 
 前端(在 `fronted/` 或 `admin/` 下执行):

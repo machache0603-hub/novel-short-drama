@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test:task-preview": "node --test scripts/task-state-preview.test.mjs",
     "test:browser-events": "node --test scripts/browser-run-events.test.mjs",
     "test:workflow": "node --test scripts/workflow-performance.test.mjs scripts/edge-routing.test.mjs scripts/reference-disconnect.test.mjs scripts/reference-match.test.mjs scripts/workflow-layout.test.mjs scripts/canvas-search.test.mjs scripts/task-defaults.test.mjs scripts/asset-picker.test.mjs",
     "preview": "vite preview"

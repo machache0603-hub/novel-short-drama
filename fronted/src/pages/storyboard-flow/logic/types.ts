@@ -123,6 +123,7 @@ export interface NodeMedia {
 
 // 画布节点的展示数据(由主 hook 派生,组件只负责渲染)
 export interface NodeView {
+  statePreview?: boolean
   queuePosition?: number
   queueTotal?: number
   submissionFeedback?: import('./taskCardFeedback').TaskCardMessage

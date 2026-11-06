@@ -147,9 +147,10 @@ type EdgeDTO struct {
 
 // WorkflowDTO 工作流定义。
 type WorkflowDTO struct {
-	Groups []GroupDTO `json:"groups,omitempty"`
-	ID     string     `json:"id"`
-	Name   string     `json:"name"`
+	PreviewKind string     `json:"previewKind,omitempty"`
+	Groups      []GroupDTO `json:"groups,omitempty"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
 	// Deprecated: 旧版的工作流级全局指令;指令已改为任务级(NodeDTO.Instructions),
 	// 该字段仅用于加载旧数据时迁移(见 migrateGlobalInstr),迁移后清空。
 	Instructions string    `json:"instructions,omitempty"`

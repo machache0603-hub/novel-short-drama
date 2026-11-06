@@ -308,6 +308,9 @@ func (s *service) prepareRunUsage(ctx context.Context, wf WorkflowDTO, r *liveRu
 // StartRun 在运行前被校验拒绝时仍留下记录，已接受的运行由各节点分别记录。
 func (s *service) StartRun(ctx context.Context, id, from, mode string) (string, error) {
 	run, err := s.startRun(ctx, id, from, mode)
+	if errors.Is(err, ErrWorkflowPreview) {
+		return run, err
+	}
 	if _, ok := ctxutil.CurrentUser(ctx); err != nil && ok {
 		kind, title, model := "workflow", "工作流提交", ""
 		if f, e := s.loadDefinition(ctx, id); e == nil {

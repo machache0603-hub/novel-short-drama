@@ -6,11 +6,11 @@ import type { CanvasSearch } from '../logic/useCanvasSearch'
 import styles from '../styles/flowNavigation.module.css'
 import type { CanvasSelectionTools } from '../logic/canvasClassification'
 
-interface Props { search: CanvasSearch; canvasNodes: NodeView[]; groups: GroupView[]; viewportSource: CanvasViewportSource; selectionCount: number; selectionTools: CanvasSelectionTools; onGroup: () => void; onNavigate: (x: number, y: number) => void }
-export default function FlowNavigation({ search, canvasNodes, groups, viewportSource, selectionCount, selectionTools, onGroup, onNavigate }: Props) {
+interface Props { readOnly?: boolean; search: CanvasSearch; canvasNodes: NodeView[]; groups: GroupView[]; viewportSource: CanvasViewportSource; selectionCount: number; selectionTools: CanvasSelectionTools; onGroup: () => void; onNavigate: (x: number, y: number) => void }
+export default function FlowNavigation({ readOnly = false, search, canvasNodes, groups, viewportSource, selectionCount, selectionTools, onGroup, onNavigate }: Props) {
   const { setMapEl, setLensEl, ...nav } = useFlowNavigation(canvasNodes, groups, viewportSource, onNavigate)
   return <>
-    <div className={styles.navigation} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
+    <div className={styles.navigation} data-read-only={readOnly} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
       <div className={styles.search}>
         <div className={styles.searchField}>
         <input type="search" aria-label="搜索任务" placeholder="搜索名称或提示词…" value={search.query} onChange={event => search.setQuery(event.target.value)} onKeyDown={search.onSearchKey} />
@@ -23,8 +23,8 @@ export default function FlowNavigation({ search, canvasNodes, groups, viewportSo
           {search.resultCount > 50 && <small>显示前 50 项，全部匹配任务已高亮</small>}
         </div>}
       </div>
-      <button className={styles.groupButton} aria-label="框选参考图" aria-pressed={selectionTools.mode} disabled={!selectionTools.enabled} title="点击后拖动框选，Esc 取消" onClick={selectionTools.onToggle}>框选</button>
-      <button className={styles.groupButton} disabled={!selectionCount} title="Ctrl / ⌘ 点选或框选后创建分组" onClick={onGroup}>＋ 分组{selectionCount > 0 && ` (${selectionCount})`}</button>
+      {!readOnly && <button className={styles.groupButton} aria-label="框选参考图" aria-pressed={selectionTools.mode} disabled={!selectionTools.enabled} title="点击后拖动框选，Esc 取消" onClick={selectionTools.onToggle}>框选</button>}
+      {!readOnly && <button className={styles.groupButton} disabled={!selectionCount} title="Ctrl / ⌘ 点选或框选后创建分组" onClick={onGroup}>＋ 分组{selectionCount > 0 && ` (${selectionCount})`}</button>}
       {selectionTools.mode && <span className={styles.selectionHint}>拖动框选 · 右键选区设置分类</span>}
     </div>
     <div className={styles.minimap} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>

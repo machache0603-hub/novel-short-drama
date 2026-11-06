@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="288" viewBox="0 0 512 288">
+  <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#d7e0dd"/><stop offset="1" stop-color="#9dada4"/></linearGradient></defs>
+  <rect width="512" height="288" fill="url(#sky)"/>
+  <circle cx="395" cy="65" r="27" fill="#f4edd5"/>
+  <path d="M0 203 116 84 248 212 360 138 512 222V288H0Z" fill="#7c9387"/>
+  <path d="m0 247 183-95 158 92 100-54 71 42v56H0Z" fill="#4d685b"/>
+  <text x="24" y="263" fill="#fff" font-family="sans-serif" font-size="16">SAMPLE · 样式测试素材</text>
+</svg>

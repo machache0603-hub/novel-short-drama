@@ -399,6 +399,9 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
 	if err != nil {
 		return fmt.Errorf("save workflow %s: %w", id, err)
 	}
+	if f.Workflow.PreviewKind != "" {
+		return ErrWorkflowPreview
+	}
 	preserveCanvasNodes(&req, f.Workflow)
 	if err := validateGraph(req.Nodes, req.Edges); err != nil {
 		return err

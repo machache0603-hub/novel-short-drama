@@ -19,6 +19,7 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
               data-node-id={node.id}
               data-node-role={node.role}
               data-node-selected={node.selected}
+              data-state-preview={node.statePreview || undefined}
               data-search-match={searchMatched || undefined}
               data-image-display-only={(node.imageDisplayOnly || node.mediaDisplayOnly) || undefined}
               className={[
@@ -34,11 +35,11 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
               onContextMenu={(e) => actions.onNodeContextMenu(e, node.id)}
               role={mediaNode ? 'button' : undefined}
               tabIndex={0}
-              aria-label={(node.imageDisplayOnly || node.mediaDisplayOnly) ? `媒体 ${node.title}` : mediaNode ? `编辑${node.role === 'image' ? '图片' : '视频'}任务 ${node.title}` : `任务 ${node.title}`}
+              aria-label={node.statePreview ? `样式示例 ${node.title}` : (node.imageDisplayOnly || node.mediaDisplayOnly) ? `媒体 ${node.title}` : mediaNode ? `编辑${node.role === 'image' ? '图片' : '视频'}任务 ${node.title}` : `任务 ${node.title}`}
               onKeyDown={onMediaKeyDown}
             >
               {!(node.imageDisplayOnly || node.mediaDisplayOnly) && ((node.resultCount ?? 0) > 1 || (node.role === 'video' && (node.resultCount ?? 0) > 0)) && <button className={resultStyles.trigger} aria-label={`查看生成结果 ${node.resultCount} 个`} title="查看已保存的生成结果" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>actions.onNodeImageHistory(e,node.id)}>{node.resultCount} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>}
-              {node.role === 'image' && node.selected && !node.multiSelected && <ImageNodeActions node={node} actions={actions} />}
+              {!node.statePreview && node.role === 'image' && node.selected && !node.multiSelected && <ImageNodeActions node={node} actions={actions} />}
               <div className={mediaNode ? mediaStyles.imageLabel : styles.head} data-node-label="true">
                 {mediaNode ? <FlowIcon name={titleIcon} /> : <span className={styles.headIcon}>
                   <FlowIcon name={titleIcon} />
@@ -59,7 +60,7 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
                   <span
                     className={styles.title}
                     data-node-title="true"
-                    title={`${node.title}(双击重命名)`}
+                    title={node.statePreview ? node.title : `${node.title}(双击重命名)`}
                     onDoubleClick={onRenameStart}
                   >
                     {node.title}

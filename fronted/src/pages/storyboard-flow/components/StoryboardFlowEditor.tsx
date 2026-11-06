@@ -1,3 +1,5 @@
+import TaskStatePreviewBar from './TaskStatePreviewBar'
+import { previewNoop, preventPreviewAction, previewSelectionTools } from '../logic/taskStatePreview'
 import TaskDefaultsDialog from './TaskDefaultsDialog'
 import BrowserVideoDialog from './BrowserVideoDialog'
 import TaskCardFeedbackProvider from './TaskCardFeedbackProvider'
@@ -35,34 +37,35 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
 
   return (
     <TaskCardFeedbackProvider workflowId={flow.wfId}><DownloadHistoryContext value={flow.downloads.history}><div className={styles.page}>
-      <FlowTopBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} />
+      {flow.statePreview ? <TaskStatePreviewBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} /> : <FlowTopBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} />}
       {flow.browserVideoOpen && <BrowserVideoDialog onClose={flow.closeBrowserVideo} />}
       {flow.taskDefaultsOpen && <TaskDefaultsDialog key={userId} initialValue={flow.taskDefaultsValue} initialCatalog={flow.taskDefaultsCatalog} onCatalogLoaded={flow.loadedTaskDefaultsCatalog} onLoaded={flow.loadedTaskDefaults} onSaved={flow.savedTaskDefaults} onClose={flow.closeTaskDefaults} />}
       <NodeResultsPanel history={flow.resultHistory} onDownload={flow.downloadResult} downloadBusy={flow.downloads.isBusy} />
       <div className={styles.body}>
         <FlowCanvas
+          readOnly={flow.statePreview}
           workflowId={flow.wfId}
           searchIndex={flow.canvasSearchIndex}
           loadSearchDetails={flow.loadCanvasSearchDetails}
           uploads={flow.canvasUploadPreviews}
           uploadBusy={flow.canvasImageUploading || flow.runStatus === 'running'}
-          onUploadRetry={flow.retryCanvasUpload}
-          onUploadDismiss={flow.dismissCanvasUpload}
-          onNodeImageAction={flow.onNodeImageAction}
+          onUploadRetry={flow.statePreview ? previewNoop : flow.retryCanvasUpload}
+          onUploadDismiss={flow.statePreview ? previewNoop : flow.dismissCanvasUpload}
+          onNodeImageAction={flow.statePreview ? previewNoop : flow.onNodeImageAction}
           downloadBusy={flow.downloads.isBusy}
-          onNodeImageHistory={flow.onNodeImageHistory}
-          onImageDragOver={flow.onCanvasImageDragOver}
-          onImageDrop={flow.onCanvasImageDrop}
+          onNodeImageHistory={flow.statePreview ? previewNoop : flow.onNodeImageHistory}
+          onImageDragOver={flow.statePreview ? preventPreviewAction : flow.onCanvasImageDragOver}
+          onImageDrop={flow.statePreview ? preventPreviewAction : flow.onCanvasImageDrop}
           loaded={flow.loaded}
           nodeViews={flow.canvasNodeViews}
           groups={flow.canvasGroups}
           selectionCount={flow.selectionCount}
-          selectionTools={flow.selectionTools}
-          onGroup={flow.createGroup}
-          onRenameGroup={flow.renameGroup}
+          selectionTools={flow.statePreview ? previewSelectionTools : flow.selectionTools}
+          onGroup={flow.statePreview ? previewNoop : flow.createGroup}
+          onRenameGroup={flow.statePreview ? previewNoop : flow.renameGroup}
           onToggleGroup={flow.toggleGroup}
-          onDissolveGroup={flow.dissolveGroup}
-          onGroupMouseDown={flow.onGroupMouseDown}
+          onDissolveGroup={flow.statePreview ? previewNoop : flow.dissolveGroup}
+          onGroupMouseDown={flow.statePreview ? preventPreviewAction : flow.onGroupMouseDown}
           onLocate={flow.focusTask}
           onNavigate={flow.navigateCanvas}
           edgeViews={flow.edgeViews}
@@ -77,26 +80,26 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           onImageSize={flow.onImageSize}
           edgeElRef={flow.edgeElRef}
           onCanvasMouseDown={flow.onCanvasMouseDown}
-          onNodeMouseDown={flow.onNodeMouseDown}
-          onPortMouseDown={flow.onPortMouseDown}
-          onPortContextMenu={flow.onPortContextMenu}
+          onNodeMouseDown={flow.statePreview ? flow.selectPreviewNode : flow.onNodeMouseDown}
+          onPortMouseDown={flow.statePreview ? preventPreviewAction : flow.onPortMouseDown}
+          onPortContextMenu={flow.statePreview ? preventPreviewAction : flow.onPortContextMenu}
           onEdgeClick={flow.onEdgeClick}
           onEdgeContextMenu={flow.onEdgeContextMenu}
-          onCanvasContextMenu={flow.onCanvasContextMenu}
-          onNodeContextMenu={flow.onNodeContextMenu}
-          onNodeSettingsClick={flow.onNodeSettingsClick}
-          onNodeDeleteClick={flow.onNodeDeleteClick}
-          onNodeDoubleClick={flow.onNodeDoubleClick}
-          onNodeRenameStart={flow.startRenameNode}
-          onNodeRenameCommit={flow.commitRenameNode}
-          onNodeRunClick={flow.onNodeRunClick}
-          onNodeResumeClick={flow.onNodeResumeClick}
-          onNodeStopVideo={flow.canStopVideo ? flow.stopPausedVideo : undefined}
+          onCanvasContextMenu={flow.statePreview ? preventPreviewAction : flow.onCanvasContextMenu}
+          onNodeContextMenu={flow.statePreview ? preventPreviewAction : flow.onNodeContextMenu}
+          onNodeSettingsClick={flow.statePreview ? preventPreviewAction : flow.onNodeSettingsClick}
+          onNodeDeleteClick={flow.statePreview ? preventPreviewAction : flow.onNodeDeleteClick}
+          onNodeDoubleClick={flow.statePreview ? previewNoop : flow.onNodeDoubleClick}
+          onNodeRenameStart={flow.statePreview ? previewNoop : flow.startRenameNode}
+          onNodeRenameCommit={flow.statePreview ? previewNoop : flow.commitRenameNode}
+          onNodeRunClick={flow.statePreview ? preventPreviewAction : flow.onNodeRunClick}
+          onNodeResumeClick={flow.statePreview ? preventPreviewAction : flow.onNodeResumeClick}
+          onNodeStopVideo={!flow.statePreview && flow.canStopVideo ? flow.stopPausedVideo : undefined}
           zoomIn={flow.zoomIn}
           zoomOut={flow.zoomOut}
           zoomReset={flow.zoomReset}
         />
-        <CanvasToolRail flow={flow} />
+        {!flow.statePreview && <CanvasToolRail flow={flow} />}
         <TaskInstrDialog flow={flow} />
         <ImageTaskPanel flow={flow} />
         <NodeSettingsPanel flow={flow} setEditorEl={flow.setInputEditorEl} />

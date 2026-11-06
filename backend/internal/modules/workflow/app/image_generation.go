@@ -68,6 +68,12 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 	if err != nil {
 		return err
 	}
+	unlock := s.lockWorkflow(ctx, id)
+	defer unlock()
+	f, loadErr := s.loadDefinition(ctx, id)
+	if loadErr == nil && f.Workflow.PreviewKind != "" {
+		return ErrWorkflowPreview
+	}
 	trace, err := s.beginUsage(ctx, "image", "图片生成", "", id, nodeID, planningRun)
 	if err != nil {
 		return err
@@ -83,11 +89,8 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 		}
 	}()
 	ctx = withUsage(ctx, trace)
-	unlock := s.lockWorkflow(ctx, id)
-	defer unlock()
-	f, err := s.loadDefinition(ctx, id)
-	if err != nil {
-		return err
+	if loadErr != nil {
+		return loadErr
 	}
 	// The selected history version is authoritative. Older persisted definitions
 	// may still have a stale attachment projection; match the workflow runner
