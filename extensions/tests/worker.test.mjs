@@ -8,6 +8,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false
   const phases = []
   let tabActive = false, activations = 0
+  let generationPercent, loseProgressResponse = false
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
@@ -32,7 +33,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
         if (!['observe', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'input engine must be visible before preparing a video')
         if (message.command === 'create-node') return { ok: true, nodeId: message.payload.job.id + '-node' }
         if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
-        if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
+        if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, generationPercent, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
         return { ok: true }
       }
       if (['enter', 'prepare'].includes(message.command)) return { ok: true }
@@ -52,7 +53,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
       cacheWrites++; cache = { url: request.url, revision: cache.revision + 1 }; data = cache
       if (loseCacheResponse) { loseCacheResponse = false; throw new Error('response lost after server save') }
     }
-    else if (path.endsWith('/events')) { const event = JSON.parse(init.body); phases.push(event.phase); if (event.phase === 'failed') assert.ok(['preparing', 'accepted', 'generating'].includes(job.phase)); job.phase = event.phase; if (event.sessionUrl) job.sessionUrl = event.sessionUrl; data = null }
+    else if (path.endsWith('/events')) { const event = JSON.parse(init.body); phases.push(event.phase); if (event.phase === 'failed') assert.ok(['preparing', 'accepted', 'generating'].includes(job.phase)); job.phase = event.phase; if (event.sessionUrl) job.sessionUrl = event.sessionUrl; if (event.generationPercent != null) job.generationPercent = event.generationPercent; data = null; if (loseProgressResponse) { loseProgressResponse = false; throw Error('event persisted but response lost') } }
     else throw new Error('Unexpected network request')
     return new Response(JSON.stringify({ code: 0, data }), { headers: { 'Content-Type': 'application/json' } })
   }
@@ -92,6 +93,21 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   const beforeObserve = activations
   await tick()
   assert.equal(activations, beforeObserve, 'generation polling leaves the user on their chosen page')
+  for (const value of [0, 32, 47.5, 100]) {
+    generationPercent = value
+    const before = phases.length
+    await tick(); assert.equal(job.generationPercent, value)
+    await tick(); assert.equal(phases.length, before + 1, 'unchanged percentages are not re-reported')
+    assert.equal(job.phase, 'generating', '100% alone does not finish or download')
+  }
+  generationPercent = undefined
+  await tick(); assert.equal(job.generationPercent, 100, 'missing DOM percent preserves last confirmed value')
+  generationPercent = 98; loseProgressResponse = true
+  const beforeLost = phases.length
+  await tick(); await tick()
+  assert.equal(job.generationPercent, 98); assert.equal(phases.length, beforeLost + 1, 'lost response reconciles using server checkpoint')
+  assert.equal(submits, 1); assert.equal(activations, beforeObserve, 'progress never focuses the provider tab or resubmits')
+  generationPercent = undefined
   const previousCreation = values.canvasCreation.id
   delete values.canvasURL; delete values.canvasCreation; delete values.local
   openedTabs = 0; tabURL = 'https://www.doubao.com/chat/'

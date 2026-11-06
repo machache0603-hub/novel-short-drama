@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"backend/internal/modules/workflow/domain"
-	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/modules/workflow/repository"
 	"backend/internal/pkg/ctxutil"
 )
@@ -74,7 +73,7 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 	}
 	progress := &domain.UsageProgress{Phase: phase, Label: label, UpdatedAt: now}
 	if phase != "attention" && phase != "failed" && phase != "stopped" {
-		if stage := contract.VideoStage(phase); stage != nil {
+		if stage := browserVideoProgress(phase, j.GenerationPercent); stage != nil && stage.Kind != "indeterminate" {
 			value := stage.Progress
 			progress.Percent = &value
 		}
@@ -93,7 +92,7 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 	}
 	previous := r.Progress
 	changed := previous == nil || previous.Phase != phase || previous.Label != label
-	if !changed {
+	if !changed && reflect.DeepEqual(previous.Percent, progress.Percent) {
 		progress.UpdatedAt = previous.UpdatedAt
 	}
 	r.Progress = progress

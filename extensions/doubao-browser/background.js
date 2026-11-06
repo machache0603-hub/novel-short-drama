@@ -246,7 +246,15 @@ async function tick() {
         local.videoURL = observed.videoURL; await saveLocal(local)
         if (!['downloading', 'saving'].includes(job.phase)) await report(config, job, 'downloading')
         await download(config, job, local)
-      } else if (observed.generating && job.phase === 'accepted') await report(config, job, 'generating')
+      } else if (observed.generating && ['accepted', 'generating'].includes(job.phase)) {
+        const percent = observed.generationPercent
+        const valid = typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 && percent <= 100
+        // Compare with the server checkpoint, not a local acknowledgement: a
+        // lost event response is reconciled on claim without duplicate sends.
+        if (job.phase !== 'generating' || valid && percent !== job.generationPercent) {
+          await report(config, job, 'generating', valid ? { generationPercent: percent } : {})
+        }
+      }
     }
   } catch { await storage.set({ connectionError: '连接暂时中断，系统保留原任务，请检查网页或网络。不会自动重复生成。' }) }
   finally {

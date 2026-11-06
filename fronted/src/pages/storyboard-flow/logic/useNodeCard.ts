@@ -54,6 +54,7 @@ export function useCanvasActions(handlers: CanvasActions) {
 // 只比较卡片真正渲染的字段，详情正文变化不应刷新没有展示它的卡片。
 const CARD_KEYS = ['submissionFeedback','error','resultCount','imageError','videoProgress', 'videoProgressLabel', 'videoPaused', 'imageProgress','imageProgressAssetId','imageProgressCompact','imagePaused','mediaDisplayOnly','imageDisplayOnly','imageHistoryCount','videoPreferred','id','title','icon','io','model','statusCls','selected','multiSelected','roleText','statusText','previewLabel','preview','extraPromptPreview','inputPreview','role','statText','canResume','runDisabled','settingsOpen','renaming','mediaEmptyText','mediaNotice'] as const
 export function equalNodeCard(a: NodeCardProps, b: NodeCardProps) {
+  if (a.node.videoProgressKind !== b.node.videoProgressKind) return false
   if (a.searchMatched !== b.searchMatched || a.node.queuePosition !== b.node.queuePosition || a.node.queueTotal !== b.node.queueTotal) return false
   return a.actions === b.actions && a.compact === b.compact && a.node.x === b.node.x && a.node.y === b.node.y && a.node.width === b.node.width && a.node.height === b.node.height && CARD_KEYS.every((key) => a.node[key] === b.node[key]) && equalMediaItems(a.node.mediaItems, b.node.mediaItems) && equalPortViews(a.node.canvasPorts, b.node.canvasPorts) && equalPortViews(a.node.inputPorts, b.node.inputPorts) && equalPortViews(a.node.outputPorts, b.node.outputPorts) &&
     a.node.imageThumbs.length === b.node.imageThumbs.length && a.node.imageThumbs.every((img, i) => {

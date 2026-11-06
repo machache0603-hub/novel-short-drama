@@ -37,7 +37,7 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 				j.Revision++
 				st := j.Run.States[j.NodeID]
 				st.Status = "running"
-				st.VideoProgress = contract.VideoStage("preparing")
+				st.VideoProgress = browserVideoProgress("preparing", nil)
 				j.Run.States[j.NodeID] = st
 				state.Jobs[i] = j
 				break
@@ -201,6 +201,16 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if !validBrowserPreparation(event.Preparation, len(j.References)) {
 		return browserError("无效的准备进度")
 	}
+	if event.GenerationPercent != nil {
+		if event.Phase != "generating" || !validBrowserPercent(event.GenerationPercent) {
+			return browserError("无效的视频生成进度")
+		}
+		if j.Phase == "generating" && j.GenerationPercent != nil && *j.GenerationPercent == *event.GenerationPercent {
+			return nil
+		}
+		value := *event.GenerationPercent
+		j.GenerationPercent = &value
+	}
 	if event.Phase == "attention" || event.Phase == "failed" {
 		if browserMessages[event.ErrorCode] == "" {
 			return browserError("无效的任务提示")
@@ -221,7 +231,7 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		st.VideoProgress = &contract.VideoProgressDTO{Phase: "browser_" + j.ErrorCode, Kind: "stage", Progress: 10}
 		st.Error = browserMessages[j.ErrorCode]
 	} else {
-		st.VideoProgress = contract.VideoStage(j.Phase)
+		st.VideoProgress = browserVideoProgress(j.Phase, j.GenerationPercent)
 	}
 	if st.VideoProgress != nil && (j.Phase == "preparing" || j.Phase == "attention") {
 		st.VideoProgress.Label = browserPreparationLabel(*j)

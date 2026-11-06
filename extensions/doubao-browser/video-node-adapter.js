@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.11'
+  const version = '0.1.14'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   const created = prior?.created || new Map(), committed = prior?.committed || new Set()
@@ -295,13 +295,28 @@
     await waitFor(() => hitPoint(send))
     return { ok: true }
   }
+  function generationPercent(loading) {
+    if (!visible(loading)) return undefined
+    // Read only this node's generation status, never prompts, attachments,
+    // other nodes, CSS widths or time estimates. Ambiguous values stay unknown.
+    const values = [...loading.innerText.matchAll(/(?<![\w.+-])(\d{1,3}(?:\.\d+)?)\s*[%％]/gu)].map(match => Number(match[1]))
+    const bars = [...loading.querySelectorAll('[role="progressbar"],progress')].filter(visible)
+    for (const bar of bars) {
+      const raw = bar.getAttribute(bar.tagName === 'PROGRESS' ? 'value' : 'aria-valuenow')
+      const min = Number(bar.getAttribute('aria-valuemin') ?? 0)
+      const max = Number(bar.getAttribute(bar.tagName === 'PROGRESS' ? 'max' : 'aria-valuemax') ?? 100)
+      if (raw != null && raw.trim() !== '' && min === 0 && max === 100) values.push(Number(raw))
+    }
+    return values.length && values.every(value => Number.isFinite(value) && value >= 0 && value <= 100 && value === values[0]) ? values[0] : undefined
+  }
   function observe(payload) {
     guard(payload)
     const n = node(payload.nodeId), r = resource(payload.nodeId)
     const state = r.dataset.canvasGenerationState || ''
     // In the current canvas the resource stays "pending" while its loading
     // overlay explicitly reports generation. This status belongs to this node.
-    const loading = n.querySelector('[data-canvas-loading-transition="loading"] [role="status"]')
+    const statuses = [...n.querySelectorAll('[data-canvas-loading-transition="loading"] [role="status"]')].filter(visible)
+    const loading = statuses.length === 1 ? statuses[0] : undefined
     const generating = loading?.getAttribute('aria-label') === '正在生成视频' || ['generating', 'running', 'processing'].includes(state)
     const queued = /排队|等待生成/.test(loading?.getAttribute('aria-label') || '')
     const urls = [...new Set([...n.querySelectorAll('video,video source')].map(el => el.currentSrc || el.src).filter(Boolean))]
@@ -309,7 +324,7 @@
     const contentRejected = n.querySelector('[role="status"][aria-label="审核不通过"]') != null
     const failed = contentRejected || ['failed', 'error'].includes(state) || /生成失败|无法生成|额度不足/.test(n.innerText)
     const accepted = generating || queued || failed || !!urls.length || ['queued', 'generating', 'running', 'processing', 'succeeded', 'completed', 'done', 'ready', 'failed', 'error'].includes(state)
-    return { ok: true, accepted, generating, failed, failureReason: contentRejected ? 'content_review' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
+    return { ok: true, accepted, generating, failed, generationPercent: generating && !failed && !urls.length ? generationPercent(loading) : undefined, failureReason: contentRejected ? 'content_review' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
   }
   async function commit(payload) {
     await verify(payload)

@@ -128,6 +128,7 @@ export interface NodeView {
   submissionFeedback?: import('./taskCardFeedback').TaskCardMessage
   videoProgress?: number
   videoProgressLabel?: string
+  videoProgressKind?: import('./videoGenerationProgress').VideoProgressKind
   videoPaused?: boolean
   autoOutputFor?: string
   resultCount?: number

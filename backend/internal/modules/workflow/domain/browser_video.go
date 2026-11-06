@@ -44,6 +44,7 @@ type BrowserVideoJob struct {
 	Params            VideoParamsDTO           `json:"params"`
 	References        []BrowserVideoReference  `json:"references"`
 	Phase             string                   `json:"phase"`
+	GenerationPercent *float64                 `json:"generationPercent,omitempty"`
 	SubmissionStarted bool                     `json:"submissionStarted,omitempty"`
 	SessionURL        string                   `json:"sessionUrl,omitempty"`
 	ErrorCode         string                   `json:"errorCode,omitempty"`
@@ -73,10 +74,11 @@ type BrowserVideoPairing struct {
 }
 
 type BrowserVideoEvent struct {
-	Phase       string                   `json:"phase"`
-	SessionURL  string                   `json:"sessionUrl,omitempty"`
-	ErrorCode   string                   `json:"errorCode,omitempty"`
-	Preparation *BrowserVideoPreparation `json:"preparation,omitempty"`
+	GenerationPercent *float64                 `json:"generationPercent,omitempty"`
+	Phase             string                   `json:"phase"`
+	SessionURL        string                   `json:"sessionUrl,omitempty"`
+	ErrorCode         string                   `json:"errorCode,omitempty"`
+	Preparation       *BrowserVideoPreparation `json:"preparation,omitempty"`
 }
 
 // Fixed step identifiers and counts only; never persist raw browser exceptions,

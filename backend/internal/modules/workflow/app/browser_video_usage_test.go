@@ -40,7 +40,7 @@ func TestBrowserUsageProgressQueuePauseAndPublication(t *testing.T) {
 	if job.UsageRecord != nil {
 		t.Fatal("worker claim leaked server audit")
 	}
-	if r := read(first); r.Status != "running" || r.Progress.Percent == nil || *r.Progress.Percent != 5 || r.StartedAt == "" {
+	if r := read(first); r.Status != "running" || r.Progress.Percent != nil || r.StartedAt == "" {
 		t.Fatal(r)
 	}
 	if r := read(second); r.Progress.Queue.Position != 1 || r.Progress.Queue.Total != 1 {
@@ -70,7 +70,7 @@ func TestBrowserUsageProgressQueuePauseAndPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if r := read(first); !r.Browser.SubmissionStarted || *r.Progress.Percent != 80 {
+	if r := read(first); !r.Browser.SubmissionStarted || r.Progress.Percent != nil {
 		t.Fatal(r)
 	}
 	s.assetSink = &externalTestAssets{files: map[string]AssetFile{}}

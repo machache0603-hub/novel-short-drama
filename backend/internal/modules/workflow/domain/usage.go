@@ -30,12 +30,13 @@ type UsageRecord struct {
 	Browser       *BrowserUsage  `json:"browser,omitempty"`
 }
 
-// Percent is a pipeline milestone, never estimated browser rendering progress.
+// Percent is the last confirmed browser generation percentage, or 100 after
+// result publication. Unknown preparation/transfer percentages stay absent.
 // Paused/failed/cancelled records omit it entirely.
 type UsageProgress struct {
 	Phase     string          `json:"phase"`
 	Label     string          `json:"label"`
-	Percent   *int            `json:"percent,omitempty"`
+	Percent   *float64        `json:"percent,omitempty"`
 	Queue     *QueueStatusDTO `json:"queue,omitempty"`
 	UpdatedAt string          `json:"updatedAt"`
 }

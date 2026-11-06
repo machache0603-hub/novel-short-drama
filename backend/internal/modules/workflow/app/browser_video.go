@@ -301,7 +301,7 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 		refs = append(refs, domain.BrowserVideoReference{AssetID: im.AssetID, Name: im.Name, Mime: im.Mime})
 		names = append(names, im.Name)
 	}
-	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: contract.VideoStage("queued"), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
+	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: browserVideoProgress("queued", nil), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
 	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
 	state.Jobs = append(state.Jobs, j)
 	return id, s.saveBrowserState(ctx, u.ID, state)
@@ -315,6 +315,12 @@ func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) Run
 	r := j.Run
 	st := r.States[j.NodeID]
 	st.Queue = nil
+	if progress := browserVideoProgress(j.Phase, j.GenerationPercent); progress != nil {
+		st.VideoProgress = progress
+		if j.Phase == "preparing" {
+			st.VideoProgress.Label = browserPreparationLabel(j)
+		}
+	}
 	if j.Phase == "queued" {
 		position, total := 0, 0
 		for _, other := range state.Jobs {
@@ -332,7 +338,7 @@ func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) Run
 		r.Status = "running"
 		st.Status = "running"
 		st.OutputAssetID = ""
-		st.VideoProgress = contract.VideoStage("saving")
+		st.VideoProgress = browserVideoProgress("saving", nil)
 		r.States[j.NodeID] = st
 	}
 	return r

@@ -2,12 +2,13 @@ package contract
 
 import "context"
 
-// VideoProgressDTO describes completed processing stages, not an upstream render percentage.
+// Kind distinguishes stage milestones, browser-reported generation percentages,
+// and indeterminate phases. A browser percentage alone never completes a task.
 type VideoProgressDTO struct {
-	Label    string `json:"label,omitempty"`
-	Phase    string `json:"phase"`
-	Progress int    `json:"progress"`
-	Kind     string `json:"kind"`
+	Label    string  `json:"label,omitempty"`
+	Phase    string  `json:"phase"`
+	Progress float64 `json:"progress"`
+	Kind     string  `json:"kind"`
 }
 
 type videoProgressKey struct{}
@@ -22,7 +23,7 @@ func VideoStage(phase string) *VideoProgressDTO {
 	if !ok {
 		return nil
 	}
-	return &VideoProgressDTO{Phase: phase, Progress: value, Kind: "stage"}
+	return &VideoProgressDTO{Phase: phase, Progress: float64(value), Kind: "stage"}
 }
 
 func ReportVideoStage(ctx context.Context, phase string) {

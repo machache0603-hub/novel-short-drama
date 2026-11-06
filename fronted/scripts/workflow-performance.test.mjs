@@ -3963,3 +3963,32 @@ test('视频阶段进度依据活动运行，保存前不显示完成，停止�
   assert.equal(progress({ status: 'running', usage: { taskId: 'task', status: 'running' } }, 'running').value, 35)
   assert.equal(progress({ status: 'running', usage: { taskId: 'task', status: 'succeeded' } }, 'running').value, 80)
 })
+
+test('个人账号视频显示网页实际百分比，100% 等待回传且未知阶段不伪造数字', () => {
+  const { videoGenerationProgress: progress } = logic('videoGenerationProgress')
+  const { taskCardStatus } = logic('taskCardFeedback')
+  const Notice = load(resolve(root, 'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
+  const node = { role: 'video', mediaItems: [], statusCls: 'stRunning' }
+  const state = { status: 'running', videoProgress: { kind: 'browser', phase: 'generating', progress: 0 } }
+  for (const value of [0, 37, 47.5, 100]) {
+    state.videoProgress.progress = value
+    const view = progress(state, 'running')
+    const status = taskCardStatus({ ...node, videoProgress: view.value, videoProgressLabel: view.label, videoProgressKind: view.kind })
+    assert.equal(status.progress, value)
+    assert.notEqual(status.tone, 'done')
+    const html = renderToString(React.createElement(Notice, status))
+    assert.ok(html.replace(/<!--.*?-->/g, '').includes(`${value}%`)); assert.match(html, /生成进度/)
+    assert.doesNotMatch(html, /阶段进度|已完成/)
+  }
+  for (const phase of ['generating', 'downloading', 'saving', 'accepted']) {
+    const view = progress({ ...state, videoProgress: { phase, kind: 'indeterminate', progress: 0 } }, 'running')
+    const status = taskCardStatus({ ...node, videoProgress: view.value, videoProgressLabel: view.label, videoProgressKind: view.kind })
+    const html = renderToString(React.createElement(Notice, status))
+    assert.equal(status.progress, undefined); assert.match(html, /<progress/)
+    assert.doesNotMatch(html, /\d+%|value="|已完成/)
+  }
+  assert.equal(progress({ ...state, status: 'failed' }, 'running'), undefined)
+  assert.equal(progress(state, 'stopped'), undefined)
+  const done = progress({ ...state, status: 'done', outputAssetId: 'saved-video' }, 'done')
+  assert.equal(taskCardStatus({ ...node, videoProgress: done.value, videoProgressLabel: done.label, videoProgressKind: done.kind, statusCls: 'stDone' }).tone, 'done')
+})

@@ -12,12 +12,23 @@ const stages: Record<string, string> = {
   browser_disconnected: '等待浏览器重新连接', browser_generation: '请检查个人账号任务',
 }
 
-export function videoGenerationProgress(state: NodeRun | undefined, runStatus: RunStatus) {
+export type VideoProgressKind = 'stage' | 'browser' | 'indeterminate'
+export interface VideoProgressView { value?: number; label: string; kind?: VideoProgressKind }
+
+export function videoGenerationProgress(state: NodeRun | undefined, runStatus: RunStatus): VideoProgressView | undefined {
   if (!state) return undefined
   if (videoTaskPaused(state, runStatus)) return undefined
   if (state.status === 'done') return state.outputAssetId ? { value: 100, label: stages.done } : undefined
   if (runStatus !== 'running' || !['queued', 'running'].includes(state.status)) return undefined
   const progress = state.videoProgress
+  if (progress?.kind === 'browser' && progress.phase === 'generating') {
+    return Number.isFinite(progress.progress) && progress.progress >= 0 && progress.progress <= 100
+      ? { value: progress.progress, label: progress.progress === 100 ? '等待成片就绪' : stages.generating, kind: 'browser' }
+      : { label: stages.generating, kind: 'indeterminate' }
+  }
+  if (progress?.kind === 'indeterminate' && stages[progress.phase]) {
+    return { label: progress.label || stages[progress.phase], kind: 'indeterminate' }
+  }
   if (progress?.kind === 'stage' && stages[progress.phase] && Number.isFinite(progress.progress)) {
     return { value: Math.max(0, Math.min(99, Math.round(progress.progress))), label: progress.label || stages[progress.phase] }
   }

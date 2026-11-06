@@ -18,6 +18,10 @@
 .notice progress::-webkit-progress-bar { background: var(--line); }
 .notice progress::-webkit-progress-value { background: var(--accent); }
 .notice progress::-moz-progress-bar { background: var(--accent); }
+.notice progress:not([value]) { background: linear-gradient(90deg, var(--line) 30%, var(--accent) 50%, var(--line) 70%); background-size: 200% 100%; animation: progress-wait 1.8s linear infinite; }
+.notice progress:not([value])::-webkit-progress-bar { background: transparent; }
+@keyframes progress-wait { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .notice progress:not([value]) { animation: none; } }
 .notice[data-full=true] { inset: 0; max-height: none; align-items: stretch; justify-content: center; padding: 18px 22px; border: 0; border-radius: inherit; background: var(--surface); }
 .notice[data-full=true] .heading > span { font-size: 22px; }
 .notice[data-tone=error] { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
