@@ -5,13 +5,13 @@ import styles from '../styles/mediaPreview.module.css'
 interface Props { media: NodeMedia; controls?: boolean; canvasPreview?: boolean; fit?: 'contain' | 'cover'; onNaturalSize?: (width: number, height: number) => void; hideStatus?: boolean; retryImage?: boolean }
 
 export default function MediaPreview({ media, controls = false, canvasPreview = false, fit = 'contain', onNaturalSize, hideStatus = false, retryImage = false }: Props) {
-  const { status, imageSource, onReady, onImageLoad, onError, onVideoMetadata } = useMediaPreview(onNaturalSize, retryImage, media, canvasPreview)
+  const { status, imageSource, onReady, onImageLoad, onError, onVideoMetadata, onMediaPlay } = useMediaPreview(onNaturalSize, retryImage, media, canvasPreview)
   return (
     <div className={`${styles.frame} ${fit === 'cover' ? styles.cover : ''}`} data-media-kind={media.kind} data-status={status}>
       {status !== 'error' && (media.kind === 'audio' ? (
-        <div className={styles.audio}><span aria-hidden="true">♫</span>{controls ? <audio src={media.url} controls controlsList="nodownload" preload="metadata" aria-label={media.name} onLoadedMetadata={onReady} onError={onError} /> : <><span>{media.name}</span><small>双击播放音频</small></>}</div>
+        <div className={styles.audio}><span aria-hidden="true">♫</span>{controls ? <audio onPlay={onMediaPlay} src={media.url} controls controlsList="nodownload" preload="metadata" aria-label={media.name} onLoadedMetadata={onReady} onError={onError} /> : <><span>{media.name}</span><small>双击播放音频</small></>}</div>
       ) : media.kind === 'video' ? (
-        <video className={styles.media} src={media.url} aria-label={media.name} controls={controls} controlsList="nodownload" muted={!controls} playsInline preload="metadata" onLoadedMetadata={onVideoMetadata} onLoadedData={onReady} onError={onError} draggable={false} />
+        <video onPlay={onMediaPlay} className={styles.media} src={media.url} aria-label={media.name} controls={controls} controlsList="nodownload" muted={!controls} playsInline preload="metadata" onLoadedMetadata={onVideoMetadata} onLoadedData={onReady} onError={onError} draggable={false} />
       ) : (
         <img className={styles.media} src={imageSource} alt={media.name} loading="lazy" decoding="async" onLoad={onImageLoad} onError={onError} draggable={false} />
       ))}

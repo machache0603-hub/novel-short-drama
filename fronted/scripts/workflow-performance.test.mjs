@@ -1992,7 +1992,7 @@ test('所有任务与素材共用可编辑标题，右键重命名均绑定同�
   }
 })
 
-test('媒体卡片不显示普通底部工具栏，不提供添加接口入口，已生成视频保持纯媒体预览', () => {
+test('媒体卡片保留媒体布局，已生成视频提供块内播放控件且不自动播放', () => {
   const NodeCard = load(resolve(root, 'src/pages/storyboard-flow/components/NodeCard.tsx')).default
   const opts = fixture(3)
   opts.nodes[0] = { ...opts.nodes[0], role: 'image', io: true, attachments: [{ assetId: 'photo', name: '原图.png', kind: 'img' }] }
@@ -2004,14 +2004,15 @@ test('媒体卡片不显示普通底部工具栏，不提供添加接口入口�
     for (const node of views.slice(0, 2)) {
       const html = renderToString(React.createElement(NodeCard, { node, actions, compact }))
       assert.doesNotMatch(html, /class="foot"|class="body"|任务提示词|当前输入/)
-      assert.equal((html.match(/<button\b/g) ?? []).length, 0)
+      assert.equal((html.match(/<button\b/g) ?? []).length, node.role === 'video' ? 3 : 0)
       assert.equal((html.match(/<button[^>]*aria-haspopup="menu"/g) ?? []).length, 0)
       assert.equal((html.match(/<span[^>]*aria-haspopup="menu"/g) ?? []).length, 2)
       assert.match(html, /aria-label="编辑(图片|视频)任务/)
       assert.match(html, /data-canvas-port="true"/, '仍可拖出连线')
       assert.doesNotMatch(html, /class="caption"/, '媒体卡片不再显示底部文字栏')
       assert.match(html, node.role === 'image' ? /<img\b[^>]*src="\/asset\/photo\/preview\?size=512"/ : /<video\b[^>]*src="\/asset\/movie"/)
-      assert.doesNotMatch(html, /controls=""|autoPlay=""/i, '画布不显示播放按钮，不自动播放所有视频')
+      assert.doesNotMatch(html, /controls=""|autoPlay=""/i, '使用独立播放条，不启用原生大控件或自动播放')
+      if (node.role === 'video') { assert.match(html, /aria-label="播放视频"/); assert.match(html, /aria-label="播放进度"/); assert.match(html, /preload="metadata"/) }
     }
   }
   assert.doesNotMatch(renderToString(React.createElement(NodeCard, { node: views[2], actions, compact: false })), /class="foot"|仅运行当前任务块|重跑当前及下游任务|打开任务编辑器|删除节点/)
@@ -2025,11 +2026,13 @@ test('媒体卡片不显示普通底部工具栏，不提供添加接口入口�
 test('仅视频画布块使用铺满模式，图片块和编辑弹窗仍按完整画面预览', () => {
   const Media = load(resolve(root, 'src/pages/storyboard-flow/components/MediaNodeContent.tsx')).default
   const Preview = load(resolve(root, 'src/pages/storyboard-flow/components/MediaPreview.tsx')).default
+  const Player = load(resolve(root, 'src/pages/storyboard-flow/components/CanvasVideoPlayer.tsx')).default
   for (const role of ['image', 'video']) {
     const media = { assetId: 'media', url: '/test', kind: role === 'video' ? 'video' : 'image', name: '素材', source: 'output' }
     const node = { role, title: '任务', mediaItems: [media], mediaNotice: '', mediaEmptyText: '' }
-    const preview = elements(Media({ node })).find((item) => item.type === Preview)
-    assert.equal(preview.props.fit, role === 'video' ? 'cover' : 'contain')
+    const preview = elements(Media({ node })).find((item) => item.type === (role === 'video' ? Player : Preview))
+    assert.equal(preview.props.media, media)
+    if (role === 'image') assert.equal(preview.props.fit, 'contain')
     assert.doesNotMatch(renderToString(React.createElement(Preview, { media, controls: true })), /class="[^"]*cover/)
   }
 })

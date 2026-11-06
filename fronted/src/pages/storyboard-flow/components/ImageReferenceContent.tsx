@@ -1,3 +1,4 @@
+import CanvasVideoPlayer from './CanvasVideoPlayer'
 import type { NodeView } from '../logic/types'
 import MediaPreview from './MediaPreview'
 import { FlowIcon } from './FlowIcons'
@@ -9,7 +10,7 @@ export default function ImageReferenceContent({ node, onNaturalSize }: Props) {
   return <>
     <div className={styles.content} title={`${node.title} · 拖动连接点用作参考，右键查看素材`}>
       <div className={styles.stage}>
-        {node.mediaItems[0] ? <MediaPreview media={node.mediaItems[0]} canvasPreview fit={node.mediaItems[0].kind === 'video' ? 'cover' : 'contain'} onNaturalSize={onNaturalSize} /> : <div className={styles.empty}><FlowIcon name="image" /></div>}
+        {node.mediaItems[0]?.kind === 'video' ? <CanvasVideoPlayer key={node.mediaItems[0].url} media={node.mediaItems[0]} /> : node.mediaItems[0] ? <MediaPreview media={node.mediaItems[0]} canvasPreview fit="contain" onNaturalSize={onNaturalSize} /> : <div className={styles.empty}><FlowIcon name="image" /></div>}
       </div>
     </div>
   </>

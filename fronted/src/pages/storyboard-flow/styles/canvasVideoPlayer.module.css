@@ -1,0 +1,29 @@
+.player { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: #171717; }
+.video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.controls { position: absolute; inset: auto 0 0; z-index: 4; padding: 0 7px 4px; background: linear-gradient(transparent, #000c 30%); color: white; pointer-events: auto; touch-action: manipulation; }
+.buttons { display: flex; align-items: center; gap: 3px; height: 24px; }
+.buttons button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; padding: 4px; border: 0; border-radius: 5px; background: transparent; color: white; cursor: pointer; }
+.buttons button:hover { background: #ffffff2b; }
+.buttons button:focus-visible, .seek input:focus-visible { outline: 2px solid white; outline-offset: -1px; }
+.buttons svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.buttons .playIcon { fill: currentColor; stroke-width: 0; }
+.time { flex: 1; min-width: 0; font: 10px/1.2 Arial, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seek { position: relative; height: 12px; }
+.seek progress { position: absolute; inset: 5px 0 auto; width: 100%; height: 2px; border: 0; appearance: none; background: #ffffff50; color: white; border-radius: 2px; overflow: hidden; pointer-events: none; }
+.seek progress::-webkit-progress-bar { background: #ffffff50; }
+.seek progress::-webkit-progress-value { background: white; }
+.seek progress::-moz-progress-bar { background: white; }
+.seek input { position: absolute; inset: 0; width: 100%; height: 12px; margin: 0; appearance: none; background: transparent; cursor: pointer; }
+.seek input::-webkit-slider-runnable-track { height: 2px; background: transparent; }
+.seek input::-moz-range-track { height: 2px; background: transparent; }
+.seek input::-webkit-slider-thumb { width: 7px; height: 7px; margin-top: -2.5px; border: 0; border-radius: 50%; appearance: none; background: white; }
+.seek input::-moz-range-thumb { width: 7px; height: 7px; border: 0; border-radius: 50%; background: white; }
+.seek input:disabled { cursor: default; opacity: .5; }
+.message { position: absolute; top: 50%; transform: translateY(-50%); left: 8px; right: 8px; padding: 5px 7px; border-radius: 5px; background: #000b; color: white; font-size: 10px; line-height: 1.4; pointer-events: none; }
+.player:fullscreen { width: 100%; height: 100%; border-radius: 0; background: black; pointer-events: auto; }
+.player:fullscreen .video { object-fit: contain; }
+.player:fullscreen .controls { padding: 12px 24px 20px; }
+.player:fullscreen .buttons { height: 40px; gap: 12px; }
+.player:fullscreen .buttons button { width: 40px; height: 40px; padding: 8px; }
+.player:fullscreen .buttons svg { width: 24px; height: 24px; }
+.player:fullscreen .time { font-size: 14px; }

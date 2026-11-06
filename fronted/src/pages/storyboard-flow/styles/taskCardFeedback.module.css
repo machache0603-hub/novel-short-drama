@@ -32,3 +32,9 @@
 .notice button { align-self: flex-start; flex: none; pointer-events: auto; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; }
 .notice button:disabled { opacity: .5; cursor: default; }
 .notice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Keep feedback above the inline player's timeline and transport buttons. */
+.slot[data-video-playback=true] .notice:not([data-full=true]) { bottom: 44px; max-height: calc(100% - 52px); }
+.slot[data-video-playback=true] .notice[data-tone=done] { top: 7px; right: auto; bottom: auto; left: 7px; }
+.slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) { padding: 6px 8px; gap: 3px; }
+.slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) button { padding: 3px 6px; font-size: 10px; }

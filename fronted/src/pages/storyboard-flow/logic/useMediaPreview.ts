@@ -1,3 +1,4 @@
+import { pauseCanvasVideo } from './canvasVideoPlayback'
 import { useEffect, useRef, useState } from 'react'
 import type { SyntheticEvent } from 'react'
 import type { NodeMedia } from './types'
@@ -41,9 +42,9 @@ export function useMediaPreview(onNaturalSize: ((width: number, height: number) 
     }, Math.min(30000, 3000 * (attempt + 1)))
   }
   function onVideoMetadata(event: SyntheticEvent<HTMLVideoElement>) {
-    // 请求首帧，不自动播放整段视频；播放控件只在查看窗口显示。
+    // 请求首帧，不自动播放整段视频。
     const video = event.currentTarget
     if (video.currentTime === 0 && Number.isFinite(video.duration) && video.duration > 0.01) video.currentTime = 0.01
   }
-  return { status, imageSource, onReady, onImageLoad, onError, onVideoMetadata }
+  return { status, imageSource, onReady, onImageLoad, onError, onVideoMetadata, onMediaPlay: pauseCanvasVideo }
 }
