@@ -29,26 +29,30 @@ export function smoothEdgeCurve(start: PortAnchor, end: PortAnchor, offset: Poin
   const sourceAlong = dx * start.nx + dy * start.ny, targetAlong = -dx * end.nx - dy * end.ny
   const across = Math.abs(dx * start.ny - dy * start.nx)
   function handle(along: number, cross: number) {
-    return Math.min(360, Math.max(Math.min(28, distance / 2), Math.max(0, along) * .45 + Math.sqrt(Math.max(0, -along)) * 12 + Math.min(120, cross * .25)))
+    const length = Math.min(360, Math.max(Math.min(28, distance / 2), Math.max(0, along) * .45 + Math.sqrt(Math.max(0, -along)) * 12 + Math.min(120, cross * .25)))
+    // Facing ports should flow toward each other even with a large row gap.
+    // Crossing their handles creates a vertical rail with elbow-like turns.
+    return sourceAlong > 0 && targetAlong > 0 ? Math.min(length, along * .45) : length
   }
-  const sourceHandle = handle(sourceAlong, across), targetHandle = handle(targetAlong, Math.abs(dx * end.ny - dy * end.nx))
+  // A long horizontal lead-in would keep fanning branches visually stacked.
+  // Shorten it gradually as separation grows, without introducing a corner.
+  const separation = Math.min(1, Math.hypot(offset.x, offset.y) / 16)
+  const laneHandle = (length: number) => length + (Math.min(48, length) - length) * separation
+  const sourceHandle = laneHandle(handle(sourceAlong, across)), targetHandle = laneHandle(handle(targetAlong, Math.abs(dx * end.ny - dy * end.nx)))
   const curve = { start, end, first: { x: start.x + start.nx * sourceHandle, y: start.y + start.ny * sourceHandle }, last: { x: end.x + end.nx * targetHandle, y: end.y + end.ny * targetHandle } }
   const backwards = Math.max(0, -sourceAlong, -targetAlong)
   // Bow collinear backward links away from the chord to avoid doubling back.
   const bow = Math.min(180, backwards * .55) * Math.exp(-((across / 160) ** 2))
-  if (backwards > 0) {
-    const shift = { x: offset.x + start.ny * bow, y: offset.y - start.nx * bow }
-    const [first, last] = split(curve, .5)
-    first.last = move(first.last, shift); first.end = move(first.end, shift)
-    last.start = first.end; last.first = move(last.first, shift)
-    return render([first, last])
-  }
-  if (Math.abs(offset.x) + Math.abs(offset.y) < .001) return render([curve])
-  // Separate shared lanes with continuous tangents, not angled line joins.
-  const t = Math.min(.25, Math.max(.04, 50 / Math.max(1, 3 * Math.max(sourceHandle, targetHandle))))
-  const [first, rest] = split(curve, t), [middle, last] = split(rest, (1 - 2 * t) / (1 - t))
-  first.last = move(first.last, offset); first.end = move(first.end, offset)
-  middle.start = first.end; middle.first = move(middle.first, offset); middle.last = move(middle.last, offset); middle.end = move(middle.end, offset)
-  last.start = middle.end; last.first = move(last.first, offset)
-  return render([first, middle, last])
+  // Keep different long branches distinguishable while spreading their bend
+  // across the whole span, instead of adding right-angle routing shoulders.
+  const spread = 1 + distance / 1000
+  const shift = { x: offset.x * spread + start.ny * bow, y: offset.y * spread - start.nx * bow }
+  if (Math.abs(shift.x) + Math.abs(shift.y) < .001) return render([curve])
+  // Spread separation over the entire curve rather than two short turns and
+  // a flat displaced rail. Both halves retain the same tangent and curvature
+  // at the midpoint, while the outer handles preserve port directions.
+  const [first, last] = split(curve, .5)
+  first.last = move(first.last, shift); first.end = move(first.end, shift)
+  last.start = first.end; last.first = move(last.first, shift)
+  return render([first, last])
 }

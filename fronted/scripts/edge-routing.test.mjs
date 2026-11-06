@@ -23,6 +23,7 @@ function load(path) {
 }
 const { routeWorkflowEdges } = load(resolve(root, 'edgeRouting.ts'))
 const { edgePath } = load(resolve(root, 'graph.ts'))
+const { smoothEdgeCurve } = load(resolve(root, 'edgeCurve.ts'))
 const { layoutWorkflow, applyNodePositions } = load(resolve(root, 'workflowLayout.ts'))
 const box = (x, y, width = 236, height = 133) => ({ x, y, width, height })
 const edge = (from, to, extra = {}) => ({ from, to, fromSide: 'right', toSide: 'left', ...extra })
@@ -196,5 +197,45 @@ test('任务跨过完全对齐位置时，分流弧线不突然跳变', () => {
     const shifted = route(y).d.match(/-?\d+(?:\.\d+)?/g).map(Number)
     assert.equal(shifted.length, center.length)
     assert.ok(Math.max(...shifted.map((v, i) => Math.abs(v - center[i]))) < .1)
+  }
+})
+
+test('横向和纵向分支整段成弧，不在中间形成平移的直线台阶', () => {
+  for (const axis of ['x', 'y']) {
+    const vertical = axis === 'y', across = vertical ? 'x' : 'y'
+    const boxes = new Map([0, 600, 1100].map((position, index) => [String(index), box(vertical ? 0 : position, vertical ? position : 0)]))
+    const routes = vertical ? [
+      smoothEdgeCurve({ x: 118, y: 133, nx: 0, ny: 1 }, { x: 118, y: 591, nx: 0, ny: -1 }),
+      smoothEdgeCurve({ x: 118, y: 133, nx: 0, ny: 1 }, { x: 118, y: 1091, nx: 0, ny: -1 }, { x: 24, y: 0 }),
+    ] : routeWorkflowEdges([edge('0', '1'), edge('0', '2')], boxes)
+    const direct = samples(routes[0].d), branch = samples(routes[1].d)
+    assert.ok(direct.every(point => Math.abs(point[across] - direct[0][across]) < .001), 'aligned single connection remains straight')
+    const peak = Math.max(...branch.map(point => Math.abs(point[across] - branch[0][across])))
+    assert.ok(peak > 1)
+    for (const fraction of [.25, .75]) {
+      const position = branch[0][axis] + (branch.at(-1)[axis] - branch[0][axis]) * fraction
+      const point = branch.reduce((nearest, item) => Math.abs(item[axis] - position) < Math.abs(nearest[axis] - position) ? item : nearest)
+      assert.ok(Math.abs(point[across] - branch[0][across]) < peak * .9, 'arc keeps bending through the middle instead of following an offset rail')
+    }
+    const numbers = routes[1].d.match(/-?\d+(?:\.\d+)?/g).map(Number)
+    for (let i = 8; i < numbers.length; i += 6) {
+      for (let coordinate = 0; coordinate < 2; coordinate++) {
+        const incoming = numbers[i - 2 + coordinate] - 2 * numbers[i - 4 + coordinate] + numbers[i - 6 + coordinate]
+        const outgoing = numbers[i - 2 + coordinate] - 2 * numbers[i + coordinate] + numbers[i + 2 + coordinate]
+        assert.ok(Math.abs(incoming - outgoing) < .006, 'curvature as well as tangent stays continuous at joins')
+      }
+    }
+    assertBounds(routes)
+  }
+})
+
+test('落差很大的相向连接保持平缓前进，不因控制点交叉产生横向回头', () => {
+  for (const y of [-900, 900]) {
+    const start = box(0, 0), end = box(320, y)
+    const route = routeWorkflowEdges([edge('a', 'b')], new Map([['a', start], ['b', end]]))[0]
+    const points = samples(route.d)
+    for (let i = 1; i < points.length; i++) assert.ok(points[i].x >= points[i - 1].x - .001, 'curve must progress toward the target')
+    assert.equal(route.d, edgePath(start, end, undefined, undefined, 'right', 'left'))
+    assertBounds([route])
   }
 })
