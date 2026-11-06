@@ -33,11 +33,12 @@ export function imageTaskPresets(defaults?: TaskDefaults): ImageTaskPreset[] {
   return defaults?.items.image?.imagePresets ?? []
 }
 
-// 分类名只用于选择预设。保留默认标题，让生成前按编辑栏的最终提示词命名；
+// 分类快照用于整理，保留默认标题，让生成前按编辑栏的最终提示词命名；
 // 不沿用旧预设 title 或通用模板标题，以免被当作手动命名而跳过自动命名。
 export function applyImageTaskPreset(node: FlowNode, preset: ImageTaskPreset, defaultTitle = '图片'): FlowNode {
   return {
     ...node, title: defaultTitle, input: '', instr: '',
+    imagePreset: { id: preset.id, name: preset.name },
     model: preset.model || node.model,
     image: { ...(preset.model ? preset.image : node.image), prompt: preset.prompt },
   }
@@ -45,7 +46,7 @@ export function applyImageTaskPreset(node: FlowNode, preset: ImageTaskPreset, de
 
 // 空白入口保留有效的默认模型和参数，不填入通用提示词或名称。
 export function clearImageTaskPrompt(node: FlowNode, title: string): FlowNode {
-  return { ...node, title, input: '', instr: '', image: { ...node.image, prompt: '' } }
+  return { ...node, title, input: '', instr: '', imagePreset: undefined, image: { ...node.image, prompt: '' } }
 }
 
 export function imagePresetAsDefault(preset: ImageTaskPreset): TaskDefault {

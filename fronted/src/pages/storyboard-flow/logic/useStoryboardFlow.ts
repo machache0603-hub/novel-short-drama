@@ -53,7 +53,8 @@ import { canEditConnectedText, hasTextUpstream, editableInputPatch, hasVideoInpu
 import { usePointerDrag } from '../../../hooks/usePointerDrag'
 import { alignNode } from './nodeAlignment'
 import { useAlignmentGuides } from './useAlignmentGuides'
-import { applyNodePositions, layoutWorkflow } from './workflowLayout'
+import { applyNodePositions } from './workflowLayout'
+import { layoutWorkflowByCategory } from './workflowCategoryLayout'
 import { canvasFitBoxes, canvasNodeBoxes, routeCanvasEdges } from './canvasEdgeRouting'
 import { selectNodesInRect, toggleCtrlSelection, translateSelectedNodes } from './canvasSelection'
 import { useWorkflowGraph } from './useWorkflowGraph'
@@ -615,8 +616,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const graph = graphRef.current
     const layoutGroups = graphHistory.readGraph().groups
     const geometry = graph.nodes.map((node) => ({ id: node.id, ...nodeGeometry(node.id)! }))
-    const result = layoutWorkflow(geometry, graph.edges, layoutGroups)
-    if (result.cycle) { showToast('连线中存在循环，暂无法按层级整理'); return }
+    const result = layoutWorkflowByCategory(graph.nodes, geometry, layoutGroups)
     const next = applyNodePositions(graph.nodes, result.positions)
     if (next !== graph.nodes) {
       graphHistory.beginViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
@@ -639,7 +639,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       applyView()
     }
     graphHistory.endViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
-    showToast(next === graph.nodes ? '任务块已对齐，已居中显示' : `已整理 ${next.length} 个任务块，Ctrl+Z 可撤销`)
+    showToast(next === graph.nodes ? '任务块已按类别排列，已居中显示' : `已按类别整理 ${next.length} 个任务块，Ctrl+Z 可撤销`)
     if (next !== graph.nodes) void doSave(true)
   }
 

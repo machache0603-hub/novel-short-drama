@@ -4,12 +4,20 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // 历史记录为独立快照；仅当前选中记录投影到附件，公共媒体管线不会消费历史或参考图。
 func normalizeImageNodes(nodes []NodeDTO) error {
 	for i := range nodes {
 		n := &nodes[i]
+		if n.ImagePreset != nil {
+			if n.Role != roleImage {
+				n.ImagePreset = nil
+			} else if n.ImagePreset.ID == "" || len(n.ImagePreset.ID) > 120 || strings.TrimSpace(n.ImagePreset.Name) == "" || utf8.RuneCountInString(n.ImagePreset.Name) > 50 || strings.ContainsAny(n.ImagePreset.ID+n.ImagePreset.Name, "\r\n\x00") {
+				return ErrInvalidImage
+			}
+		}
 		if n.MediaDisplayOnly {
 			if n.Role != "input" || len(n.Attachments) != 1 || n.Attachments[0].AssetID == "" || (n.Attachments[0].Kind != "audio" && n.Attachments[0].Kind != "video") {
 				return ErrInvalidImage

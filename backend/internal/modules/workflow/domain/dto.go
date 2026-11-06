@@ -5,6 +5,7 @@ import "backend/internal/pkg/meter"
 
 // NodeDTO 工作流中的一个任务节点。
 type NodeDTO struct {
+	ImagePreset *ImagePresetOriginDTO `json:"imagePreset,omitempty"` // 创建时的分类快照，不影响生成或任务命名
 	// AutoOutputFor 标记展示文本任务输出的右侧输入块来源；保留旧字段兼容历史连线。
 	// 仅自动创建的输入块使用；用户手动创建的块保持为空。
 	AutoOutputFor      string              `json:"autoOutputFor,omitempty"`
@@ -41,6 +42,11 @@ type NodeDTO struct {
 	// Video 视频生成参数,仅 role=video 节点使用;此时 Model 存视频模型引用
 	// (mock / platform:<服务商>:<id> / user:<id>,与文本模型引用同构但走视频注册表)。
 	Video *VideoParamsDTO `json:"video,omitempty"`
+}
+
+type ImagePresetOriginDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ImageConfigDTO 当前生图草稿，与图片输出、历史快照分开持久化。

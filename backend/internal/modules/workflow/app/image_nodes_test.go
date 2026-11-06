@@ -1,6 +1,7 @@
 package app
 
 import (
+	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/internal/task/contract"
 	"context"
 	"errors"
@@ -8,6 +9,40 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestImageCreationCategorySurvivesSaveAndReload(t *testing.T) {
+	svc := newTestService(t)
+	ctx := testWorkflowContext()
+	detail, err := svc.Create(ctx, "分类整理")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := imageFixture()
+	n.ImagePreset = &domain.ImagePresetOriginDTO{ID: "character-preset", Name: "人物三视图"}
+	if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "分类整理", Nodes: []NodeDTO{n}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(ctx, detail.Workflow.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := got.Workflow.Nodes[0]
+	if !reflect.DeepEqual(current.ImagePreset, n.ImagePreset) || current.Title != n.Title || current.ImageCurrentID != n.ImageCurrentID {
+		t.Fatalf("分类来源或原任务发生变化: %+v", current)
+	}
+	current.X, current.Y = 80, 120
+	if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "分类整理", Nodes: []NodeDTO{current}}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := svc.Get(ctx, detail.Workflow.ID)
+	if err != nil || !reflect.DeepEqual(again.Workflow.Nodes[0].ImagePreset, n.ImagePreset) {
+		t.Fatal("整理后分类未持久保存", err)
+	}
+	current.ImagePreset = &domain.ImagePresetOriginDTO{ID: "bad", Name: strings.Repeat("字", 51)}
+	if err := normalizeImageNodes([]NodeDTO{current}); !errors.Is(err, ErrInvalidImage) {
+		t.Fatal("未限制分类快照长度", err)
+	}
+}
 
 func imageFixture() NodeDTO {
 	a := AttachmentDTO{AssetID: "a", Name: "旧图.png", Kind: "img", Mime: "image/png"}

@@ -96,7 +96,7 @@ function descriptiveSubject(text: string): Subject | undefined {
   if (looksLikePerson(character)) return subject('人物', character)
 }
 
-export function imagePromptTitle(prompt: string): string {
+function imagePromptSubject(prompt: string): Subject | undefined {
   const text = prompt.replace(/\{\{[^{}]*\}\}/gu, ' ').replace(/https?:\/\/\S+/giu, ' ')
   // A requested subject wins over the background and supplementary cast notes.
   const main = text.split(/(?:【\s*(?:角色|人物|场景|道具|物品|参考)资料\s*】|(?:角色|人物|场景|道具|物品|参考)资料\s*[:：])/u)[0]
@@ -128,6 +128,15 @@ export function imagePromptTitle(prompt: string): string {
       if (chosen) break
     }
   }
+  return chosen
+}
+
+export function imagePromptSubjectKind(prompt: string): SubjectKind | undefined {
+  return imagePromptSubject(prompt)?.kind
+}
+
+export function imagePromptTitle(prompt: string): string {
+  const chosen = imagePromptSubject(prompt)
   if (!chosen) return ''
   const name = Array.from(chosen.name)
   return name.length > 19 ? `${name.slice(0, 18).join('')}…` : chosen.name

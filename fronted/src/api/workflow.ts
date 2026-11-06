@@ -4,6 +4,7 @@ import { normalizeWorkflowDetail } from '../utils/workflowDetail'
 import type { Usage } from './wallet'
 
 export interface ApiWfNode {
+  imagePreset?: { id: string; name: string }
   canvasActionFor?: string
   autoOutputFor?: string
   resultCurrentId?: string

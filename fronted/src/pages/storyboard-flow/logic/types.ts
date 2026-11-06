@@ -4,6 +4,7 @@ import type { Usage } from '../../../api/wallet'
 import type { ApiImageConfig, ApiImageGeneration, ApiImageVersion } from '../../../api/workflow'
 
 export interface FlowNode {
+  imagePreset?: { id: string; name: string } // 创建时的预设分类快照，仅用于整理
   canvasActionFor?: string
   autoOutputFor?: string // 后端为文本任务自动创建的右侧只读输出展示块来源节点
   resultCurrentId?: string

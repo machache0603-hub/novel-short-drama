@@ -21,6 +21,8 @@ function load(path) {
   return module.exports
 }
 const { layoutWorkflow, applyNodePositions } = load(resolve(root, 'workflowLayout.ts'))
+const { layoutWorkflowByCategory } = load(resolve(root, 'workflowCategoryLayout.ts'))
+const { workflowNodeCategory } = load(resolve(root, 'workflowCategories.ts'))
 const { nodeBounds } = load(resolve(root, 'graph.ts'))
 const { groupViews } = load(resolve(root, 'workflowGroups.ts'))
 const node = (id, extra = {}) => ({ id, x: 450, y: -120, width: 236, height: 134, ...extra })
@@ -62,6 +64,43 @@ function crossings(nodes, edges) {
   }
   return count
 }
+
+test('分类整理把人物、场景、道具和视频分区，同类保持创建顺序而非名称排序', () => {
+  const task = (id, role, name) => node(id, { role, title: id, ...(name ? { imagePreset: { id: name, name } } : {}) })
+  const nodes = [task('视频2', 'video'), task('人物乙', 'image', '人物三视图'), task('场景1', 'image', '场景四视图'), task('道具1', 'image', '道具六视图'), task('人物甲', 'image', '人物三视图'), task('视频1', 'video'), task('场景2', 'image', '场景四视图'), task('道具2', 'image', '道具六视图')]
+  freeze(nodes)
+  const original = structuredClone(nodes)
+  const placed = applyNodePositions(nodes, layoutWorkflowByCategory(nodes, nodes).positions)
+  const ordered = placed.slice().sort((a, b) => a.y - b.y || a.x - b.x).map(n => n.id)
+  assert.deepEqual(ordered, ['人物乙', '人物甲', '场景1', '场景2', '道具1', '道具2', '视频2', '视频1'])
+  assert.deepEqual(nodes, original)
+  assert.deepEqual(placed.map(n => n.id), original.map(n => n.id), '只改坐标，不改变持久化节点顺序')
+  assert.deepEqual(layoutWorkflowByCategory(placed, placed).positions, layoutWorkflowByCategory(nodes, nodes).positions)
+  separated(placed)
+})
+
+test('旧图片使用明确主体、文件名，忽略上游参考，上传视频也进入视频区', () => {
+  const category = extra => workflowNodeCategory({ title: '未分类', role: 'image', ...extra }).key
+  assert.equal(category({ attachments: [{ kind: 'img', name: '人物 林昭 (2).png' }] }), 'image:character')
+  assert.equal(category({ title: '营地', image: { prompt: '场景名称：营地\n【角色资料】\n人物名称：林昭' } }), 'image:scene')
+  assert.equal(category({ image: { prompt: '道具名称：石斧', references: [{ name: '人物 林昭.png' }] } }), 'image:prop')
+  assert.equal(category({ title: '视频参考图', image: { references: [{ name: '场景四视图.png' }] } }), 'image:other')
+  assert.equal(category({ imagePreset: { id: 'saved', name: '道具六视图' }, title: '人物设定图', image: { prompt: '人物名称：林昭' } }), 'image:prop', '创建分类快照优先')
+  assert.equal(category({ imagePreset: { id: 'creatures', name: '生物设计' } }), 'image:preset:creatures')
+  assert.equal(category({ title: '图片', mediaDisplayOnly: true, role: 'input', attachments: [{ kind: 'video' }] }), 'video')
+})
+
+test('类别网格容纳长图和密集接口，分组完整、折叠空间保留', () => {
+  const nodes = Array.from({ length: 36 }, (_, i) => node(String(i), { title: `人物 ${i}`, role: i % 6 ? 'image' : 'video', height: [134, 450, 236][i % 3], inputPorts: [{ id: 'in', side: 'top', offset: -20 }], outputPorts: [{ id: 'out', side: 'bottom', offset: 260 }] }))
+  const groups = freeze([group('人物组', ['1', '2', '3'], true), group('手动混合组', ['7', '12'])])
+  const original = structuredClone(groups)
+  const result = layoutWorkflowByCategory(nodes, nodes, groups)
+  const placed = applyNodePositions(nodes, result.positions)
+  separated(placed); groupSeparation(groups, placed)
+  assert.deepEqual(groups, original)
+  assert.deepEqual(layoutWorkflowByCategory(placed, placed, groups).positions, result.positions)
+  assert.deepEqual(layoutWorkflowByCategory(nodes, nodes, groups.map(g => ({ ...g, collapsed: false }))).positions, result.positions)
+})
 
 test('较高流程旁的短流程下方可放独立素材，避免整排高度留下空白', () => {
   const branches = Array.from({ length: 6 }, (_, i) => node(`branch-${i}`, { height: 380 }))
