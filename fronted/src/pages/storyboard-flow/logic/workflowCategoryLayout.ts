@@ -9,9 +9,10 @@ interface Unit {
   height: number
   members: { id: string; x: number; y: number }[]
 }
-const MARGIN = 80, GAP_X = 100, GAP_Y = 70, CATEGORY_GAP = 150, TITLE_SPACE = 30
+const MARGIN = 80, GAP_X = 100, GAP_Y = 70, CATEGORY_GAP = 200, TITLE_SPACE = 30
+const REGION_WIDTH = 1200, REGION_COLUMNS = 3
 
-// 按类别连续分区，同类按节点数组中的创建顺序逐行摆放，不受连线或现有坐标影响。
+// 类别区域从左向右并排，同类最多三列向下延伸；创建顺序不受连线或现有坐标影响。
 function pack(units: Unit[]) {
   const buckets = new Map<string, { category: LayoutCategory; units: Unit[] }>()
   for (const unit of units) {
@@ -20,22 +21,24 @@ function pack(units: Unit[]) {
     buckets.set(unit.category.key, bucket)
   }
   const sections = [...buckets.values()].sort((a, b) => a.category.order - b.category.order)
-  const area = units.reduce((sum, unit) => sum + (unit.width + GAP_X) * (unit.height + GAP_Y), 0)
-  const limit = Math.max(900, ...units.map(unit => unit.width), Math.sqrt(area * 1.6))
   const positions = new Map<string, Point>()
-  let y = 0, width = 0
+  let left = 0, height = 0
   for (const section of sections) {
-    let x = 0, rowHeight = 0
+    let x = 0, y = 0, rowHeight = 0, columns = 0, width = 0
     for (const unit of section.units) {
-      if (x && x + unit.width > limit) { y += rowHeight + GAP_Y; x = 0; rowHeight = 0 }
-      for (const member of unit.members) positions.set(member.id, { x: x + member.x, y: y + member.y })
+      if (columns && (columns >= REGION_COLUMNS || x + unit.width > REGION_WIDTH)) {
+        y += rowHeight + GAP_Y; x = 0; rowHeight = 0; columns = 0
+      }
+      for (const member of unit.members) positions.set(member.id, { x: left + x + member.x, y: y + member.y })
       width = Math.max(width, x + unit.width)
       x += unit.width + GAP_X
       rowHeight = Math.max(rowHeight, unit.height)
+      columns++
     }
-    y += rowHeight + CATEGORY_GAP
+    left += width + CATEGORY_GAP
+    height = Math.max(height, y + rowHeight)
   }
-  return { positions, width, height: Math.max(0, y - CATEGORY_GAP) }
+  return { positions, width: Math.max(0, left - CATEGORY_GAP), height }
 }
 
 export function layoutWorkflowByCategory(nodes: readonly FlowNode[], geometry: readonly LayoutNode[], groups: readonly FlowGroup[] = []): LayoutResult {

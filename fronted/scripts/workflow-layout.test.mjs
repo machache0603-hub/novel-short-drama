@@ -65,17 +65,43 @@ function crossings(nodes, edges) {
   return count
 }
 
-test('分类整理把人物、场景、道具和视频分区，同类保持创建顺序而非名称排序', () => {
+test('分类区域从左向右并排，同类保持创建顺序而非名称排序', () => {
   const task = (id, role, name) => node(id, { role, title: id, ...(name ? { imagePreset: { id: name, name } } : {}) })
   const nodes = [task('视频2', 'video'), task('人物乙', 'image', '人物三视图'), task('场景1', 'image', '场景四视图'), task('道具1', 'image', '道具六视图'), task('人物甲', 'image', '人物三视图'), task('视频1', 'video'), task('场景2', 'image', '场景四视图'), task('道具2', 'image', '道具六视图')]
   freeze(nodes)
   const original = structuredClone(nodes)
   const placed = applyNodePositions(nodes, layoutWorkflowByCategory(nodes, nodes).positions)
-  const ordered = placed.slice().sort((a, b) => a.y - b.y || a.x - b.x).map(n => n.id)
-  assert.deepEqual(ordered, ['人物乙', '人物甲', '场景1', '场景2', '道具1', '道具2', '视频2', '视频1'])
+  const expected = [['人物乙', '人物甲'], ['场景1', '场景2'], ['道具1', '道具2'], ['视频2', '视频1']]
+  const regions = expected.map(ids => {
+    const members = placed.filter(n => ids.includes(n.id))
+    assert.deepEqual(members.slice().sort((a, b) => a.y - b.y || a.x - b.x).map(n => n.id), ids)
+    return bounds(members)
+  })
+  for (let i = 1; i < regions.length; i++) {
+    assert.ok(regions[i].left > regions[i - 1].right, '不同类别占据独立的左右区域')
+    assert.equal(regions[i].top, regions[0].top, '各区域从顶部开始排列')
+  }
   assert.deepEqual(nodes, original)
   assert.deepEqual(placed.map(n => n.id), original.map(n => n.id), '只改坐标，不改变持久化节点顺序')
   assert.deepEqual(layoutWorkflowByCategory(placed, placed).positions, layoutWorkflowByCategory(nodes, nodes).positions)
+  separated(placed)
+})
+
+test('一百个人物在左区最多三列向下排列，新增视频不改变人物区布局', () => {
+  const characters = Array.from({ length: 100 }, (_, i) => node(`character-${i}`, { role: 'image', title: `人物 ${i}`, height: [134, 300, 450][i % 3] }))
+  const videos = Array.from({ length: 40 }, (_, i) => node(`video-${i}`, { role: 'video' }))
+  const nodes = [...videos.slice(0, 3), ...characters, ...videos.slice(3)]
+  const result = layoutWorkflowByCategory(nodes, nodes)
+  const placed = applyNodePositions(nodes, result.positions)
+  const left = placed.filter(n => n.role === 'image'), right = placed.filter(n => n.role === 'video')
+  const rows = Map.groupBy(left, n => n.y)
+  assert.ok(rows.size >= Math.ceil(characters.length / 3), '数量增加时区域向下延伸')
+  for (const members of rows.values()) assert.ok(members.length <= 3)
+  assert.deepEqual(left.slice().sort((a, b) => a.y - b.y || a.x - b.x).map(n => n.id), characters.map(n => n.id))
+  assert.ok(bounds(left).right < bounds(right).left, '所有人物都在所有视频左侧')
+  const alone = layoutWorkflowByCategory(characters, characters)
+  for (const n of characters) assert.deepEqual(result.positions.get(n.id), alone.positions.get(n.id))
+  assert.deepEqual(layoutWorkflowByCategory(placed, placed).positions, result.positions)
   separated(placed)
 })
 
