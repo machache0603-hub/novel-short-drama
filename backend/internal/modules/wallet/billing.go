@@ -56,6 +56,9 @@ func (m *Module) Begin(ctx context.Context, userID int64, id, label string) erro
 		if available(a) <= 0 {
 			return errInsufficient
 		}
+		if unpricedReviews(a) > 0 {
+			return errReviewRequired
+		}
 		if a.Charges == nil {
 			a.Charges = map[string]charge{}
 		}
@@ -128,15 +131,31 @@ func (m *Module) Finish(ctx context.Context, userID int64, id string) error {
 	})
 }
 
-// Unknown quotes occupy all currently spendable funds; known estimates reserve their amount.
-// This prevents bursts of concurrent submissions while the gateway is still returning a quote.
+// A finished, unpriced charge remains payable but no longer acts like an active
+// submission. Only quoted work may be admitted until its bill is reconciled.
+func unpricedReview(c charge) bool {
+	return !c.Active && !c.Usage.Settled && c.Usage.Status == "待核对" && c.Usage.EstimatedCost == ""
+}
+
+func unpricedReviews(a account) int {
+	count := 0
+	for _, c := range a.Charges {
+		if unpricedReview(c) {
+			count++
+		}
+	}
+	return count
+}
+
+// Active unknown quotes occupy all spendable funds; all known estimates reserve
+// their amount, including paused work. Review never forgives or settles a debt.
 func available(a account) int64 {
 	free := a.Balance
 	if free <= 0 {
 		return free
 	}
 	for _, c := range a.Charges {
-		if c.Usage.Settled {
+		if c.Usage.Settled || unpricedReview(c) {
 			continue
 		}
 		if c.Usage.EstimatedCost == "" {

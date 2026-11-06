@@ -28,6 +28,8 @@ func Generation(raw string) string {
 	// This exact message is owned by the local wallet, not an upstream quota.
 	case "可用余额不足，请充值或等待当前任务结算；待核对消费请联系管理员处理":
 		return raw
+	case "有已结束任务的费用待核对，暂不能提交费用未知的任务；已明确报价且可用余额足够的任务仍可提交，请联系管理员核对旧账单。":
+		return raw
 	}
 	text := strings.ToLower(raw)
 	contains := func(words ...string) bool {

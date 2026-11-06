@@ -76,7 +76,8 @@ func (s *service) get(ctx context.Context, id int64) (AccountDTO, error) {
 	if err != nil {
 		return AccountDTO{}, err
 	}
-	out := AccountDTO{Available: money(available(a)), Charges: []ChargeDTO{}, Balance: money(a.Balance), Currency: "CNY", Entries: []EntryDTO{}}
+	free := available(a)
+	out := AccountDTO{Available: money(free), Held: money(a.Balance - free), UnpricedReviewCount: unpricedReviews(a), Charges: []ChargeDTO{}, Balance: money(a.Balance), Currency: "CNY", Entries: []EntryDTO{}}
 	for i := len(a.Entries) - 1; i >= 0 && len(out.Entries) < 100; i-- {
 		e := a.Entries[i]
 		out.Entries = append(out.Entries, EntryDTO{e.ID, money(e.Delta), money(e.After), e.Kind, e.Reason, e.Actor, e.Created})

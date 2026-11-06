@@ -28,6 +28,9 @@ func (m *Module) ReserveUnknown(ctx context.Context, userID int64, id string, qu
 		if available(other) <= 0 {
 			return errInsufficient
 		}
+		if unpricedReviews(other) > 0 {
+			return errReviewRequired
+		}
 		c.Usage.EstimatedCost = ""
 		c.Usage.PricingMode, c.Usage.UnitPrice, c.Usage.InputPrice, c.Usage.OutputPrice, c.Usage.CostSource = "", "", "", "", ""
 		c.Usage.CopyPricing(quote)

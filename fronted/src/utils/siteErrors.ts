@@ -13,10 +13,11 @@ export const siteErrors = {
 } as const
 const messages = new Set<string>(Object.values(siteErrors))
 const walletError = '可用余额不足，请充值或等待当前任务结算；待核对消费请联系管理员处理'
+const walletReviewError = '有已结束任务的费用待核对，暂不能提交费用未知的任务；已明确报价且可用余额足够的任务仍可提交，请联系管理员核对旧账单。'
 
 export function generationError(raw?: string): string {
   if (!raw) return ''
-  if (messages.has(raw) || raw === walletError) return raw
+  if (messages.has(raw) || raw === walletError || raw === walletReviewError) return raw
   if (/勿重复|不要重复|受理情况|结果待核对|查询失败|下载失败|保存失败|保存视频任务|save video task output|服务重启|已中断/i.test(raw)) return siteErrors.uncertain
   if (/insufficient|quota|余额|额度|401|403|unauthorized|forbidden|api key|api_key|token|密钥|鉴权/i.test(raw)) return siteErrors.unavailable
   if (/context cancel[le]?ed|用户取消|手动停止/i.test(raw)) return siteErrors.stopped

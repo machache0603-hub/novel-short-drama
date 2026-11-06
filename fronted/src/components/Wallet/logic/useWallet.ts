@@ -68,7 +68,9 @@ export function useWallet() {
    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus() }
   }
  }
- return { syncError, setPanelEl, open, account, code, setCode, busy, message, show, close, load, redeem, onKeyDown }
+ const reviewCount = account?.unpricedReviewCount ?? 0
+ const reviewNotice = reviewCount > 0 ? `${reviewCount} 笔已结束任务的费用待核对，不再占用全部余额。已明确报价的任务可使用可用余额提交；费用未知的任务需先核账。待核对费用仍需补结算。` : ''
+ return { syncError, setPanelEl, open, account, code, setCode, busy, message, reviewNotice, show, close, load, redeem, onKeyDown }
 }
 export function displayMoney(value: string) {
  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value)
@@ -80,5 +82,9 @@ export function displayMoney(value: string) {
 export const walletDate = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
 
 export function walletChargeStatus(usage: Usage) {
- return refundLabel(usage, displayMoney) ?? (usage.settled ? displayMoney(usage.actualCost || '0') : '待结算 / 待核对')
+ const refund = refundLabel(usage, displayMoney)
+ if (refund) return refund
+ if (usage.settled) return displayMoney(usage.actualCost || '0')
+ if (usage.estimatedCost) return `待结算 · 预留 ${displayMoney(usage.estimatedCost)}`
+ return usage.status === '待核对' ? '费用待核对' : '待报价 · 预留可用余额'
 }

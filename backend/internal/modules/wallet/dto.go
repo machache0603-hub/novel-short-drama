@@ -10,11 +10,13 @@ type EntryDTO struct {
 	CreatedAt string `json:"createdAt"`
 }
 type AccountDTO struct {
-	Available string      `json:"available"`
-	Charges   []ChargeDTO `json:"charges"`
-	Balance   string      `json:"balance"`
-	Currency  string      `json:"currency"`
-	Entries   []EntryDTO  `json:"entries"`
+	Available           string      `json:"available"`
+	Held                string      `json:"held"`
+	UnpricedReviewCount int         `json:"unpricedReviewCount"`
+	Charges             []ChargeDTO `json:"charges"`
+	Balance             string      `json:"balance"`
+	Currency            string      `json:"currency"`
+	Entries             []EntryDTO  `json:"entries"`
 }
 type AdjustReq struct {
 	Amount    string `json:"amount"`
