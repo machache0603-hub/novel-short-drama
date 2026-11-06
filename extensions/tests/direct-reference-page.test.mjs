@@ -30,7 +30,7 @@ function fixture(host, uri = 'service/reference.png') {
   return { run, payload, sandbox, get requests() { return requests } }
 }
 
-for (const host of ['tos-hl-x.snssdk.com', 'tos-d-x-lf.snssdk.com']) {
+for (const host of ['tos-hl-x.snssdk.com', 'tos-lf-x.snssdk.com', 'tos-d-x-lf.snssdk.com', 'tos-lq-x.bytedancevod.com', 'tos-d-cm-hl.snssdk.com', 'tos-d-ct-lf.snssdk.com', 'tos-d-cu-lq.bytedancevod.com', 'tos-nc2-slb1.bytecdn.cn', 'tos-nc2-slb2.bytecdn.cn', 'tos-lf-x-tob.bytecdn.cn', 'tos-lq-x-tob.bytecdn.cn', 'tos-hl-x-tob.bytecdn.cn']) {
   test(`网页分配 ${host} 时准备成功，页面重载后恢复同一上传授权`, async () => {
     const f = fixture(host)
     const first = await f.run('prepare', f.payload)
@@ -48,8 +48,9 @@ for (const host of ['tos-hl-x.snssdk.com', 'tos-d-x-lf.snssdk.com']) {
 
 test('新授权拒绝未核验主机与异常单文件路径', async () => {
   const invalid = [
-    ['tos-d-x-lf.snssdk.com.evil.example'], ['unverified.snssdk.com'], ['127.0.0.1'],
+    ['tos-d-x-lf.snssdk.com.evil.example'], ['unverified.snssdk.com'], ['127.0.0.1'], ['tos-lq-x.bytedancevod.com.evil.example'], ['unverified.bytedancevod.com'], ['unverified.bytecdn.cn'],
     ['tos-d-x-lf.snssdk.com:443'], ['user@tos-d-x-lf.snssdk.com'],
+    ['tos-unknown.snssdk.com'], ['tos-d-unknown-hl.snssdk.com'], ['tos-d-cm-unknown.snssdk.com'], ['tos-d-cm-hl.snssdk.com.evil.example'],
     ['tos-d-x-lf.snssdk.com', 'service/../reference.png'], ['tos-d-x-lf.snssdk.com', 'service/%2e%2e/reference.png'],
     ['tos-d-x-lf.snssdk.com', 'service/reference.png?token=secret'], ['tos-d-x-lf.snssdk.com', 'service//reference.png'],
   ]

@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -29,10 +30,23 @@ func NewUploader() *Uploader {
 	return &Uploader{client: netguard.NewPublicHTTPClient(2 * time.Minute)}
 }
 
+// 固定主机来自官方 ImageX SDK；专用线路只允许已核验的服务域名、地域和运营商标识。
+// https://docs.volcengine.com/docs/veimagex/mini-programs-version-upload-sdk-access-documentation-old-version?lang=zh
+var uploadRouteHost = regexp.MustCompile(`^tos-(?:d-(?:x|cm|ct|cu)-(?:lf|hl|lq)|(?:lf|hl|lq)-x)\.(?:snssdk\.com|bytedancevod\.com)$`)
+
+func allowedUploadHost(host string) bool {
+	switch host {
+	case "tos-nc2-slb1.bytecdn.cn", "tos-nc2-slb2.bytecdn.cn", "tos-lf-x-tob.bytecdn.cn", "tos-lq-x-tob.bytecdn.cn", "tos-hl-x-tob.bytecdn.cn":
+		return true
+	default:
+		return uploadRouteHost.MatchString(host)
+	}
+}
+
 // 不提供任意网址或请求头代理。仅允许已核验的图片上传主机和单文件路径。
 func Validate(t Ticket) error {
 	u, err := netguard.PublicHTTPSURL(t.URL)
-	if err != nil || (u.Host != "tos-hl-x.snssdk.com" && u.Host != "tos-d-x-lf.snssdk.com") || u.RawQuery != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/upload/v1/") || len(u.Path) > 512 {
+	if err != nil || !allowedUploadHost(u.Host) || u.RawQuery != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/upload/v1/") || len(u.Path) > 512 {
 		return ErrUpload
 	}
 	key := strings.TrimPrefix(u.Path, "/upload/v1/")

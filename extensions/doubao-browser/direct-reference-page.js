@@ -24,10 +24,12 @@ export async function directReferencePage(command, payload) {
       return crypto.subtle.sign('HMAC', imported, encoder.encode(text))
     }
     const encode = text => encodeURIComponent(text).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
-    // 网页会分配不同地区的上传主机，只接受已实际核验的地址。
+    // 网页按地区和运营商轮换线路；固定 SDK 主机和专用线路规则均限定域名。
     // 与服务端 doubao_web.Validate 保持一致，不开放任意域名代理。
     const uploadURL = (host, uri) => {
-      if (!['tos-hl-x.snssdk.com', 'tos-d-x-lf.snssdk.com'].includes(host) || typeof uri !== 'string' || uri.length < 8 || !uri.includes('/') || uri.length + 11 > 512) return ''
+      const legacyHosts = ['tos-nc2-slb1.bytecdn.cn', 'tos-nc2-slb2.bytecdn.cn', 'tos-lf-x-tob.bytecdn.cn', 'tos-lq-x-tob.bytecdn.cn', 'tos-hl-x-tob.bytecdn.cn']
+      const route = /^tos-(?:d-(?:x|cm|ct|cu)-(?:lf|hl|lq)|(?:lf|hl|lq)-x)\.(?:snssdk\.com|bytedancevod\.com)$/
+      if (typeof host !== 'string' || (!legacyHosts.includes(host) && !route.test(host)) || typeof uri !== 'string' || uri.length < 8 || !uri.includes('/') || uri.length + 11 > 512) return ''
       if (uri.split('/').some(part => !/^[A-Za-z0-9_.-]+$/.test(part) || part === '.' || part === '..')) return ''
       return `https://${host}/upload/v1/${uri}`
     }

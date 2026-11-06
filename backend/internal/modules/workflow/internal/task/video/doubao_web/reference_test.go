@@ -69,3 +69,26 @@ func TestReferenceUploadRejectsUnconfirmedResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestReferenceUploadRegionalRoutes(t *testing.T) {
+	for _, host := range []string{"tos-hl-x.snssdk.com", "tos-lf-x.snssdk.com", "tos-d-x-lf.snssdk.com", "tos-lq-x.bytedancevod.com", "tos-d-cm-hl.snssdk.com", "tos-d-ct-lf.snssdk.com", "tos-d-cu-lq.bytedancevod.com", "tos-nc2-slb1.bytecdn.cn", "tos-nc2-slb2.bytecdn.cn", "tos-lf-x-tob.bytecdn.cn", "tos-lq-x-tob.bytecdn.cn", "tos-hl-x-tob.bytecdn.cn"} {
+		t.Run(host, func(t *testing.T) {
+			good := Ticket{URL: "https://" + host + "/upload/v1/service/reference.png", Authorization: "one-file-authorization"}
+			if err := Validate(good); err != nil {
+				t.Fatal(err)
+			}
+			for _, badHost := range []string{host + ".evil.example", "unknown." + host, host + ":443", "user@" + host} {
+				bad := good
+				bad.URL = "https://" + badHost + "/upload/v1/service/reference.png"
+				if Validate(bad) == nil {
+					t.Fatalf("accepted invalid host %q", badHost)
+				}
+			}
+		})
+	}
+	for _, host := range []string{"tos-unknown.snssdk.com", "tos-d-unknown-hl.snssdk.com", "tos-d-cm-unknown.snssdk.com", "unverified.bytedancevod.com"} {
+		if Validate(Ticket{URL: "https://" + host + "/upload/v1/service/reference.png", Authorization: "one-file-authorization"}) == nil {
+			t.Fatalf("accepted unapproved route %q", host)
+		}
+	}
+}
