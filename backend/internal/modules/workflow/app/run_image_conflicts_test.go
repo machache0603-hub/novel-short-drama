@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -56,9 +55,6 @@ func TestPausedImageAllowsIndependentVideoWithoutChangingCheckpoint(t *testing.T
 	pauseTestWait(t, video.entered)
 	if _, err := s.StartRun(ctx, r.Delivery.WorkflowID, "video", "single"); !errors.Is(err, ErrAlreadyRun) {
 		t.Fatal("duplicate active video accepted", err)
-	}
-	if _, err := s.ResumeImageGeneration(ctx, r.Delivery.WorkflowID, r.Delivery.NodeID, r.Delivery.ID); err == nil || !strings.Contains(err.Error(), "运行结束") {
-		t.Fatal("image resumed during video run", err)
 	}
 	if err := s.GenerateImage(ctx, r.Delivery.WorkflowID, r.Delivery.NodeID); !errors.Is(err, ErrAlreadyRun) {
 		t.Fatal("duplicate paused image accepted", err)

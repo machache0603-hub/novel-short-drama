@@ -50,7 +50,7 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   const generating = requestPending || node.imageGeneration?.status === 'running' || view?.imageProgress != null
   const generationLabel = control.paused ? control.pausedLabel : view?.imageProgress != null ? view.mediaNotice : imageProgressLabel(0)
   const prompt = node.image?.prompt ?? view?.automaticInputContent ?? ''
-  const disabled = busy || generating || controlBusy != null || flow.runStatus === 'running'
+  const disabled = busy || generating || controlBusy != null || flow.imageTaskLocked(node.id)
   const references = (node.image?.references ?? []).map(item => ({ ...item, url: assetPreviewUrl(item.assetId) }))
   const inputReferences = collectImageReferences(node, flow.nodes, flow.imageEdges)
   const candidates = inputReferences.filter(item => !item.own).map(item => ({ ...item, sourceTitle: item.source, url: item.thumb }))

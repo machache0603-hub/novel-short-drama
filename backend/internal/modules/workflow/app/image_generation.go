@@ -62,7 +62,7 @@ func (s *service) GenerateImage(ctx context.Context, id, nodeID string) error {
 }
 
 // planningRun is internal-only: a running text planner may submit the image
-// nodes it just persisted without opening concurrent manual generation.
+// nodes it just persisted; manual generation still reserves its own node.
 func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun string) (resultErr error) {
 	u, err := workflowUser(ctx)
 	if err != nil {
@@ -113,7 +113,7 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 	if s.imageModels == nil {
 		return ErrImageModelUnavailable
 	}
-	if active, err := s.browserActive(ctx, id); err != nil {
+	if active, err := s.browserActive(ctx, id, nodeID); err != nil {
 		return err
 	} else if active {
 		return ErrAlreadyRun
@@ -130,15 +130,7 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 	if s.imageJobRunning(u.ID, id, nodeID) || n.ImageGeneration != nil && n.ImageGeneration.Status == "running" && n.ImageGeneration.Paused {
 		return ErrAlreadyRun
 	}
-	s.mu.Lock()
-	running := false
-	for _, run := range s.runs {
-		if run.wfID == id && run.ownerID == u.ID && run.snapshot().Status == "running" && (planningRun == "" || run.id != planningRun) {
-			running = true
-		}
-	}
-	s.mu.Unlock()
-	if running {
+	if s.workflowNodeRunActive(u.ID, id, nodeID, planningRun) {
 		return ErrAlreadyRun
 	}
 	if s.assetSink == nil || s.assets == nil {

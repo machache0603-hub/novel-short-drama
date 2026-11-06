@@ -1,10 +1,19 @@
 package app
 
-func (s *service) workflowRunActive(owner int64, workflowID string) bool {
+// Independent image jobs share execution capacity, not the whole canvas reservation.
+// A node queued/running in the immutable workflow execution cannot be sent twice.
+func (s *service) workflowNodeRunActive(owner int64, workflowID, nodeID, exceptRun string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, run := range s.runs {
-		if run.ownerID == owner && run.wfID == workflowID && run.snapshot().Status == "running" {
+		if run.ownerID != owner || run.wfID != workflowID || run.id == exceptRun {
+			continue
+		}
+		run.mu.Lock()
+		state := run.states[nodeID]
+		active := run.status == "running" && state != nil && (state.Status == "queued" || state.Status == "running")
+		run.mu.Unlock()
+		if active {
 			return true
 		}
 	}

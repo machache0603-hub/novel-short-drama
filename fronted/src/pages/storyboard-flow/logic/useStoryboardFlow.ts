@@ -27,7 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { adoptImage, appendImage, currentImage, generatedImagePatch, imageFileError, imageReferenceSizeError } from './imageTask'
 import { pollRun } from './runPolling'
 import { ApiError } from '../../../api/http'
-import { imageRunActive, runActivityReason, type RunActivityNode } from './runAvailability'
+import { imageRunActive, nodeRunActive, runActivityReason, type RunActivityNode } from './runAvailability'
 import { useNodeResults } from './useNodeResults'
 import { useCanvasDownloads } from './useCanvasDownloads'
 import { taskMediaSaveTarget, type CanvasSaveTarget } from './canvasSaveFile'
@@ -1299,18 +1299,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     return node.role === 'video' ? assembleEffectiveInput(node, byId, upstream, runStates) : standaloneInput(node)
   }
 
-  function checkReferenceMatchEditable() {
-    if (!loaded || !wfId || isAdminView() || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current) throw new Error('当前不可匹配，请等待任务运行或上传结束。')
+  function checkReferenceMatchEditable(id: string) {
+    const target = graphHistory.readGraph().nodes.find(node => node.id === id)
+    const locked = target?.role === 'image' ? imageTaskLocked(id) : runStatus === 'running'
+    if (!loaded || !wfId || isAdminView() || locked || referenceUploadRef.current || taskImageUploadsRef.current) throw new Error('当前不可匹配，请等待任务运行或上传结束。')
   }
 
   function previewReferenceMatch(id: string) {
-    checkReferenceMatchEditable()
+    checkReferenceMatchEditable(id)
     flushEditorDrafts()
     return prepareReferenceMatch(graphHistory.readGraph(), id, matchingPrompt(id))
   }
 
   function confirmReferenceMatch(plan: ReferenceMatchPlan) {
-    checkReferenceMatchEditable()
+    checkReferenceMatchEditable(plan.targetId)
     flushEditorDrafts()
     if (matchingPrompt(plan.targetId) !== plan.prompt) throw new Error('正文已变化，请重新匹配。')
     const next = applyReferenceMatch(graphHistory.readGraph(), plan)
@@ -2434,7 +2436,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       if (items.length !== 1 || items[0].kind !== 'img') { showToast('一个图片块每次只能选择一张图片'); return }
       const sizeError = imageReferenceSizeError(items)
       if (sizeError) { showToast(sizeError); return }
-      if (runStatus === 'running') { showToast('请等待当前运行结束后切换图片'); return }
+      if (imageTaskLocked(nodeId)) { showToast('请等待当前图片任务完成后切换图片'); return }
       commitNodeFields(nodeId, appendImage(imageNode, items[0], 'asset', newNodeId(), new Date().toISOString()))
       return
     }
@@ -2905,9 +2907,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   function cacheImageModelCatalog(list: ApiImageModel[]) {
     if (userId) imageModelCatalogs.current.set(userId, list)
   }
+  function imageTaskLocked(id: string) {
+    return isAdminView() || runStarting || runStartPendingRef.current
+      || graphHistory.readGraph().nodes.find(node => node.id === id)?.imageGeneration?.status === 'running'
+      || nodeRunActive(id, { status: runStatus, states: runStates })
+  }
   function updateImageModel(id: string, model: string, selectedModel?: ApiImageModel) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    if (!node || runStatus === 'running') return
+    if (!node || imageTaskLocked(id)) return
     rememberTaskModel(id, model, node.image ?? {}, selectedModel)
     commitNodeFields(id, { model })
   }
@@ -3016,7 +3023,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
   function updateImageConfig(id: string, patch: Partial<NonNullable<FlowNode['image']>>, selectedModel?: ApiImageModel) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    if (node && runStatus !== 'running') {
+    if (node && !imageTaskLocked(id)) {
       const image = { ...node.image, ...patch }
       if (['aspectRatio', 'resolution', 'quality'].some(key => Object.hasOwn(patch, key))) rememberTaskModel(id, node.model, image, selectedModel)
       commitNodeFields(id, { image })
@@ -3024,11 +3031,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
   function selectImageVersion(id: string, versionId: string) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    if (node && runStatus !== 'running') commitNodeFields(id, adoptImage(node, versionId))
+    if (node && !imageTaskLocked(id)) commitNodeFields(id, adoptImage(node, versionId))
   }
   function addImageReferences(id: string, items: NodeAttachment[]) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    if (!node || runStatus === 'running') return false
+    if (!node || imageTaskLocked(id)) return false
     const references = [...new Map([...(node.image?.references ?? []), ...items].map(item => [item.assetId, item])).values()]
     const sizeError = imageReferenceSizeError(collectImageReferences({ ...node, image: { ...node.image, references } }, graphRef.current.nodes, graphRef.current.edges))
     if (sizeError) { showToast(sizeError); return false }
@@ -3036,7 +3043,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     return true
   }
   async function uploadImageFiles(id: string, files: File[], asReference = false): Promise<NodeAttachment[]> {
-    if (runStatus === 'running') throw new Error('请等待当前运行结束后修改图片。')
+    if (imageTaskLocked(id)) throw new Error('当前图片任务正在执行，请完成后再修改素材。')
     const currentNode = graphRef.current.nodes.find(node => node.id === id)
     const currentRefs = asReference && currentNode ? collectImageReferences(currentNode, graphRef.current.nodes, graphRef.current.edges) : []
     const error = imageFileError(files, !asReference) || imageReferenceSizeError([...currentRefs, ...files])
@@ -3436,13 +3443,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function addCanvasReference(nodeId: string, sourceId: string, frame?: 'firstFrameAssetId' | 'lastFrameAssetId') {
-    if (runStatus === 'running' || referenceUploadRef.current) return false
+    if (referenceUploadRef.current) return false
     const graph = graphRef.current
     const source = graph.nodes.find(n => n.id === sourceId && n.role === 'image')
     const target = graph.nodes.find(n => n.id === nodeId)
     const image = source && currentImage(source)?.attachment
     if (!target || !image || nodeId === sourceId) return false
     if (target.role === 'image') return addImageReferences(nodeId, [image])
+    if (runStatus === 'running') return false
     const limits = videoReferenceLimits(videoModels.find(m => m.ref === target.model))
     if ((image.size ?? 0) > limits.bytes) { showToast(`单张图片最多 ${limits.bytes / 1024 / 1024}MB`); return false }
     if (target.role !== 'video') { addAttachments(nodeId, [image]); return true }
@@ -3593,8 +3601,30 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
         // A text task may have planned image blocks while the run was finishing.
         // Reload only the definition so live run states and logs stay intact.
         const expected = activeRunRef.current
+        const graphAtRead = graphHistory.readGraph()
+        const savedAtRead = lastSavedRef.current
+        const dirtyAtRead = editorDirtyRef.current.size > 0 || saveInFlightRef.current != null
+          || savedAtRead?.nodes !== graphAtRead.nodes || savedAtRead?.edges !== graphAtRead.edges || savedAtRead?.groups !== graphAtRead.groups
         if (!preserveLocalDefinition) void getWorkflow(wfIdArg).then((detail) => {
-          if (activeRunRef.current === expected) syncWorkflowDefinition(detail)
+          if (activeRunRef.current !== expected) return
+          const current = graphHistory.readGraph()
+          if (!dirtyAtRead && current === graphAtRead && lastSavedRef.current === savedAtRead && !saveInFlightRef.current && !editorDirtyRef.current.size) {
+            syncWorkflowDefinition(detail)
+            return
+          }
+          // Completion must not replace image drafts/parameters/results saved or
+          // edited while the video was running. Only append newly planned nodes;
+          // nodes deleted locally are excluded using both saved snapshots.
+          const known = new Set([...current.nodes, ...(savedAtRead?.nodes ?? []), ...(lastSavedRef.current?.nodes ?? [])].map(node => node.id))
+          const added = detail.workflow.nodes.filter(node => !known.has(node.id))
+          if (!added.length) return
+          const addedIds = new Set(added.map(node => node.id))
+          const ids = new Set([...current.nodes, ...added].map(node => node.id))
+          const nextEdges = detail.workflow.edges.filter(edge => (addedIds.has(edge.from) || addedIds.has(edge.to)) && ids.has(edge.from) && ids.has(edge.to))
+          graphRef.current = { nodes: [...current.nodes, ...added], edges: [...current.edges, ...nextEdges] }
+          setNodes(graphRef.current.nodes)
+          setEdges(graphRef.current.edges)
+          for (const node of added) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id, true)
         }).catch(() => undefined)
         showToast(dto.status === 'done' ? '本次运行已完成' : dto.status === 'failed' ? '本次运行结束:存在失败任务' : '已停止')
       }
@@ -4096,6 +4126,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     watchGeneratedImage,
     readImageGeneration,
     controlImageGeneration,
+    imageTaskLocked,
     saveImageDraft: () => doSave(true),
     selectImageVersion,
     addImageReferences,

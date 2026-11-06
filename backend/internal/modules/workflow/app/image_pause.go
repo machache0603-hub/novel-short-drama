@@ -249,11 +249,15 @@ func (s *service) controlImageGeneration(ctx context.Context, id, nodeID, genera
 		return result, nil
 	}
 	// Fetch after draining so a late upstream task ID/receipt is never discarded.
-	// A separate run may now proceed while this image is paused. Preserve the
-	// existing image/run exclusion when the user resumes the original request.
-	if s.workflowRunActive(u.ID, id) {
+	// Resuming keeps the original request and only conflicts with this node.
+	browserBusy, err := s.browserActive(ctx, id, nodeID)
+	if err != nil {
 		unlock()
-		return NodeDTO{}, imagePauseError("当前画布有任务正在运行，请在运行结束后继续此图片任务")
+		return NodeDTO{}, err
+	}
+	if browserBusy || s.workflowNodeRunActive(u.ID, id, nodeID, "") {
+		unlock()
+		return NodeDTO{}, imagePauseError("此图片任务正在工作流中排队或运行，请在运行结束后继续")
 	}
 	r, err = s.imageSubmissions.Get(ctx, generationID)
 	if err != nil {

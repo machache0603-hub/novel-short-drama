@@ -3,6 +3,11 @@ import type { FlowNode } from './types'
 export type RunActivityNode = Pick<FlowNode, 'id' | 'title' | 'role' | 'imageGeneration'>
 type RunActivity = { status: string; states?: Record<string, { status: string; videoProgress?: { phase: string } }> }
 
+export function nodeRunActive(nodeId: string, run: RunActivity): boolean {
+  const status = run.states?.[nodeId]?.status
+  return run.status === 'running' && (status === 'queued' || status === 'running')
+}
+
 const deliveryPhases = new Set(['downloading', 'saving', 'publishing'])
 export function imageRunActive(node: RunActivityNode) {
   const state = node.imageGeneration

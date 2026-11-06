@@ -6,7 +6,7 @@ import ts from 'typescript'
 const source = readFileSync('src/pages/storyboard-flow/logic/runAvailability.ts', 'utf8')
 const module = { exports: {} }
 new Function('module', 'exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module, module.exports)
-const { runActivityReason } = module.exports
+const { runActivityReason, nodeRunActive } = module.exports
 const image = (phase, paused = false) => ({ id: 'image', title: '营地', role: 'image', imageGeneration: { status: 'running', phase, paused } })
 
 test('legacy browser attention is explained as paused rather than still generating', () => {
@@ -28,4 +28,14 @@ test('an active run identifies the task; terminal historical running states neve
   const nodes = [{ id: 'video', title: '镜头36' }, { id: 'other', title: '镜头35' }]
   assert.match(runActivityReason(nodes, { status: 'running', states: { other: { status: 'running' } } }), /镜头35/)
   assert.equal(runActivityReason(nodes, { status: 'done', states: { other: { status: 'running' } } }), '')
+})
+
+
+test('only the current queued/running workflow node blocks independent image editing', () => {
+  const run = { status: 'running', states: { video: { status: 'running' }, image: { status: 'idle' } } }
+  assert.equal(nodeRunActive('image', run), false)
+  assert.equal(nodeRunActive('new-image', run), false)
+  for (const status of ['queued', 'running']) assert.equal(nodeRunActive('image', { ...run, states: { image: { status } } }), true)
+  for (const status of ['idle', 'done', 'failed', 'stopped']) assert.equal(nodeRunActive('image', { ...run, states: { image: { status } } }), false)
+  assert.equal(nodeRunActive('image', { status: 'done', states: { image: { status: 'running' } } }), false)
 })

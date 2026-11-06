@@ -382,7 +382,7 @@ func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *Work
 	return nil
 }
 
-func (s *service) browserActive(ctx context.Context, wf string) (bool, error) {
+func (s *service) browserActive(ctx context.Context, wf string, nodeIDs ...string) (bool, error) {
 	if s.browserVideos == nil {
 		return false, nil
 	}
@@ -396,7 +396,9 @@ func (s *service) browserActive(ctx context.Context, wf string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return j.WorkflowID == wf && browserPending(j) }), nil
+	return slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
+		return j.WorkflowID == wf && browserPending(j) && (len(nodeIDs) == 0 || slices.Contains(nodeIDs, j.NodeID))
+	}), nil
 }
 
 func validBrowserSession(raw string) bool {
