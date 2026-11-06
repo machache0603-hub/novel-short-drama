@@ -66,6 +66,8 @@ try {
   assert.equal(await page.evaluate(() => submits), 1); assert.equal(await page.evaluate(() => chatSubmits), 0)
   assert.equal((await call('observe', { canvasURL: 'https://www.doubao.com/chat/222' })).ok, false)
   assert.equal((await call('observe', { nodeId: 'missing' })).ok, false)
+  await page.evaluate(id => { const n = document.querySelector('[data-id="'+id+'"]'); n.querySelector('video').remove(); n.querySelector('[data-canvas-loading-transition]').remove(); n.insertAdjacentHTML('beforeend', '<div role="status" aria-label="审核不通过">审核不通过<button>重新编辑</button></div>') }, payload.nodeId)
+  const rejected = await call('observe'); assert.equal(rejected.failed, true); assert.equal(rejected.failureReason, 'content_review'); assert.equal(rejected.videoURL, '')
   await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
   payload = { ...payload, nodeId: (await call('create-node')).nodeId, job: { ...job, model: 'seedance-2.0' } }
   const blocked = await call('configure'); assert.equal(blocked.code, 'parameters'); assert.equal(blocked.step, 'model-access')

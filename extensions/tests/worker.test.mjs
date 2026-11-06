@@ -5,7 +5,8 @@ import { setTimeout as wait } from 'node:timers/promises'
 test('worker resumes existing videos and automatically prepares a Work canvas for new tasks', async () => {
   const values = {}; let listener, alarm; let job = null; let submits = 0, downloads = 0, hasDocument = false
   let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0, canvasSubmitted = false, openedTabs = 0
-  let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true
+  let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false
+  const phases = []
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
@@ -27,7 +28,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
       if (message.channel === 'mojian-video-node-v1') {
         if (message.command === 'create-node') return { ok: true, nodeId: message.payload.job.id + '-node' }
         if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
-        if (message.command === 'observe') return { ok: true, accepted: true, generating: true, sessionURL: tabURL }
+        if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
         return { ok: true }
       }
       if (['enter', 'prepare'].includes(message.command)) return { ok: true }
@@ -47,7 +48,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
       cacheWrites++; cache = { url: request.url, revision: cache.revision + 1 }; data = cache
       if (loseCacheResponse) { loseCacheResponse = false; throw new Error('response lost after server save') }
     }
-    else if (path.endsWith('/events')) { const event = JSON.parse(init.body); job.phase = event.phase; if (event.sessionUrl) job.sessionUrl = event.sessionUrl; data = null }
+    else if (path.endsWith('/events')) { const event = JSON.parse(init.body); phases.push(event.phase); if (event.phase === 'failed') assert.ok(['preparing', 'accepted', 'generating'].includes(job.phase)); job.phase = event.phase; if (event.sessionUrl) job.sessionUrl = event.sessionUrl; data = null }
     else throw new Error('Unexpected network request')
     return new Response(JSON.stringify({ code: 0, data }), { headers: { 'Content-Type': 'application/json' } })
   }
@@ -99,6 +100,12 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(values.canvasURL, cache.url, 'a newer server record supersedes an old ready selection')
   assert.equal(cacheWrites, 1, 'resync does not overwrite the newer server record')
   assert.equal(canvasSubmits, 1)
+  job.phase = 'attention'; nodeFailure = true
+  await tick()
+  assert.equal(job.phase, 'failed', 'a moderation result ends an uncertain task instead of leaving it paused')
+  assert.deepEqual(phases.slice(-2), ['accepted', 'failed'])
+  assert.equal(values.local.errorStep, 'content_review')
+  nodeFailure = false
   job = { ...job, id: 'br_stopping', phase: 'queued' }
   await tick()
   const beforeStop = structuredClone(values.canvasCreation)

@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.7-v7'
+  const version = '0.1.7-v8'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   const created = prior?.created || new Map(), committed = prior?.committed || new Set()
@@ -253,9 +253,10 @@
     const queued = /排队|等待生成/.test(loading?.getAttribute('aria-label') || '')
     const urls = [...new Set([...n.querySelectorAll('video,video source')].map(el => el.currentSrc || el.src).filter(Boolean))]
     if (urls.length > 1) throw new Error('uncertain')
-    const failed = ['failed', 'error'].includes(state) || /生成失败|无法生成|额度不足/.test(n.innerText)
+    const contentRejected = n.querySelector('[role="status"][aria-label="审核不通过"]') != null
+    const failed = contentRejected || ['failed', 'error'].includes(state) || /生成失败|无法生成|额度不足/.test(n.innerText)
     const accepted = generating || queued || failed || !!urls.length || ['queued', 'generating', 'running', 'processing', 'succeeded', 'completed', 'done', 'ready', 'failed', 'error'].includes(state)
-    return { ok: true, accepted, generating, failed, videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
+    return { ok: true, accepted, generating, failed, failureReason: contentRejected ? 'content_review' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
   }
   async function commit(payload) {
     await verify(payload)

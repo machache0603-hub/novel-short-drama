@@ -209,13 +209,19 @@ async function tick() {
       if (observed.accepted && local.errorCode && !local.downloadPermission) {
         local = { ...local, errorCode: '', errorStep: '' }; await saveLocal(local)
       }
+      if (observed.failed) {
+        // A paused/uncertain request can have reached a terminal page result.
+        // Reconcile its receipt first; existing servers require accepted → failed.
+        if (['submitting', 'attention'].includes(job.phase)) await report(config, job, 'accepted', { sessionUrl: local.sessionURL })
+        await report(config, job, 'failed', { errorCode: 'generation' })
+        await saveLocal({ ...local, errorCode: 'generation', errorStep: observed.failureReason || '' }); return
+      }
       if (['submitting', 'attention'].includes(job.phase)) { await report(config, job, 'accepted', { sessionUrl: local.sessionURL }); return }
       if (observed.videoURL) {
         local.videoURL = observed.videoURL; await saveLocal(local)
         if (!['downloading', 'saving'].includes(job.phase)) await report(config, job, 'downloading')
         await download(config, job, local)
       } else if (observed.generating && job.phase === 'accepted') await report(config, job, 'generating')
-      else if (observed.failed) await report(config, job, 'failed', { errorCode: 'generation' })
     }
   } catch { await storage.set({ connectionError: '连接暂时中断，系统保留原任务，请检查网页或网络。不会自动重复生成。' }) }
   finally {
