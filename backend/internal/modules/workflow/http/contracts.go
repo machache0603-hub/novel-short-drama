@@ -26,6 +26,7 @@ type Service interface {
 	StartRun(context.Context, string, string, string) (string, error)
 	RunStatus(context.Context, string, string) (domain.RunDTO, error)
 	RunUpdates(context.Context, string, string, uint64, int) (domain.RunUpdateDTO, error)
+	WatchBrowserRun(context.Context, string, string) (<-chan struct{}, func(), error)
 	StopRun(context.Context, string, string) error
 	RunHistory(context.Context, string) ([]domain.RunDTO, error)
 	Assist(context.Context, domain.AssistReq) (domain.AssistResp, error)
@@ -67,6 +68,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workflows/{id}/history/{runId}", h.runPreview)
 	mux.HandleFunc("POST /api/workflows/{id}/runs/{runId}/outputs", h.runOutputs)
 	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}/updates", h.runUpdates)
+	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}/events", h.runEvents)
 	mux.HandleFunc("GET /api/workflows", h.list)
 	mux.HandleFunc("POST /api/workflows", h.create)
 	mux.HandleFunc("POST /api/workflows/assist", h.assist)

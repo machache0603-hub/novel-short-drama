@@ -9,6 +9,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   const phases = []
   let tabActive = false, activations = 0
   let generationPercent, loseProgressResponse = false
+  let eventGate
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
@@ -30,7 +31,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
         return canvasSubmitted ? { ok: true, ready: true, sessionURL: tabURL } : { ok: true, needsSubmit: true }
       }
       if (message.channel === 'mojian-video-node-v1') {
-        if (!['observe', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'input engine must be visible before preparing a video')
+        if (!['observe', 'watch-progress', 'unwatch-progress', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'input engine must be visible before preparing a video')
         if (message.command === 'create-node') return { ok: true, nodeId: message.payload.job.id + '-node' }
         if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
         if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, generationPercent, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
@@ -55,6 +56,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     }
     else if (path.endsWith('/events')) { const event = JSON.parse(init.body); phases.push(event.phase); if (event.phase === 'failed') assert.ok(['preparing', 'accepted', 'generating'].includes(job.phase)); job.phase = event.phase; if (event.sessionUrl) job.sessionUrl = event.sessionUrl; if (event.generationPercent != null) job.generationPercent = event.generationPercent; data = null; if (loseProgressResponse) { loseProgressResponse = false; throw Error('event persisted but response lost') } }
     else throw new Error('Unexpected network request')
+    if (path.endsWith('/events') && eventGate) await eventGate
     return new Response(JSON.stringify({ code: 0, data }), { headers: { 'Content-Type': 'application/json' } })
   }
   await import('../doubao-browser/background.js')
@@ -93,6 +95,21 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   const beforeObserve = activations
   await tick()
   assert.equal(activations, beforeObserve, 'generation polling leaves the user on their chosen page')
+  const signal = (patch = {}) => new Promise(resolve => listener({ type: 'video-node-changed', jobId: job.id, nodeId: values.local.canvasNodeId, watchKey: values.local.progressWatchKey, ...patch }, { id: 'fixture', frameId: 0, tab: { id: 1 }, url: tabURL }, resolve))
+  generationPercent = 18
+  assert.equal((await signal({ nodeId: 'other' })).stop, true)
+  await wait(200); assert.notEqual(job.generationPercent, 18)
+  assert.equal((await signal()).accepted, true)
+  await wait(200); assert.equal(job.generationPercent, 18, 'DOM notification syncs before the 30s fallback')
+  assert.equal(activations, beforeObserve); assert.equal(submits, 1)
+  let releaseEvent
+  eventGate = new Promise(resolve => { releaseEvent = resolve })
+  generationPercent = 19; await signal(); await wait(200)
+  assert.equal(job.generationPercent, 19)
+  generationPercent = 20; await signal()
+  releaseEvent(); eventGate = undefined
+  await wait(220)
+  assert.equal(job.generationPercent, 20, 'change while the worker is busy is synchronized after its current request')
   for (const value of [0, 32, 47.5, 100]) {
     generationPercent = value
     const before = phases.length

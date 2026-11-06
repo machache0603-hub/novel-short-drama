@@ -85,6 +85,11 @@ func Detail(value domain.WorkflowDetail) domain.WorkflowDetail {
 	return value
 }
 
+func RunUpdate(value domain.RunUpdateDTO) domain.RunUpdateDTO {
+	value.States, value.Logs = states(value.States), logs(value.Logs)
+	return value
+}
+
 func model(value domain.VideoModelDTO) domain.VideoModelDTO {
 	if value.ConfigError != "" {
 		value.ConfigError = publicerr.Model
@@ -101,8 +106,7 @@ func OK(w http.ResponseWriter, data any) {
 	case domain.RunDTO:
 		data = run(value)
 	case domain.RunUpdateDTO:
-		value.States, value.Logs = states(value.States), logs(value.Logs)
-		data = value
+		data = RunUpdate(value)
 	case map[string]domain.NodeRunDTO:
 		data = states(value)
 	case []domain.RunDTO:

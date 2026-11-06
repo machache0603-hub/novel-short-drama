@@ -86,6 +86,7 @@ type Service interface {
 	StartRun(ctx context.Context, id, from, mode string) (string, error)
 	RunStatus(ctx context.Context, id, runID string) (RunDTO, error)
 	RunUpdates(ctx context.Context, id, runID string, since uint64, offset int) (RunUpdateDTO, error)
+	WatchBrowserRun(context.Context, string, string) (<-chan struct{}, func(), error)
 	StopRun(ctx context.Context, id, runID string) error
 	RunHistory(ctx context.Context, id string) ([]RunDTO, error)
 	Assist(ctx context.Context, req AssistReq) (AssistResp, error)
@@ -104,6 +105,7 @@ type Service interface {
 
 type service struct {
 	browserMu              sync.Mutex
+	browserEvents          browserRunEvents
 	browserVideos          *repository.BrowserVideoStore
 	browserUploads         map[string]bool
 	browserImageSlots      chan struct{}

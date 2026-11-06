@@ -148,6 +148,7 @@ func (s *service) saveBrowserState(ctx context.Context, owner int64, state domai
 	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
 		return err
 	}
+	s.browserEvents.notify(owner)
 	if err := s.syncBrowserUsage(ctx, state); err != nil && s.logger != nil {
 		s.logger.Error("同步个人账号使用记录失败，将在下次同步恢复", "owner", owner, "error", err)
 	}

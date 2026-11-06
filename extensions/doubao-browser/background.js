@@ -9,9 +9,12 @@ import { preparationFailure, preparationError } from './preparation-errors.js'
 import { ensureTransferDocument, referenceRequest } from './reference-client.js'
 import { advanceDirectReference } from './direct-reference.js'
 import { directReferencePage } from './direct-reference-page.js'
+import { canWatchProgress, validProgressSignal } from './progress-watch.js'
 
 let working = false
 let canvasTimer
+let progressPending = false
+let stoppedWatchKey = ''
 const storage = chrome.storage.local
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
@@ -69,7 +72,7 @@ async function tabCall(tabId, command, payload) {
 async function nodeCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
-  if (!['observe', 'recover-node', 'stage-reference', 'append-reference', 'check-reference'].includes(command)) await activateTaskTab(tab)
+  if (!['observe', 'watch-progress', 'unwatch-progress', 'recover-node', 'stage-reference', 'append-reference', 'check-reference'].includes(command)) await activateTaskTab(tab)
   await chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] })
   return chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command, payload })
 }
@@ -80,9 +83,25 @@ async function directReferenceCall(tabId, command, payload) {
   return results[0]?.result
 }
 async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0) {
+  await stopProgressWatch(local)
   const preparation = { step: errorStep, referenceNumber }
   await saveLocal({ ...local, errorCode: code, errorStep, preparation })
   await report(config, job, 'attention', { errorCode: code, preparation })
+}
+async function stopProgressWatch(local) {
+  if (!local?.progressWatchKey || !local.tabId || stoppedWatchKey === local.progressWatchKey) return
+  await nodeCall(local.tabId, 'unwatch-progress', { watchKey: local.progressWatchKey, canvasURL: local.canvasSessionURL || local.sessionURL }).then(() => { stoppedWatchKey = local.progressWatchKey }).catch(() => {})
+}
+async function progressSignal(message, sender) {
+  const { local, currentJob } = await storage.get(['local', 'currentJob'])
+  if (!validProgressSignal(message, sender, currentJob, local, chrome.runtime.id)) return { stop: true }
+  progressPending = true
+  if (!working) {
+    clearTimeout(canvasTimer)
+    canvasTimer = setTimeout(() => { void tick() }, 150)
+    canvasTimer.unref?.()
+  }
+  return { accepted: true }
 }
 async function openTaskPage() {
   // Serialize with preparation so opening the popup cannot replace an in-flight
@@ -136,12 +155,15 @@ async function download(config, job, local) {
 async function tick() {
   if (working) return
   working = true
+  clearTimeout(canvasTimer)
+  progressPending = false
   try {
     const { config, local: stored } = await storage.get(['config', 'local'])
     if (!config?.token) return
     const job = await api(config, '/claim')
     await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
     if (!job) {
+      await stopProgressWatch(stored)
       if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
       if (stored?.directReference) {
         const direct = stored.directReference
@@ -219,6 +241,11 @@ async function tick() {
       const tab = await chrome.tabs.get(local.tabId).catch(() => null)
       if (!tab) { local.tabId = null; await saveLocal(local); return }
       if (tab.status !== 'complete') return
+      if (canWatchProgress(job, local)) {
+        if (!local.progressWatchKey) { local.progressWatchKey = crypto.randomUUID(); await saveLocal(local) }
+        stoppedWatchKey = ''
+        await nodeCall(local.tabId, 'watch-progress', { job: { id: job.id }, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL || local.sessionURL, watchKey: local.progressWatchKey })
+      } else await stopProgressWatch(local)
       const observed = local.canvasNodeId
         ? await nodeCall(local.tabId, 'observe', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL || local.sessionURL })
         : await tabCall(local.tabId, 'observe', { job, sessionURL: local.sessionURL })
@@ -235,6 +262,7 @@ async function tick() {
         local = { ...local, errorCode: '', errorStep: '' }; await saveLocal(local)
       }
       if (observed.failed) {
+        await stopProgressWatch(local)
         // A paused/uncertain request can have reached a terminal page result.
         // Reconcile its receipt first; existing servers require accepted → failed.
         if (['submitting', 'attention'].includes(job.phase)) await report(config, job, 'accepted', { sessionUrl: local.sessionURL })
@@ -243,6 +271,7 @@ async function tick() {
       }
       if (['submitting', 'attention'].includes(job.phase)) { await report(config, job, 'accepted', { sessionUrl: local.sessionURL }); return }
       if (observed.videoURL) {
+        await stopProgressWatch(local)
         local.videoURL = observed.videoURL; await saveLocal(local)
         if (!['downloading', 'saving'].includes(job.phase)) await report(config, job, 'downloading')
         await download(config, job, local)
@@ -258,21 +287,34 @@ async function tick() {
     }
   } catch { await storage.set({ connectionError: '连接暂时中断，系统保留原任务，请检查网页或网络。不会自动重复生成。' }) }
   finally {
-    working = false
-    const { config, currentJob, canvasCreation } = await storage.get(['config', 'currentJob', 'canvasCreation'])
-    const { local } = await storage.get('local')
-    if (config?.token && currentJob && !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local))) {
-      clearTimeout(canvasTimer)
-      canvasTimer = setTimeout(() => { void tick() }, currentJob.phase === 'preparing' ? 1000 : 5000)
-      canvasTimer.unref?.()
-    }
+    try {
+      const { config, currentJob, canvasCreation, local } = await storage.get(['config', 'currentJob', 'canvasCreation', 'local'])
+      if (config?.token && currentJob && !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local))) {
+        clearTimeout(canvasTimer)
+        canvasTimer = setTimeout(() => { void tick() }, progressPending ? 150 : currentJob.phase === 'preparing' ? 1000 : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000)
+        canvasTimer.unref?.()
+      }
+    } finally { working = false }
   }
 }
 
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'video-queue') void tick() })
 chrome.runtime.onStartup.addListener(() => { void chrome.alarms.create('video-queue', { periodInMinutes: 0.5 }); void tick() })
 chrome.runtime.onInstalled.addListener(() => { void chrome.alarms.create('video-queue', { periodInMinutes: 0.5 }) })
+chrome.tabs.onUpdated?.addListener((tabId, change, tab) => {
+  if (change.status !== 'complete') return
+  void storage.get(['local', 'currentJob']).then(({ local, currentJob }) => {
+    if (canWatchProgress(currentJob, local) && tabId === local.tabId && tab.url === (local.canvasSessionURL || local.sessionURL)) {
+      void progressSignal({ jobId: local.jobId, nodeId: local.canvasNodeId, watchKey: local.progressWatchKey }, { id: chrome.runtime.id, frameId: 0, tab, url: tab.url })
+    }
+  })
+})
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message.type === 'video-node-changed') {
+    if (sender.id !== chrome.runtime.id) return false
+    void progressSignal(message, sender).then(reply).catch(() => reply({ accepted: false }))
+    return true
+  }
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('')) || ['transfer', 'reference-transfer'].includes(message.target)) return false
   const run = async () => {
     if (message.type === 'pair') {

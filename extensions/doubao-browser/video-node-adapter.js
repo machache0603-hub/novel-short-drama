@@ -1,12 +1,14 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.14'
+  const version = '0.1.15'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
+  prior?.stopWatching?.()
   const created = prior?.created || new Map(), committed = prior?.committed || new Set()
   const staged = prior?.staged || new Map()
   let step = ''
+  let watched
   const visible = el => !!el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
   const label = el => (el.getAttribute('aria-label') || el.title || el.innerText || '').trim()
   const one = list => { if (list.length !== 1) throw new Error('page_changed'); return list[0] }
@@ -326,6 +328,56 @@
     const accepted = generating || queued || failed || !!urls.length || ['queued', 'generating', 'running', 'processing', 'succeeded', 'completed', 'done', 'ready', 'failed', 'error'].includes(state)
     return { ok: true, accepted, generating, failed, generationPercent: generating && !failed && !urls.length ? generationPercent(loading) : undefined, failureReason: contentRejected ? 'content_review' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
   }
+  function stopWatching() {
+    if (!watched) return
+    clearTimeout(watched.timer)
+    watched.nodeObserver.disconnect(); watched.mountObserver.disconnect()
+    watched = undefined
+  }
+  function watchProgress(payload) {
+    guard(payload)
+    if (!payload.job?.id || typeof payload.watchKey !== 'string' || payload.watchKey.length > 100 || !payload.watchKey) throw new Error('page_changed')
+    if (watched?.key === payload.watchKey && watched.id === payload.nodeId && watched.url === payload.canvasURL) return { ok: true }
+    stopWatching()
+    const watch = { key: payload.watchKey, id: payload.nodeId, url: payload.canvasURL, timer: undefined, target: undefined, last: '', sending: false }
+    const schedule = () => {
+      if (watched !== watch || watch.timer) return
+      watch.timer = setTimeout(() => { watch.timer = undefined; void sample() }, 200)
+    }
+    const bind = () => {
+      const target = node(payload.nodeId)
+      if (target !== watch.target) {
+        watch.nodeObserver.disconnect(); watch.target = target
+        watch.nodeObserver.observe(target, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['aria-label','aria-valuenow','aria-valuemin','aria-valuemax','value','max','src','data-canvas-generation-state','data-canvas-loading-transition','hidden','class','style'] })
+      }
+    }
+    const sample = async () => {
+      if (watched !== watch) return
+      if (watch.sending) { schedule(); return }
+      let observed
+      try { bind(); observed = observe(payload) } catch { return } // hydration/remount: keep watching
+      const signature = JSON.stringify(observed)
+      if (signature === watch.last) return
+      watch.sending = true
+      try {
+        const result = await chrome.runtime.sendMessage({ type: 'video-node-changed', jobId: payload.job.id, nodeId: payload.nodeId, watchKey: payload.watchKey })
+        if (watched !== watch) return
+        if (result?.stop) { stopWatching(); return }
+        if (result?.accepted) watch.last = signature
+      } catch { /* the 30s reconciliation rebinds after extension restarts */ }
+      finally { watch.sending = false }
+    }
+    watch.nodeObserver = new MutationObserver(schedule)
+    watch.mountObserver = new MutationObserver(() => { if (!watch.target?.isConnected) schedule() })
+    watched = watch
+    watch.mountObserver.observe(document.documentElement, { childList: true, subtree: true })
+    try { bind(); watch.last = JSON.stringify(observe(payload)) } catch { /* wait for this node, never create another */ }
+    return { ok: true }
+  }
+  function unwatchProgress(payload) {
+    if (watched?.key === payload.watchKey) stopWatching()
+    return { ok: true }
+  }
   async function commit(payload) {
     await verify(payload)
     const c = composer(payload.nodeId)
@@ -333,7 +385,7 @@
     await click(c.querySelector('[data-testid="chat_input_send_button"]'), () => committed.add(payload.job.id))
     return { ok: true, accepted: false }
   }
-  const handlers = { 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe }
+  const handlers = { 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe, 'watch-progress': watchProgress, 'unwatch-progress': unwatchProgress }
   const listener = (message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command
@@ -343,6 +395,6 @@
     Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence })).then(reply).catch(error => reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), code: ['login', 'verification', 'parameters', 'uncertain', 'editor_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' }))
     return true
   }
-  globalThis.mojianVideoNodeAdapter = { version, listener, created, committed, staged }
+  globalThis.mojianVideoNodeAdapter = { version, listener, created, committed, staged, stopWatching }
   chrome.runtime.onMessage.addListener(listener)
 })()

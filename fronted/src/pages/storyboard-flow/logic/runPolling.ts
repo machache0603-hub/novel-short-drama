@@ -1,8 +1,10 @@
 import { fetchRunUpdates } from '../../../api/workflow'
 import type { ApiRunUpdate } from '../../../api/workflow'
+import { subscribeBrowserRun } from './browserRunSubscription'
 
 // 单请求链：请求完成后再计时，隐藏页面暂停，取消后忽略已经抵达的旧响应。
 export function pollRun(workflowId: string, runId: string, apply: (update: ApiRunUpdate) => void) {
+  if (runId.startsWith('br_')) return subscribeBrowserRun(workflowId, runId, apply)
   let stopped = false
   let version = 0
   let offset = 0
