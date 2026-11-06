@@ -23,12 +23,12 @@ async function refresh() {
     : creationErrors[creation?.errorCode] || (creation?.phase === 'ready' && creation.reused ? '已复用现有画布。' : creationPhases[creation?.phase]) || ''
   $('site').textContent = state.origin || ''
   $('title').textContent = state.job?.title || '等待画布任务'
-  $('status').textContent = state.local?.errorCode === 'result_parameters' ? '成片时长、画幅或分辨率与请求不一致，已暂停回传，请核对原视频' : notices[state.local?.errorCode] || phases[state.job?.phase] || '浏览器已连接，等待网站视频任务'
-  if (state.local?.errorCode === 'canvas_adapter') $('status').textContent = '旧版扩展已暂停此任务。升级后可点击“继续检查”处理原任务。'
-  if (state.local?.errorStep === 'model-access') $('status').textContent = '当前豆包账号需要升级才能使用所选模型。请在网站结束本次任务，选择账号可用的模型后重新发送。'
-  if (state.local?.errorStep === 'content_review') $('status').textContent = '本次提示词或参考素材未通过网页审核，任务已结束。请修改内容后再从网站发送。'
+  $('status').textContent = !active ? '浏览器已连接，等待网站视频任务' : state.local?.errorCode === 'result_parameters' ? '成片时长、画幅或分辨率与请求不一致，已暂停回传，请核对原视频' : notices[state.local?.errorCode] || phases[state.job?.phase] || '浏览器已连接，等待网站视频任务'
+  if (active && state.local?.errorCode === 'canvas_adapter') $('status').textContent = '旧版扩展已暂停此任务。升级后可点击“继续检查”处理原任务。'
+  if (active && state.local?.errorStep === 'model-access') $('status').textContent = '当前豆包账号需要升级才能使用所选模型。请在网站结束本次任务，选择账号可用的模型后重新发送。'
+  if (active && state.local?.errorStep === 'content_review') $('status').textContent = '本次提示词或参考素材未通过网页审核，任务已结束。请修改内容后再从网站发送。'
   $('message').textContent = state.connectionError || feedback
-  $('permission').hidden = !state.local?.downloadPermission
+  $('permission').hidden = !active || !state.local?.downloadPermission
 }
 $('pair').addEventListener('submit', async event => {
   event.preventDefault()
