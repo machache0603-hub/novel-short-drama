@@ -23,5 +23,5 @@ export function useEdgeLine({ index, register, onSelect, onContextMenu }: EdgeLi
   return { setEdgeEl, onMouseDown, onClick, openMenu, onKeyDown }
 }
 export function equalEdgeLine(a: EdgeLineProps, b: EdgeLineProps) {
-  return a.index === b.index && a.register === b.register && a.onSelect === b.onSelect && a.onContextMenu === b.onContextMenu && a.edge.d === b.edge.d && a.edge.kind === b.edge.kind && a.edge.version === b.edge.version && a.edge.selected === b.edge.selected
+  return a.index === b.index && a.register === b.register && a.onSelect === b.onSelect && a.onContextMenu === b.onContextMenu && a.edge.d === b.edge.d && a.edge.kind === b.edge.kind && a.edge.version === b.edge.version && a.edge.selected === b.edge.selected && a.edge.inputHighlighted === b.edge.inputHighlighted
 }

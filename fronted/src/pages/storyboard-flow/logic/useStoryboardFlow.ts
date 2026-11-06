@@ -3933,8 +3933,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     let kind: EdgeView['kind'] = ''
     if (toSt === 'running' && !videoTaskPaused(runStates[e.to], runStatus)) kind = 'active'
     else if (fromSt === 'done' && (toSt === 'done' || toSt === 'running')) kind = 'done'
-    return { ...routedEdges[index], kind, version: e.kind === 'version', selected: selectedEdge === e }
-  }), [edges, routedEdges, runStates, runStatus, selectedEdge])
+    return {
+      ...routedEdges[index], kind, version: e.kind === 'version', selected: selectedEdge === e,
+      inputHighlighted: e.kind !== 'version' && (selected === e.to || multiSelected.has(e.to)),
+    }
+  }), [edges, routedEdges, runStates, runStatus, selectedEdge, selected, multiSelected])
 
   const doneCount = nodes.filter((n) => runStates[n.id]?.status === 'done').length
   const wfStateText =

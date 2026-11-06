@@ -227,6 +227,7 @@ export interface EdgeView {
   bounds?: { left: number; right: number; top: number; bottom: number }
   d: string
   kind: '' | 'active' | 'done'
+  inputHighlighted?: boolean
   selected: boolean
 }
 
