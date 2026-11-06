@@ -44,6 +44,14 @@ go test ./...      # 测试
 
 提交前自检:前端 `npm run lint && npm run build`;后端 `go vet ./... && go test ./... && go build ./...`。
 
+## Git 提交时区
+
+- 本项目后续由代理创建的提交，作者时间和提交者时间均使用 `America/Los_Angeles`，保持真实当前时刻，自动采用冬季 `-0800` / 夏令时 `-0700`，不得固定伪造偏移或更改电脑系统时区。
+- 提交统一使用 `node scripts/commit-la.mjs <git commit 参数>`，或本地别名 `git commit-la`；不要直接使用普通 `git commit` 遗漏时区。脚本只提交已指定的内容，不自动暂存或推送，作者身份继续沿用原有 Git 配置（可在调用 `git commit-la` 时使用既有 `-c user.name=... -c user.email=...`）。
+- 初次克隆或本地别名丢失时，在仓库根目录执行 `git config --local alias.commit-la '!node scripts/commit-la.mjs'`。例如 `git commit-la -m '修复：说明本次修改'`。依赖项目已有的 Node.js 24，无需新增依赖。
+- 提交后核对 `git log -1 --format='%h%nAuthorDate: %aI%nCommitDate: %cI'`。仅设置 `log.date` 不会改变提交对象；脚本按 [Git 官方提交时间格式](https://git-scm.com/docs/git-commit#_date_formats) 同时设置两种时间。
+- 此规则不改写既有历史，不自动 amend、rebase 或强制推送。其他电脑、Git 图形客户端、GitHub 网页及自动化提交不会自动采用本地别名，需使用相同提交入口；本地 `.git/config` 不随克隆传递。
+
 ## 环境配置(.env)
 
 全部环境配置集中在**仓库根目录唯一的 `.env` 文件**中,前后端共用;禁止在子项目里另建
