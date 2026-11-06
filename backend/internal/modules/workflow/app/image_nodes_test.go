@@ -44,6 +44,40 @@ func TestImageCreationCategorySurvivesSaveAndReload(t *testing.T) {
 	}
 }
 
+func TestManualImageCategoryPersistsWithoutChangingPresetOrContent(t *testing.T) {
+	svc := newTestService(t)
+	ctx := testWorkflowContext()
+	detail, err := svc.Create(ctx, "手动分类")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := imageFixture()
+	n.ImageDisplayOnly = true
+	n.ImagePreset = &domain.ImagePresetOriginDTO{ID: "original", Name: "人物三视图"}
+	for _, category := range []string{"scene", "prop", "other", "character", ""} {
+		n.ImageCategory = category
+		if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "手动分类", Nodes: []NodeDTO{n}}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := svc.Get(ctx, detail.Workflow.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := got.Workflow.Nodes[0]
+		if current.ImageCategory != category || !reflect.DeepEqual(current.ImagePreset, n.ImagePreset) || current.Title != n.Title || current.ImageCurrentID != n.ImageCurrentID {
+			t.Fatalf("分类或原始内容保存错误: %+v", current)
+		}
+	}
+	n.ImageCategory = "unknown"
+	if err := normalizeImageNodes([]NodeDTO{n}); !errors.Is(err, ErrInvalidImage) {
+		t.Fatal("应拒绝未知分类", err)
+	}
+	video := []NodeDTO{{ID: "v", Role: "video", ImageCategory: "character"}}
+	if err := normalizeImageNodes(video); err != nil || video[0].ImageCategory != "" {
+		t.Fatal("非图片不应保存图片分类", err)
+	}
+}
+
 func imageFixture() NodeDTO {
 	a := AttachmentDTO{AssetID: "a", Name: "旧图.png", Kind: "img", Mime: "image/png"}
 	b := AttachmentDTO{AssetID: "b", Name: "新图.png", Kind: "img", Mime: "image/png"}

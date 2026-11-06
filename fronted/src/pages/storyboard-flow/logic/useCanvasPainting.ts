@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { Point } from './graph'
+import { canvasGridSpacing } from './canvasViewport'
 
 // Composite while the camera is moving, then release the bitmap layer so that
 // the browser rerasterizes text and original images at the final zoom level.
@@ -21,7 +22,7 @@ export function useCanvasPainting() {
     window.clearTimeout(paint.timer)
     paint.timer = window.setTimeout(() => world.removeAttribute('data-view-moving'), 180)
   }, [])
-  const paintCanvas = useCallback((world: HTMLDivElement | null, wrap: HTMLDivElement | null, pan: Point, zoom: number) => {
+  const paintCanvas = useCallback((world: HTMLDivElement | null, wrap: HTMLDivElement | null, pan: Point, zoom: number, moving = true) => {
     const paint = state.current
     // Complete layout reads before any writes.
     const width = wrap?.clientWidth ?? 0, height = wrap?.clientHeight ?? 0
@@ -36,13 +37,17 @@ export function useCanvasPainting() {
       paint.zoom = 0
     }
     const transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
+    if (!moving) {
+      window.clearTimeout(paint.timer)
+      world?.removeAttribute('data-view-moving')
+    }
     if (world && world.style.transform !== transform) {
-      if (world.style.transform) {
+      if (moving && world.style.transform) {
         prepareCanvas(world)
       }
       world.style.transform = transform
     }
-    const spacing = 12 * zoom
+    const spacing = canvasGridSpacing(zoom)
     if (wrap && paint.zoom !== zoom) {
       wrap.style.setProperty('--port-inverse', String(1 / zoom))
       if (paint.grid) paint.grid.style.backgroundSize = `${spacing}px ${spacing}px`

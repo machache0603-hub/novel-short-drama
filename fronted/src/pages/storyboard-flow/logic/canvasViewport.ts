@@ -4,6 +4,23 @@ export const MIN_CANVAS_ZOOM = 0.1
 export const MAX_CANVAS_ZOOM = 8
 export interface SavedCanvasViewport { version: 1; center: Point; zoom: number }
 export interface CanvasTransform { pan: Point; zoom: number }
+
+// 整理只定位阅读起点，避免为了容纳整张大画布而降到最小倍率。
+export function arrangedCanvasViewport(nodes: NodeBox[], size: Size, currentZoom: number, anchor?: NodeBox): CanvasTransform {
+  const zoom = Math.max(0.6, Math.min(MAX_CANVAS_ZOOM, Number.isFinite(currentZoom) ? currentZoom : 1))
+  const first = anchor ?? nodes.reduce<NodeBox | undefined>((best, node) => !best || node.x < best.x || node.x === best.x && node.y < best.y ? node : best, undefined)
+  if (!first) return restoreViewport({ version: 1, center: { x: 0, y: 0 }, zoom }, size)
+  const box = nodeBounds(first)
+  const top = size.width <= 900 ? 184 : 130
+  return { zoom, pan: { x: 80 - box.left * zoom, y: top - box.top * zoom } }
+}
+
+// 缩小时逐级稀疏点阵，避免像素级密集网格的摩尔纹和闪烁。
+export function canvasGridSpacing(zoom: number): number {
+  let spacing = 12 * Math.max(MIN_CANVAS_ZOOM, zoom)
+  while (spacing < 10) spacing *= 2
+  return spacing
+}
 // v2 重新计算默认视角：任务从工具栏下方开始排列，避免画布上方大片空白。
 const STORAGE_PREFIX = 'mojian-flow-viewport-v2:'
 

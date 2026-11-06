@@ -2,9 +2,11 @@
   flex: 1;
   min-width: 0;
   position: relative;
-  overflow: hidden;
+  overflow: clip;
   background-color: var(--paper);
 }
+
+.wrap[data-selection-mode='true'], .wrap[data-selection-mode='true'] [data-node-id] { cursor: crosshair; }
 
 /* A bounded independent layer avoids repainting the entire grid on each pan. */
 .grid {

@@ -5,6 +5,7 @@ import type { ApiImageConfig, ApiImageGeneration, ApiImageVersion } from '../../
 
 export interface FlowNode {
   imagePreset?: { id: string; name: string } // 创建时的预设分类快照，仅用于整理
+  imageCategory?: 'character' | 'scene' | 'prop' | 'other' // 手动分类优先，仅用于整理
   canvasActionFor?: string
   autoOutputFor?: string // 后端为文本任务自动创建的右侧只读输出展示块来源节点
   resultCurrentId?: string
@@ -168,6 +169,7 @@ export interface NodeView {
   statusCls: 'stIdle' | 'stQueued' | 'stRunning' | 'stDone' | 'stFailed'
   statusText: string
   selected: boolean
+  multiSelected?: boolean
   statText: string
   output: string
   outputUrl: string // 媒体产物(视频等)的预览地址;无产物为空串

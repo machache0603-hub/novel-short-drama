@@ -1,0 +1,8 @@
+.panel { position: absolute; top: 38px; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: max-content; max-width: min(490px, calc(100vw - 32px)); padding: 9px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink-2); font-size: 12px; }
+.count, .hint { white-space: nowrap; }
+.options { display: flex; flex-wrap: wrap; gap: 4px; }
+.options button { padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink-2); white-space: nowrap; }
+.options button:hover, .options button:focus-visible { background: var(--surface-2); color: var(--ink); }
+.options button[aria-pressed='true'] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.options button:disabled { opacity: .5; cursor: default; }
+@media(max-width:640px) { .panel { width: min(340px, calc(100vw - 32px)); } .options { width: 100%; } }

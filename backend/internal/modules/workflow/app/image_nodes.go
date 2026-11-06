@@ -11,6 +11,15 @@ import (
 func normalizeImageNodes(nodes []NodeDTO) error {
 	for i := range nodes {
 		n := &nodes[i]
+		if n.Role != roleImage {
+			n.ImageCategory = ""
+		} else {
+			switch n.ImageCategory {
+			case "", "character", "scene", "prop", "other":
+			default:
+				return ErrInvalidImage
+			}
+		}
 		if n.ImagePreset != nil {
 			if n.Role != roleImage {
 				n.ImagePreset = nil

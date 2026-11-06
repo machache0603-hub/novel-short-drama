@@ -40,7 +40,8 @@ import { inputSources, type InputSourceView } from './inputSources'
 import { preferVideo, videoFamilies } from './videoComparison'
 import { checkWorkflow, type RunCheck } from './runPreflight'
 import { executionNodeIds, initialRunStates } from './runScope'
-import { fitCanvasViewport, MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, readViewport, restoreViewport, snapshotViewport, writeViewport, type SavedCanvasViewport } from './canvasViewport'
+import { arrangedCanvasViewport, fitCanvasViewport, MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, readViewport, restoreViewport, snapshotViewport, writeViewport, type SavedCanvasViewport } from './canvasViewport'
+import { classifyImages, IMAGE_CATEGORY_CHOICES, selectedImages, selectionImageCategory, type CanvasSelectionTools, type ImageCategoryChoice } from './canvasClassification'
 import { useFrameQueue } from './useFrameQueue'
 import { useCanvasPanAnimation } from './useCanvasPanAnimation'
 import { useCanvasPainting } from './useCanvasPainting'
@@ -239,6 +240,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   // ---------- 画布与界面 ----------
   const [selected, setSelected] = useState<string | null>(null)
+  const [selectionMode, setSelectionMode] = useState(false)
   const [mediaPreviewNodeId, setMediaPreviewNodeId] = useState<string | null>(null)
   // 按资产缓存原始尺寸，虚拟列表卸载/重挂载或复制节点时仍使用同一比例。
   const [imageSizes, setImageSizes] = useState<ReadonlyMap<string, Size>>(() => new Map())
@@ -419,6 +421,31 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   function undoEdit() { travelGraph(false) }
   function redoEdit() { travelGraph(true) }
 
+  function toggleSelectionMode() {
+    if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
+    cancelDrag()
+    flushEditorDrafts()
+    setSettingsOpen(false)
+    setInstrNodeId(null)
+    setInputNodeId(null)
+    setSelectionMode(previous => !previous)
+  }
+
+  function setSelectedImageCategory(category: ImageCategoryChoice) {
+    if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
+    flushEditorDrafts()
+    graphHistory.flush()
+    const ids = multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])
+    const graph = graphHistory.readGraph()
+    const next = classifyImages(graph.nodes, ids, category)
+    if (next === graph.nodes) return
+    graphRef.current = { ...graphRef.current, nodes: next }
+    setNodes(next)
+    const label = IMAGE_CATEGORY_CHOICES.find(choice => choice.value === category)?.label
+    showToast(`已将 ${selectedImages(next, ids).length} 张图片设为${label}，Ctrl+Z 可撤销`)
+    void doSave(true)
+  }
+
   function createGroup() {
     flushEditorDrafts()
     const ids = multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])
@@ -484,10 +511,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }, [])
 
-  const applyView = useCallback(() => {
+  const applyView = useCallback((moving = true) => {
     const el = worldElRef.current
     const wrap = wrapElRef.current
-    const { width, height } = paintCanvas(el, wrap, panRef.current, zoomRef.current)
+    const { width, height } = paintCanvas(el, wrap, panRef.current, zoomRef.current, moving)
     if (wrap) {
       wrap.dispatchEvent(new CustomEvent('flowviewport', { detail: {
         x: -panRef.current.x / zoomRef.current, y: -panRef.current.y / zoomRef.current,
@@ -536,6 +563,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   })
 
   const activateViewport = useStableEvent((workflowId: string, items: FlowNode[], connections: FlowEdge[], itemGroups: FlowGroup[]) => {
+    setSelectionMode(false)
     cancelPanAnimation()
     cancelDrag()
     clearAlignmentGuides()
@@ -606,7 +634,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function arrangeNodes() {
-    if (!loaded || !graphRef.current.nodes.length) return
+    if (!loaded || !graphRef.current.nodes.length || isAdminView()) return
     cancelPanAnimation()
     cancelDrag()
     flushFrame()
@@ -633,13 +661,15 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       const frames = groupViews(layoutGroups, [...boxes.values()])
       const hidden = collapsedGroupIndex(frames)
       const visibleBoxes = new Map([...boxes].filter(([id]) => !hidden.has(id)))
-      const fitted = fitCanvasViewport([...canvasFitBoxes(visibleBoxes, routeCanvasEdges(graph.edges, boxes, layoutGroups)), ...frames], { width: wrap.clientWidth, height: wrap.clientHeight })
+      const anchorId = selected ?? multiSelected.values().next().value
+      const anchor = anchorId ? visibleBoxes.get(anchorId) ?? frames.find(frame => frame.nodeIds.includes(anchorId)) : undefined
+      const fitted = arrangedCanvasViewport([...visibleBoxes.values(), ...frames], { width: wrap.clientWidth, height: wrap.clientHeight }, zoomRef.current, anchor)
       panRef.current = fitted.pan
       zoomRef.current = fitted.zoom
-      applyView()
+      applyView(false)
     }
     graphHistory.endViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
-    showToast(next === graph.nodes ? '任务块已按类别排列，已居中显示' : `已按类别整理 ${next.length} 个任务块，Ctrl+Z 可撤销`)
+    showToast(next === graph.nodes ? '任务块已按类别排列，已定位排列区域' : `已整理 ${next.length} 个任务块，保持可读缩放；Ctrl+Z 可撤销`)
     if (next !== graph.nodes) void doSave(true)
   }
 
@@ -896,7 +926,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     cancelPanAnimation()
     e.preventDefault() // 平移画布时不启动浏览器原生文字选择
     viewportRef.current.autoFit = false
-    if (e.ctrlKey || e.metaKey) {
+    if (selectionMode || e.ctrlKey || e.metaKey) {
       // 框选是画布手势，阻止浏览器把 Ctrl/⌘ 拖动解释为文本/原生对象选择。
       e.preventDefault()
       startMarqueeSelect(e)
@@ -934,6 +964,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   // Ctrl/Cmd + 左键拖出选框:世界坐标下绘制虚线框(直接改 DOM,不经渲染),
   // 松开时把与选框相交的任务块加入多选,可用 Delete 批量删除
   function startMarqueeSelect(e: ReactMouseEvent) {
+    flushEditorDrafts()
+    setSettingsOpen(false)
+    setInstrNodeId(null)
+    setInputNodeId(null)
     const wrap = wrapElRef.current
     if (!wrap) return
     const rect = wrap.getBoundingClientRect()
@@ -970,16 +1004,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       const y1 = Math.min(start.y, cur.y)
       const x2 = Math.max(start.x, cur.x)
       const y2 = Math.max(start.y, cur.y)
-      const hit = selectNodesInRect(posRef.current.keys(), nodeGeometry, { left: x1, right: x2, top: y1, bottom: y2 })
+      const hidden = collapsedGroupIndex(groupViews(graphHistory.readGraph().groups, graphRef.current.nodes))
+      const hit = selectNodesInRect([...posRef.current.keys()].filter(id => !hidden.has(id)), nodeGeometry, { left: x1, right: x2, top: y1, bottom: y2 })
+      setSelectionMode(false)
       setMultiSelected(hit)
       setSelected(null)
       setSelectedEdge(null)
       setSettingsOpen(false)
-      if (hit.size > 0) showToast(`已框选 ${hit.size} 个任务块,按 Delete 可批量删除`)
+      if (hit.size > 0) showToast(`已框选 ${hit.size} 个任务块，可设置图片分类或创建分组`)
     }
     // Escape、窗口失焦或被另一种画布拖拽打断时只清理选框，不改变已有选择。
     function cancel() {
       active = false
+      setSelectionMode(false)
       cur = start
       if (box) {
         box.style.display = 'none'
@@ -994,6 +1031,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     viewportRef.current.autoFit = false
     e.stopPropagation()
     if (e.button !== 0) return // 只响应左键:右键只弹菜单,不选中也不弹输入窗
+    if (selectionMode) { e.preventDefault(); cancelPanAnimation(); startMarqueeSelect(e); return }
     // 标题点击和拖动会阻止 blur，必须在改变选中块、卸载编辑器前提交草稿。
     flushEditorDrafts()
     cancelPanAnimation()
@@ -1271,6 +1309,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        setSelectionMode(false)
         openingRef.current++
         flushEditorDrafts()
         connectDragRef.current = null
@@ -4044,6 +4083,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     canvasGroups,
     groups,
     selectionCount: multiSelected.size || (selected ? 1 : 0),
+    selectionTools: {
+      enabled: loaded && !!wfId && !isAdminView() && runStatus !== 'running',
+      mode: selectionMode,
+      imageCount: selectedImages(nodes, multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])).length,
+      category: selectionImageCategory(selectedImages(nodes, multiSelected.size ? multiSelected : new Set(selected ? [selected] : []))),
+      onToggle: toggleSelectionMode,
+      onCategory: setSelectedImageCategory,
+    } satisfies CanvasSelectionTools,
     createGroup,
     renameGroup,
     toggleGroup,

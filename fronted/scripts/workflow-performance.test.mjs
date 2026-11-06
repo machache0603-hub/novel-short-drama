@@ -1725,6 +1725,7 @@ test('千节点画布只挂载可见卡片，保留屏外选中节点', () => {
   const noop = () => {}
   const searchIndex = logic('canvasSearch').buildCanvasSearchIndex(opts.nodes, opts.nodeById, opts.upstreamIdsByNode, opts.runStates)
   const props = { workflowId: 'test-canvas', searchIndex, loadSearchDetails: async () => searchIndex, loaded: true, uploads: [], groups: [], selectionCount: 0, nodeViews: views, edgeViews: [], nodeElRef: () => noop, edgeElRef: () => noop }
+  props.selectionTools = { enabled: true, mode: false, imageCount: 0, category: 'mixed', onToggle: noop, onCategory: noop }
   for (const key of ['setWrapEl','setWorldEl','setGhostEl','setMarqueeEl','onCanvasMouseDown','onNodeMouseDown','onPortMouseDown','onEdgeClick','onCanvasContextMenu','onNodeContextMenu','onNodeSettingsClick','onNodeDeleteClick','onNodeDoubleClick','onNodeRenameStart','onNodeRenameCommit','onNodeRunClick','onNodeResumeClick','zoomIn','zoomOut','zoomReset']) props[key] = noop
   const html = renderToString(React.createElement(FlowCanvas, props))
   const mounted = [...html.matchAll(/data-node-id=/g)].length
@@ -1739,6 +1740,7 @@ test('卡片比较跳过未展示的长正文，保留标题/位置变化', () =
   const before = { node, actions: {}, compact: false }
   assert.equal(equalNodeCard(before, { ...before, node: { ...node, output: '另一份很长的输出' } }), true)
   assert.equal(equalNodeCard(before, { ...before, node: { ...node, title: '新标题' } }), false)
+  assert.equal(equalNodeCard(before, { ...before, node: { ...node, multiSelected: true } }), false)
   assert.equal(equalNodeCard(before, { ...before, node: { ...node, x: 999 } }), false)
   assert.equal(equalNodeCard(before, { ...before, searchMatched: true }), false)
 })

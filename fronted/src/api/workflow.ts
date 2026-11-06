@@ -5,6 +5,7 @@ import type { Usage } from './wallet'
 
 export interface ApiWfNode {
   imagePreset?: { id: string; name: string }
+  imageCategory?: 'character' | 'scene' | 'prop' | 'other'
   canvasActionFor?: string
   autoOutputFor?: string
   resultCurrentId?: string

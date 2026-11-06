@@ -57,6 +57,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           nodeViews={flow.canvasNodeViews}
           groups={flow.canvasGroups}
           selectionCount={flow.selectionCount}
+          selectionTools={flow.selectionTools}
           onGroup={flow.createGroup}
           onRenameGroup={flow.renameGroup}
           onToggleGroup={flow.toggleGroup}

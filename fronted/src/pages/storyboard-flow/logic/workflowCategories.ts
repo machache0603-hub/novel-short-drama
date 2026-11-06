@@ -17,6 +17,8 @@ function namedKind(name: string): keyof typeof imageCategories | undefined {
 
 export function workflowNodeCategory(node: FlowNode): LayoutCategory {
   if (node.role === 'image' || node.imageDisplayOnly) {
+    const manual = { character: imageCategories.人物, scene: imageCategories.场景, prop: imageCategories.道具, other: otherImage }
+    if (node.imageCategory && manual[node.imageCategory]) return manual[node.imageCategory]
     if (node.imagePreset?.name.trim()) {
       const kind = namedKind(node.imagePreset.name)
       return kind ? imageCategories[kind] : { key: `image:preset:${node.imagePreset.id || node.imagePreset.name}`, order: 3 }

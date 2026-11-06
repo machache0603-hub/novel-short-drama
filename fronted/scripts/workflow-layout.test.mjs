@@ -23,6 +23,8 @@ function load(path) {
 const { layoutWorkflow, applyNodePositions } = load(resolve(root, 'workflowLayout.ts'))
 const { layoutWorkflowByCategory } = load(resolve(root, 'workflowCategoryLayout.ts'))
 const { workflowNodeCategory } = load(resolve(root, 'workflowCategories.ts'))
+const { classifyImages, selectionImageCategory, selectedImages } = load(resolve(root, 'canvasClassification.ts'))
+const { arrangedCanvasViewport, canvasGridSpacing } = load(resolve(root, 'canvasViewport.ts'))
 const { nodeBounds } = load(resolve(root, 'graph.ts'))
 const { groupViews } = load(resolve(root, 'workflowGroups.ts'))
 const node = (id, extra = {}) => ({ id, x: 450, y: -120, width: 236, height: 134, ...extra })
@@ -64,6 +66,41 @@ function crossings(nodes, edges) {
   }
   return count
 }
+
+test('批量手动分类优先，保留预设和内容，混选跳过视频并支持恢复自动识别', () => {
+  const nodes = freeze([node('a', { role: 'image', title: '人物 甲', imagePreset: { id: 'person', name: '人物三视图' }, attachments: [{ assetId: 'a', kind: 'img' }] }), node('b', { role: 'image', imageDisplayOnly: true, title: '场景 山洞' }), node('v', { role: 'video' }), node('unselected', { role: 'image' })])
+  const ids = new Set(['a', 'b', 'v'])
+  const result = classifyImages(nodes, ids, 'prop')
+  assert.equal(selectedImages(result, ids).length, 2)
+  assert.equal(selectionImageCategory(selectedImages(result, ids)), 'prop')
+  assert.equal(workflowNodeCategory(result[0]).key, 'image:prop')
+  assert.equal(workflowNodeCategory(result[1]).key, 'image:prop')
+  assert.equal(result[2], nodes[2]); assert.equal(result[3], nodes[3])
+  assert.equal(result[0].imagePreset, nodes[0].imagePreset); assert.equal(result[0].attachments, nodes[0].attachments)
+  assert.equal(classifyImages(result, ids, 'prop'), result, '无变化时不创建保存和撤销步骤')
+  const automatic = classifyImages(result, ids, 'auto')
+  assert.equal(workflowNodeCategory(automatic[0]).key, 'image:character')
+  assert.equal(workflowNodeCategory(automatic[1]).key, 'image:scene')
+  assert.equal(nodes[0].imageCategory, undefined)
+  assert.equal(workflowNodeCategory(classifyImages(result, ids, 'other')[0]).key, 'image:other')
+  assert.equal(selectionImageCategory([result[0], automatic[1]]), 'mixed')
+})
+
+test('大型画布整理保持可读缩放，锚点定位稳定且低倍率网格不会挤成像素纹', () => {
+  const nodes = [node('first', { x: 80, y: 110 }), node('last', { x: 16000, y: 32000 })]
+  const size = { width: 1440, height: 1000 }
+  for (const zoom of [0.1, 0.6, 1, 2]) {
+    const view = arrangedCanvasViewport(nodes, size, zoom)
+    assert.equal(view.zoom, Math.max(0.6, zoom))
+    const first = nodeBounds(nodes[0])
+    assert.equal(first.left * view.zoom + view.pan.x, 80)
+    assert.equal(first.top * view.zoom + view.pan.y, 130)
+    assert.deepEqual(arrangedCanvasViewport(nodes, size, view.zoom), view)
+  }
+  const anchored = arrangedCanvasViewport(nodes, { width: 390, height: 844 }, 1, nodes[1])
+  assert.equal(nodeBounds(nodes[1]).top + anchored.pan.y, 184)
+  for (const zoom of [0.1, 0.15, 0.2, 0.3, 0.55, 0.8, 1]) assert.ok(canvasGridSpacing(zoom) >= 10 && canvasGridSpacing(zoom) < 20)
+})
 
 test('分类区域从左向右并排，同类保持创建顺序而非名称排序', () => {
   const task = (id, role, name) => node(id, { role, title: id, ...(name ? { imagePreset: { id: name, name } } : {}) })

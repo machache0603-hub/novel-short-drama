@@ -17,6 +17,7 @@ import { useCanvasWindow } from '../logic/useCanvasWindow'
 import { useCanvasSearch } from '../logic/useCanvasSearch'
 import type { CanvasSearchEntry } from '../logic/canvasSearch'
 import styles from '../styles/canvas.module.css'
+import type { CanvasSelectionTools } from '../logic/canvasClassification'
 
 interface FlowCanvasProps {
   workflowId: string
@@ -33,6 +34,7 @@ interface FlowCanvasProps {
   onNodeImageHistory: (event: ReactMouseEvent, id: string) => void
   groups: GroupView[]
   selectionCount: number
+  selectionTools: CanvasSelectionTools
   onGroup: () => void
   onRenameGroup: (id: string, name: string) => void
   onToggleGroup: (id: string) => void
@@ -75,6 +77,7 @@ interface FlowCanvasProps {
 
 export default function FlowCanvas({
   workflowId, searchIndex, loadSearchDetails,
+  selectionTools,
   downloadBusy,
   uploads, uploadBusy, onUploadRetry, onUploadDismiss,
   onImageDragOver, onImageDrop,
@@ -120,6 +123,7 @@ export default function FlowCanvas({
     <div
       className={styles.wrap}
       data-canvas-connecting={connecting}
+      data-selection-mode={selectionTools.mode}
       ref={setCanvasWrapEl}
       onDragOver={onImageDragOver}
       onDrop={onImageDrop}
@@ -167,7 +171,7 @@ export default function FlowCanvas({
         </svg>
       </div>
 
-      <FlowNavigation search={search} canvasNodes={nodeViews} groups={groups} viewportSource={viewportSource} selectionCount={selectionCount} onGroup={onGroup} onNavigate={onNavigate} />
+      <FlowNavigation search={search} canvasNodes={nodeViews} groups={groups} viewportSource={viewportSource} selectionCount={selectionCount} selectionTools={selectionTools} onGroup={onGroup} onNavigate={onNavigate} />
       {!loaded && <div className={styles.loading}>正在载入工作流…</div>}
 
       <div className={styles.tools} onMouseDown={(e) => e.stopPropagation()}>
