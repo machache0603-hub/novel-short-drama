@@ -26,6 +26,11 @@ func TestBrowserDeliveryTimeoutAndLateResult(t *testing.T) {
 			u, _ := workflowUser(ctx)
 			state, _ := s.browserVideos.Load(ctx, u.ID)
 			state.Jobs[0].UsageRecord.Progress.UpdatedAt = time.Now().Add(-26 * time.Minute).Format(time.RFC3339Nano)
+			for k := range state.Jobs[0].UsageRecord.Events {
+				if state.Jobs[0].UsageRecord.Events[k].Message == "正在下载并回传成片" {
+					state.Jobs[0].UsageRecord.Events[k].Time = state.Jobs[0].UsageRecord.Progress.UpdatedAt
+				}
+			}
 			if err := s.browserVideos.Save(ctx, u.ID, state); err != nil {
 				t.Fatal(err)
 			}
@@ -49,6 +54,22 @@ func TestBrowserDeliveryTimeoutAndLateResult(t *testing.T) {
 			j, err := s.ClaimBrowserVideo(ctx, token)
 			if err != nil || j.Phase != "attention" || j.ErrorCode != "download_timeout" || !j.SubmissionStarted {
 				t.Fatal(j, err)
+			}
+			if err := s.UpdateBrowserVideo(ctx, token, id, domain.BrowserVideoEvent{Phase: "accepted"}); err == nil {
+				t.Fatal("legacy worker automatically revived a paused transfer")
+			}
+			if err := s.UpdateBrowserVideo(ctx, token, id, domain.BrowserVideoEvent{Phase: "accepted", ResumeDelivery: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.UpdateBrowserVideo(ctx, token, id, domain.BrowserVideoEvent{Phase: "downloading"}); err != nil {
+				t.Fatal(err)
+			}
+			j, err = s.ClaimBrowserVideo(ctx, token)
+			if err != nil || j.Phase != "downloading" {
+				t.Fatal("explicit retry reused the expired timer", j, err)
+			}
+			if err := s.UpdateBrowserVideo(ctx, token, id, domain.BrowserVideoEvent{Phase: "attention", ErrorCode: "download_timeout"}); err != nil {
+				t.Fatal(err)
 			}
 			if stop {
 				if err := s.StopRun(ctx, wf, id); err != nil {

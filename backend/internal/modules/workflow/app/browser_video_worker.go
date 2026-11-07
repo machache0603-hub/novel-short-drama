@@ -201,6 +201,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if !browserTransition(j.Phase, event.Phase) {
 		return browserError("任务状态冲突，请重新同步")
 	}
+	if j.Phase == "attention" && browserResultReady(*j) && (event.Phase == "accepted" || event.Phase == "downloading") && !event.ResumeDelivery && event.Delivery == nil {
+		return browserError("成片传输已暂停，请更新浏览器扩展后继续检查")
+	}
 	if j.Phase == "attention" && event.Phase == "downloading" && !browserResultReady(*j) {
 		return browserError("请先确认原任务已生成完成")
 	}
@@ -258,6 +261,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		j.ErrorCode = ""
 	}
 	j.Preparation = event.Preparation
+	if event.ResumeDelivery && (event.Phase == "accepted" || event.Phase == "downloading") {
+		j.DeliveryStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
 	if event.Phase == "downloading" && j.Phase != "downloading" && event.Delivery == nil {
 		j.Delivery = nil
 	}

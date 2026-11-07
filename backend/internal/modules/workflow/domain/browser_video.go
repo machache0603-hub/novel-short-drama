@@ -70,6 +70,7 @@ type BrowserVideoJob struct {
 	ErrorCode         string                   `json:"errorCode,omitempty"`
 	Preparation       *BrowserVideoPreparation `json:"preparation,omitempty"`
 	Delivery          *BrowserVideoDelivery    `json:"delivery,omitempty"`
+	DeliveryStartedAt string                   `json:"deliveryStartedAt,omitempty"`
 	Revision          uint64                   `json:"revision"`
 	Run               RunDTO                   `json:"run"`
 	ResultAssetID     string                   `json:"resultAssetId,omitempty"`
@@ -152,6 +153,7 @@ type BrowserVideoPairing struct {
 }
 
 type BrowserVideoEvent struct {
+	ResumeDelivery    bool                     `json:"resumeDelivery,omitempty"`
 	GenerationPercent *float64                 `json:"generationPercent,omitempty"`
 	Phase             string                   `json:"phase"`
 	SessionURL        string                   `json:"sessionUrl,omitempty"`

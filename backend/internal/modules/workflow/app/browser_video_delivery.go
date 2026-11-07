@@ -40,8 +40,21 @@ func pauseStaleBrowserDelivery(j *domain.BrowserVideoJob, now time.Time) bool {
 	limit := 25 * time.Minute // legacy workers have no transfer heartbeat
 	if j.Delivery != nil {
 		stamp, limit = j.Delivery.UpdatedAt, 3*time.Minute
-	} else if j.UsageRecord != nil && j.UsageRecord.Progress != nil {
-		stamp = j.UsageRecord.Progress.UpdatedAt
+	} else {
+		stamp = j.DeliveryStartedAt
+		if stamp == "" && j.UsageRecord != nil {
+			// Old workers re-reported accepted/downloading after a timeout. Use
+			// their first durable download checkpoint, not a renewed heartbeat.
+			for _, event := range j.UsageRecord.Events {
+				if event.Message == "下载并回传视频" || event.Message == "正在下载并回传成片" {
+					stamp = event.Time
+					break
+				}
+			}
+			if stamp == "" && j.UsageRecord.Progress != nil {
+				stamp = j.UsageRecord.Progress.UpdatedAt
+			}
+		}
 	}
 	last, err := time.Parse(time.RFC3339Nano, stamp)
 	if err != nil || now.Sub(last) < limit {

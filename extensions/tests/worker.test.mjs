@@ -68,7 +68,16 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
       cacheWrites++; cache = { url: request.url, revision: cache.revision + 1 }; data = cache
       if (loseCacheResponse) { loseCacheResponse = false; throw new Error('response lost after server save') }
     }
-    else if (path.endsWith('/events')) { const event = JSON.parse(init.body); phases.push(event.phase); if (event.phase === 'failed') assert.ok(['preparing', 'accepted', 'generating'].includes(job.phase)); job.phase = event.phase; if (event.sessionUrl) job.sessionUrl = event.sessionUrl; if (event.generationPercent != null) job.generationPercent = event.generationPercent; data = null; if (loseProgressResponse) { loseProgressResponse = false; throw Error('event persisted but response lost') } }
+    else if (path.endsWith('/events')) {
+      const event = JSON.parse(init.body); phases.push(event.phase)
+      if (event.phase === 'failed') assert.ok(['preparing', 'accepted', 'generating'].includes(job.phase))
+      job.phase = event.phase; job.errorCode = event.errorCode || ''
+      if (event.delivery) job.delivery = { ...event.delivery, updatedAt: new Date().toISOString() }
+      if (event.sessionUrl) job.sessionUrl = event.sessionUrl
+      if (event.generationPercent != null) job.generationPercent = event.generationPercent
+      data = null
+      if (loseProgressResponse) { loseProgressResponse = false; throw Error('event persisted but response lost') }
+    }
     else throw new Error('Unexpected network request')
     if (path.endsWith('/events') && eventGate) await eventGate
     return new Response(JSON.stringify({ code: 0, data }), { headers: { 'Content-Type': 'application/json' } })
@@ -118,6 +127,14 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(values.local.errorCode, 'download_timeout')
   assert.equal(job.phase, 'attention')
   assert.equal(submits, 0, 'download recovery never resubmits a video generation')
+  job.errorCode = 'download_timeout'
+  values.local = { ...values.local, transfer: null, transferring: false, errorCode: '' }
+  await tick()
+  assert.equal(job.phase, 'attention', 'reloading a worker does not resume a server-paused download')
+  assert.equal(downloads, 3)
+  await message({ type: 'continue' }); await wait(20); await tick()
+  assert.equal(downloads, 4, 'explicit continue recovers the original video only')
+  assert.equal(submits, 0)
   job = { ...job, id: 'br_canvas', phase: 'queued', sessionUrl: undefined }
   for (let i = 0; i < 20; i++) await tick()
   assert.equal(job.phase, 'generating')

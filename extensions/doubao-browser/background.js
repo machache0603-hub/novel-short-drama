@@ -148,7 +148,7 @@ async function openTaskPage() {
 }
 const downloadErrors = ['download', 'download_timeout', 'result_parameters']
 async function pauseTransfer(config, job, local, code) {
-  await saveLocal({ ...local, transferring: false, errorCode: code })
+  await saveLocal({ ...local, transferring: false, errorCode: code, resumeDelivery: false })
   if (job.phase !== 'attention' || job.errorCode !== code) await report(config, job, 'attention', { errorCode: code })
 }
 async function syncTransfer(config, job, local) {
@@ -174,7 +174,7 @@ async function download(config, job, local) {
     await pauseTransfer(config, job, { ...local, downloadPermission: permission }, 'download_permission'); return
   }
   const transfer = { jobId: job.id, attempt: job.attempt, transferId: crypto.randomUUID() }
-  const next = { ...local, transfer, downloadPermission: null, errorCode: '', transferring: false }
+  const next = { ...local, transfer, downloadPermission: null, errorCode: '', transferring: false, resumeDelivery: false }
   await saveLocal(next)
   try {
     const receipt = await startTransfer({ ...transfer, config, videoURL: local.videoURL, params: job.params })
@@ -265,6 +265,9 @@ async function tick() {
       return
     }
     if (action === 'observe') {
+      if (job.phase === 'attention' && [...downloadErrors, 'download_permission'].includes(job.errorCode) && !local.resumeDelivery && !local.transfer && !local.transferring) {
+        await pauseTransfer(config, job, local, job.errorCode); return
+      }
       if (downloadErrors.includes(local.errorCode)) { await pauseTransfer(config, job, local, local.errorCode); return }
       if (local.downloadPermission && !await chrome.permissions.contains({ origins: [local.downloadPermission] })) {
         await pauseTransfer(config, job, local, 'download_permission'); return
@@ -306,7 +309,7 @@ async function tick() {
         await report(config, job, 'failed', { errorCode: 'generation' })
         await saveLocal({ ...local, errorCode: 'generation', errorStep: observed.failureReason || '' }); return
       }
-      if (['submitting', 'attention'].includes(job.phase)) { await report(config, job, 'accepted', { sessionUrl: local.sessionURL }); return }
+      if (['submitting', 'attention'].includes(job.phase)) { await report(config, job, 'accepted', { sessionUrl: local.sessionURL, resumeDelivery: !!local.resumeDelivery }); return }
       if (observed.videoURL) {
         await stopProgressWatch(local)
         local.videoURL = observed.videoURL; await saveLocal(local)
@@ -394,6 +397,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         const current = await inspectTransfer().catch(() => null)
         const active = sameTransfer(local.transfer, current) && current.state === 'active'
         await saveLocal({ ...local, errorCode: '', transfer: active ? current : null, transferring: active })
+      }
+      if (local && submissionStarted(job, local)) {
+        const latest = (await storage.get('local')).local
+        await saveLocal({ ...latest, errorCode: '', resumeDelivery: true })
       }
       void tick(); return { ok: true }
     }
