@@ -1,21 +1,36 @@
 import { useCallback, useRef, useState, type SetStateAction } from 'react'
 import type { EditableGraph, FlowEdge, FlowGroup, FlowNode } from './types'
 import { pruneGroups } from './workflowGroups'
+import { recordEdit, travelEdit, type EditHistory, type EditStep } from './editHistory'
+import type { SavedCanvasViewport } from './canvasViewport'
 
 // 同步引用确保同一事件中的节点、连线和分组修改读取最新状态。
 export function useWorkflowGraph() {
   const [graph, publish] = useState<EditableGraph>({ nodes: [], edges: [], groups: [] })
   const current = useRef(graph)
-  const change = useCallback((next: EditableGraph) => {
+  const history = useRef<EditHistory>({ past: [], future: [] })
+  const pending = useRef<EditStep | null>(null)
+  const flush = useCallback(() => {
+    if (!pending.current) return
+    history.current = recordEdit(history.current, { ...pending.current, after: current.current })
+    pending.current = null
+  }, [])
+  const change = useCallback((next: EditableGraph, record = true) => {
+    if (record && !pending.current) {
+      pending.current = { before: current.current, after: next }
+      queueMicrotask(flush)
+    } else if (!record) flush()
     current.current = next
     publish(next)
-  }, [])
-  const setNodes = useCallback((action: SetStateAction<FlowNode[]>) => {
+  }, [flush])
+  const updateNodes = useCallback((action: SetStateAction<FlowNode[]>, record: boolean) => {
     const previous = current.current
     const nodes = typeof action === 'function' ? action(previous.nodes) : action
     if (nodes === previous.nodes || (nodes.length === previous.nodes.length && nodes.every((node, index) => node === previous.nodes[index]))) return
-    change({ ...previous, nodes, groups: pruneGroups(previous.groups, new Set(nodes.map(n => n.id))) })
+    change({ ...previous, nodes, groups: pruneGroups(previous.groups, new Set(nodes.map(n => n.id))) }, record)
   }, [change])
+  const setNodes = useCallback((action: SetStateAction<FlowNode[]>) => updateNodes(action, true), [updateNodes])
+  const syncNodes = useCallback((action: SetStateAction<FlowNode[]>) => updateNodes(action, false), [updateNodes])
   const setEdges = useCallback((action: SetStateAction<FlowEdge[]>) => {
     const previous = current.current
     const edges = typeof action === 'function' ? action(previous.edges) : action
@@ -27,5 +42,25 @@ export function useWorkflowGraph() {
     if (groups !== previous.groups && (groups.length !== previous.groups.length || groups.some((group, index) => group !== previous.groups[index]))) change({ ...previous, groups })
   }, [change])
   const readGraph = useCallback(() => current.current, [])
-  return { ...graph, setNodes, setEdges, setGroups, resetGraph: change, readGraph }
+  const resetGraph = useCallback((next: EditableGraph) => {
+    pending.current = null
+    history.current = { past: [], future: [] }
+    change(next, false)
+  }, [change])
+  const travel = useCallback((redo: boolean) => {
+    flush()
+    const result = travelEdit(history.current, current.current, redo)
+    if (result && !result.conflict) {
+      history.current = result.history
+      change(result.graph, false)
+    }
+    return result
+  }, [change, flush])
+  const beginViewEdit = useCallback((view: SavedCanvasViewport) => {
+    flush()
+    pending.current = { before: current.current, after: current.current, beforeView: view }
+    queueMicrotask(flush)
+  }, [flush])
+  const endViewEdit = useCallback((view: SavedCanvasViewport) => { if (pending.current) pending.current.afterView = view }, [])
+  return { ...graph, setNodes, syncNodes, setEdges, setGroups, resetGraph, readGraph, travel, flush, beginViewEdit, endViewEdit }
 }

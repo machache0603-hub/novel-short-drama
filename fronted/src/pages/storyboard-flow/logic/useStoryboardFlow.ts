@@ -61,6 +61,7 @@ import { canvasFitBoxes, canvasNodeBoxes, routeCanvasEdges } from './canvasEdgeR
 import { selectNodesInRect, toggleCtrlSelection, translateSelectedNodes } from './canvasSelection'
 import { useSelectionOutline } from './useSelectionOutline'
 import { useWorkflowGraph } from './useWorkflowGraph'
+import { canvasHistoryShortcut } from './editHistory'
 import { isAdminView } from '../../../utils/adminView'
 import { videoTaskPaused } from './videoGenerationProgress'
 import { collapsedGroupIndex, groupViews } from './workflowGroups'
@@ -360,6 +361,52 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   /* ---------- 画布几何(命令式) ---------- */
 
+  const travelGraph = useStableEvent((redo: boolean) => {
+    if (!loaded || !wfId || statePreview || isAdminView()) return
+    if (runStarting || runStartPendingRef.current || runStatus === 'running' || workflowGraph.readGraph().nodes.some(imageRunActive) || referenceUploadRef.current || taskImageUploadsRef.current) {
+      showToast('请等待任务提交、生成或素材上传完成后再撤销 / 重做')
+      return
+    }
+    cancelPanAnimation()
+    cancelDrag()
+    flushFrame()
+    clearAlignmentGuides()
+    flushEditorDrafts()
+    const result = workflowGraph.travel(redo)
+    if (!result) { showToast(redo ? '没有可重做的操作' : '没有可撤销的操作'); return }
+    if (result.conflict) { showToast('任务已收到新的修改，无法撤销 / 重做这一步；当前内容已保留'); return }
+    openingRef.current++
+    inspectionSequence.current++
+    graphRef.current = { nodes: result.graph.nodes, edges: result.graph.edges }
+    edgesRef.current = result.graph.edges
+    posRef.current = new Map(result.graph.nodes.map(node => [node.id, { x: node.x, y: node.y }]))
+    setRunStates(previous => currentResultStates(result.graph.nodes, previous))
+    setSelected(null)
+    setSelectedEdge(null)
+    setMultiSelected(new Set())
+    setSelectionMode(false)
+    setSettingsOpen(false)
+    setInstrNodeId(null)
+    setInputNodeId(null)
+    setRenamingNodeId(null)
+    setCtxMenu(null)
+    setMention(null)
+    setMediaPreviewNodeId(null)
+    connectDragRef.current = null
+    ghostElRef.current?.setAttribute('d', '')
+    setConnecting(false)
+    viewportRef.current.autoFit = false
+    if (result.viewport) {
+      const restored = restoreViewport(result.viewport, viewportRef.current.size)
+      panRef.current = restored.pan
+      zoomRef.current = restored.zoom
+    }
+    applyView()
+    showToast(redo ? '已重做' : '已撤销')
+    // 编辑器尚未卸载，不能再次提交其旧草稿覆盖刚恢复的图。
+    void doSave(false)
+  })
+
   function toggleSelectionMode() {
     if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
     cancelDrag()
@@ -592,6 +639,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     flushEditorDrafts()
     const graph = graphRef.current
     const layoutGroups = workflowGraph.readGraph().groups
+    workflowGraph.beginViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
     const geometry = graph.nodes.map((node) => ({ id: node.id, ...nodeGeometry(node.id)! }))
     const result = layoutWorkflowByCategory(graph.nodes, geometry, layoutGroups)
     const next = applyNodePositions(graph.nodes, result.positions)
@@ -616,6 +664,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       zoomRef.current = fitted.zoom
       applyView(false)
     }
+    workflowGraph.endViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
     showToast(next === graph.nodes ? '任务块已按类别排列，已定位排列区域' : `已整理 ${next.length} 个任务块，保持可读缩放`)
     if (next !== graph.nodes) void doSave()
   }
@@ -774,8 +823,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const nextEdges = wf.edges as FlowEdge[]
     graphRef.current = { nodes: nextNodes, edges: nextEdges }
     posRef.current = new Map(nextNodes.map((node) => [node.id, { x: node.x, y: node.y }]))
-    setNodes(nextNodes)
-    setEdges(nextEdges)
+    workflowGraph.resetGraph({ nodes: nextNodes, edges: nextEdges, groups: workflowGraph.readGraph().groups })
     lastSavedRef.current = { name: wf.name, nodes: nextNodes, edges: nextEdges, groups: wf.groups ?? workflowGraph.readGraph().groups }
     for (const node of nextNodes) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id)
   }
@@ -1227,6 +1275,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const target = workflowGraph.readGraph().nodes.find(node => node.id === targetId)
     if (!target || target.autoOutputFor || target.imageGeneration?.status === 'running') return
     flushEditorDrafts()
+    workflowGraph.flush()
     const graph = workflowGraph.readGraph()
     const next = disconnectReferenceSource(graph, targetId, sourceId)
     if (next === graph) return
@@ -1264,6 +1313,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     checkReferenceMatchEditable(plan.targetId)
     flushEditorDrafts()
     if (matchingPrompt(plan.targetId) !== plan.prompt) throw new Error('正文已变化，请重新匹配。')
+    workflowGraph.flush()
     const next = applyReferenceMatch(workflowGraph.readGraph(), plan)
     graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
     setNodes(next.nodes)
@@ -1295,6 +1345,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (statePreview) return
       const target = e.target as HTMLElement
       if (target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"]')) return
+      const historyAction = canvasHistoryShortcut(e)
+      if (historyAction) {
+        if (target.closest('[role="dialog"], dialog') || document.querySelector('[aria-modal="true"], dialog[open]')) return
+        e.preventDefault()
+        travelGraph(historyAction === 'redo')
+        return
+      }
       if (e.key === 'Delete') {
         if (multiSelected.size > 0) {
           removeMultiSelectedNodes()
@@ -1309,7 +1366,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     return () => document.removeEventListener('keydown', onKey)
     // removeNode 每次渲染重建(内部经 graphRef/函数式 setState 取最新数据),不进依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedEdge, selected, multiSelected, showToast, removeEdge, statePreview])
+  }, [selectedEdge, selected, multiSelected, showToast, removeEdge, statePreview, travelGraph])
 
   /* ---------- 右键菜单 ---------- */
 
@@ -1846,10 +1903,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     if (patch) commitNodeFields(id, patch)
   }
 
-  function commitNodeFields(id: string, patch: Partial<FlowNode>) {
+  function commitNodeFields(id: string, patch: Partial<FlowNode>, record = true) {
     const next = graphRef.current.nodes.map((n) => n.id === id ? { ...n, ...patch } : n)
     graphRef.current = { ...graphRef.current, nodes: next }
-    setNodes(next)
+    if (record) setNodes(next)
+    else workflowGraph.syncNodes(next)
   }
 
   function resetNodeInput(id: string) {
@@ -2045,7 +2103,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         const saved = lastSavedRef.current
         if (saved?.nodes === graphRef.current.nodes) lastSavedRef.current = { ...saved, nodes: next }
         graphRef.current = { ...graphRef.current, nodes: next }
-        setNodes(next)
+        workflowGraph.syncNodes(next)
         setRunStates(previous => currentResultStates(next, { ...previous, ...Object.fromEntries(missingResults.flatMap(sourceId => {
           const state = full.lastRun?.states[sourceId]
           return state ? [[sourceId, state]] : []
@@ -2914,14 +2972,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const saved = lastSavedRef.current
     if (saved?.nodes === graphRef.current.nodes) lastSavedRef.current = { ...saved, nodes: next }
     graphRef.current = { ...graphRef.current, nodes: next }
-    setNodes(next)
+    workflowGraph.syncNodes(next)
   }
   function applyGeneratedImage(workflowId: string, result: import('../../../api/workflow').ApiWfNode) {
     if (viewportRef.current.workflowId !== workflowId) return
     const current = graphRef.current.nodes.find(item => item.id === result.id)
     if (!current) return
     const patch = generatedImagePatch(current, result)
-    if (patch) commitNodeFields(result.id, patch)
+    if (patch) commitNodeFields(result.id, patch, false)
   }
   function updateImageConfig(id: string, patch: Partial<NonNullable<FlowNode['image']>>, selectedModel?: ApiImageModel) {
     const node = graphRef.current.nodes.find(item => item.id === id)
@@ -3421,9 +3479,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   /* ---------- 保存 / 运行 / 停止 ---------- */
 
-  async function doSave() {
+  async function doSave(flushDrafts = true) {
     if (!wfId || statePreview) return false
-    const snap = { name: wfName, nodes: flushEditorDrafts(), edges: graphRef.current.edges, groups: workflowGraph.readGraph().groups }
+    const snap = { name: wfName, nodes: flushDrafts ? flushEditorDrafts() : graphRef.current.nodes, edges: graphRef.current.edges, groups: workflowGraph.readGraph().groups }
     const saved = lastSavedRef.current
     if (!saveInFlightRef.current && saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
       return true
@@ -3484,7 +3542,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     cancelPollRef.current()
     cancelPollRef.current = pollRun(wfIdArg, rid, (dto) => {
       for (const [id, state] of Object.entries(dto.states)) {
-        if (state.status === 'done' && state.generationId === `${rid}:${id}` && graphRef.current.nodes.some(n => n.id === id && n.resultCurrentId)) commitNodeFields(id, { resultCurrentId: '' })
+        if (state.status === 'done' && state.generationId === `${rid}:${id}` && graphRef.current.nodes.some(n => n.id === id && n.resultCurrentId)) commitNodeFields(id, { resultCurrentId: '' }, false)
       }
       if (dto.reset) setRunStates(dto.states)
       else if (Object.keys(dto.states).length) setRunStates((prev) => ({ ...prev, ...dto.states }))
@@ -3515,8 +3573,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
           const ids = new Set([...current.nodes, ...added].map(node => node.id))
           const nextEdges = detail.workflow.edges.filter(edge => (addedIds.has(edge.from) || addedIds.has(edge.to)) && ids.has(edge.from) && ids.has(edge.to))
           graphRef.current = { nodes: [...current.nodes, ...added], edges: [...current.edges, ...nextEdges] }
-          setNodes(graphRef.current.nodes)
-          setEdges(graphRef.current.edges)
+          workflowGraph.resetGraph({ ...graphRef.current, groups: current.groups })
           for (const node of added) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id, true)
         }).catch(() => undefined)
         showToast(dto.status === 'done' ? '本次运行已完成' : dto.status === 'failed' ? '本次运行结束:存在失败任务' : '已停止')
@@ -3632,7 +3689,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         if (node.imageGeneration?.status === 'succeeded') applyGeneratedImage(workflowId, node)
         const local = graphRef.current.nodes.find(item => item.id === node.id)
         if (local && !local.attachments?.some(item => item.kind === 'img') && node.attachments?.some(item => item.kind === 'img')) {
-          commitNodeFields(node.id, { attachments: node.attachments, imageHistory: node.imageHistory, imageCurrentId: node.imageCurrentId })
+          commitNodeFields(node.id, { attachments: node.attachments, imageHistory: node.imageHistory, imageCurrentId: node.imageCurrentId }, false)
         }
         if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id, !local)
       }

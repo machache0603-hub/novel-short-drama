@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import type { CtxMenuState } from './types'
+import { canvasHistoryShortcut } from './editHistory'
 
 export function stopContextMenu(event: Pick<MouseEvent, 'preventDefault' | 'stopPropagation'>) {
   event.preventDefault()
@@ -87,6 +88,7 @@ export function useFlowContextMenu() {
   }, [menu])
 
   const onMenuKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    if (canvasHistoryShortcut(event.nativeEvent)) return
     // 保存仍交给页面快捷键处理，避免菜单获焦后触发浏览器的“网页另存为”。
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') return
     // 菜单中的 Delete 等不能落到画布的快捷键监听器。

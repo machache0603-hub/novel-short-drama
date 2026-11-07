@@ -410,10 +410,11 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
 		return err
 	}
 	preserveImageGeneration(req.Nodes, f.Workflow.Nodes)
-	if err := restoreImageSnapshots(req.Nodes, f.Workflow.Nodes); err != nil {
+	historySources := append(append([]NodeDTO(nil), f.DeletedNodeHistory...), f.Workflow.Nodes...)
+	if err := restoreImageSnapshots(req.Nodes, historySources); err != nil {
 		return err
 	}
-	preserveNodeResults(req.Nodes, f.Workflow.Nodes)
+	preserveNodeResults(req.Nodes, historySources)
 	if err := s.applyResultTextEdits(ctx, id, &req); err != nil {
 		return err
 	}
@@ -424,6 +425,7 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
 			}
 		}
 	}
+	f.DeletedNodeHistory = retainDeletedNodeHistory(f.DeletedNodeHistory, f.Workflow.Nodes, req.Nodes)
 	f.Workflow.Name = strings.TrimSpace(req.Name)
 	f.Workflow.Instructions = "" // 废弃的工作流级指令,保存时一并清空
 	f.Workflow.Nodes = req.Nodes

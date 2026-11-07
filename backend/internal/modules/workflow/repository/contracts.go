@@ -11,14 +11,15 @@ import (
 // WorkflowFile is the persisted aggregate for a workflow definition, memory pool,
 // current run and retained run history.
 type WorkflowFile struct {
-	RunSummaries []domain.RunSummaryDTO `json:"runSummaries,omitempty"`
-	RunIDs       []string               `json:"runIds,omitempty"`
-	LastRunID    string                 `json:"lastRunId,omitempty"`
-	OwnerID      int64                  `json:"ownerId"`
-	Workflow     domain.WorkflowDTO     `json:"workflow"`
-	Memory       []domain.MemoryEntry   `json:"memory"`
-	LastRun      *domain.RunDTO         `json:"lastRun,omitempty"`
-	Runs         []domain.RunDTO        `json:"runs,omitempty"`
+	DeletedNodeHistory []domain.NodeDTO       `json:"deletedNodeHistory,omitempty"`
+	RunSummaries       []domain.RunSummaryDTO `json:"runSummaries,omitempty"`
+	RunIDs             []string               `json:"runIds,omitempty"`
+	LastRunID          string                 `json:"lastRunId,omitempty"`
+	OwnerID            int64                  `json:"ownerId"`
+	Workflow           domain.WorkflowDTO     `json:"workflow"`
+	Memory             []domain.MemoryEntry   `json:"memory"`
+	LastRun            *domain.RunDTO         `json:"lastRun,omitempty"`
+	Runs               []domain.RunDTO        `json:"runs,omitempty"`
 }
 
 // Keep the implementation files readable while the app package migrates to the
