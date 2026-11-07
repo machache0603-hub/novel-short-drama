@@ -10,12 +10,24 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let tabActive = false, activations = 0
   let generationPercent, loseProgressResponse = false
   let eventGate
+  let transferState, transferFails = false, downloadAllowed = true
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
     storage: { local: { get, set: async v => Object.assign(values, structuredClone(v)), remove: async keys => keys.forEach(k => delete values[k]), setAccessLevel: async () => {} } },
     alarms: { create: async () => {}, onAlarm: { addListener: fn => { alarm = fn } } },
-    runtime: { id: 'fixture', getURL: path => `chrome-extension://fixture/${path}`, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, onMessage: { addListener: fn => { listener = fn } }, sendMessage: async message => { if (message.target === 'transfer') downloads++; return { started: true } } },
-    permissions: { contains: async () => true },
+    runtime: { id: 'fixture', getURL: path => `chrome-extension://fixture/${path}`, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, onMessage: { addListener: fn => { listener = fn } }, sendMessage: async message => {
+      if (message.target === 'video-transfer-v2') {
+        if (message.command === 'start') {
+          if (transferFails) throw new Error('listener unavailable')
+          downloads++
+          transferState = { jobId: message.jobId, attempt: message.attempt, transferId: message.transferId, state: 'active', stage: 'download', startedAt: Date.now(), heartbeatAt: Date.now(), progressAt: Date.now(), receivedBytes: 10, totalBytes: 100 }
+        }
+        if (message.command === 'cancel' && transferState) transferState.state = 'error'
+        return { protocol: 2, transfer: structuredClone(transferState) }
+      }
+      return { ok: true }
+    } },
+    permissions: { contains: async () => downloadAllowed },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async () => {} },
     windows: { get: async () => ({ focused: true, state: 'normal' }), update: async () => {} },
@@ -77,10 +89,35 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(activations, 0, 'polling an accepted video does not take browser focus')
   assert.equal(submits, 0); assert.equal(downloads, 1); assert.equal(values.local.transferring, true)
   await tick(); assert.equal(downloads, 1)
-  await message({ type: 'transfer-error', jobId: job.id, errorCode: 'download' })
+  transferState.state = 'error'; transferState.errorCode = 'download'
   await tick(); await tick(); assert.equal(downloads, 1); assert.equal(submits, 0)
   await message({ type: 'continue' }); await wait(20); await tick()
   assert.equal(downloads, 2); assert.equal(submits, 0)
+  transferState = null
+  await tick()
+  assert.equal(job.phase, 'attention', 'an existing offscreen document without a transfer must pause')
+  assert.equal(values.local.errorCode, 'download')
+  transferFails = true
+  await message({ type: 'continue' }); await wait(20); await tick()
+  assert.equal(job.phase, 'attention', 'a lost start message cannot leave a fake downloading state')
+  assert.equal(values.local.transferring, false)
+  assert.equal(downloads, 2)
+  transferFails = false; downloadAllowed = false
+  await message({ type: 'continue' }); await wait(20); await tick()
+  assert.equal(values.local.errorCode, 'download_permission')
+  assert.equal(job.phase, 'attention', 'permission waiting is visible on the website')
+  downloadAllowed = true
+  await message({ type: 'continue' }); await wait(20); await tick()
+  assert.equal(downloads, 3)
+  const activeTransfer = values.local.transfer.transferId
+  await message({ type: 'continue' }); await wait(20); await tick()
+  assert.equal(downloads, 3, 'continue never duplicates an active download')
+  assert.equal(values.local.transfer.transferId, activeTransfer)
+  transferState.progressAt = Date.now() - 121000
+  await tick()
+  assert.equal(values.local.errorCode, 'download_timeout')
+  assert.equal(job.phase, 'attention')
+  assert.equal(submits, 0, 'download recovery never resubmits a video generation')
   job = { ...job, id: 'br_canvas', phase: 'queued', sessionUrl: undefined }
   for (let i = 0; i < 20; i++) await tick()
   assert.equal(job.phase, 'generating')

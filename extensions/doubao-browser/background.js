@@ -6,7 +6,9 @@ import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab } from './task-tab.js'
 import { preparationFailure, preparationError } from './preparation-errors.js'
-import { ensureTransferDocument, referenceRequest } from './reference-client.js'
+import { referenceRequest } from './reference-client.js'
+import { inspectTransfer, startTransfer, transferRequest } from './video-transfer-client.js'
+import { sameTransfer, transferDelivery, transferFailure, TRANSFER_TARGET } from './video-transfer-state.js'
 import { advanceDirectReference } from './direct-reference.js'
 import { directReferencePage } from './direct-reference-page.js'
 import { canWatchProgress, validProgressSignal } from './progress-watch.js'
@@ -144,14 +146,40 @@ async function openTaskPage() {
     return { ok: true }
   } finally { working = false }
 }
+const downloadErrors = ['download', 'download_timeout', 'result_parameters']
+async function pauseTransfer(config, job, local, code) {
+  await saveLocal({ ...local, transferring: false, errorCode: code })
+  if (job.phase !== 'attention' || job.errorCode !== code) await report(config, job, 'attention', { errorCode: code })
+}
+async function syncTransfer(config, job, local) {
+  let current
+  try { current = await inspectTransfer() } catch { /* Missing listeners are not active transfers. */ }
+  if (!sameTransfer(local.transfer, current)) { await pauseTransfer(config, job, local, 'download'); return }
+  const failure = transferFailure(current)
+  if (failure) {
+    if (current.state === 'active') await transferRequest('cancel', current).catch(() => {})
+    await pauseTransfer(config, job, { ...local, transfer: current }, failure); return
+  }
+  const next = { ...local, transfer: current, transferring: current.state === 'active', returned: current.state === 'done', errorCode: '' }
+  await saveLocal(next)
+  if (current.state === 'done') return
+  const delivery = transferDelivery(current)
+  if (job.phase !== 'downloading' || JSON.stringify(delivery) !== JSON.stringify(job.delivery && transferDelivery(job.delivery)) || Date.now() - Date.parse(job.delivery?.updatedAt || '') > 30_000 || !job.delivery?.updatedAt) {
+    await report(config, job, 'downloading', { delivery })
+  }
+}
 async function download(config, job, local) {
   const permission = mediaOrigin(local.videoURL)
   if (!await chrome.permissions.contains({ origins: [permission] })) {
-    await saveLocal({ ...local, downloadPermission: permission, errorCode: 'download_permission' }); return
+    await pauseTransfer(config, job, { ...local, downloadPermission: permission }, 'download_permission'); return
   }
-  await saveLocal({ ...local, downloadPermission: null, errorCode: '', transferring: true })
-  await ensureTransferDocument()
-  await chrome.runtime.sendMessage({ target: 'transfer', config, jobId: job.id, attempt: job.attempt, videoURL: local.videoURL, params: job.params })
+  const transfer = { jobId: job.id, attempt: job.attempt, transferId: crypto.randomUUID() }
+  const next = { ...local, transfer, downloadPermission: null, errorCode: '', transferring: false }
+  await saveLocal(next)
+  try {
+    const receipt = await startTransfer({ ...transfer, config, videoURL: local.videoURL, params: job.params })
+    await syncTransfer(config, job, { ...next, transfer: receipt })
+  } catch { await pauseTransfer(config, job, next, 'download') }
 }
 
 async function tick() {
@@ -166,6 +194,10 @@ async function tick() {
     await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
     if (!job) {
       await stopProgressWatch(stored)
+      if (stored?.transfer) {
+        const current = await inspectTransfer().catch(() => null)
+        if (sameTransfer(stored.transfer, current) && current.state === 'active') await transferRequest('cancel', current).catch(() => {})
+      }
       if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
       if (stored?.directReference) {
         const direct = stored.directReference
@@ -233,8 +265,11 @@ async function tick() {
       return
     }
     if (action === 'observe') {
-      if (['download', 'result_parameters'].includes(local.errorCode)) return
-      if (local.transferring && await chrome.offscreen.hasDocument()) return
+      if (downloadErrors.includes(local.errorCode)) { await pauseTransfer(config, job, local, local.errorCode); return }
+      if (local.downloadPermission && !await chrome.permissions.contains({ origins: [local.downloadPermission] })) {
+        await pauseTransfer(config, job, local, 'download_permission'); return
+      }
+      if (local.transfer || local.transferring) { await syncTransfer(config, job, local); return }
       if (!local.sessionURL && job.sessionUrl) { local.sessionURL = job.sessionUrl; await saveLocal(local) }
       if (!local.tabId) {
         if (!sessionURL(local.sessionURL)) return
@@ -317,8 +352,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     void progressSignal(message, sender).then(reply).catch(() => reply({ accepted: false }))
     return true
   }
-  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('')) || ['transfer', 'reference-transfer'].includes(message.target)) return false
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('')) || ['transfer', 'reference-transfer', TRANSFER_TARGET].includes(message.target)) return false
   const run = async () => {
+    if (message.type === 'video-transfer-changed') {
+      const { local } = await storage.get('local')
+      if (sameTransfer(local?.transfer, message)) { progressPending = true; if (!working) void tick() }
+      return { ok: true }
+    }
     if (message.type === 'pair') {
       const origin = siteOrigin(message.origin)
       const { config: previous } = await storage.get('config')
@@ -350,7 +390,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
         await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '' })
       }
-      if (local && (local.transferring || ['download', 'result_parameters'].includes(local.errorCode))) await saveLocal({ ...local, errorCode: '', transferring: false })
+      if (local && (local.transfer || local.transferring || downloadErrors.includes(local.errorCode))) {
+        const current = await inspectTransfer().catch(() => null)
+        const active = sameTransfer(local.transfer, current) && current.state === 'active'
+        await saveLocal({ ...local, errorCode: '', transfer: active ? current : null, transferring: active })
+      }
       void tick(); return { ok: true }
     }
     if (message.type === 'disconnect') {
@@ -365,12 +409,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     }
     if (message.type === 'transfer-done') {
       const { local } = await storage.get('local')
-      if (local?.jobId === message.jobId && (local.attempt || 0) === (message.attempt || 0)) await saveLocal({ ...local, returned: true, errorCode: '', transferring: false })
+      if (!local?.transfer && local?.jobId === message.jobId && (local.attempt || 0) === (message.attempt || 0)) await saveLocal({ ...local, returned: true, errorCode: '', transferring: false })
       void tick(); return { ok: true }
     }
     if (message.type === 'transfer-error') {
       const { config, currentJob, local } = await storage.get(['config', 'currentJob', 'local'])
-      if (local?.jobId === message.jobId && (local.attempt || 0) === (message.attempt || 0)) {
+      if (!local?.transfer && local?.jobId === message.jobId && (local.attempt || 0) === (message.attempt || 0)) {
         await saveLocal({ ...local, transferring: false, errorCode: message.errorCode === 'result_parameters' ? 'result_parameters' : 'download' })
         if (currentJob?.id === message.jobId) await report(config, currentJob, 'attention', { errorCode: 'download' })
       }

@@ -163,7 +163,7 @@ func browserTransition(from, to string) bool {
 	case "generating":
 		return from == "accepted"
 	case "downloading":
-		return from == "accepted" || from == "generating"
+		return from == "accepted" || from == "generating" || from == "attention"
 	case "attention":
 		return from != "queued" && !strings.Contains("done failed stopped", from)
 	case "preparing":
@@ -200,6 +200,12 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	}
 	if !browserTransition(j.Phase, event.Phase) {
 		return browserError("任务状态冲突，请重新同步")
+	}
+	if j.Phase == "attention" && event.Phase == "downloading" && !browserResultReady(*j) {
+		return browserError("请先确认原任务已生成完成")
+	}
+	if !validBrowserDelivery(event.Delivery) || event.Delivery != nil && event.Phase != "downloading" {
+		return browserError("无效的成片传输进度")
 	}
 	if event.Phase == "attention" && event.SessionURL == "" && poolAccountFailure(&state, j, event.ErrorCode) {
 		return s.saveBrowserState(ctx, owner, state)
@@ -252,6 +258,14 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		j.ErrorCode = ""
 	}
 	j.Preparation = event.Preparation
+	if event.Phase == "downloading" && j.Phase != "downloading" && event.Delivery == nil {
+		j.Delivery = nil
+	}
+	if event.Delivery != nil {
+		delivery := *event.Delivery
+		delivery.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		j.Delivery = &delivery
+	}
 	j.Phase = event.Phase
 	if event.Phase == "submitting" {
 		if j.Pool && !j.SubmissionStarted {
@@ -277,6 +291,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		st.Error = browserJobMessage(*j)
 	} else {
 		st.VideoProgress = browserVideoProgress(j.Phase, j.GenerationPercent)
+		if j.Phase == "downloading" {
+			st.VideoProgress.Label = browserDeliveryLabel(*j)
+		}
 	}
 	if st.VideoProgress != nil && (j.Phase == "preparing" || j.Phase == "attention") {
 		st.VideoProgress.Label = browserPreparationLabel(*j)
@@ -324,7 +341,7 @@ func (s *service) CompleteBrowserVideo(ctx context.Context, token, id string, da
 	if j.Phase == "done" && j.Published {
 		return nil
 	}
-	if j.Phase != "downloading" && j.Phase != "saving" && j.Phase != "done" {
+	if !browserResultReady(*j) {
 		return browserError("任务尚未确认生成完成，不能回传文件")
 	}
 	if j.ResultAssetID == "" {
@@ -389,8 +406,7 @@ func (s *service) BrowserUploadCheck(ctx context.Context, token, id string) erro
 	if i < 0 || !validPoolAttempt(ctx, state.Jobs[i]) {
 		return ErrRunNotFound
 	}
-	phase := state.Jobs[i].Phase
-	if phase != "downloading" && phase != "saving" && phase != "done" {
+	if !browserResultReady(state.Jobs[i]) {
 		return browserError("任务尚未准备好回传")
 	}
 	return nil

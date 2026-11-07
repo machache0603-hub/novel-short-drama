@@ -1,5 +1,6 @@
 import { siteOrigin } from './core.js'
 import { preparationStatus } from './preparation-status.js'
+import { transferStatusLabel } from './video-transfer-state.js'
 const $ = id => document.getElementById(id)
 let state
 let feedback = ''
@@ -31,6 +32,8 @@ async function refresh() {
   if (active && state.local?.errorCode === 'page_changed' && ['activate-task-page', 'select-video-node', 'create-node'].includes(state.local.errorStep)) $('status').textContent = '视频输入框尚未就绪，任务已暂停。点击“继续检查”后会自动激活原豆包页面，继续准备同一节点。刷新网站不会恢复暂停任务。'
   if (active && state.local?.errorStep === 'content_review') $('status').textContent = '本次提示词或参考素材未通过网页审核，任务已结束。请修改内容后再从网站发送。'
   if (active && preparationStatus(state.local, state.job)) $('status').textContent = preparationStatus(state.local, state.job)
+  if (active && state.local?.errorCode === 'download_timeout') $('status').textContent = '成片传输长时间没有进展，已暂停。继续检查只恢复本次成片回传，不会重新生成。'
+  if (active && !state.local?.errorCode && state.local?.transfer?.state === 'active') $('status').textContent = transferStatusLabel(state.local.transfer)
   $('message').textContent = state.connectionError || feedback
   $('permission').hidden = !active || !state.local?.downloadPermission
 }

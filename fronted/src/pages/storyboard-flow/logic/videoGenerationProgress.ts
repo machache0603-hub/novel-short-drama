@@ -9,6 +9,7 @@ const stages: Record<string, string> = {
   browser_login: '请在豆包网页登录', browser_verification: '请在豆包网页完成验证',
   browser_parameters: '网页参数不匹配，请核对', browser_page_changed: '请检查个人账号页面',
   browser_uncertain: '提交待确认，请勿重复生成', browser_download: '视频回传待重试',
+  browser_download_timeout: '成片传输已暂停', browser_download_permission: '等待成片下载授权', browser_result_parameters: '成片参数待核对',
   browser_disconnected: '等待浏览器重新连接', browser_generation: '请检查个人账号任务',
 }
 
@@ -56,6 +57,9 @@ const pauseReasons: Record<string, string> = {
   browser_page_changed: '未能识别个人账号页面控件。请使用扩展继续检查，或结束本次任务后重试。',
   browser_uncertain: '尚未确认请求是否已提交，请先检查个人账号中的任务，避免重复生成。',
   browser_download: '视频回传未完成。请使用扩展继续检查，避免重新生成。',
+  browser_download_timeout: '成片传输长时间没有进展，已暂停。请在扩展中继续检查，只恢复回传，不会重新生成。',
+  browser_download_permission: '请打开浏览器扩展，点击“允许视频下载”后继续；无需重新生成。',
+  browser_result_parameters: '成片时长、画幅或分辨率与请求不一致，请核对原视频后继续回传。',
   browser_disconnected: '浏览器连接已断开。请重新连接后继续检查，或结束本次任务。',
   browser_generation: '个人账号任务需要处理。请检查任务结果，或结束本次任务。',
 }

@@ -69,6 +69,7 @@ type BrowserVideoJob struct {
 	SessionURL        string                   `json:"sessionUrl,omitempty"`
 	ErrorCode         string                   `json:"errorCode,omitempty"`
 	Preparation       *BrowserVideoPreparation `json:"preparation,omitempty"`
+	Delivery          *BrowserVideoDelivery    `json:"delivery,omitempty"`
 	Revision          uint64                   `json:"revision"`
 	Run               RunDTO                   `json:"run"`
 	ResultAssetID     string                   `json:"resultAssetId,omitempty"`
@@ -156,6 +157,16 @@ type BrowserVideoEvent struct {
 	SessionURL        string                   `json:"sessionUrl,omitempty"`
 	ErrorCode         string                   `json:"errorCode,omitempty"`
 	Preparation       *BrowserVideoPreparation `json:"preparation,omitempty"`
+	Delivery          *BrowserVideoDelivery    `json:"delivery,omitempty"`
+}
+
+// Only fixed stages and byte counts cross the browser boundary. URLs and
+// transfer credentials remain in the browser; UpdatedAt is server generated.
+type BrowserVideoDelivery struct {
+	Stage         string `json:"stage"`
+	ReceivedBytes int64  `json:"receivedBytes,omitempty"`
+	TotalBytes    int64  `json:"totalBytes,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
 }
 
 // Fixed step identifiers and counts only; never persist raw browser exceptions,

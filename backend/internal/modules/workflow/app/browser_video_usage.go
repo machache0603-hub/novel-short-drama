@@ -50,6 +50,9 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 	}
 	labels := map[string]string{"queued": "等待浏览器领取", "preparing": "准备画布与参考素材", "submitting": "正在提交网页任务", "accepted": "网页任务已受理", "generating": "网页生成中", "downloading": "下载并回传视频", "saving": "保存任务结果", "done": "视频已保存到画布", "failed": "生成失败", "stopped": "已停止本站等待", "attention": "已暂停，等待处理"}
 	label := labels[phase]
+	if phase == "downloading" {
+		label = browserDeliveryLabel(j)
+	}
 	if j.Pool && phase == "queued" {
 		label = poolWaitLabel(state, j.Model)
 	}
@@ -168,6 +171,9 @@ func (s *service) saveBrowserState(ctx context.Context, owner int64, state domai
 func (s *service) prepareBrowserUsage(ctx context.Context, owner int64, state *domain.BrowserVideoState) bool {
 	changed := false
 	for i := range state.Jobs {
+		if pauseStaleBrowserDelivery(&state.Jobs[i], time.Now()) {
+			changed = true
+		}
 		record := browserUsageRecord(ctx, owner, state.Jobs[i], *state)
 		if !reflect.DeepEqual(state.Jobs[i].UsageRecord, &record) {
 			state.Jobs[i].UsageRecord = &record

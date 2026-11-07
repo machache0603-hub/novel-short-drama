@@ -392,6 +392,9 @@ func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) Run
 		if j.Phase == "preparing" {
 			st.VideoProgress.Label = browserPreparationLabel(j)
 		}
+		if j.Phase == "downloading" {
+			st.VideoProgress.Label = browserDeliveryLabel(j)
+		}
 	}
 	if j.Phase == "queued" {
 		st.Queue = poolQueue(state, j)
@@ -502,6 +505,9 @@ var browserMessages = map[string]string{
 	"page_changed":             "网页结构发生变化，已停止自动操作，请检查个人账号页面",
 	"uncertain":                "提交结果待确认，请在原网页核对；系统不会自动重复生成",
 	"download":                 "视频已生成，回传失败；请在扩展中重试回传，无需重新生成",
+	"download_timeout":         "成片传输长时间没有进展，已暂停；请在扩展中继续检查，只恢复回传，不会重新生成",
+	"download_permission":      "成片等待下载授权；请打开浏览器扩展，点击“允许视频下载”后继续，无需重新生成",
+	"result_parameters":        "成片时长、画幅或分辨率与请求不一致，已暂停回传，请核对原视频",
 	"generation":               "个人账号视频生成失败，请在原网页查看任务",
 	"disconnected":             "浏览器暂时离线，等待重新连接",
 }
