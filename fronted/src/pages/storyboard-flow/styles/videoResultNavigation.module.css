@@ -1,0 +1,8 @@
+.navigation { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; width: max-content; color: var(--ink-2); cursor: default; }
+.navigation button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.navigation button:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.navigation button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.navigation button:disabled { opacity: .35; cursor: default; }
+.navigation svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.count { min-width: 44px; text-align: center; font: 12px/1.5 system-ui; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.navigation .retry { width: auto; padding: 0 6px; font: 11px system-ui; color: var(--red); }

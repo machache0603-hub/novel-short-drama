@@ -18,8 +18,10 @@ import { useCanvasSearch } from '../logic/useCanvasSearch'
 import type { CanvasSearchEntry } from '../logic/canvasSearch'
 import styles from '../styles/canvas.module.css'
 import type { CanvasSelectionTools } from '../logic/canvasClassification'
+import type { VideoResultNavigation } from '../logic/videoResultNavigation'
 
 interface FlowCanvasProps {
+  videoHistory?: VideoResultNavigation
   readOnly?: boolean
   workflowId: string
   searchIndex: CanvasSearchEntry[]
@@ -79,6 +81,7 @@ interface FlowCanvasProps {
 }
 
 export default function FlowCanvas({
+  videoHistory,
   readOnly = false, workflowId, searchIndex, loadSearchDetails,
   selectionTools,
   downloadBusy,
@@ -168,7 +171,7 @@ export default function FlowCanvas({
 
         <div>
           {visibleNodes.map((node) => (
-            <NodeCard key={node.id} node={node} actions={actions} compact={compact} searchMatched={search.matchedIds.has(node.id)} />
+            <NodeCard key={node.id} node={node} actions={actions} compact={compact} searchMatched={search.matchedIds.has(node.id)} videoHistory={videoHistory?.nodeId === node.id ? videoHistory : undefined} />
           ))}
           {uploads.map(upload => <CanvasUploadCard key={upload.id} upload={upload} busy={uploadBusy} onRetry={onUploadRetry} onDismiss={onUploadDismiss} />)}
         </div>

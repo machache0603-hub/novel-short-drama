@@ -7,6 +7,7 @@ import { equalMediaItems, isMediaRole } from './nodeMedia'
 import { equalPortViews } from './nodePorts'
 import type { PortContextMenuHandler } from './useNodePort'
 import { assetPreviewUrl } from '../../../api/asset'
+import type { VideoResultNavigation } from './videoResultNavigation'
 
 export interface CanvasActions {
 onNodeStopVideo?: (id: string) => Promise<void>
@@ -28,7 +29,7 @@ onNodeDoubleClick: (id: string, centerViewport?: boolean) => void
 onNodeRenameStart: (id: string) => void
 onNodeRenameCommit: (id: string, title: string) => void
 }
-export interface NodeCardProps { node: NodeView; actions: CanvasActions; compact: boolean; searchMatched?: boolean }
+export interface NodeCardProps { node: NodeView; actions: CanvasActions; compact: boolean; searchMatched?: boolean; videoHistory?: VideoResultNavigation }
 
 export function useCanvasActions(handlers: CanvasActions) {
   const hasVideoControl = !!handlers.onNodeStopVideo
@@ -57,6 +58,7 @@ export function useCanvasActions(handlers: CanvasActions) {
 // 只比较卡片真正渲染的字段，详情正文变化不应刷新没有展示它的卡片。
 const CARD_KEYS = ['videoReviewRejected','videoRetryRunId','statePreview','submissionFeedback','error','resultCount','imageError','videoProgress', 'videoProgressLabel', 'videoPaused', 'imageProgress','imageProgressAssetId','imageProgressCompact','imagePaused','mediaDisplayOnly','imageDisplayOnly','imageHistoryCount','videoPreferred','id','title','icon','io','model','statusCls','selected','multiSelected','roleText','statusText','previewLabel','preview','extraPromptPreview','inputPreview','role','statText','canResume','runDisabled','settingsOpen','renaming','mediaEmptyText','mediaNotice'] as const
 export function equalNodeCard(a: NodeCardProps, b: NodeCardProps) {
+  if (a.videoHistory !== b.videoHistory) return false
   if (a.node.videoProgressKind !== b.node.videoProgressKind) return false
   if (a.searchMatched !== b.searchMatched || a.node.queuePosition !== b.node.queuePosition || a.node.queueTotal !== b.node.queueTotal) return false
   return a.actions === b.actions && a.compact === b.compact && a.node.x === b.node.x && a.node.y === b.node.y && a.node.width === b.node.width && a.node.height === b.node.height && CARD_KEYS.every((key) => a.node[key] === b.node[key]) && equalMediaItems(a.node.mediaItems, b.node.mediaItems) && equalPortViews(a.node.canvasPorts, b.node.canvasPorts) && equalPortViews(a.node.inputPorts, b.node.inputPorts) && equalPortViews(a.node.outputPorts, b.node.outputPorts) &&

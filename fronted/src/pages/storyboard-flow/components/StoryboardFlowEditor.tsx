@@ -42,6 +42,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       <NodeResultsPanel history={flow.resultHistory} onDownload={flow.downloadResult} downloadBusy={flow.downloads.isBusy} />
       <div className={styles.body}>
         <FlowCanvas
+          videoHistory={flow.resultHistory.videoNavigation}
           readOnly={flow.statePreview}
           workflowId={flow.wfId}
           searchIndex={flow.canvasSearchIndex}

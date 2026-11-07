@@ -989,6 +989,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     viewportRef.current.autoFit = false
     e.stopPropagation()
     if (e.button !== 0) return // 只响应左键:右键只弹菜单,不选中也不弹输入窗
+    if (resultHistory.viewer?.inlineVideo) resultHistory.dismiss()
     if (selectionMode) { e.preventDefault(); cancelPanAnimation(); startMarqueeSelect(e); return }
     // 标题点击和拖动会阻止 blur，必须在改变选中块、卸载编辑器前提交草稿。
     flushEditorDrafts()
@@ -1738,6 +1739,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     e.stopPropagation()
     flushEditorDrafts()
     closeNodeSettings()
+    closeInstrDialog()
     resultHistory.open(e, id)
   }
   function toggleImageHistory() { setImageHistoryOpen(value => !value) }
@@ -3748,13 +3750,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const modelNames = useMemo(() => new Map(models.map((m) => [m.ref, m.name])), [models])
   const videoModelNames = useMemo(() => new Map(videoModels.map((m) => [m.ref, m.name])), [videoModels])
   function adoptNodeResult(id: string, item: NodeResult) {
-    if (runStatus === 'running') return
+    if (!loaded || isAdminView() || statePreview || runStatus === 'running' || runStarting || runStartPendingRef.current) return false
     flushEditorDrafts()
     const node = graphRef.current.nodes.find(n => n.id === id)
-    if (!node) return
+    if (!node) return false
     commitNodeFields(id, resultAdoption(node, item))
     if (item.state) setRunStates(previous => node.role === 'video' && previous[id]?.status === 'failed' ? previous : ({ ...previous, [id]: item.state! }))
-    showToast('已采用此结果，提示词与生成参数已恢复')
+    if (node.role !== 'video') showToast('已采用此结果，提示词与生成参数已恢复')
+    return true
   }
   function addResultToCanvas(id: string, item: NodeResult) {
     if (runStatus === 'running' || !item.assetId) return
@@ -3769,7 +3772,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setNodes(previous => [...previous, ...created])
     showToast('已添加到画布，可连接其他任务作为参考')
   }
-  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas })
+  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting })
   const canvasSearchIndex = useMemo(() => buildCanvasSearchIndex(nodes, nodeById, upstreamIdsByNode, runStates), [nodes, nodeById, upstreamIdsByNode, runStates])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])

@@ -7,7 +7,7 @@ import styles from '../styles/nodeResults.module.css'
 interface Props { history:NodeResultsController; onDownload:(result:NodeResult)=>void; downloadBusy?:CanvasDownloadBusy }
 export default function NodeResultsPanel({history,onDownload,downloadBusy}:Props){
  const {viewer,active,setPanelEl}=history
- return viewer ? createPortal(<div className={styles.backdrop} onMouseDown={history.onBackdrop} onKeyDown={history.onKeyDown}>
+ return viewer && !viewer.inlineVideo ? createPortal(<div className={styles.backdrop} onMouseDown={history.onBackdrop} onKeyDown={history.onKeyDown}>
   <section ref={setPanelEl} className={styles.panel} role="dialog" aria-modal="true" aria-label={`${viewer.title} · 生成结果`}>
    <div className={styles.content} data-scroll="true">
     {active?<>

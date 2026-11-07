@@ -22,6 +22,7 @@
 .trigger{position:absolute;top:8px;right:8px;z-index:4;display:flex;align-items:center;justify-content:center;gap:3px;height:20px;min-width:30px;padding:0 6px;border:0;border-radius:5px;background:#0009;color:#fff;font:11px/1 system-ui;font-variant-numeric:tabular-nums;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .12s,background .12s}
 .trigger svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .trigger:hover{background:#000b}.trigger:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.trigger[aria-expanded='true']{opacity:1;pointer-events:auto}.trigger[aria-expanded='true'] svg{transform:rotate(180deg)}
 [data-node-id]:hover .trigger,[data-node-id]:focus-visible .trigger,[data-node-id]:has(:focus-visible) .trigger,.trigger:focus-visible{opacity:1;pointer-events:auto}
 @media(hover:none){.trigger{opacity:1;pointer-events:auto}}
 @media(prefers-reduced-motion:reduce){.trigger{transition:none}}
