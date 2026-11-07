@@ -115,7 +115,13 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   await message({ type: 'continue' }); await wait(20); await tick()
   assert.equal(values.local.errorCode, 'download_permission')
   assert.equal(job.phase, 'attention', 'permission waiting is visible on the website')
+  assert.match((await message({ type: 'continue', jobId: job.id, attempt: job.attempt || 0 })).error, /先允许/)
+  assert.equal(values.local.errorCode, 'download_permission', 'an unauthorized retry cannot clear the pause')
+  assert.equal(downloads, 2)
   downloadAllowed = true
+  assert.match((await message({ type: 'continue', jobId: 'previous-job', attempt: 0 })).error, /任务状态已变化/)
+  assert.match((await message({ type: 'continue', jobId: job.id, attempt: 9 })).error, /任务状态已变化/)
+  assert.equal(downloads, 2, 'a stale popup cannot resume a later job or pool assignment')
   await message({ type: 'continue' }); await wait(20); await tick()
   assert.equal(downloads, 3)
   const activeTransfer = values.local.transfer.transferId

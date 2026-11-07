@@ -388,6 +388,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     }
     if (message.type === 'continue') {
       const { config, currentJob: job, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
+      if (message.jobId && (message.jobId !== job?.id || (message.attempt || 0) !== (job?.attempt || 0) || ['done', 'failed', 'stopped'].includes(job.phase))) throw new Error('任务状态已变化，请查看当前任务后再继续。')
+      if (local?.downloadPermission && !await chrome.permissions.contains({ origins: [local.downloadPermission] })) throw new Error('请先允许本次视频下载权限，再继续回传。')
       if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', probeStartedAt: Date.now(), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
       if (job?.phase === 'attention' && !submissionStarted(job, local)) {
         if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')

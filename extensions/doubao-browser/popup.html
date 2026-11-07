@@ -1,14 +1,15 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>豆包个人账号连接</title><link rel="stylesheet" href="popup.css"></head><body>
 <h1>豆包个人账号连接</h1><small id="version"></small><p>登录状态只留在浏览器，视频回传到原任务。</p>
+<p id="message" role="status" aria-live="polite"></p>
 <form id="pair"><label>粘贴画布提供的连接信息<textarea id="connection" rows="4" required placeholder="网站地址和一次性连接码"></textarea></label><label>连接名称<input id="name" maxlength="40" value="我的浏览器"></label><button type="submit">连接画布</button></form>
 <section id="connected" hidden>
 <p id="site"></p><strong id="title"></strong><p id="status"></p>
 <p class="note">从网站的视频任务块点击发送，扩展自动复用可用的豆包画布；没有时才创建。准备时会自动切换到豆包页面，请等到提交完成后再切换页面。无需手动创建画布或填写会话网址。</p>
 <p id="canvas-progress" role="status"></p>
-<button id="open">打开任务页面</button><button id="resume">继续检查 / 重试回传</button><button id="permission" hidden>授权此视频的下载地址</button>
+<button id="open">打开任务页面</button><button id="resume" class="primary" disabled>继续检查 / 重试回传</button>
 <details><summary>页面检查</summary>
-<p class="note">画布复用与按需创建已加入扩展。画布内的视频节点适配尚未完成，画布就绪后暂不自动提交视频。</p>
+<p class="note">仅检查页面结构以便排查问题，不会创建任务或提交生成。</p>
 <button id="inspect">检查画布页面</button><section id="diagnostics" hidden><p class="note">包含控件文字与页面结构，不读取输入框内容、Cookie 或文件，不会自动上传。</p><textarea id="report" rows="7" readonly aria-label="页面检查结果"></textarea><button id="copy-report">复制检查结果</button></section>
 </details><p class="note">画布与视频的提交分别记录。登录或验证请在原页面完成；等待中断后继续检查原任务，不自动重复创建或发送。</p>
 </section>
-<button id="disconnect" hidden>断开本机连接</button><p id="message" role="status"></p><script type="module" src="popup.js"></script></body></html>
+<button id="disconnect" hidden>断开本机连接</button><script type="module" src="popup.js"></script></body></html>
