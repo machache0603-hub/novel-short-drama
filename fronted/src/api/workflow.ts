@@ -147,6 +147,8 @@ export interface ApiWfListItem {
 }
 
 export interface ApiNodeRun {
+	videoFailureCode?: string
+	videoRetryRunId?: string
   queue?: ApiQueueStatus
   videoProgress?: { phase: string; progress: number; kind: string; label?: string }
   generationId?: string
@@ -222,6 +224,10 @@ export function runWorkflow(id: string, from: string, mode: 'downstream' | 'sing
     method: 'POST',
     body: JSON.stringify({ from, mode }),
   })
+}
+
+export function retryBrowserVideo(id: string, runId: string) {
+  return request<{ runId: string }>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/retry-video`, { method: 'POST' })
 }
 
 export function fetchRunHistory(id: string) {

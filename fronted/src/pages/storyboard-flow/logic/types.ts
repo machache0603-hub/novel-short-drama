@@ -84,6 +84,8 @@ export interface NodePortView extends NodePort { side: PortSide; offset: number;
 export type NodeStatus = 'idle' | 'queued' | 'running' | 'done' | 'failed'
 
 export interface NodeRun {
+  videoFailureCode?: string
+  videoRetryRunId?: string
   queue?: import('../../../api/workflow').ApiQueueStatus
   videoProgress?: { phase: string; progress: number; kind: string; label?: string }
   generationId?: string
@@ -125,6 +127,8 @@ export interface NodeView {
   videoProgressLabel?: string
   videoProgressKind?: import('./videoGenerationProgress').VideoProgressKind
   videoPaused?: boolean
+  videoReviewRejected?: boolean
+  videoRetryRunId?: string
   autoOutputFor?: string
   resultCount?: number
  usage?: Usage

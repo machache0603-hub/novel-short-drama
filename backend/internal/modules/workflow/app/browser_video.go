@@ -242,6 +242,14 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	if err != nil {
 		return "", err
 	}
+	retry, retrying := ctx.Value(browserRetryKey{}).(domain.BrowserVideoJob)
+	if retrying {
+		if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
+			return d.ID == retry.DeviceID && !d.Revoked && (!retry.Pool || d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model))
+		}) {
+			return "", browserError("原账号连接不可用，无法在原视频节点重试")
+		}
+	}
 	if storeOwner == 0 {
 		if state.Pool == nil || !state.Pool.Enabled || !validPoolPrice(state.Pool.Prices[model]) {
 			return "", browserError("网站账号池尚未启用或该型号未配置售价，请选择其他模型")
@@ -283,7 +291,9 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 		if err := s.syncBrowserUsage(ctx, state); err != nil {
 			return "", browserError("使用记录正在恢复，请稍后重试")
 		}
-		state.Jobs = slices.DeleteFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return browserTerminal(j) && j.Published })
+		state.Jobs = slices.DeleteFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
+			return browserTerminal(j) && j.Published && j.ID != retry.ID && (j.RetriedBy != "" || !browserReviewRetryable(j))
+		})
 		if len(state.Jobs) >= jobLimit {
 			return "", browserError("未完成任务过多，请先处理已有任务")
 		}
@@ -355,6 +365,18 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 		j.Pool, j.OwnerID, j.DeviceID = true, u.ID, ""
 		j.Billing = &domain.BrowserPoolBilling{Price: state.Pool.Prices[model]}
 	}
+	if retrying {
+		target := *retry.Target
+		j.RetryOf, j.Target, j.RetryGenerationKey = retry.ID, &target, target.GenerationKey
+		// Pool retries also stay with the same account. The scheduler may wait
+		// for that account, but must never rotate to a different canvas.
+		j.DeviceID = retry.DeviceID
+		i := browserJobIndex(state, retry.ID, "")
+		if i < 0 || state.Jobs[i].RetriedBy != "" {
+			return "", browserError("原任务状态已变化，请刷新后重试")
+		}
+		state.Jobs[i].RetriedBy = id
+	}
 	state.Jobs = append(state.Jobs, j)
 	if err := s.saveBrowserState(ctx, storeOwner, state); err != nil {
 		return "", err
@@ -362,6 +384,11 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	if j.Pool {
 		i := len(state.Jobs) - 1
 		if err := s.reserveBrowserPoolBilling(ctx, &state.Jobs[i]); err != nil {
+			if retrying {
+				if original := browserJobIndex(state, retry.ID, ""); original >= 0 {
+					state.Jobs[original].RetriedBy = ""
+				}
+			}
 			s.failPoolBilling(&state.Jobs[i])
 			if saveErr := s.saveBrowserState(context.WithoutCancel(ctx), storeOwner, state); saveErr != nil {
 				return "", saveErr
@@ -400,6 +427,9 @@ func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) Run
 		st.Queue = poolQueue(state, j)
 		if j.Pool {
 			st.VideoProgress.Label = poolWaitLabel(state, j.Model)
+		}
+		if j.RetryOf != "" {
+			st.VideoProgress.Label = "等待原账号浏览器重试（扩展 0.1.20 或更新）"
 		}
 	}
 	r.States[j.NodeID] = st
@@ -509,5 +539,6 @@ var browserMessages = map[string]string{
 	"download_permission":      "成片等待下载授权；请打开浏览器扩展，点击“允许视频下载”后继续，无需重新生成",
 	"result_parameters":        "成片时长、画幅或分辨率与请求不一致，已暂停回传，请核对原视频",
 	"generation":               "个人账号视频生成失败，请在原网页查看任务",
+	"content_review":           "审核不通过，请检查提示词和参考素材后重试",
 	"disconnected":             "浏览器暂时离线，等待重新连接",
 }

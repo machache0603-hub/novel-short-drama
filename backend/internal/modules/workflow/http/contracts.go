@@ -24,6 +24,7 @@ type Service interface {
 	RunSummaries(context.Context, string) ([]domain.RunSummaryDTO, error)
 	Save(context.Context, string, domain.SaveReq) error
 	StartRun(context.Context, string, string, string) (string, error)
+	RetryBrowserVideo(context.Context, string, string) (string, error)
 	RunStatus(context.Context, string, string) (domain.RunDTO, error)
 	RunUpdates(context.Context, string, string, uint64) (domain.RunUpdateDTO, error)
 	WatchBrowserRun(context.Context, string, string) (<-chan struct{}, func(), error)
@@ -88,6 +89,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workflows/{id}/history", h.runHistory)
 	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}", h.runStatus)
 	mux.HandleFunc("POST /api/workflows/{id}/runs/{runId}/stop", h.stopRun)
+	mux.HandleFunc("POST /api/workflows/{id}/runs/{runId}/retry-video", h.retryBrowserVideo)
 }
 
 // Run is exposed for composition-level tests and embedders that register a single endpoint.

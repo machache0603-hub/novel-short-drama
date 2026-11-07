@@ -8,7 +8,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false
   const phases = []
   let tabActive = false, activations = 0
-  let generationPercent, loseProgressResponse = false
+  let generationPercent, loseProgressResponse = false, generationKey = 'a'.repeat(64), nodeCreates = 0
   let eventGate
   let transferState, transferFails = false, downloadAllowed = true
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
@@ -29,7 +29,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     } },
     permissions: { contains: async () => downloadAllowed },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
-    scripting: { executeScript: async () => {} },
+    scripting: { executeScript: async ({ func }) => func?.name === 'videoRetryPage' ? [{ result: { ok: true, rejected: nodeFailure, generationKey, generationVersion: '5' } }] : [] },
     windows: { get: async () => ({ focused: true, state: 'normal' }), update: async () => {} },
     tabs: { query: async () => openedTabs ? [{ id: 1, status: 'complete', url: tabURL }] : [], update: async (_, { url, active }) => { if (url) tabURL = url; if (active !== undefined) { tabActive = active; if (active) activations++ } return { id: 1, windowId: 2, url: tabURL, status: 'complete', active: tabActive } }, create: async ({ url }) => { openedTabs++; tabURL = url; tabActive = false; return { id: 1 } }, get: async () => ({ id: 1, windowId: 2, status: 'complete', url: tabURL, active: tabActive }), sendMessage: async (_, message) => {
       if (message.channel === 'mojian-canvas') {
@@ -44,7 +44,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
       }
       if (message.channel === 'mojian-video-node-v1') {
         if (!['observe', 'watch-progress', 'unwatch-progress', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'input engine must be visible before preparing a video')
-        if (message.command === 'create-node') return { ok: true, nodeId: message.payload.job.id + '-node' }
+        if (message.command === 'create-node') { nodeCreates++; return { ok: true, nodeId: message.payload.job.id + '-node' } }
         if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
         if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, generationPercent, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
         return { ok: true }
@@ -210,6 +210,21 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(job.phase, 'failed', 'a moderation result ends an uncertain task instead of leaving it paused')
   assert.deepEqual(phases.slice(-2), ['accepted', 'failed'])
   assert.equal(values.local.errorStep, 'content_review')
+  assert.equal(job.errorCode, 'content_review')
+  const oldID = job.id, originalNode = values.local.canvasNodeId, originalURL = values.local.canvasSessionURL
+  const createdBeforeRetry = nodeCreates, submittedBeforeRetry = submits, canvasesBeforeRetry = canvasSubmits
+  job = { ...job, id: 'br_review_retry', retryOf: oldID, retryGenerationKey: generationKey, target: { nodeId: originalNode, canvasUrl: originalURL }, phase: 'queued', sessionUrl: undefined, errorCode: '' }
+  for (let i = 0; i < 12; i++) await tick()
+  assert.equal(nodeCreates, createdBeforeRetry, 'explicit retry must not create a new video node')
+  assert.equal(canvasSubmits, canvasesBeforeRetry, 'explicit retry never creates another canvas')
+  assert.equal(submits, submittedBeforeRetry + 1)
+  assert.notEqual(job.phase, 'failed', 'the unchanged rejection is not the result of the new attempt')
+  assert.equal(values.local.canvasNodeId, originalNode)
+  generationKey = 'b'.repeat(64)
+  await tick(); await tick()
+  assert.equal(job.phase, 'failed', 'a distinct rejected generation is terminal')
+  assert.equal(submits, submittedBeforeRetry + 1, 'failure never retries automatically')
+  job = { ...job, retryOf: undefined, retryGenerationKey: undefined, target: undefined }
   nodeFailure = false
   job = { ...job, id: 'br_stopping', phase: 'queued' }
   await tick()

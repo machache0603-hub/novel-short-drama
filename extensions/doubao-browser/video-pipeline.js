@@ -17,6 +17,18 @@ export async function advanceVideoPreparation(job, initial, io) {
   if (local.intent) return local
   await io.confirmActive()
   if (!local.canvasNodeId) {
+    if (job.retryOf) {
+      if (!job.target?.nodeId || job.target.canvasUrl !== local.canvasSessionURL || !job.retryGenerationKey) throw preparationError('uncertain', 'retry-node')
+      await save({ canvasNodeId: job.target.nodeId, videoStep: 'retry-node', referenceIndex: 0 })
+      return local
+    }
+    if (job.target?.nodeId) {
+      // Durable server receipt survives extension-local checkpoint loss.
+      // Reconcile the owned node; never fall back to creating another one.
+      if (job.target.canvasUrl !== local.canvasSessionURL) throw preparationError('uncertain', 'recover-node')
+      await save({ canvasNodeId: job.target.nodeId, videoStep: 'parameters', referenceIndex: 0 })
+      return local
+    }
     if (local.nodeCreateIntent) {
       const recovered = await call('recover-node')
       await save({ canvasNodeId: recovered.nodeId, videoStep: 'parameters', referenceIndex: 0 })
@@ -27,6 +39,22 @@ export async function advanceVideoPreparation(job, initial, io) {
     const created = await call('create-node')
     await save({ canvasNodeId: created.nodeId, videoStep: 'parameters', referenceIndex: 0 })
     return local
+  }
+  if (!local.targetReported) {
+    await io.report('preparing', { target: { nodeId: local.canvasNodeId, canvasUrl: local.canvasSessionURL } })
+    await save({ targetReported: true })
+  }
+  if (local.videoStep === 'retry-node') {
+    await io.confirmActive()
+    const restored = await io.restoreRetryNode({ job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL })
+    if (!restored?.ok) throw preparationError(restored?.code || 'page_changed', 'retry-node')
+    await call('retry-node')
+    await save({ videoStep: 'parameters', retryPrepared: true })
+    return local
+  }
+  if (job.retryOf) {
+    const verified = await io.verifyRetryNode({ job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL })
+    if (!verified?.ok) throw preparationError(verified?.code || 'uncertain', 'retry-node')
   }
   if (local.videoStep === 'parameters') {
     await call('configure')
@@ -71,10 +99,14 @@ export async function advanceVideoPreparation(job, initial, io) {
   if (local.videoStep !== 'submit') throw new Error('page_changed')
   await call('verify')
   await io.confirmActive()
+  if (job.retryOf) {
+    const verified = await io.verifyRetryNode({ job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL })
+    if (!verified?.ok) throw preparationError(verified?.code || 'uncertain', 'retry-node')
+  }
   // Both sides record intent before the single click. A lost acknowledgment
   // pauses observation of this exact node; it cannot return to preparation.
   await save({ intent: true, submissionStartedAt: Date.now() })
-  await io.report('submitting', { sessionUrl: local.canvasSessionURL })
+  await io.report('submitting', { sessionUrl: local.canvasSessionURL, target: { nodeId: local.canvasNodeId, canvasUrl: local.canvasSessionURL } })
   const receipt = await call('commit')
   await save({ sessionURL: local.canvasSessionURL, videoStep: 'submitted' })
   if (receipt.accepted) await io.report('accepted', { sessionUrl: local.canvasSessionURL })

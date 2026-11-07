@@ -324,6 +324,8 @@ type AssistResp struct {
 // NodeRunDTO 单节点运行状态。媒体类产物(如视频)存入资产库,
 // OutputAssetID/OutputMime 指向产物文件,Output 仍为文本摘要。
 type NodeRunDTO struct {
+	VideoFailureCode  string                     `json:"videoFailureCode,omitempty"`
+	VideoRetryRunID   string                     `json:"videoRetryRunId,omitempty"`
 	Queue             *QueueStatusDTO            `json:"queue,omitempty"`
 	VideoProgress     *contract.VideoProgressDTO `json:"videoProgress,omitempty"`
 	GenerationID      string                     `json:"generationId,omitempty"`

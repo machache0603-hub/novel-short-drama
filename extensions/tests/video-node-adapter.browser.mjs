@@ -148,8 +148,24 @@ try {
   assert.equal((await call('observe', { nodeId: 'missing' })).ok, false)
   await page.evaluate(id => { const n = document.querySelector('[data-id="'+id+'"]'); n.querySelector('video').remove(); n.querySelector('[data-canvas-loading-transition]').remove(); n.insertAdjacentHTML('beforeend', '<div role="status" aria-label="审核不通过">审核不通过<button>重新编辑</button></div>') }, payload.nodeId)
   const rejected = await call('observe'); assert.equal(rejected.failed, true); assert.equal(rejected.failureReason, 'content_review'); assert.equal(rejected.videoURL, '')
+  // An explicit retry restores a draft on this same node (the MAIN-world
+  // native-draft bridge has its own fixture), never uses create-node.
+  payload = { ...payload, job: { ...job, id: 'retry-job', retryOf: job.id, retryGenerationKey: 'a'.repeat(64), target: { canvasUrl: payload.canvasURL, nodeId: payload.nodeId }, references: [], prompt: '修改后的内容\n第二行' } }
+  await page.locator('[data-canvas-generation-composer] .cards').evaluate(e => { e.innerHTML = '' })
+  await page.addStyleTag({ content: '[data-canvas-open-resource-id] { min-height: 30px; background: #ddd }' })
+  assert.equal((await call('create-node')).code, 'uncertain')
+  const retryReady = await call('retry-node'); assert.equal(retryReady.ok, true, JSON.stringify(retryReady))
+  assert.equal((await call('configure')).ok, true)
+  assert.equal((await call('prepare-prompt')).ok, true)
+  assert.equal((await call('verify')).ok, true)
+  assert.equal((await call('commit')).ok, true)
+  assert.equal((await call('commit')).ok, false)
+  assert.equal(await page.evaluate(() => creates), 1, 'retry uses the original node')
+  assert.equal(await page.evaluate(() => submits), 2, 'one additional click only after explicit retry')
+  assert.equal(await page.evaluate(() => chatSubmits), 0)
   await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
-  payload = { ...payload, nodeId: (await call('create-node')).nodeId, job: { ...job, model: 'seedance-2.0' } }
+  payload = { canvasURL: payload.canvasURL, job: { ...job, model: 'seedance-2.0' } }
+  payload.nodeId = (await call('create-node')).nodeId
   const blocked = await call('configure'); assert.equal(blocked.code, 'model_access'); assert.equal(blocked.step, 'model-access')
   assert.equal(await page.evaluate(() => submits), 0)
   console.log('PASS: exact video node, real menu and slider layout, uploaded reference ordering, preserved prompt/chat, single submit, model upgrade pause, old-result exclusion')

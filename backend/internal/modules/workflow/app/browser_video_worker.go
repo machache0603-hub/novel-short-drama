@@ -25,15 +25,21 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	selected := -1
 	for i, j := range state.Jobs {
 		if j.DeviceID == device && !browserTerminal(j) && j.Phase != "queued" {
+			if j.RetryOf != "" && !domain.BrowserRetryCapable(ctx) {
+				return nil, nil
+			}
 			selected = i
 			break
 		}
 	}
 	if selected < 0 {
 		for i, j := range state.Jobs {
+			if j.RetryOf != "" && !domain.BrowserRetryCapable(ctx) {
+				continue
+			}
 			eligible := j.DeviceID == device
 			if owner == 0 {
-				eligible = state.Pool != nil && state.Pool.Enabled && j.Billing != nil && j.Billing.Ready && poolCandidate(state, j.Model, time.Now()) == device
+				eligible = state.Pool != nil && state.Pool.Enabled && j.Billing != nil && j.Billing.Ready && poolJobCandidate(state, j, time.Now()) == device
 			}
 			if eligible && j.Phase == "queued" {
 				selected = i
@@ -61,6 +67,7 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	j := state.Jobs[selected]
 	j.Run = RunDTO{}
 	j.UsageRecord = nil
+	j.RetriedBy = ""
 	j.OwnerID, j.Billing = 0, nil
 	for _, d := range state.Devices {
 		if d.ID == device {
@@ -242,6 +249,15 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if !validBrowserPreparation(event.Preparation, len(j.References)) {
 		return browserError("无效的准备进度")
 	}
+	if err := applyBrowserTarget(j, event); err != nil {
+		return err
+	}
+	if event.ErrorCode == "content_review" && (event.Phase != "failed" || !j.SubmissionStarted) {
+		return browserError("尚未确认原视频的审核结果")
+	}
+	if event.ErrorCode == "content_review" && j.RetryOf != "" && (j.Target == nil || j.Target.GenerationKey == j.RetryGenerationKey) {
+		return browserError("仍是上次审核结果，请继续检查原视频节点")
+	}
 	if event.GenerationPercent != nil {
 		if event.Phase != "generating" || !validBrowserPercent(event.GenerationPercent) {
 			return browserError("无效的视频生成进度")
@@ -307,6 +323,12 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if j.Phase == "failed" {
 		st.Status = "failed"
 		st.Error = browserJobMessage(*j)
+		if j.ErrorCode == "content_review" {
+			st.VideoFailureCode = "content_review"
+			if browserReviewRetryable(*j) {
+				st.VideoRetryRunID = j.ID
+			}
+		}
 		j.Run.Status = "failed"
 		j.Run.FinishedAt = nowStr()
 	}

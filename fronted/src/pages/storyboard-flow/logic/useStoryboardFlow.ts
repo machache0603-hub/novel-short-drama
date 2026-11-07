@@ -104,6 +104,7 @@ import {
   listVideoModels,
   listWorkflows,
   runWorkflow,
+  retryBrowserVideo,
   saveWorkflow,
   stopRun,
   updateModel as apiUpdateModel,
@@ -3546,7 +3547,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   // 必须从明确的任务启动，只运行当前任务或当前及下游。
-  async function startRunFlow(from: string, mode: 'downstream' | 'single' = 'downstream') {
+  async function startRunFlow(from: string, mode: 'downstream' | 'single' = 'downstream', retryRunId?: string) {
     if (!from.trim()) return
     if (referenceUploadRef.current) { showToast('请等待参考图上传完成'); return }
     if (taskImageUploadsRef.current) { showToast('请等待粘贴图片上传完成'); return }
@@ -3554,7 +3555,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     flushEditorDrafts()
     const busyReason = runActivityReason(graphRef.current.nodes, undefined, executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode))
     if (busyReason) { showToast(busyReason); return }
-    const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from, mode })
+    const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from, mode, retryRunId })
     if (check.issues.length) { setRunCheck(check); return }
     setRunCheck(null)
     runStartPendingRef.current = true
@@ -3575,7 +3576,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       const execute = executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode)
       const lastVideo = graphRef.current.nodes.findLast(node => execute.has(node.id) && taskModelKind(node) === 'video')
       if (lastVideo) rememberTaskModel(lastVideo.id, lastVideo.model, lastVideo.video ?? {})
-      const { runId: rid } = await runWorkflow(workflowId, from, mode)
+      const { runId: rid } = await (retryRunId ? retryBrowserVideo(workflowId, retryRunId) : runWorkflow(workflowId, from, mode))
       if (activeRunRef.current !== context) return
       // 同步服务端定义后，再按本次明确的执行范围初始化状态。
       try {
@@ -3638,7 +3639,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       if (sequence === runCheckRefreshSequence.current) setRunCheck(previous => previous ? { ...previous, refreshing: false, feedback: errMsg(error, '重新检查失败，请重试') } : null)
     }
   }
-  function runAfterCheck() { if (runCheck) void startRunFlow(runCheck.intent.from, runCheck.intent.mode) }
+  function runAfterCheck() { if (runCheck) void startRunFlow(runCheck.intent.from, runCheck.intent.mode, runCheck.intent.retryRunId) }
   function locateRunIssue(id: string) { closeRunCheck(); setInstrNodeId(null); setInputNodeId(null); focusTask(id); void openNodeDetails(id) }
 
 
@@ -3732,6 +3733,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     finally {
       if (activeRunRef.current === active) startPolling(active.workflowId, active.runId, true)
     }
+  }
+
+  async function retryRejectedVideo(nodeId: string, sourceRunId: string) {
+    const state = runStates[nodeId]
+    if (isAdminView() || !loaded || state?.status !== 'failed' || state.videoFailureCode !== 'content_review' || state.videoRetryRunId !== sourceRunId) {
+      throw new Error('任务状态已变化，请刷新后重试。')
+    }
+    await startRunFlow(nodeId, 'single', sourceRunId)
   }
 
   /* ---------- 派生视图数据 ---------- */
@@ -3892,6 +3901,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     arrangeNodes,
     onStop,
     stopPausedVideo,
+    retryRejectedVideo,
+    canRetryVideo: loaded && !!wfId && !isAdminView(),
     canStopVideo: loaded && !!wfId && !isAdminView() && runId.startsWith('br_'),
     // 任务指令(节点级)
     instrNode,

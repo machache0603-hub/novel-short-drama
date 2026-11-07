@@ -84,7 +84,7 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
                 </>}
               </div>
               </>}
-              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && <TaskCardFeedback node={node} onStopVideo={actions.onNodeStopVideo} />}
+              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && <TaskCardFeedback node={node} onStopVideo={actions.onNodeStopVideo} onRetryVideo={actions.onNodeRetryVideo} />}
               {node.videoPreferred && <span className={styles.preferredBadge}>✓ 已采用</span>}
               {node.canvasPorts.map((port) => <NodePort key={port.id} nodeId={node.id} port={port} direction={port.side === 'left' ? 'input' : 'output'} laneSize={node.height} onStart={actions.onPortMouseDown} onOpenMenu={actions.onPortContextMenu} />)}
             </div>

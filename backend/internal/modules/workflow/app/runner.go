@@ -72,6 +72,10 @@ const (
 func (s *service) startRun(ctx context.Context, id, from, mode string) (string, error) {
 	unlock := s.lockWorkflow(ctx, id)
 	defer unlock()
+	return s.startRunLocked(ctx, id, from, mode)
+}
+
+func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (string, error) {
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return "", err

@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.16'
+  const version = '0.1.20'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()
@@ -77,7 +77,7 @@
   const referenceName = (job, index) => `mojian-${job.id}-${index + 1}.${/jpeg/.test(job.references[index].mime) ? 'jpg' : /webp/.test(job.references[index].mime) ? 'webp' : 'png'}`
   async function select(payload) {
     guard(payload)
-    try { composer(payload.nodeId) } catch { await click(node(payload.nodeId)) }
+    try { composer(payload.nodeId) } catch { await click(resource(payload.nodeId)) }
     return waitFor(() => {
       const c = composer(payload.nodeId)
       return visible(editor(c)) && c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')?.innerText && c.querySelector('button[data-creation-params-panel-id]') ? c : null
@@ -85,6 +85,27 @@
   }
   const resource = id => one([...node(id).querySelectorAll('[data-canvas-open-resource-id]')].filter(el => el.dataset.canvasOpenResourceId === `video:${id}`))
   const untouched = id => resource(id).dataset.canvasGenerationState === 'pending' && !node(id).querySelector('video[src],source[src]')
+  const reviewRejected = id => !!node(id).querySelector('[role="status"][aria-label="审核不通过"],[role="status"][aria-label="审核未通过"]')
+  function editable(payload) {
+    const id = payload.nodeId, job = payload.job
+    if (!untouched(id) || node(id).querySelector('[data-canvas-loading-transition="loading"]')) return false
+    if (!job.retryOf) return !reviewRejected(id)
+    return job.target?.nodeId === id && job.target.canvasUrl === payload.canvasURL && !!job.retryGenerationKey
+  }
+  async function retryNode(payload) {
+    guard(payload)
+    if (!payload.job.retryOf || !editable(payload)) throw new Error('uncertain')
+    if (!hitPoint(resource(payload.nodeId))) {
+      // Canvas panning is not DOM scrolling. Reveal the existing node using
+      // the native fit action, without moving any canvas item.
+      const zoom = one([...surface().querySelectorAll('button[aria-label]')].filter(e => /^缩放，当前/.test(e.getAttribute('aria-label'))))
+      const menu = await openMenu(zoom)
+      await click(one([...menu.querySelectorAll('[role="menuitem"]')].filter(e => e.innerText.trim() === '显示全部元素')))
+      await waitFor(() => hitPoint(resource(payload.nodeId)))
+    }
+    await select(payload)
+    return { ok: true }
+  }
   function menuFor(button) {
     return one([...document.querySelectorAll('[role="menu"]')].filter(el => visible(el) && el.getAttribute('aria-labelledby') === button.id))
   }
@@ -126,7 +147,7 @@
   async function checkCanvas(payload) { guard(payload); return { ok: true } }
   async function createNode(payload) {
     const s = guard(payload)
-    if (created.has(jobKey(payload.job))) throw new Error('uncertain')
+    if (payload.job.retryOf || payload.job.target || created.has(jobKey(payload.job))) throw new Error('uncertain')
     const old = new Set(nodes().map(el => el.dataset.id))
     created.set(jobKey(payload.job), '')
     await click(one([...s.querySelectorAll('[data-canvas-bottom-toolbar] button[aria-label="视频生成"]')].filter(visible)))
@@ -153,7 +174,7 @@
     step = 'select-video-node'
     const c = await select(payload), { job } = payload
     step = 'check-video-parameters'
-    if (!untouched(payload.nodeId) || ![5, 10, 15].includes(job.params.durationSec) || !['16:9', '9:16', '1:1'].includes(job.params.aspectRatio) || job.params.resolution !== '720p') throw new Error('parameters')
+    if (!editable(payload) || ![5, 10, 15].includes(job.params.durationSec) || !['16:9', '9:16', '1:1'].includes(job.params.aspectRatio) || job.params.resolution !== '720p') throw new Error('parameters')
     const model = c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')
     const expected = expectedModel(job)
     if (model.innerText.replace(/\s+/g, '') !== `模型${expected}`.replace(/\s+/g, '')) {
@@ -207,7 +228,7 @@
   }
   async function stageReference(payload) {
     guard(payload)
-    if (!untouched(payload.nodeId)) throw new Error('uncertain')
+    if (!editable(payload)) throw new Error('uncertain')
     const { file, index, job } = payload
     if (!job.references[index] || !file.staged || !Number.isInteger(file.size) || file.size < 1 || file.size > 30 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.mime)) throw new Error('reference_size')
     let value = staged.get(stageKey(payload))
@@ -221,7 +242,7 @@
   async function appendReference(payload) {
     guard(payload)
     const value = stageFile(payload), { chunk } = payload
-    if (!untouched(payload.nodeId) || !Number.isInteger(chunk.offset) || chunk.offset < 0 || chunk.offset >= value.size || typeof chunk.base64 !== 'string' || chunk.base64.length > 700000) throw new Error('reference_transfer')
+    if (!editable(payload) || !Number.isInteger(chunk.offset) || chunk.offset < 0 || chunk.offset >= value.size || typeof chunk.base64 !== 'string' || chunk.base64.length > 700000) throw new Error('reference_transfer')
     const bytes = Uint8Array.from(atob(chunk.base64), ch => ch.charCodeAt(0))
     if (!bytes.length || bytes.length !== chunk.bytes || bytes.length > 512 * 1024 || chunk.offset + bytes.length > value.size) throw new Error('reference_transfer')
     // A lost chunk acknowledgment can be replayed without appending it twice.
@@ -237,7 +258,7 @@
   async function uploadReference(payload) {
     step = 'select-video-node'
     const c = await select(payload), { job, index, file } = payload
-    if (!untouched(payload.nodeId)) throw new Error('uncertain')
+    if (!editable(payload)) throw new Error('uncertain')
     verifyReferences(c, job, index)
     let bytes
     if (file.staged) {
@@ -269,11 +290,11 @@
   }
   async function preparePrompt(payload) {
     const c = await select(payload), { job } = payload
-    if (!untouched(payload.nodeId)) throw new Error('uncertain')
+    if (!editable(payload)) throw new Error('uncertain')
     verifyReferences(c, job, job.references.length); verifyParams(c, job)
     const existing = readEditor(c)
-    if (existing && existing !== normalized(job.prompt)) throw new Error('page_changed')
-    if (!existing) {
+    if (existing && existing !== normalized(job.prompt) && !job.retryOf) throw new Error('page_changed')
+    if (existing !== normalized(job.prompt)) {
       const el = editor(c); el.focus()
       if (el instanceof HTMLTextAreaElement) {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, job.prompt)
@@ -289,7 +310,7 @@
   }
   async function verify(payload) {
     const c = await select(payload)
-    if (!untouched(payload.nodeId) || committed.has(jobKey(payload.job))) throw new Error('uncertain')
+    if (!editable(payload) || committed.has(jobKey(payload.job))) throw new Error('uncertain')
     verifyParams(c, payload.job); verifyReferences(c, payload.job, payload.job.references.length)
     if (readEditor(c) !== normalized(payload.job.prompt)) throw new Error('page_changed')
     const send = c.querySelector('[data-testid="chat_input_send_button"]')
@@ -329,10 +350,11 @@
     const queued = /排队|等待生成/.test(loading?.getAttribute('aria-label') || '')
     const urls = [...new Set([...n.querySelectorAll('video,video source')].map(el => el.currentSrc || el.src).filter(Boolean))]
     if (urls.length > 1) throw new Error('uncertain')
-    const contentRejected = n.querySelector('[role="status"][aria-label="审核不通过"]') != null
+    const version = r.dataset.canvasGenerationVersion || ''
+    const contentRejected = reviewRejected(payload.nodeId)
     const failed = contentRejected || ['failed', 'error'].includes(state) || /生成失败|无法生成|额度不足/.test(n.innerText)
     const accepted = generating || queued || failed || !!urls.length || ['queued', 'generating', 'running', 'processing', 'succeeded', 'completed', 'done', 'ready', 'failed', 'error'].includes(state)
-    return { ok: true, accepted, generating, failed, generationPercent: generating && !failed && !urls.length ? generationPercent(loading) : undefined, failureReason: contentRejected ? 'content_review' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
+    return { ok: true, accepted, generating, failed, generationVersion: version, generationPercent: generating && !failed && !urls.length ? generationPercent(loading) : undefined, failureReason: contentRejected ? 'content_review' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
   }
   function stopWatching() {
     if (!watched) return
@@ -354,7 +376,7 @@
       const target = node(payload.nodeId)
       if (target !== watch.target) {
         watch.nodeObserver.disconnect(); watch.target = target
-        watch.nodeObserver.observe(target, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['aria-label','aria-valuenow','aria-valuemin','aria-valuemax','value','max','src','data-canvas-generation-state','data-canvas-loading-transition','hidden','class','style'] })
+        watch.nodeObserver.observe(target, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['aria-label','aria-valuenow','aria-valuemin','aria-valuemax','value','max','src','data-canvas-generation-version','data-canvas-generation-state','data-canvas-loading-transition','hidden','class','style'] })
       }
     }
     const sample = async () => {
@@ -391,7 +413,7 @@
     await click(c.querySelector('[data-testid="chat_input_send_button"]'), () => committed.add(jobKey(payload.job)))
     return { ok: true, accepted: false }
   }
-  const handlers = { 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe, 'watch-progress': watchProgress, 'unwatch-progress': unwatchProgress }
+  const handlers = { 'retry-node': retryNode, 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe, 'watch-progress': watchProgress, 'unwatch-progress': unwatchProgress }
   const listener = (message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command

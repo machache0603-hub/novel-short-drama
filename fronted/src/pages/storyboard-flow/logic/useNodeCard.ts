@@ -10,6 +10,7 @@ import { assetPreviewUrl } from '../../../api/asset'
 
 export interface CanvasActions {
 onNodeStopVideo?: (id: string) => Promise<void>
+onNodeRetryVideo?: (id: string, runId: string) => Promise<void>
 downloadBusy?: CanvasDownloadBusy
 onNodeImageAction: (id:string, action:string) => void
 onNodeImageHistory: (event: MouseEvent, id: string) => void
@@ -32,6 +33,8 @@ export interface NodeCardProps { node: NodeView; actions: CanvasActions; compact
 export function useCanvasActions(handlers: CanvasActions) {
   const hasVideoControl = !!handlers.onNodeStopVideo
   const stopVideo = useStableEvent(async (id: string) => { await handlers.onNodeStopVideo?.(id) })
+  const hasVideoRetry = !!handlers.onNodeRetryVideo
+  const retryVideo = useStableEvent(async (id: string, runId: string) => { await handlers.onNodeRetryVideo?.(id, runId) })
   const downloadBusy = handlers.downloadBusy
   const onNodeImageAction = useStableEvent(handlers.onNodeImageAction)
   const onNodeImageHistory = useStableEvent(handlers.onNodeImageHistory)
@@ -48,11 +51,11 @@ export function useCanvasActions(handlers: CanvasActions) {
   const onNodeRenameCommit = useStableEvent(handlers.onNodeRenameCommit)
   const onNodeRunClick = useStableEvent(handlers.onNodeRunClick)
   const onNodeResumeClick = useStableEvent(handlers.onNodeResumeClick)
-  return useMemo(() => ({ onNodeStopVideo: hasVideoControl ? stopVideo : undefined, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick }), [hasVideoControl, stopVideo, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick])
+  return useMemo(() => ({ onNodeRetryVideo: hasVideoRetry ? retryVideo : undefined, onNodeStopVideo: hasVideoControl ? stopVideo : undefined, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick }), [hasVideoRetry, retryVideo, hasVideoControl, stopVideo, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick])
 }
 
 // 只比较卡片真正渲染的字段，详情正文变化不应刷新没有展示它的卡片。
-const CARD_KEYS = ['statePreview','submissionFeedback','error','resultCount','imageError','videoProgress', 'videoProgressLabel', 'videoPaused', 'imageProgress','imageProgressAssetId','imageProgressCompact','imagePaused','mediaDisplayOnly','imageDisplayOnly','imageHistoryCount','videoPreferred','id','title','icon','io','model','statusCls','selected','multiSelected','roleText','statusText','previewLabel','preview','extraPromptPreview','inputPreview','role','statText','canResume','runDisabled','settingsOpen','renaming','mediaEmptyText','mediaNotice'] as const
+const CARD_KEYS = ['videoReviewRejected','videoRetryRunId','statePreview','submissionFeedback','error','resultCount','imageError','videoProgress', 'videoProgressLabel', 'videoPaused', 'imageProgress','imageProgressAssetId','imageProgressCompact','imagePaused','mediaDisplayOnly','imageDisplayOnly','imageHistoryCount','videoPreferred','id','title','icon','io','model','statusCls','selected','multiSelected','roleText','statusText','previewLabel','preview','extraPromptPreview','inputPreview','role','statText','canResume','runDisabled','settingsOpen','renaming','mediaEmptyText','mediaNotice'] as const
 export function equalNodeCard(a: NodeCardProps, b: NodeCardProps) {
   if (a.node.videoProgressKind !== b.node.videoProgressKind) return false
   if (a.searchMatched !== b.searchMatched || a.node.queuePosition !== b.node.queuePosition || a.node.queueTotal !== b.node.queueTotal) return false

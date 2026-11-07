@@ -27,7 +27,7 @@ test('pins one video node and orders references, durable intent and one submit',
   assert.equal(f.calls.at(-1).saved.intent, true)
   assert.deepEqual(f.calls.filter(c => c.command === 'upload-reference').map(c => c.payload.index), [0, 1])
   assert.ok(f.calls.slice(2).every(c => c.payload.nodeId === 'owned-node'))
-  assert.deepEqual(f.events.map(e => e.phase), ['submitting', 'accepted'])
+  assert.deepEqual(f.events.map(e => e.phase), ['preparing', 'submitting', 'accepted'])
   assert.equal(f.local.sessionURL, f.local.canvasSessionURL)
 })
 
@@ -83,7 +83,7 @@ test('an editor readiness failure keeps the already checkpointed node across res
   await advanceVideoPreparation(f.job, structuredClone(f.local), f.io)
   assert.equal(f.local.videoStep, 'references')
   assert.equal(f.calls.filter(c => c.command === 'create-node').length, 1)
-  assert.equal(f.events.length, 0)
+  assert.equal(f.events.filter(e => e.phase !== 'preparing').length, 0)
 })
 
 test('stopped task and failed parameter verification never submit', async () => {
@@ -96,7 +96,7 @@ test('stopped task and failed parameter verification never submit', async () => 
   f.io.call = async () => ({ ok: false, code: 'parameters' })
   await assert.rejects(advanceVideoPreparation(f.job, f.local, f.io), /parameters/)
   assert.equal(f.local.intent, undefined)
-  assert.equal(f.events.length, 0)
+  assert.equal(f.events.filter(e => e.phase !== 'preparing').length, 0)
 })
 
 test('pending download does not set upload intent; failed read keeps the original node', async () => {
@@ -109,7 +109,7 @@ test('pending download does not set upload intent; failed read keeps the origina
   await assert.rejects(advanceVideoPreparation(f.job, f.local, f.io), e => e.message === 'reference_timeout' && e.step === 'read-reference' && e.referenceNumber === 1)
   assert.equal(f.local.canvasNodeId, 'owned-node')
   assert.equal(f.calls.filter(c => c.command === 'upload-reference').length, 0)
-  assert.equal(f.events.length, 0)
+  assert.equal(f.events.filter(e => e.phase !== 'preparing').length, 0)
 })
 
 test('only explicit pre-dispatch failure allows retrying an upload', async () => {
@@ -122,5 +122,47 @@ test('only explicit pre-dispatch failure allows retrying an upload', async () =>
   await advanceVideoPreparation(f.job, f.local, f.io)
   assert.equal(f.local.referenceIndex, 1)
   assert.equal(f.calls.filter(c => c.command === 'create-node').length, 1)
-  assert.equal(f.events.length, 0)
+  assert.equal(f.events.filter(e => e.phase !== 'preparing').length, 0)
+})
+
+test('explicit moderation retry restores the pinned node and submits once, including lost commit replies', async () => {
+  const f = fixture(), original = f.io.call
+  f.job.retryOf = 'br_rejected'
+  f.job.target = { nodeId: 'rejected-node', canvasUrl: f.local.canvasSessionURL }
+  f.job.retryGenerationKey = 'a'.repeat(64)
+  let restores = 0, verifies = 0
+  f.io.restoreRetryNode = async p => { restores++; assert.equal(p.nodeId, 'rejected-node'); return { ok: true } }
+  f.io.verifyRetryNode = async p => { verifies++; assert.equal(p.nodeId, 'rejected-node'); return { ok: true } }
+  f.io.call = async (command, p) => { const r = await original(command, p); if (command === 'commit') throw Error('lost reply'); return r }
+  let failed = false
+  for (let i = 0; i < 12; i++) {
+    try { await advanceVideoPreparation(f.job, f.local, f.io) } catch { failed = true; break }
+  }
+  assert.equal(failed, true); assert.equal(restores, 1); assert.ok(verifies > 1)
+  assert.ok(f.calls.every(c => c.payload.nodeId === 'rejected-node'))
+  assert.equal(f.calls.filter(c => c.command === 'create-node').length, 0)
+  assert.equal(f.calls.filter(c => c.command === 'commit').length, 1)
+  for (let i = 0; i < 4; i++) await advanceVideoPreparation(f.job, structuredClone(f.local), f.io)
+  assert.equal(f.calls.filter(c => c.command === 'commit').length, 1)
+  assert.equal(f.events.filter(e => e.phase === 'submitting').length, 1)
+})
+
+test('missing or changed rejected node never creates a replacement or sends', async () => {
+  const f = fixture()
+  f.job.retryOf = 'br_rejected'
+  f.job.retryGenerationKey = 'a'.repeat(64)
+  f.job.target = { nodeId: 'deleted-node', canvasUrl: f.local.canvasSessionURL }
+  f.io.restoreRetryNode = async () => ({ ok: false, code: 'uncertain' })
+  await advanceVideoPreparation(f.job, f.local, f.io)
+  await assert.rejects(advanceVideoPreparation(f.job, f.local, f.io), /uncertain/)
+  assert.equal(f.calls.length, 0)
+  assert.equal(f.events.some(e => e.phase === 'submitting'), false)
+})
+
+test('server node receipt prevents duplicate creation after local storage loss', async () => {
+  const f = fixture()
+  f.job.target = { nodeId: 'existing-node', canvasUrl: f.local.canvasSessionURL }
+  await advanceVideoPreparation(f.job, f.local, f.io)
+  assert.equal(f.local.canvasNodeId, 'existing-node')
+  assert.equal(f.calls.length, 0)
 })

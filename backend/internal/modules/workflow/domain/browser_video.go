@@ -7,6 +7,15 @@ import (
 )
 
 type browserAttemptKey struct{}
+type browserRetryCapabilityKey struct{}
+
+func WithBrowserRetryCapability(ctx context.Context) context.Context {
+	return context.WithValue(ctx, browserRetryCapabilityKey{}, true)
+}
+func BrowserRetryCapable(ctx context.Context) bool {
+	v, _ := ctx.Value(browserRetryCapabilityKey{}).(bool)
+	return v
+}
 
 func WithBrowserAttempt(ctx context.Context, attempt uint64) context.Context {
 	return context.WithValue(ctx, browserAttemptKey{}, attempt)
@@ -48,34 +57,46 @@ type BrowserVideoReference struct {
 	Mime    string `json:"mime"`
 }
 
+// Private browser receipt. It is never exposed in public workflow responses.
+type BrowserVideoTarget struct {
+	GenerationKey     string `json:"generationKey,omitempty"`
+	CanvasURL         string `json:"canvasUrl"`
+	NodeID            string `json:"nodeId"`
+	GenerationVersion string `json:"generationVersion,omitempty"`
+}
+
 type BrowserVideoJob struct {
-	OwnerID           int64                    `json:"ownerId,omitempty"`
-	Pool              bool                     `json:"pool,omitempty"`
-	Attempt           uint64                   `json:"attempt,omitempty"`
-	QuotaDay          string                   `json:"quotaDay,omitempty"`
-	Billing           *BrowserPoolBilling      `json:"billing,omitempty"`
-	ID                string                   `json:"id"`
-	WorkflowID        string                   `json:"workflowId"`
-	NodeID            string                   `json:"nodeId"`
-	DeviceID          string                   `json:"deviceId"`
-	Title             string                   `json:"title"`
-	Model             string                   `json:"model"`
-	Prompt            string                   `json:"prompt"`
-	Params            VideoParamsDTO           `json:"params"`
-	References        []BrowserVideoReference  `json:"references"`
-	Phase             string                   `json:"phase"`
-	GenerationPercent *float64                 `json:"generationPercent,omitempty"`
-	SubmissionStarted bool                     `json:"submissionStarted,omitempty"`
-	SessionURL        string                   `json:"sessionUrl,omitempty"`
-	ErrorCode         string                   `json:"errorCode,omitempty"`
-	Preparation       *BrowserVideoPreparation `json:"preparation,omitempty"`
-	Delivery          *BrowserVideoDelivery    `json:"delivery,omitempty"`
-	DeliveryStartedAt string                   `json:"deliveryStartedAt,omitempty"`
-	Revision          uint64                   `json:"revision"`
-	Run               RunDTO                   `json:"run"`
-	ResultAssetID     string                   `json:"resultAssetId,omitempty"`
-	ResultName        string                   `json:"resultName,omitempty"`
-	Published         bool                     `json:"published,omitempty"`
+	Target             *BrowserVideoTarget      `json:"target,omitempty"`
+	RetryOf            string                   `json:"retryOf,omitempty"`
+	RetryGenerationKey string                   `json:"retryGenerationKey,omitempty"`
+	RetriedBy          string                   `json:"retriedBy,omitempty"`
+	OwnerID            int64                    `json:"ownerId,omitempty"`
+	Pool               bool                     `json:"pool,omitempty"`
+	Attempt            uint64                   `json:"attempt,omitempty"`
+	QuotaDay           string                   `json:"quotaDay,omitempty"`
+	Billing            *BrowserPoolBilling      `json:"billing,omitempty"`
+	ID                 string                   `json:"id"`
+	WorkflowID         string                   `json:"workflowId"`
+	NodeID             string                   `json:"nodeId"`
+	DeviceID           string                   `json:"deviceId"`
+	Title              string                   `json:"title"`
+	Model              string                   `json:"model"`
+	Prompt             string                   `json:"prompt"`
+	Params             VideoParamsDTO           `json:"params"`
+	References         []BrowserVideoReference  `json:"references"`
+	Phase              string                   `json:"phase"`
+	GenerationPercent  *float64                 `json:"generationPercent,omitempty"`
+	SubmissionStarted  bool                     `json:"submissionStarted,omitempty"`
+	SessionURL         string                   `json:"sessionUrl,omitempty"`
+	ErrorCode          string                   `json:"errorCode,omitempty"`
+	Preparation        *BrowserVideoPreparation `json:"preparation,omitempty"`
+	Delivery           *BrowserVideoDelivery    `json:"delivery,omitempty"`
+	DeliveryStartedAt  string                   `json:"deliveryStartedAt,omitempty"`
+	Revision           uint64                   `json:"revision"`
+	Run                RunDTO                   `json:"run"`
+	ResultAssetID      string                   `json:"resultAssetId,omitempty"`
+	ResultName         string                   `json:"resultName,omitempty"`
+	Published          bool                     `json:"published,omitempty"`
 	// Server-only durable audit checkpoint, omitted from worker claim responses.
 	UsageRecord *UsageRecord `json:"usageRecord,omitempty"`
 	// Populated only in the claim response; persisted on the device, not the job.
@@ -153,6 +174,7 @@ type BrowserVideoPairing struct {
 }
 
 type BrowserVideoEvent struct {
+	Target            *BrowserVideoTarget      `json:"target,omitempty"`
 	ResumeDelivery    bool                     `json:"resumeDelivery,omitempty"`
 	GenerationPercent *float64                 `json:"generationPercent,omitempty"`
 	Phase             string                   `json:"phase"`

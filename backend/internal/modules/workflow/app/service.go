@@ -84,6 +84,7 @@ type Service interface {
 	RunSummaries(ctx context.Context, id string) ([]RunSummaryDTO, error)
 	Save(ctx context.Context, id string, req SaveReq) error
 	StartRun(ctx context.Context, id, from, mode string) (string, error)
+	RetryBrowserVideo(context.Context, string, string) (string, error)
 	RunStatus(ctx context.Context, id, runID string) (RunDTO, error)
 	RunUpdates(ctx context.Context, id, runID string, since uint64) (RunUpdateDTO, error)
 	WatchBrowserRun(context.Context, string, string) (<-chan struct{}, func(), error)

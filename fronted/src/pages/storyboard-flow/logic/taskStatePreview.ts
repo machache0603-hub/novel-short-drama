@@ -80,6 +80,7 @@ export const taskStateSections: PreviewSection[] = [
     item('video-frames', '视频 · 首尾帧缺失', 'video', message('请检查视频参数', '请指定首帧和尾帧参考图。')),
   ] },
   { key: 'browser-progress', name: '08 · 个人账号进度同步', cases: [
+    item('browser-review-retry', '个人账号 · 审核不通过可重试', 'video', { ...failed('审核不通过'), videoReviewRejected: true, videoRetryRunId: 'preview-review' }),
     ...[0, 37.5, 99, 100].map(value => item(`browser-progress-${value}`, `个人账号 · 网页进度 ${value}%`, 'video', progress(value, value === 100 ? '等待成片就绪' : '生成中', 'browser'))),
     item('browser-indeterminate', '个人账号 · 未提供百分比', 'video', { ...progress(0, '生成中', 'indeterminate'), videoProgress: undefined }),
     item('browser-return', '个人账号 · 保存成片', 'video', progress(90, '正在保存视频')),

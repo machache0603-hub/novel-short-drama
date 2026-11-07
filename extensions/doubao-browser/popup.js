@@ -39,7 +39,7 @@ async function refresh() {
   if (active && state.local?.errorCode === 'canvas_adapter') $('status').textContent = '旧版扩展已暂停此任务。升级后可点击“继续检查”处理原任务。'
   if (active && state.local?.errorStep === 'model-access') $('status').textContent = '当前豆包账号需要升级才能使用所选模型。请在网站结束本次任务，选择账号可用的模型后重新发送。'
   if (active && state.local?.errorCode === 'page_changed' && ['activate-task-page', 'select-video-node', 'create-node'].includes(state.local.errorStep)) $('status').textContent = '视频输入框尚未就绪，任务已暂停。点击“继续检查”后会自动激活原豆包页面，继续准备同一节点。刷新网站不会恢复暂停任务。'
-  if (active && state.local?.errorStep === 'content_review') $('status').textContent = '本次提示词或参考素材未通过网页审核，任务已结束。请修改内容后再从网站发送。'
+  if (active && state.local?.errorStep === 'content_review') $('status').textContent = '审核不通过，任务已结束。请回本站检查提示词和参考素材，点击任务块的“重试”在原视频节点重新生成。'
   if (active && preparationStatus(state.local, state.job)) $('status').textContent = preparationStatus(state.local, state.job)
   if (active && state.local?.errorCode === 'download_timeout') $('status').textContent = '成片传输长时间没有进展，已暂停。继续检查只恢复本次成片回传，不会重新生成。'
   if (active && !state.local?.errorCode && state.local?.transfer?.state === 'active') $('status').textContent = transferStatusLabel(state.local.transfer)

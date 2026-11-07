@@ -116,6 +116,15 @@ func (h *Handler) stopRun(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, nil)
 }
 
+func (h *Handler) retryBrowserVideo(w http.ResponseWriter, r *http.Request) {
+	runID, err := h.svc.RetryBrowserVideo(r.Context(), r.PathValue("id"), r.PathValue("runId"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]string{"runId": runID})
+}
+
 func (h *Handler) assist(w http.ResponseWriter, r *http.Request) {
 	var req AssistReq
 	if !h.decode(w, r, &req) {

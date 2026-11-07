@@ -1,18 +1,22 @@
 import { useRef, useState } from 'react'
 import type { NodeView } from './types'
 
-export function usePausedVideoControl(node: NodeView, onStop?: (id: string) => Promise<void>) {
+export function usePausedVideoControl(node: NodeView, onStop?: (id: string) => Promise<void>, onRetry?: (id: string, runId: string) => Promise<void>) {
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function stop() {
-    if (!node.videoPaused || !onStop || pending.current) return
+    if (pending.current || node.statePreview) return
+    const retry = node.videoReviewRejected && node.videoRetryRunId && onRetry
+    if (!retry && (!node.videoPaused || !onStop)) return
     pending.current = true
     setBusy(true)
     setError('')
-    try { await onStop(node.id) }
-    catch (err) { setError(`结束失败，请重试。${err instanceof Error ? err.message : ''}`) }
+    try { if (retry) await onRetry!(node.id, node.videoRetryRunId!); else await onStop!(node.id) }
+    catch (err) { setError(`${retry ? '重试提交失败' : '结束失败'}，请重试。${err instanceof Error ? err.message : ''}`) }
     finally { pending.current = false; setBusy(false) }
   }
-  return { stop, busy, error, available: node.videoPaused && !!onStop }
+  const available = node.videoPaused && !!onStop || node.videoReviewRejected && !!node.videoRetryRunId && !!onRetry
+  const actionLabel = node.videoReviewRejected ? busy ? '正在提交…' : '重试' : busy ? '正在结束…' : '结束本次任务'
+  return { stop, busy, error, available, actionLabel: available || node.statePreview && (node.videoPaused || node.videoReviewRejected) ? actionLabel : undefined }
 }

@@ -97,7 +97,11 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 			browserResponse(w, nil, errs.InvalidParam(60041, "网站账号池需要 0.1.16 或更新的浏览器扩展"))
 			return
 		}
-		result, err := svc.ClaimBrowserVideo(r.Context(), browserToken(r))
+		ctx := r.Context()
+		if r.Header.Get("X-Browser-Review-Retry-Version") == "1" {
+			ctx = domain.WithBrowserRetryCapability(ctx)
+		}
+		result, err := svc.ClaimBrowserVideo(ctx, browserToken(r))
 		browserResponse(w, result, err)
 	})
 	handle("PUT /api/browser-video/canvas", func(w http.ResponseWriter, r *http.Request) {

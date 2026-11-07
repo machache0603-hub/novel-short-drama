@@ -1,11 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advanceCanvasPreparation, startCanvasPreparation } from '../doubao-browser/canvas-selection.js'
+import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation } from '../doubao-browser/canvas-selection.js'
 
 const home = 'https://www.doubao.com/chat/'
 const existing = 'https://www.doubao.com/chat/123456789'
 const other = 'https://www.doubao.com/chat/234567890'
 const created = 'https://www.doubao.com/chat/345678901'
+
+test('retry pins its original canvas and never discovers or creates a replacement', async () => {
+  const job = { id: 'retry-job', retryOf: 'old-job', target: { canvasUrl: existing, nodeId: 'old-node' } }
+  for (const result of [{ ok: true, unavailable: true }, { ok: true, notCanvas: true }]) {
+    const initial = startPinnedCanvasPreparation(job, null, 'retry-operation')
+    const next = await advanceCanvasPreparation(initial, {
+      save: async () => {}, now: () => 100,
+      listTabs: async () => [{ id: 1, url: existing, status: 'complete' }, { id: 2, url: other, status: 'complete' }],
+      call: async (_, command) => { assert.equal(command, 'probe-canvas'); return result },
+      createTab: async () => assert.fail('must not create another canvas'),
+    })
+    assert.equal(next.errorCode, 'uncertain')
+    assert.equal(next.pinnedURL, existing)
+  }
+})
 function harness({ preferred = '', tabs: initialTabs = [], pages = {}, history = [], failRead = false } = {}) {
   let saved = startCanvasPreparation('job-one', null, preferred, 'operation-one'), sequence = 100, now = 100
   const tabs = new Map(initialTabs.map(tab => [tab.id, { status: 'complete', ...tab }]))

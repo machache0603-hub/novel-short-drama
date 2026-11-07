@@ -109,6 +109,17 @@ func poolCandidate(state domain.BrowserVideoState, model string, now time.Time) 
 	return ""
 }
 
+func poolJobCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJob, now time.Time) string {
+	if job.RetryOf == "" {
+		return poolCandidate(state, job.Model, now)
+	}
+	// Ignore this queued reservation when checking whether its pinned account
+	// is busy, while retaining every other job and the global concurrency limit.
+	state.Jobs = slices.DeleteFunc(slices.Clone(state.Jobs), func(j domain.BrowserVideoJob) bool { return j.ID == job.ID })
+	state.Devices = slices.DeleteFunc(slices.Clone(state.Devices), func(d domain.BrowserVideoDevice) bool { return d.ID != job.DeviceID })
+	return poolCandidate(state, job.Model, now)
+}
+
 func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDTO {
 	_, reset := poolCalendar(now)
 	out := domain.BrowserPoolDTO{BrowserPoolSettings: *poolSettings(&state), Timezone: "Asia/Shanghai", NextReset: reset.Format(time.RFC3339), Accounts: []domain.BrowserPoolAccountDTO{}}
@@ -392,7 +403,7 @@ func poolQueue(state domain.BrowserVideoState, job domain.BrowserVideoJob) *doma
 }
 
 func poolAccountFailure(state *domain.BrowserVideoState, j *domain.BrowserVideoJob, code string) bool {
-	if !j.Pool || j.SubmissionStarted || j.SessionURL != "" || !slices.Contains([]string{"quota_exhausted", "login", "verification", "model_access"}, code) {
+	if !j.Pool || j.RetryOf != "" || j.SubmissionStarted || j.SessionURL != "" || !slices.Contains([]string{"quota_exhausted", "login", "verification", "model_access"}, code) {
 		return false
 	}
 	i := slices.IndexFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == j.DeviceID })
@@ -428,6 +439,8 @@ func browserJobMessage(j domain.BrowserVideoJob) string {
 		return browserMessages[j.ErrorCode]
 	}
 	switch j.ErrorCode {
+	case "content_review":
+		return "审核不通过，请检查提示词和参考素材后重试；本次本站费用已释放"
 	case "pool_billing":
 		return browserMessages[j.ErrorCode]
 	case "generation":

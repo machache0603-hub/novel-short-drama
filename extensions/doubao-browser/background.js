@@ -1,7 +1,7 @@
 import { VIDEO_PAGE, actionFor, entryURL, legacyVideoPage, mediaOrigin, sessionURL, siteOrigin, submissionStarted } from './core.js'
 import { pageStructure } from './diagnostics.js'
 import { canvasPending } from './canvas-creation.js'
-import { advanceCanvasPreparation, startCanvasPreparation } from './canvas-selection.js'
+import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation } from './canvas-selection.js'
 import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab } from './task-tab.js'
@@ -12,6 +12,7 @@ import { sameTransfer, transferDelivery, transferFailure, TRANSFER_TARGET } from
 import { advanceDirectReference } from './direct-reference.js'
 import { directReferencePage } from './direct-reference-page.js'
 import { canWatchProgress, validProgressSignal } from './progress-watch.js'
+import { videoRetryPage } from './retry-node-page.js'
 
 let working = false
 let canvasTimer
@@ -21,7 +22,7 @@ const storage = chrome.storage.local
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
 const api = async (config, path, body = {}, method = 'POST', job) => {
-  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
+  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
   const envelope = await response.json()
   if (!response.ok || envelope.code !== 0) { const error = new Error(envelope.message || '网站连接失败'); error.code = envelope.code; throw error }
   return envelope.data
@@ -38,7 +39,7 @@ async function canvasStep(config, job) {
   const changed = saved?.jobId === job.id && saved.cacheRevision !== undefined && saved.cacheRevision !== revision
   const ownSave = saved?.phase === 'ready' && saved.sessionURL === job.canvasCache?.url
   const reset = changed && !ownSave && !(canvasPending(saved) && saved.selectIntent)
-  const initial = startCanvasPreparation(job.id, reset ? null : saved, preferredCanvas(job, canvasURL), crypto.randomUUID())
+  const initial = job.target ? startPinnedCanvasPreparation(job, saved, crypto.randomUUID()) : startCanvasPreparation(job.id, reset ? null : saved, preferredCanvas(job, canvasURL), crypto.randomUUID())
   if (job.pool) initial.attempt = job.attempt
   if (initial.cacheRevision === undefined || initial.jobId !== saved?.jobId || ownSave) initial.cacheRevision = revision
   await storage.set({ canvasCreation: initial })
@@ -85,6 +86,13 @@ async function directReferenceCall(tabId, command, payload) {
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', `direct-${command}`, payload.index + 1)
   const results = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: directReferencePage, args: [command, payload] })
   return results[0]?.result
+}
+async function retryPageCall(tabId, command, payload) {
+  const tab = await chrome.tabs.get(tabId)
+  if (tab.url !== payload.canvasURL) throw preparationError('uncertain', 'retry-node')
+  if (command === 'restore') await activateTaskTab(tab)
+  const result = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoRetryPage, args: [command, payload] })
+  return result?.[0]?.result
 }
 async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0) {
   await stopProgressWatch(local)
@@ -245,6 +253,8 @@ async function tick() {
         if (await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
         local = await advanceVideoPreparation(job, local, {
           save: savePreparation,
+          restoreRetryNode: payload => retryPageCall(local.tabId, 'restore', payload),
+          verifyRetryNode: payload => retryPageCall(local.tabId, 'verify', payload),
           call: (command, payload) => nodeCall(local.tabId, command, payload),
           directReference: next => advanceDirectReference(job, next, {
             save: savePreparation, progress, confirmActive,
@@ -290,6 +300,12 @@ async function tick() {
         ? await nodeCall(local.tabId, 'observe', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL || local.sessionURL })
         : await tabCall(local.tabId, 'observe', { job, sessionURL: local.sessionURL })
       if (!observed.ok) { if (job.phase !== 'attention') await failAttention(config, job, local, observed.code || 'uncertain'); return }
+      let receipt
+      if (local.canvasNodeId && (job.retryOf || observed.failureReason === 'content_review')) {
+        receipt = await retryPageCall(local.tabId, 'inspect', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL || local.sessionURL })
+        if (job.retryOf && (!receipt?.ok || receipt.generationKey === job.retryGenerationKey)) observed.accepted = false
+        if (observed.failureReason === 'content_review' && receipt?.ok && !receipt.rejected) return
+      }
       if (!local.sessionURL) { local.sessionURL = sessionURL(observed.sessionURL); await saveLocal(local) }
       if (local.canvasNodeId && !observed.accepted) {
         // The webpage can take time to acknowledge its send click. Keep watching
@@ -306,8 +322,10 @@ async function tick() {
         // A paused/uncertain request can have reached a terminal page result.
         // Reconcile its receipt first; existing servers require accepted → failed.
         if (['submitting', 'attention'].includes(job.phase)) await report(config, job, 'accepted', { sessionUrl: local.sessionURL })
-        await report(config, job, 'failed', { errorCode: 'generation' })
-        await saveLocal({ ...local, errorCode: 'generation', errorStep: observed.failureReason || '' }); return
+        const errorCode = observed.failureReason === 'content_review' ? 'content_review' : 'generation'
+        const target = local.canvasNodeId ? { canvasUrl: local.canvasSessionURL || local.sessionURL, nodeId: local.canvasNodeId, generationVersion: receipt?.generationVersion || observed.generationVersion || '', generationKey: receipt?.generationKey || '' } : undefined
+        await report(config, job, 'failed', { errorCode, target })
+        await saveLocal({ ...local, errorCode, errorStep: observed.failureReason || '' }); return
       }
       if (['submitting', 'attention'].includes(job.phase)) { await report(config, job, 'accepted', { sessionUrl: local.sessionURL, resumeDelivery: !!local.resumeDelivery }); return }
       if (observed.videoURL) {

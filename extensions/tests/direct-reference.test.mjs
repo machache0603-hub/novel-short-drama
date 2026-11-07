@@ -54,7 +54,7 @@ test('停止后不会绑定；旧上传意图只检查，未上传的新任务�
   await assert.rejects(advanceDirectReference(f.job, f.local, f.io))
   assert.equal(f.calls.includes('bind'), false)
   let direct = 0, reads = 0, checked = 0
-  const io = { save: async () => {}, confirmActive: async () => {}, directReference: async l => { direct++; return l }, readReference: async () => { reads++ }, call: async command => { assert.equal(command, 'check-reference'); checked++; return { ok: true } } }
+  const io = { report: async () => {}, save: async () => {}, confirmActive: async () => {}, directReference: async l => { direct++; return l }, readReference: async () => { reads++ }, call: async command => { assert.equal(command, 'check-reference'); checked++; return { ok: true } } }
   await advanceVideoPreparation(f.job, f.local, io)
   await advanceVideoPreparation(f.job, { ...f.local, uploadIntent: 0 }, io)
   assert.equal(direct, 1); assert.equal(reads, 0); assert.equal(checked, 1)

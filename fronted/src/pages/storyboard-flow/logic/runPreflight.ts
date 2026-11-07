@@ -8,7 +8,7 @@ import { currentVideoMode, collectVideoReferences, videoParameterError, videoRef
 import { videoRunIssue } from './videoModels'
 import { selectedResultState } from './nodeResultSelection'
 
-export interface RunIntent { from: string; mode: 'single' | 'downstream' }
+export interface RunIntent { retryRunId?: string; from: string; mode: 'single' | 'downstream' }
 export interface RunIssue { nodeId: string; title: string; message: string; category: string }
 export interface RunCheck { intent: RunIntent; issues: RunIssue[]; count: number; videoCount: number; refreshing?: boolean; feedback?: string }
 export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Record<string, NodeRun>, models: ApiModel[], videoModels: ApiVideoModel[], intent: RunIntent): RunCheck {
