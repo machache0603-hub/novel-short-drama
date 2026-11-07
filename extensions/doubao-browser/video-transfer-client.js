@@ -22,7 +22,14 @@ export async function inspectTransfer() {
 export async function startTransfer(request) {
   await ensureTransferDocument()
   // A legacy offscreen page is not closed: it may own an earlier upload.
-  await transferRequest('inspect')
+  const deadline = Date.now() + 4000
+  for (;;) {
+    try { await transferRequest('inspect'); break }
+    catch (error) {
+      if (Date.now() >= deadline) throw error
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
   try {
     const response = await transferRequest('start', request)
     if (sameTransfer(response.transfer, request)) return response.transfer

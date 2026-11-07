@@ -11,6 +11,7 @@ func TestBrowserDeliveryTimeoutAndLateResult(t *testing.T) {
 	for _, stop := range []bool{false, true} {
 		t.Run(map[bool]string{false: "late-result", true: "stopped"}[stop], func(t *testing.T) {
 			s, ctx, token, device := browserFixture(t)
+			enableUsage(t, s)
 			assets := &externalTestAssets{files: map[string]AssetFile{}}
 			s.assetSink = assets
 			wf, id := browserWorkflow(t, s, ctx, device)
@@ -27,6 +28,23 @@ func TestBrowserDeliveryTimeoutAndLateResult(t *testing.T) {
 			state.Jobs[0].UsageRecord.Progress.UpdatedAt = time.Now().Add(-26 * time.Minute).Format(time.RFC3339Nano)
 			if err := s.browserVideos.Save(ctx, u.ID, state); err != nil {
 				t.Fatal(err)
+			}
+			changes, cancel, err := s.WatchBrowserRun(ctx, wf, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			if err := s.reconcileBrowserUsage(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-changes:
+			default:
+				t.Fatal("offline worker timeout did not notify the canvas")
+			}
+			audit, err := s.usage.Get(ctx, browserUsageID(u.ID, id))
+			if err != nil || audit.Status != "paused" {
+				t.Fatal(audit, err)
 			}
 			j, err := s.ClaimBrowserVideo(ctx, token)
 			if err != nil || j.Phase != "attention" || j.ErrorCode != "download_timeout" || !j.SubmissionStarted {

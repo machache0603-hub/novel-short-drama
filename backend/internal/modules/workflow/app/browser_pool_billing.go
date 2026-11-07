@@ -142,6 +142,9 @@ func (s *service) resumeBrowserPool() {
 		for {
 			ctx, cancel := context.WithTimeout(s.imageDeliveryCtx, 20*time.Second)
 			err := s.repairBrowserPool(ctx)
+			if err == nil {
+				err = s.reconcileBrowserUsage(ctx)
+			}
 			cancel()
 			if err != nil && s.logger != nil {
 				s.logger.Error("网站账号池状态恢复失败，将继续重试", "error", err)

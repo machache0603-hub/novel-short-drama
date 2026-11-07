@@ -220,6 +220,12 @@ func (s *service) reconcileBrowserUsage(ctx context.Context) error {
 			if err := s.browserVideos.Save(ctx, owner, state); err != nil {
 				return err
 			}
+			s.browserEvents.notify(owner)
+			if owner == 0 {
+				for _, j := range state.Jobs {
+					s.browserEvents.notify(j.OwnerID)
+				}
+			}
 		}
 		if err := s.syncBrowserUsage(ctx, state); err != nil {
 			return err

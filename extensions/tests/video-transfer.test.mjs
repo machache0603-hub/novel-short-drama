@@ -4,10 +4,11 @@ import { sameTransfer, transferFailure } from '../doubao-browser/video-transfer-
 import { startTransfer, inspectTransfer } from '../doubao-browser/video-transfer-client.js'
 
 test('transfer acknowledgements are reconciled without repeating dispatch', async () => {
-  let dispatches = 0, receipt
+  let dispatches = 0, receipt, loading = true
   globalThis.chrome = {
     offscreen: { hasDocument: async () => true },
     runtime: { sendMessage: async message => {
+      if (loading) { loading = false; throw Error('offscreen module still mounting') }
       if (message.command === 'start') { dispatches++; receipt = { jobId: message.jobId, attempt: message.attempt, transferId: message.transferId, state: 'active' }; throw Error('lost response') }
       return { protocol: 2, transfer: receipt }
     } },
