@@ -1564,3 +1564,9 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 后端 go vet/build 和 workflow 全套通过；Windows 全量测试仍有既有 mailsettings 文件权限与 user 临时目录两项失败，已在 Linux 以 dreamfactory 用户重跑两模块完整测试通过，新应用层摘要/结果测试也通过。无配置项或数据库迁移。
 - 从 `releases/20261108-video-history-performance` 发布，39 个文件、保留管理端及旧哈希资源；代码备份 `/var/backups/dreamfactory/20261108-canvas-startup.before.tar.gz` 11,812,121 bytes 并读回校验。发布前再次核验无活动运行/排队，4 个既有暂停/待核对图片提交检查点更新后摘要及节点状态不变。新后端 PID 2509227，SHA256 `82dbdd6e9d95bad4082c990a7143da60fa6eb7b63f81f5c0a99a53bb07f19681`，health ready，11 个公开入口/资源文件核验通过，公开画布地址可加载且无脚本错误。扩展保持 0.1.20，无需用户重装。
 - 本地发布脚本及日志位于 Temp/dreamfactory-20261108-canvas-startup，首屏报告及截图 Temp/canvas-startup-qa；长期浏览器回归脚本已入库 fronted/scripts/canvas-startup.browser.test.mjs。
+
+### 2026-11-08：统一画布初始化加载界面（20261108-canvas-loading）
+
+- 实现提交 `8ba2dde`：登录校验、页面代码、画布入口和任务数据四阶段统一为 PageLoading 的全屏“正在打开画布…”，移除旧工作区/工作流加载提示及样式。body Portal 保持位置和主题一致，加载时根界面 inert，完成/失败后恢复；主题在首次布局时应用。不增加等待时长，不等待预览图片或模型目录。
+- 前端 lint/build 通过；隔离浏览器逐阶段暂停 auth、路由 JS、列表、canvas 响应，在 1440×1000 深色和 390×844 浅色中，四阶段截图 SHA256 各自完全一致，帧采样没有中间空画布。预览响应挂起时仍能进入画布并缩放；刷新、503 数据错误、401 登录失效均退出加载并恢复交互。无非预期控制台/脚本异常，无生成请求。CLI Playwright，脚本与报告位于 Temp/canvas-loading-qa.mjs 和 Temp/canvas-loading-qa/。
+- 仅更新用户端静态文件，从 `releases/20261108-canvas-startup` 切换；发布 38 个文件，合并校验 2162 项，保留旧哈希资源与管理端。静态备份 `/var/backups/dreamfactory/20261108-canvas-loading.static-before.tar.gz` 64,019,874 bytes 读回验证；后端 PID 2509227、启动标记 3156818705 和 SHA256 保持，配置未变，health ready。入口与画布 JS/CSS 公开文件摘要核验一致，无服务重启。
