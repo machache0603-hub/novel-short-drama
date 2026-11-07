@@ -144,16 +144,6 @@ button {
   height: 100%;
 }
 
-/* 启动时的会话校验引导页 */
-.app-boot {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  color: var(--ink-2);
-  letter-spacing: 0.2em;
-  font-size: 14px;
-}
-
 .app-page {
   flex: 1;
   min-width: 0;

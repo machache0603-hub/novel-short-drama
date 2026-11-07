@@ -418,15 +418,6 @@
   word-break: break-all;
 }
 
-.loading {
-  position: absolute;
-  left: 50%;
-  top: 42%;
-  transform: translate(-50%, -50%);
-  font-size: 13px;
-  color: var(--ink-3);
-}
-
 .tools {
   position: absolute;
   left: 14px;

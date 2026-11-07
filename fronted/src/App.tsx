@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import studioStyles from './styles/studioTheme.module.css'
 import NavRail from './components/NavRail'
 import Wallet from './components/Wallet'
+import PageLoading from './components/PageLoading'
 import { useHashRoute } from './hooks/useHashRoute'
 import { useSession } from './hooks/useSession'
 import { useTheme } from './hooks/useTheme'
@@ -15,7 +16,7 @@ function App() {
 
   // 本地令牌校验中:避免闪烁,先展示引导页
   if (session.status === 'checking') {
-    return <div className="app-boot">正在进入漫剧造梦场…</div>
+    return <PageLoading label={route === 'storyboard-flow' ? '正在打开画布…' : '正在加载…'} />
   }
   // 未登录(或主动访问 #/auth)统一进入星穹门户
   if (session.status === 'guest' || route === 'auth') {
@@ -34,7 +35,7 @@ function App() {
       />}
       {route === 'storyboard-flow' && <Wallet key={session.user?.id} />}
       <div className={`app-page ${route === 'storyboard-flow' ? 'app-page-canvas' : 'app-page-content'} ${route !== 'storyboard-flow' ? studioStyles.studio : ''}`}>
-        <Suspense fallback={<div className="app-boot">正在打开工作区…</div>}>
+        <Suspense fallback={<PageLoading label={route === 'storyboard-flow' ? '正在打开画布…' : '正在加载…'} />}>
           {route === 'workbench' ? (
             <WorkbenchPage />
           ) : route === 'assets' ? (

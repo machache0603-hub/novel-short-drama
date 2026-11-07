@@ -1,0 +1,19 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 16000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #f7f8f8;
+  color: #667378;
+  font: 14px / 1.5 var(--sans);
+  letter-spacing: 0.06em;
+  cursor: default;
+  text-align: center;
+}
+
+:global(:root[data-theme='dark']) .screen {
+  background: #0e0e0e;
+  color: #b3b3b3;
+}

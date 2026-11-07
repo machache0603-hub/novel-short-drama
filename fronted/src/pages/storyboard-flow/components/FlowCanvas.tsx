@@ -1,4 +1,5 @@
 import type { CanvasDownloadBusy } from '../logic/canvasSaveFile'
+import PageLoading from '../../../components/PageLoading'
 import type { DragEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { EdgeView, NodeView } from '../logic/types'
 import { IconFit, IconMinus, IconPlus } from './FlowIcons'
@@ -182,7 +183,7 @@ export default function FlowCanvas({
       </div>
 
       <FlowNavigation readOnly={readOnly} search={search} canvasNodes={nodeViews} groups={groups} viewportSource={viewportSource} selectionCount={selectionCount} selectionTools={selectionTools} onGroup={onGroup} onNavigate={onNavigate} />
-      {!loaded && <div className={styles.loading}>正在载入工作流…</div>}
+      {!loaded && <PageLoading label="正在打开画布…" />}
 
       <div className={styles.tools} onMouseDown={(e) => e.stopPropagation()}>
         <button title="缩小" aria-label="缩小" onClick={zoomOut}>

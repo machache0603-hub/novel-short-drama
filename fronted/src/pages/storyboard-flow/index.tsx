@@ -3,13 +3,14 @@ import ExampleCanvasPreview from './components/ExampleCanvasPreview'
 import CanvasThemeToggle from './components/CanvasThemeToggle'
 import type { Theme } from '../../hooks/useTheme'
 import { useCanvasEntry } from './logic/useCanvasEntry'
+import PageLoading from '../../components/PageLoading'
 import styles from './styles/exampleCanvasPreview.module.css'
 
 interface Props { userId?: number; theme: Theme; onToggleTheme: () => void }
 
 export default function StoryboardFlowPage({ userId, theme, onToggleTheme }: Props) {
  const entry = useCanvasEntry(userId)
- if (entry.loading) return <div className={styles.loading}>正在打开画布…</div>
+ if (entry.loading) return <PageLoading label="正在打开画布…" />
  if (entry.editor) return <StoryboardFlowEditor initialWorkflowId={entry.initialWorkflowId} userId={userId} theme={theme} onToggleTheme={onToggleTheme} onUnavailable={entry.onUnavailable} />
  return <section className={styles.page}>
   <header className={styles.header}>

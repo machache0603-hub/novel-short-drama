@@ -1,6 +1,6 @@
 // 主题切换:默认跟随系统,手动切换后记住选择(localStorage)。
 // 通过 :root 的 data-theme 属性覆盖 index.css 中的设计令牌。
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 export type Theme = 'light' | 'dark'
 
@@ -19,7 +19,7 @@ function initialTheme(): Theme {
 export function useTheme(): [Theme, () => void] {
   const [theme, setTheme] = useState<Theme>(initialTheme)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
 
