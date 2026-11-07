@@ -1590,3 +1590,14 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 实现提交 `811ea11`：视频编辑器与模板预设优先显示 Seedance 2.0 / Fast，触发器用“个人 / 账号池”标签区分来源；下拉第二行显示连接名称或账号池收费说明，长连接名换行，悬停保留完整信息。视频菜单扩为 320px 并限制在视口内，模型引用、账号选择及价格不变。
 - 前端 lint/build 通过；CLI Playwright 隔离夹具在 1440×1000 和 390×844 验证主型号无截断、多个个人账号、账号池、普通版/Fast 切换、键盘操作、保存刷新及模板预设。无控制台/脚本异常，无真实生成请求；截图 Temp/model-label-qa，脚本 Temp/model-label-qa.mjs。
 - 从 `releases/20261108-canvas-undo` 静态发布 38 个文件，2203 项合并文件摘要核验通过；备份 `/var/backups/dreamfactory/20261108-model-labels.static-before.tar.gz`（65,411,834 bytes）读回校验。后端 PID 2510966、启动标记 3157222662、二进制及配置保持，无服务重启，health ready。线上入口与画布 JS/CSS 摘要一致，公开页面浏览器检查无脚本异常。发布日志位于 Temp/dreamfactory-20261108-model-labels。
+
+
+### 2026-11-08：阿里云 OSS 深圳内网资产存储（20261108-oss-storage）
+
+- 实现提交 `bd42ec9`。服务器与 Bucket 使用深圳地域 `cn-shenzhen` 的 HTTPS 内网 Endpoint，SDK 禁止公网回落、系统代理和重定向；密钥仅进入根配置，不下发前端、不提交 Git。默认本地存储仍可用于未迁移环境，生产已启用 `ASSET_STORAGE=oss`。
+- 原始资产使用私有不可变对象与独立权威元数据索引，先保存上传意图再切换版本；文件回落索引位于 `data/assets/.oss-assets-v1`，PostgreSQL 支持迁移 0040。旧正文串行上传、完整回读 SHA256 校验后才切换；失败继续保留原来源。逻辑删除立即撤销访问，待清理对象至少延迟 24 小时处理，不清理旧本地备份。索引存在时禁止直接切回 local 或更换 Bucket/Region/Prefix。
+- 视频普通 GET/单段 Range 在成功响应前打开 OSS 数据流，HEAD/无效 Range 不读正文；身份查询复用已保存 SHA256。下载名称、资产 ID、内容版本、标签、排序、下载标记、前端预览缓存及本地文件关联保持。补正上传响应取最新持久化内容版本，避免旧版本标记。
+- 用户端与管理端 lint/build、后端 vet/build 通过。Windows 全量测试仅余既有 mailsettings 文件权限与 user 临时目录失败；使用相同 Go 1.26.3 交叉编译的 asset/objectstore/config/mailsettings/user 五模块测试在 Linux 以 dreamfactory 用户执行全部通过。服务器原 Go 1.22.2 下载新工具链超时，未声称在其上运行完整源码测试。独立本机 PostgreSQL 17.6 验证 0040 迁移、资产迁移、跨用户隔离、版本比较更新及回滚保护通过；测试库已停止。
+- 真实 ECS→OSS 小型探针上传、完整读取、Range、删除通过，未生成图片或视频。生产 9 份账号索引共 406 个文件、4,490,680,661 bytes 全部迁移，无剩余项；逐文件核验 406 个原文件仍存在且 SHA256 与上传校验值完全一致，原始资产 ID/内容版本及标签保持。浏览器和管理端构建产物检查无 OSS 凭证。
+- 从 `releases/20261108-model-labels` 发布后端及两份迁移文件，前后端静态资源与扩展保持；代码备份 `/var/backups/dreamfactory/20261108-oss-storage.before.tar.gz`（11,825,775 bytes）读回验证，配置与资产元数据备份 `/var/backups/dreamfactory/20261108-oss-storage.metadata`，旧正文保留。更新前后无在途生成/排队，4 条原暂停图片检查点及节点状态保持。新 PID 2512711，后端 SHA256 `e21077d6bb2de0dcf6f4e020bca5783ef3edab05029e5de9fed048c4f6f24eaf`，health ready，7 个公开入口与资源摘要通过。
+- 发布记录及校验报告位于本机 Temp/dreamfactory-20261108-oss-storage 和服务器同名暂存目录；服务器临时凭证副本已删除，本机副本因工具阻止删除而改为清空内容。测试数据库目录保留为停止状态，不含生产数据。OSS 索引初始化后不自动回滚旧二进制，发生问题应保留索引向前修复；迁回旧存储需先导出当前全部资源。部署与权限配置详见 docs/oss-storage.md。
