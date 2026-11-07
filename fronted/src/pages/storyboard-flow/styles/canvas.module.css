@@ -527,6 +527,12 @@
 }
 .groupSvg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .preferredBadge { position: absolute; left: 9px; top: 9px; z-index: 2; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: 6px; background: var(--accent-weak); color: var(--accent-ink); font-size: 10px; pointer-events: none; }
+.node:has([data-canvas-video-player]) .preferredBadge { opacity: 0; transition: opacity .15s ease; }
+.node:has([data-canvas-video-player]):hover .preferredBadge,
+.node:has([data-canvas-video-player]):focus-visible .preferredBadge,
+.node:has([data-canvas-video-player]):has(:focus-visible) .preferredBadge { opacity: 1; }
+@media (hover: none) { .node:has([data-canvas-video-player]) .preferredBadge { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .node:has([data-canvas-video-player]) .preferredBadge { transition: none; } }
 
 /* 媒体卡片沿用尺寸和接口语义，外观贴合紧凑画布。 */
 .mediaNode { border-radius: 5px; box-shadow: none; }

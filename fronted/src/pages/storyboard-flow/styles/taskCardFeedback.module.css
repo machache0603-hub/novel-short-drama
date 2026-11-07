@@ -35,6 +35,11 @@
 
 /* Keep feedback above the inline player's timeline and transport buttons. */
 .slot[data-video-playback=true] .notice:not([data-full=true]) { bottom: 44px; max-height: calc(100% - 52px); }
-.slot[data-video-playback=true] .notice[data-tone=done] { top: 7px; right: auto; bottom: auto; left: 7px; }
+.slot[data-video-playback=true] .notice[data-tone=done] { top: 7px; right: auto; bottom: auto; left: 7px; opacity: 0; transition: opacity .15s ease; }
+[data-node-id]:hover .slot[data-video-playback=true] .notice[data-tone=done],
+[data-node-id]:focus-visible .slot[data-video-playback=true] .notice[data-tone=done],
+[data-node-id]:has(:focus-visible) .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; }
 .slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) { padding: 6px 8px; gap: 3px; }
 .slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) button { padding: 3px 6px; font-size: 10px; }
+@media (hover: none) { .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .slot[data-video-playback=true] .notice[data-tone=done] { transition: none; } }
