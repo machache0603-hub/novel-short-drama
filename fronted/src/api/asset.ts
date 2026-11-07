@@ -133,12 +133,21 @@ export function assetPreviewUrl(id: string, size: 256 | 512 | 1024 | 2048 = 512)
 }
 
 export async function fetchAssetPreview(url: string, signal: AbortSignal): Promise<Blob> {
-  const response = await fetch(url, { credentials: 'include', signal, redirect: 'error' })
-  if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) {
-    await response.body?.cancel()
-    throw new Error('缩略图加载失败')
+  signal.throwIfAborted()
+  const worker = navigator.serviceWorker?.controller
+  const consumer = worker && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : undefined
+  const cancel = () => { try { if(consumer) worker?.postMessage({type:'cancel-preview',consumer}) } catch { /* worker was replaced */ } }
+  signal.addEventListener('abort',cancel,{once:true})
+  try {
+    const response = await fetch(url, { credentials: 'include', signal, redirect: 'error', headers: consumer ? {'X-Media-Consumer':consumer} : undefined })
+    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) {
+      await response.body?.cancel()
+      throw Object.assign(new Error('缩略图加载失败'), { status: response.status })
+    }
+    return await response.blob()
+  } finally {
+    signal.removeEventListener('abort',cancel)
   }
-  return response.blob()
 }
 
 export function assetDownloadUrl(id: string, filename: string): string {

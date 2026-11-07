@@ -5,7 +5,9 @@ import ts from 'typescript'
 
 const source = readFileSync(new URL('../src/pages/storyboard-flow/logic/canvasVideoPlayback.ts', import.meta.url), 'utf8')
 const module = { exports: {} }
-new Function('exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module.exports)
+const shared = { exports: {} }
+new Function('exports', ts.transpileModule(readFileSync(new URL('../src/utils/mediaPlayback.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(shared.exports)
+new Function('exports', 'require', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module.exports, () => shared.exports)
 const { claimCanvasVideo, releaseCanvasVideo, pauseCanvasVideo, videoTime } = module.exports
 
 test('switching cards pauses the old video; its late pause event cannot release the new player', () => {

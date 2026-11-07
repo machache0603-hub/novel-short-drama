@@ -14,13 +14,20 @@ export function startMediaCache(owner: number): Promise<boolean> {
     })
     return !!navigator.serviceWorker.controller
   })().catch(() => { ready = undefined; return false })
-  return ready
+  return ready.then(async supported => {
+    if (!supported && navigator.serviceWorker.controller) supported = true
+    if (!supported) { ready = undefined;return false }
+    if (ownerId !== owner) return false
+    await mediaCacheCommand('session', { owner })
+    return ownerId === owner
+  }).catch(() => false)
 }
 export function endMediaCache(owner: number) {
   ownerId = undefined
   void mediaCacheCommand('logout', { owner }).catch(() => {})
 }
 export function mediaCacheOwner() { return ownerId }
+export function releaseMediaCacheOwner() { ownerId = undefined }
 export async function mediaCacheCommand<T = boolean>(type: string, values: Record<string, unknown> = {}): Promise<T> {
   if (!navigator.serviceWorker?.controller) throw new Error('本地缓存暂不可用，请刷新页面后重试')
   return new Promise((resolve, reject) => {

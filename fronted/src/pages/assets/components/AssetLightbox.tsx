@@ -2,6 +2,7 @@ import type { AssetsController } from '../logic/useAssets'
 import { KIND_TEXT, fmtSize } from '../logic/types'
 import styles from '../styles/lightbox.module.css'
 import LazyMedia from '../../../components/LazyMedia'
+import { useOriginalImagePreview } from '../../../hooks/useOriginalImagePreview'
 
 interface AssetLightboxProps {
   as: AssetsController
@@ -9,6 +10,7 @@ interface AssetLightboxProps {
 
 export default function AssetLightbox({ as }: AssetLightboxProps) {
   const it = as.lbItem
+  const { source, setPreviewEl, canViewOriginal, original, viewOriginal } = useOriginalImagePreview(it?.kind === 'img' ? it.url : undefined)
   if (!it) return null
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="资产预览" onClick={(e) => e.target === e.currentTarget && as.closeLightbox()}>
@@ -17,6 +19,7 @@ export default function AssetLightbox({ as }: AssetLightboxProps) {
         <span className={styles.meta}>
           {KIND_TEXT[it.kind]} · {fmtSize(it.size)} · {as.lbIndex + 1}/{as.totalShown}
         </span>
+        {canViewOriginal && <button className={styles.original} onClick={viewOriginal} disabled={original}>{original ? '当前原图' : '查看原图'}</button>}
         <button className={styles.close} aria-label="关闭预览" onClick={as.closeLightbox}>
           ✕
         </button>
@@ -26,7 +29,7 @@ export default function AssetLightbox({ as }: AssetLightboxProps) {
           ‹
         </button>
         {it.kind === 'img' && it.url ? (
-          <img className={styles.media} src={it.url} alt={it.name} draggable={false} />
+          <img ref={setPreviewEl} className={styles.media} src={source} alt={it.name} decoding="async" draggable={false} />
         ) : it.kind === 'video' && it.url ? (
           <LazyMedia key={it.url} className={styles.media} url={it.url} label={it.name} />
         ) : it.kind === 'audio' && it.url ? (

@@ -86,8 +86,12 @@ export function useCanvasDownloads() {
       update(id, { kind: 'saving', message: `正在保存 ${name}…` })
       const response = await openAssetContent(job.target.assetId, job.controller.signal, false, job.target)
       await writeAssetStream(response, handle, job.controller.signal)
+      // File close is the save completion boundary. Optional local validation
+      // can be slow and must not leave a successfully saved file as "saving".
+      await saved(id, job, response.headers.get('X-Asset-Version') ?? '', 'saved', `已保存 ${name}`)
+      if (!alive.current) return
       const linked = await rememberSavedMedia(job.target.assetId, handle, response)
-      await saved(id, job, response.headers.get('X-Asset-Version') ?? '', 'saved', `已保存 ${name}${linked ? ' · 下次优先读取本地文件' : ''}`)
+      if (linked && alive.current) setTasks(previous => previous.map(task => task.id === id && task.kind === 'saved' ? { ...task, message: `${task.message} · 下次优先读取本地文件` } : task))
     } catch (error) { finishError(error, id, job) }
     finally { releasePicker(id) }
   }

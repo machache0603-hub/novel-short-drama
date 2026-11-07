@@ -24,8 +24,12 @@ export class SHA256 {
     return [...this.h].map(v=>v.toString(16).padStart(8,'0')).join('')
   }
 }
-export async function hashFile(file) {
+export async function hashFile(file, signal) {
+  signal?.throwIfAborted()
   const hash = new SHA256(), reader = file.stream().getReader()
-  try { while (true) { const { done,value } = await reader.read(); if(done) break; hash.update(value) } } finally { reader.releaseLock() }
+  const abort = () => { void reader.cancel().catch(()=>{}) }
+  signal?.addEventListener('abort',abort,{once:true})
+  try { while (true) { const { done,value } = await reader.read();signal?.throwIfAborted();if(done) break; hash.update(value) } }
+  finally { signal?.removeEventListener('abort',abort);reader.releaseLock() }
   return hash.digest()
 }

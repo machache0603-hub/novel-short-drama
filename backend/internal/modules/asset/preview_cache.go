@@ -47,6 +47,12 @@ func newPreviewCache() *previewCache {
 }
 
 func (c *previewCache) load(ctx context.Context, key previewKey, generate func() (*previewFile, error)) (*previewFile, error) {
+	return c.loadPrepared(ctx, key, nil, generate)
+}
+
+// Slow media preparation has its own single-worker gate. It must not reserve
+// either image decoder while waiting for FFmpeg or for another video's poster.
+func (c *previewCache) loadPrepared(ctx context.Context, key previewKey, prepare func() error, generate func() (*previewFile, error)) (*previewFile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -69,16 +75,21 @@ func (c *previewCache) load(ctx context.Context, key previewKey, generate func()
 	f := &previewFlight{done: make(chan struct{})}
 	c.flights[key] = f
 	c.mu.Unlock()
-	select {
-	case c.gate <- struct{}{}:
-		if err := ctx.Err(); err != nil {
-			f.err = err
-		} else {
-			f.file, f.err = generate()
+	if prepare != nil {
+		f.err = prepare()
+	}
+	if f.err == nil {
+		select {
+		case c.gate <- struct{}{}:
+			if err := ctx.Err(); err != nil {
+				f.err = err
+			} else {
+				f.file, f.err = generate()
+			}
+			<-c.gate
+		case <-ctx.Done():
+			f.err = ctx.Err()
 		}
-		<-c.gate
-	case <-ctx.Done():
-		f.err = ctx.Err()
 	}
 	c.mu.Lock()
 	if f.err == nil && len(f.file.data) <= previewCacheBytes {

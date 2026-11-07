@@ -72,17 +72,28 @@ func (p *mediaProcessor) drain() {
 	}
 }
 func (p *mediaProcessor) ensure(ctx context.Context, id string) (derivativeRecord, error) {
+	// Include queue wait in the deadline, and let reusable posters bypass a
+	// slow unrelated extraction altogether.
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	e, err := p.svc.repo.Get(ctx, id)
+	if err != nil {
+		return derivativeRecord{}, err
+	}
+	u, _ := ctxutil.CurrentUser(ctx)
+	if record, ok := p.svc.derived.read(ctx, u.ID, id, contentRevision(e), "poster"); ok {
+		return *record, nil
+	}
 	select {
 	case p.gate <- struct{}{}:
 		defer func() { <-p.gate }()
 	case <-ctx.Done():
 		return derivativeRecord{}, ctx.Err()
 	}
-	e, err := p.svc.repo.Get(ctx, id)
+	e, err = p.svc.repo.Get(ctx, id)
 	if err != nil {
 		return derivativeRecord{}, err
 	}
-	u, _ := ctxutil.CurrentUser(ctx)
 	version := contentRevision(e)
 	if record, ok := p.svc.derived.read(ctx, u.ID, id, version, "poster"); ok {
 		return *record, nil
@@ -90,8 +101,6 @@ func (p *mediaProcessor) ensure(ctx context.Context, id string) (derivativeRecor
 	if e.Kind != "video" && e.Kind != "audio" || e.Size <= 0 || e.Size > 256<<20 {
 		return derivativeRecord{}, errPreviewImage
 	}
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
 	dto, data, err := p.svc.File(ctx, id)
 	if err != nil {
 		return derivativeRecord{}, err
@@ -110,7 +119,7 @@ func (p *mediaProcessor) ensure(ctx context.Context, id string) (derivativeRecor
 	}
 	data = nil
 	// No network protocols or playlist/demuxer indirection for untrusted media.
-	base := []string{"-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac"}
+	base := []string{"-v", "error", "-max_alloc", "134217728", "-probesize", "8388608", "-analyzeduration", "5000000", "-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac"}
 	args := append(append([]string{}, base...), "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", input)
 	var info struct {
 		Format struct {

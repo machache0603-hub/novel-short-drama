@@ -67,22 +67,37 @@ func (s *service) Preview(ctx context.Context, id string, size int) (*previewFil
 	}
 	u, _ := ctxutil.CurrentUser(ctx)
 	key := previewKey{owner: u.ID, id: e.ID, version: contentRevision(e), bytes: e.Size, size: size}
-	return s.previews.load(ctx, key, func() (*previewFile, error) {
-		variant := fmt.Sprintf("preview-%d", size)
-		if cached, ok := s.derived.read(ctx, u.ID, id, key.version, variant); ok && len(cached.Data) > 0 {
+	variant := fmt.Sprintf("preview-%d", size)
+	var cached, poster *derivativeRecord
+	var prepare func() error
+	if e.Kind == "video" {
+		prepare = func() error {
+			cached, _ = s.derived.read(ctx, u.ID, id, key.version, variant)
+			if cached != nil && len(cached.Data) > 0 {
+				return nil
+			}
+			p, err := s.media.ensure(ctx, id)
+			if err != nil {
+				return err
+			}
+			if p.Version != key.version {
+				return errPreviewImage
+			}
+			poster = &p
+			return nil
+		}
+	}
+	return s.previews.loadPrepared(ctx, key, prepare, func() (*previewFile, error) {
+		if cached == nil {
+			cached, _ = s.derived.read(ctx, u.ID, id, key.version, variant)
+		}
+		if cached != nil && len(cached.Data) > 0 {
 			return &previewFile{data: cached.Data, mime: cached.Mime, etag: cached.ETag, modified: e.UpdatedAt, originalWidth: cached.Width, originalHeight: cached.Height, version: key.version, duration: cached.Duration}, nil
 		}
 		var data []byte
 		var ow, oh int
 		var duration float64
 		if e.Kind == "video" {
-			poster, posterErr := s.media.ensure(ctx, id)
-			if posterErr != nil {
-				return nil, posterErr
-			}
-			if poster.Version != key.version {
-				return nil, errPreviewImage
-			}
 			data = poster.Data
 			ow, oh = poster.Width, poster.Height
 			duration = poster.Duration

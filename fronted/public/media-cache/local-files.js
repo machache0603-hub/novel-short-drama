@@ -1,35 +1,38 @@
-import { read, write, remove, mediaKey } from './storage.js'
+import { read, write, removeMatching, mediaKey } from './storage.js'
 import { hashFile } from './hash.js'
-import { LoadQueue } from './queue.js'
+import { LoadQueue, abortable } from './queue.js'
 const checks = new LoadQueue(1)
-const verified = new Map()
-export function clearVerified(owner) { for(const [key,item] of verified) if(item.owner===owner) verified.delete(key) }
-export async function bindFile(asset, handle, sha256) {
+export async function bindFile(asset, handle, sha256, commit = record => write('files',record)) {
   if(!/^(img|video|audio)$/.test(asset.kind) || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('此素材暂不支持本地关联')
-  if(await handle.queryPermission({ mode:'read' }) !== 'granted') throw new Error('请重新选择本地文件以允许读取')
-  const file = await handle.getFile()
-  if(file.size!==asset.size || await checks.run(Symbol('bind'),()=>hashFile(file))!==sha256) throw new Error('文件内容与当前云端版本不同，请选择原文件')
+  const deadline = AbortSignal.timeout(120000)
+  if(await abortable(handle.queryPermission({ mode:'read' }),deadline) !== 'granted') throw new Error('请重新选择本地文件以允许读取')
+  const file = await abortable(handle.getFile(),deadline)
+  if(file.size!==asset.size || await checks.run(Symbol('bind'),signal=>hashFile(file,signal),deadline)!==sha256) throw new Error('文件内容与当前云端版本不同，请选择原文件')
+  deadline.throwIfAborted()
   const key = mediaKey(asset.owner,asset.id,asset.version)
-  await write('files',{ key,owner:asset.owner,handle,sha256,used:Date.now(),size:file.size })
-  verified.delete(key)
+  await commit({ key,owner:asset.owner,handle,sha256,bindingId:crypto.randomUUID(),used:Date.now(),size:file.size })
 }
-export async function localFile(asset) {
+export async function localFile(asset, valid = () => true) {
   const key = mediaKey(asset.owner,asset.id,asset.version)
   const link = await read('files',key)
   if(!link) return null
   try {
+    const deadline = AbortSignal.timeout(30000)
     // Never call requestPermission from playback or during page startup.
-    if(await link.handle.queryPermission({mode:'read'})!=='granted') return null
-    const file = await link.handle.getFile()
-    if(file.size!==asset.size) { await remove('files',key); return null }
-    const old = verified.get(key)
-    if(!old || old.modified!==file.lastModified || old.size!==file.size || Date.now()-old.at>30000) {
-      const hash = await checks.run(key,()=>hashFile(file))
-      if(hash!==link.sha256) { await remove('files',key); verified.delete(key); return null }
-      if(verified.size>=64) verified.delete(verified.keys().next().value)
-      verified.set(key,{owner:asset.owner,modified:file.lastModified,size:file.size,at:Date.now()})
-    }
-    return file
+    if(await abortable(link.handle.queryPermission({mode:'read'}),deadline)!=='granted') return null
+    // Coalesce the File snapshot with its digest, never a digest that another
+    // caller could apply to a different getFile() result.
+    return await checks.run(`${key}:${link.bindingId || link.sha256}`,async signal=>{
+      if(!valid()) return null
+      const current = await abortable(link.handle.getFile(),signal)
+      if(current.size!==asset.size) { await removeMatching('files',key,'bindingId',link.bindingId);return null }
+      // Disk-backed File objects are not immutable byte copies: preserving
+      // size/mtime can make even an old File read newly edited bytes in Chrome.
+      // Recheck each read; only simultaneous requests share this checked File.
+      if(await hashFile(current,signal)!==link.sha256) { await removeMatching('files',key,'bindingId',link.bindingId);return null }
+      if(!valid()) return null
+      return current
+    },deadline)
   } catch { return null }
 }
 export function fileResponse(file, asset, range) {

@@ -1,6 +1,8 @@
 import type { PresetsController } from '../logic/usePresets'
 import styles from '../styles/characterView.module.css'
 import CharacterDescription from './CharacterDescription'
+import LazyMedia from '../../../components/LazyMedia'
+import { useOriginalImagePreview } from '../../../hooks/useOriginalImagePreview'
 
 interface Props {
   p: PresetsController
@@ -9,8 +11,9 @@ interface Props {
 // 角色卡只读详情 + 媒体灯箱:单击查看,编辑仍走独立编辑弹窗。
 export default function CharacterViewDialog({ p }: Props) {
   const view = p.characterView
-  if (!view) return null
   const media = p.characterMediaView
+  const { source, setPreviewEl, canViewOriginal, original, viewOriginal } = useOriginalImagePreview(media?.kind === 'img' ? media.url : undefined)
+  if (!view) return null
   return (
     <>
       <div className={styles.overlay} onClick={(e) => e.target === e.currentTarget && p.closeCharacterView()}>
@@ -131,6 +134,7 @@ export default function CharacterViewDialog({ p }: Props) {
             </div>
             <button title={`复制原文件：${media.assetName}`} onClick={p.copyCharacterMedia}>{media.copyLabel}</button>
             <button onClick={p.copyCharacterMediaAddress}>复制地址</button>
+            {canViewOriginal && <button onClick={viewOriginal} disabled={original}>{original ? '当前原图' : '查看原图'}</button>}
             <button className={styles.mediaClose} aria-label="关闭媒体预览" onClick={p.closeCharacterMedia}>
               ✕
             </button>
@@ -138,14 +142,14 @@ export default function CharacterViewDialog({ p }: Props) {
           <div className={styles.mediaBody}>
             <div className={styles.mediaStage}>
               {media.kind === 'img' && media.url ? (
-                <img src={media.url} alt={media.name} />
+                <img ref={setPreviewEl} src={source} alt={media.name} decoding="async" />
               ) : media.kind === 'video' && media.url ? (
-                <video src={media.url} controls autoPlay />
+                <LazyMedia key={media.url} url={media.url} label={media.name} />
               ) : media.kind === 'audio' && media.url ? (
                 <div className={styles.audioPlayer}>
                   <span>♫</span>
                   <b>{media.name}</b>
-                  <audio src={media.url} controls autoPlay />
+                  <LazyMedia key={media.url} url={media.url} kind="audio" label={media.name} />
                 </div>
               ) : (
                 <div className={styles.fileFallback}>该类型暂不支持在线预览</div>

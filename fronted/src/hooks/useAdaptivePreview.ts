@@ -8,21 +8,33 @@ function subscribe(read: () => void) {
   listeners.add(read)
   return () => { listeners.delete(read);if(!listeners.size){clearTimeout(timer);window.removeEventListener('wheel', settled);window.removeEventListener('pointerup', settled);window.removeEventListener('resize', settled)} }
 }
-export function useAdaptivePreview(enabled: boolean) {
+export function useAdaptivePreview(enabled: boolean, fitContainer = false) {
   const [size, setSize] = useState<Size>(enabled ? 256 : 1024)
   const image = useRef<HTMLImageElement | null>(null)
+  const observer = useRef<ResizeObserver | null>(null)
   const read = useCallback(() => {
-    const rect = image.current?.getBoundingClientRect()
+    const element = image.current, rect = element?.getBoundingClientRect()
     if (!rect || !enabled) return
-    const pixels = Math.max(rect.width, rect.height) * Math.min(window.devicePixelRatio || 1, 2)
+    let width=rect.width, height=rect.height
+    if(fitContainer && element?.parentElement) {
+      const parent=element.parentElement, box=parent.getBoundingClientRect(), css=getComputedStyle(parent)
+      width=Math.max(0,box.width-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight))
+      height=Math.max(0,box.height-parseFloat(css.paddingTop)-parseFloat(css.paddingBottom))
+      if(element.naturalWidth && element.naturalHeight) {
+        const scale=Math.min(width/element.naturalWidth,height/element.naturalHeight)
+        width=element.naturalWidth*scale;height=element.naturalHeight*scale
+      }
+    }
+    const pixels = Math.max(width, height) * Math.min(window.devicePixelRatio || 1, 2)
     setSize(pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048)
-  }, [enabled])
-  const setPreviewEl = useCallback((el: HTMLImageElement | null) => { image.current = el;if(el) settled() }, [])
+  }, [enabled, fitContainer])
+  const setPreviewEl = useCallback((el: HTMLImageElement | null) => { observer.current?.disconnect();image.current = el;if(el){observer.current?.observe(el);settled()} }, [])
   useEffect(() => {
-    const observer = new ResizeObserver(settled)
-    if(image.current) observer.observe(image.current)
+    const resizeObserver = new ResizeObserver(settled)
+    observer.current = resizeObserver
+    if(image.current) resizeObserver.observe(image.current)
     const off = subscribe(read);settled()
-    return () => { off();observer.disconnect() }
+    return () => { off();resizeObserver.disconnect();observer.current=null }
   }, [read])
   return { size, setPreviewEl }
 }

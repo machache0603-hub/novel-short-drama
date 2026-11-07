@@ -6,7 +6,7 @@ import LazyMedia from '../../../components/LazyMedia'
 interface Props { media: NodeMedia; controls?: boolean; canvasPreview?: boolean; fit?: 'contain' | 'cover'; onNaturalSize?: (width: number, height: number) => void; hideStatus?: boolean; retryImage?: boolean }
 
 export default function MediaPreview({ media, controls = false, canvasPreview = false, fit = 'contain', onNaturalSize, hideStatus = false, retryImage = false }: Props) {
-  const { status, imageSource, onImageLoad, onError, setPreviewEl } = useMediaPreview(onNaturalSize, retryImage, media, canvasPreview)
+  const { status, imageSource, onImageLoad, onError, setPreviewEl } = useMediaPreview(onNaturalSize, retryImage, media, canvasPreview, !controls || media.kind === 'image')
   return (
     <div className={`${styles.frame} ${fit === 'cover' ? styles.cover : ''}`} data-media-kind={media.kind} data-status={status}>
       {status !== 'error' && (media.kind === 'audio' ? (

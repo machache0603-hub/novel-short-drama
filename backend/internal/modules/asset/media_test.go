@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"backend/internal/pkg/ctxutil"
 )
@@ -143,5 +145,54 @@ func TestMediaManifestAndRawIdentityHeaders(t *testing.T) {
 	}
 	if _, err = svc.MediaManifest(context.Background(), []string{items[0].ID}); err == nil {
 		t.Fatal("anonymous manifest allowed")
+	}
+}
+
+func TestSlowPostersDoNotBlockImagePreviews(t *testing.T) {
+	ctx := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 1})
+	svc := newTestService(t)
+	items, err := svc.Upload(ctx, "", []UploadFile{
+		{RelPath: "one.mp4", Data: []byte("video")},
+		{RelPath: "two.mp4", Data: []byte("video")},
+		{RelPath: "image.png", Data: previewTestPNG(t, 64, 32, false)},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.derived = newDerivativeStore(t.TempDir())
+	svc.media.gate <- struct{}{} // Simulate an unrelated slow FFmpeg process.
+	pending, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	for _, item := range items[:2] {
+		wg.Add(1)
+		go func(id string) { defer wg.Done(); _, _ = svc.Preview(pending, id, 256) }(item.ID)
+	}
+	defer func() { cancel(); <-svc.media.gate; wg.Wait() }()
+	deadline := time.Now().Add(time.Second)
+	for {
+		svc.previews.mu.Lock()
+		waiting := len(svc.previews.flights)
+		svc.previews.mu.Unlock()
+		if waiting >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("poster requests did not start")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	imageCtx, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer stop()
+	if _, err := svc.Preview(imageCtx, items[2].ID, 256); err != nil {
+		t.Fatalf("image waited for video extraction: %v", err)
+	}
+	// An already extracted poster also remains usable while FFmpeg is occupied.
+	e, err := svc.repo.Get(ctx, items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.derived.write(ctx, 1, e.ID, "poster", derivativeRecord{Version: contentRevision(e), Mime: "image/png", Data: previewTestPNG(t, 64, 32, false), Width: 64, Height: 32})
+	if _, err := svc.Preview(imageCtx, items[0].ID, 512); err != nil {
+		t.Fatalf("cached poster waited for another video: %v", err)
 	}
 }

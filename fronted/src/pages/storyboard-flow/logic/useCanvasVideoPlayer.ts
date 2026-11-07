@@ -4,6 +4,7 @@ import { claimCanvasVideo, releaseCanvasVideo, videoTime } from './canvasVideoPl
 import { mediaPosterUrl } from '../../../utils/mediaPreview'
 import type { NodeMedia } from './types'
 import { mediaCacheOwner } from '../../../utils/mediaCache'
+import { usePreviewSource } from '../../../hooks/usePreviewSource'
 
 export function stopVideoControlEvent(event: SyntheticEvent) { event.stopPropagation() }
 
@@ -18,6 +19,7 @@ export function useCanvasVideoPlayer(media: NodeMedia) {
   const [loaded, setLoaded] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
+  const poster = usePreviewSource(mediaPosterUrl(media.url, media.assetId))
 
   useEffect(() => {
     const onInfo = (event: MessageEvent) => {
@@ -112,7 +114,7 @@ export function useCanvasVideoPlayer(media: NodeMedia) {
 
   const time = videoTime(currentTime), totalTime = videoTime(duration)
   return {
-    poster: mediaPosterUrl(media.url, media.assetId),
+    poster,
     setFrameEl, setVideoEl, playing, waiting, muted, fullscreen, error, duration, canSeek: loaded && duration > 0,
     progress: Math.min(duration, Math.max(0, currentTime)), time, totalTime,
     timeDescription: `${time} / ${totalTime}`, togglePlayback, toggleMute, toggleFullscreen, seek,
