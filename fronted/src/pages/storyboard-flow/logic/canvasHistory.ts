@@ -10,6 +10,10 @@ export function rememberCanvas(id: string, userId?: number) {
   try { localStorage.setItem(storageKey(userId), id) } catch { /* Storage may be unavailable. */ }
 }
 
+export function rememberedCanvas(userId?: number) {
+  try { return localStorage.getItem(storageKey(userId)) ?? '' } catch { return '' }
+}
+
 export function lastCanvas(workflows: { id: string }[], userId?: number) {
   let saved = '', legacy = ''
   try {

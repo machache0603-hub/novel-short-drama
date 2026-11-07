@@ -63,6 +63,7 @@ export interface ApiImageConfig {
   quality?: ApiImageQuality
 }
 export interface ApiImageVersion {
+  snapshotTruncated?: boolean
   id: string
   attachment: ApiWfAttachment
   createdAt: string
@@ -188,6 +189,7 @@ export function fetchRunUpdates(id: string, runId: string, since: number, signal
 }
 
 export interface ApiWorkflowDetail {
+  historyIndexed?: boolean
   workflow: ApiWorkflow
   lastRun?: ApiRun
 }
@@ -205,6 +207,10 @@ export function createWorkflow(name: string) {
 
 export function getWorkflow(id: string, full = false, signal?: AbortSignal) {
   return request<ApiWorkflowDetail>(`/api/workflows/${encodeURIComponent(id)}${full ? '' : '?preview=1'}`, { cache: 'no-store', signal }).then(normalizeWorkflowDetail)
+}
+
+export function fetchNodeResult(id: string, nodeId: string, resultId: string, signal?: AbortSignal) {
+  return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(nodeId)}/results/${encodeURIComponent(resultId)}`, { signal, cache: 'no-store' })
 }
 
 export function saveWorkflow(

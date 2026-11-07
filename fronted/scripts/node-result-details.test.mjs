@@ -28,6 +28,11 @@ function setup(api = {}) {
   const calls = []
   const { createNodeResultDetails } = load('nodeResultDetails', {
     '../../../api/workflow': {
+      async fetchNodeResult(workflowId, nodeId, resultId, signal) {
+        if (!api.detail) throw new ApiError(404)
+        calls.push({ kind: 'detail', workflowId, nodeId, resultId })
+        return api.detail(signal)
+      },
       async fetchRunOutputs(workflowId, runId, nodes, signal) {
         calls.push({ kind: 'output', workflowId, runId, nodes })
         return api.outputs ? api.outputs(signal) : { 'node-1': structuredClone(fullState) }
@@ -59,6 +64,7 @@ test('concurrent reads merge; a changed source snapshot does not reuse stale det
   let finish
   const { details, calls } = setup({ outputs: () => new Promise(resolve => { finish = resolve }) })
   const item = preview(), first = details.load(item), second = details.load(item)
+  await new Promise(setImmediate)
   assert.equal(calls.length, 1)
   finish({ 'node-1': fullState })
   assert.equal(await first, await second)
@@ -118,10 +124,39 @@ test('stalled detail request times out and releases the pending entry for retry'
     signal.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')) }, { once: true })
   }) : { 'node-1': fullState } })
   const item = preview(), pending = details.load(item)
+  await new Promise(setImmediate)
   context.mock.timers.tick(20_000)
   await assert.rejects(pending, /读取版本超时，请重试/)
   assert.equal(aborted, true)
   failed = false
   assert.equal((await details.load(item)).prompt, fullState.videoSnapshot.prompt)
   assert.deepEqual(calls.map(call => call.kind), ['output', 'output'])
+})
+
+test('新接口只读取一个版本，不加载整张画布或运行', async () => {
+  const { details, calls } = setup({ detail: () => ({ resultHistory: [{ id: 'gen-v1', state: fullState }] }) })
+  assert.equal((await details.load(preview())).prompt, fullState.videoSnapshot.prompt)
+  assert.deepEqual(calls, [{ kind:'detail', workflowId:'workflow-1', nodeId:'node-1', resultId:'gen-v1' }])
+})
+
+test('图片版本采用前补齐多行提示词、参数和完整参考素材；空提示词也恢复', async () => {
+  for (const prompt of ['第一段\n\n  第二段\t特殊字符', undefined]) {
+    const version = { id:'image-1', attachment:{ assetId:'asset-1', name:'图片.png' }, params:{resolution:'2K'}, references:[{assetId:'reference',name:'参考图.png'}], model:'image-model', prompt }
+    const { details, calls } = setup({ detail: () => ({ imageHistory:[version] }) })
+    const item = { id:'image-1', nodeId:'node-1', assetId:'asset-1', imageVersion:{id:'image-1',snapshotTruncated:true}, truncated:true }
+    assert.equal(details.read(item),item)
+    const full = await details.load(item)
+    assert.equal(full.imageVersion.prompt,prompt ?? '')
+    assert.deepEqual(full.imageVersion.references,version.references)
+    assert.deepEqual(full.params,version.params)
+    assert.equal(full.truncated,false)
+    assert.equal(await details.load(item),full)
+    assert.equal(calls.length,1)
+  }
+})
+
+test('单版本接口拒绝时不回退读取完整画布', async () => {
+  const { details, calls } = setup({ detail: () => { throw new ApiError(403) } })
+  await assert.rejects(details.load(preview()),/HTTP 403/)
+  assert.deepEqual(calls.map(call=>call.kind),['detail'])
 })

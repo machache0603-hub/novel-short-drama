@@ -3,7 +3,8 @@ import { useAssetPicker } from './useAssetPicker'
 import { useTaskDefaults } from './useTaskDefaults'
 import { applyImageTaskPreset, applyTaskDefaults, clearImageTaskPrompt, imageTaskPresets } from './taskDefaults'
 import type { TaskDefaults } from '../../../api/taskDefaults'
-import { lastCanvas, rememberCanvas } from './canvasHistory'
+import { lastCanvas, rememberCanvas, rememberedCanvas } from './canvasHistory'
+import { getCanvasSnapshot } from '../../../api/canvasSnapshot'
 import { createTaskModelPreferences, newTaskModel, newTaskSettings, taskModelKind } from './taskModelPreferences'
 import { imagePromptTitle, imageTaskTitle } from './imageTaskTitle'
 import { currentResultStates, currentTextResult, editResultText, resultTextEdits } from './resultTextEditing'
@@ -48,7 +49,7 @@ import { useCanvasPainting } from './useCanvasPainting'
 import { useStableEvent } from './useStableEvent'
 import type { EdgeActionEvent } from './useEdgeLine'
 import { buildNodeViews, assembleAutomaticInput, assembleEffectiveInput } from './nodeViews'
-import { buildCanvasSearchIndex } from './canvasSearch'
+import { buildCanvasSearchTitles } from './canvasSearch'
 import { loadCanvasSearchIndex } from './canvasSearchDetails'
 import { canEditConnectedText, hasTextUpstream, editableInputPatch, hasVideoInputOverride, inputPatch, standaloneInput } from './taskInput'
 import { usePointerDrag } from '../../../hooks/usePointerDrag'
@@ -176,7 +177,7 @@ function errMsg(err: unknown, fallback: string): string {
 
 export type FlowController = ReturnType<typeof useStoryboardFlow>
 
-export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
+export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUnavailable?: () => void) {
   const taskDefaults = useTaskDefaults(userId, isAdminView())
   const [taskDefaultsOpen, setTaskDefaultsOpen] = useState(false)
 	const [browserVideoOpen, setBrowserVideoOpen] = useState(false)
@@ -204,6 +205,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const runCheckRefreshSequence = useRef(0)
   const [runCheck, setRunCheck] = useState<RunCheck | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [historyIndexed, setHistoryIndexed] = useState(false)
   const [saving, setSaving] = useState(false)
   const canvasUploadTarget = useRef<CanvasUploadTarget | null>(null)
   const [referenceUploading, setReferenceUploading] = useState(false)
@@ -720,6 +722,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   // applyDetail 把一份工作流详情装载到画布(初始载入/切换/新建共用)。
   // 上次运行仍是 running(比如运行中刷新了页面)时恢复轮询,进度不丢。
   function applyDetail(detail: ApiWorkflowDetail) {
+    setHistoryIndexed(!!detail.historyIndexed)
     canvasUploads.reset()
     canvasUploadTarget.current = null
     runCheckRefreshSequence.current++
@@ -788,31 +791,39 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   useEffect(() => {
     let cancelled = false
+    const controller = new AbortController()
+    // 模型和模板独立更新，任何一个慢请求都不延迟当前画布的首次显示。
+    void listModels().then(list => { if (!cancelled) setModels(list) }).catch(() => { if (!cancelled) showToast('模型列表暂未加载，请稍后重新打开模型设置') })
+    void listVideoModels().then(response => {
+      if (cancelled) return
+      setVideoModels(selectableVideoModels(response.list))
+      setVideoProtocols(selectableVideoProtocols(response.protocols))
+    }).catch(() => { if (!cancelled) showToast('视频模型暂未加载，请稍后重新打开模型设置') })
+    void listTemplates().then(list => { if (!cancelled) setTemplates(list) }).catch(() => {})
+    const listing = listWorkflows().then(list => {
+      if (!cancelled) setWfList(previous => [...previous, ...list.filter(item => !previous.some(existing => existing.id === item.id))])
+      return list
+    })
+    // 有最近画布 ID 时直接读取，列表请求仅更新切换菜单。
+    void listing.catch(() => {})
     ;(async () => {
       try {
-        const [list, modelList, videoModelResp, tplList] = await Promise.all([
-          listWorkflows(),
-          listModels(),
-          listVideoModels(),
-          listTemplates(),
-        ])
-        const pick = lastCanvas(list, userId).id
-        const chosen = list.find((w) => w.id === initialWorkflowId) ?? list.find((w) => w.id === pick) ?? list[0]
-		const detail = chosen
-		  ? await getWorkflow(chosen.id)
-		  : isAdminView()
-		    ? { workflow: { id: `inspect_${Date.now()}`, name: '空画布', nodes: [], edges: [], groups: [], updatedAt: '' } }
-		    : await createWorkflow(DEFAULT_WORKFLOW_NAME)
+        let detail: ApiWorkflowDetail | undefined
+        const preferred = initialWorkflowId || rememberedCanvas(userId)
+        if (preferred) {
+          try { detail = await getCanvasSnapshot(preferred, userId, controller.signal) }
+          catch (error) { if (initialWorkflowId || !(error instanceof ApiError && error.status === 404)) throw error }
+        }
+        if (!detail) {
+          const list = await listing
+          if (cancelled) return
+          const chosen = lastCanvas(list, userId).id
+          if (!chosen && !isAdminView()) { onUnavailable?.(); return }
+          detail = chosen ? await getCanvasSnapshot(chosen, userId, controller.signal)
+            : { workflow: { id: `inspect_${Date.now()}`, name: '空画布', nodes: [], edges: [], groups: [], updatedAt: '' } }
+          if (!list.length && !cancelled) setWfList([{ id: detail.workflow.id, name: detail.workflow.name, nodeCount: 0, updatedAt: detail.workflow.updatedAt }])
+        }
         if (cancelled) return
-        setModels(modelList)
-        setVideoModels(selectableVideoModels(videoModelResp.list))
-        setVideoProtocols(selectableVideoProtocols(videoModelResp.protocols))
-        setTemplates(tplList)
-        setWfList(
-          list.length
-            ? list
-            : [{ id: detail.workflow.id, name: detail.workflow.name, nodeCount: 0, updatedAt: detail.workflow.updatedAt }],
-        )
         applyDetail(detail)
         setLoaded(true)
       } catch (err) {
@@ -824,6 +835,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     })()
     return () => {
       cancelled = true
+      controller.abort()
       cancelPollRef.current()
       window.clearTimeout(toastTimerRef.current)
     }
@@ -841,7 +853,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
     await doSave() // 切走前静默保存当前改动
     try {
-      applyDetail(await getWorkflow(id))
+      applyDetail(await getCanvasSnapshot(id, userId))
     } catch (err) {
       showToast(errMsg(err, '切换工作流失败'))
     }
@@ -3772,8 +3784,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setNodes(previous => [...previous, ...created])
     showToast('已添加到画布，可连接其他任务作为参考')
   }
-  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting })
-  const canvasSearchIndex = useMemo(() => buildCanvasSearchIndex(nodes, nodeById, upstreamIdsByNode, runStates), [nodes, nodeById, upstreamIdsByNode, runStates])
+  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting }, historyIndexed)
+  const canvasSearchIndex = useMemo(() => {
+    // 连线/运行正文变化同样使搜索索引失效，但不在首屏扫描全部长提示词。
+    void upstreamIdsByNode; void runStates
+    return buildCanvasSearchTitles(nodes)
+  }, [nodes, upstreamIdsByNode, runStates])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
   const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])

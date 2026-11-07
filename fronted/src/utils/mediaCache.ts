@@ -2,8 +2,11 @@ import { isAdminView } from './adminView'
 
 let ready: Promise<boolean> | undefined
 let ownerId: number | undefined
+let sessionReady = false
+export function mediaCacheSessionReady() { return sessionReady }
 export function startMediaCache(owner: number): Promise<boolean> {
   ownerId = owner
+  sessionReady = false
   if (!('serviceWorker' in navigator) || !window.isSecureContext || isAdminView()) return Promise.resolve(false)
   if (!ready) ready = (async () => {
     await navigator.serviceWorker.register('/media-cache-worker.js', { type: 'module', updateViaCache: 'none' })
@@ -19,15 +22,17 @@ export function startMediaCache(owner: number): Promise<boolean> {
     if (!supported) { ready = undefined;return false }
     if (ownerId !== owner) return false
     await mediaCacheCommand('session', { owner })
+    if (ownerId === owner) sessionReady = true
     return ownerId === owner
   }).catch(() => false)
 }
 export function endMediaCache(owner: number) {
   ownerId = undefined
+  sessionReady = false
   void mediaCacheCommand('logout', { owner }).catch(() => {})
 }
 export function mediaCacheOwner() { return ownerId }
-export function releaseMediaCacheOwner() { ownerId = undefined }
+export function releaseMediaCacheOwner() { ownerId = undefined;sessionReady = false }
 export async function mediaCacheCommand<T = boolean>(type: string, values: Record<string, unknown> = {}): Promise<T> {
   if (!navigator.serviceWorker?.controller) throw new Error('本地缓存暂不可用，请刷新页面后重试')
   return new Promise((resolve, reject) => {

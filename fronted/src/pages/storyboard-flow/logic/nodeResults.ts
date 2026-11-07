@@ -1,4 +1,4 @@
-import type { ApiRun } from '../../../api/workflow'
+import type { ApiRun, ApiImageVersion } from '../../../api/workflow'
 import type { FlowNode, FlowEdge, NodeRun } from './types'
 import { assetRawUrl } from '../../../api/asset'
 
@@ -6,6 +6,7 @@ export interface NodeResult {
  id: string; nodeId: string; runId?: string; createdAt: string; output: string
  assetId?: string; name?: string; state?: NodeRun; url?: string; mime?: string; prompt?: string; model?: string
  params?: Record<string, unknown>; references?: string[]; truncated?: boolean
+ imageVersion?: ApiImageVersion
 }
 export function resultFromRun(nodeId: string, runId: string, createdAt: string, state: NodeRun): NodeResult {
  const snapshot = state.videoSnapshot ?? state.inputSnapshot
@@ -20,7 +21,7 @@ export function collectNodeResults(nodes: FlowNode[], edges: FlowEdge[], runs: A
  for (const node of nodes) {
   if (node.imageDisplayOnly || node.mediaDisplayOnly) continue
   if (node.role === 'image') {
-   own.set(node.id, (node.imageHistory ?? []).filter(v => v.source === 'generated').map(v => ({id:v.id,nodeId:node.id,createdAt:v.createdAt,output:'',assetId:v.attachment.assetId,name:v.attachment.name,url:assetRawUrl(v.attachment.assetId),mime:v.attachment.mime ?? 'image/png',prompt:v.prompt,model:v.model,params:v.params,references:v.references?.map(ref=>ref.name)})))
+   own.set(node.id, (node.imageHistory ?? []).filter(v => v.source === 'generated').map(v => ({id:v.id,nodeId:node.id,createdAt:v.createdAt,output:'',assetId:v.attachment.assetId,name:v.attachment.name,url:assetRawUrl(v.attachment.assetId),mime:v.attachment.mime ?? 'image/png',prompt:v.snapshotTruncated?undefined:v.prompt,model:v.model,params:v.params,references:v.references?.map(ref=>ref.name),imageVersion:v,truncated:v.snapshotTruncated})))
    continue
   }
   const values: NodeResult[] = (node.resultHistory ?? []).map(v=>resultFromRun(node.id,v.runId,v.createdAt,v.state))
@@ -32,16 +33,30 @@ export function collectNodeResults(nodes: FlowNode[], edges: FlowEdge[], runs: A
   const current = states[node.id]
   if (current?.status === 'done' && (current.output || current.outputAssetId) && (current.generationId || current.outputAssetId || !values.some(v=>v.output===current.output))) values.push(resultFromRun(node.id,runId,'',current))
   const unique = new Map<string,NodeResult>()
-  for(const value of values) { const previous=unique.get(value.id); unique.set(value.id,previous && (node.resultHistory?.some(result=>result.id===value.id) || !previous.truncated) ? previous : {...value,createdAt:previous?.createdAt || value.createdAt}) }
+  const storedIds = new Set(node.resultHistory?.map(result=>result.id))
+  for(const value of values) { const previous=unique.get(value.id); unique.set(value.id,previous && (storedIds.has(value.id) || !previous.truncated) ? previous : {...value,createdAt:previous?.createdAt || value.createdAt}) }
   own.set(node.id,[...unique.values()])
  }
- // Video version connections are provenance, never data dependencies.
+ // 每个视频版本连通分量只遍历和排序一次，不为每个节点反复扫描全部连线。
  const result = new Map(own)
+ const adjacent = new Map<string, Set<string>>()
+ for (const edge of edges) if (edge.kind === 'version') {
+  for (const [from,to] of [[edge.from,edge.to],[edge.to,edge.from]]) {
+   const next = adjacent.get(from) ?? new Set<string>(); next.add(to); adjacent.set(from,next)
+  }
+ }
+ const visited = new Set<string>()
+ const videoIds = new Set(nodes.filter(n=>n.role==='video').map(n=>n.id))
  for (const node of nodes.filter(n=>n.role==='video')) {
-  const family = new Set([node.id]); let changed = true
-  while(changed) { changed=false; for(const edge of edges) if(edge.kind==='version' && (family.has(edge.from)||family.has(edge.to))) {for(const id of [edge.from,edge.to]) if(!family.has(id)){family.add(id);changed=true}} }
+  if (visited.has(node.id)) continue
+  const family = new Set([node.id]), pending = [node.id]
+  while (pending.length) {
+   const id = pending.pop()!; visited.add(id)
+   for (const next of adjacent.get(id) ?? []) if (!family.has(next)) { family.add(next);pending.push(next) }
+  }
   const versions = [...family].flatMap(id=>own.get(id) ?? []).sort((a,b)=>(a.createdAt || '\uffff').localeCompare(b.createdAt || '\uffff'))
-  result.set(node.id,[...new Map(versions.map(v=>[v.id,v])).values()])
+  const shared = [...new Map(versions.map(v=>[v.id,v])).values()]
+  for (const id of family) if (videoIds.has(id)) result.set(id,shared)
  }
  return result
 }

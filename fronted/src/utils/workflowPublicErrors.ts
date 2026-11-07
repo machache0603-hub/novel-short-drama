@@ -32,7 +32,7 @@ export function publicWorkflowResponse(input: string, data: unknown): unknown {
   } else if (/\/video-models(?:\/[^/]+)?$/.test(path)) {
     const clean = (value: { configError?: string }) => ({ ...value, configError: value.configError ? siteErrors.model : value.configError })
     result = 'list' in Object(data) ? { ...data, list: (data as { list: { configError?: string }[] }).list?.map(clean) } : clean(data as { configError?: string })
-  } else if (/\/image-generation(?:\/(?:pause|resume))?$/.test(path)) result = node(data as ApiWfNode)
+  } else if (/\/image-generation(?:\/(?:pause|resume))?$/.test(path) || /\/nodes\/[^/]+\/results\/[^/]+$/.test(path)) result = node(data as ApiWfNode)
   else if (/\/runs\/[^/]+\/outputs$/.test(path)) result = states(data as Record<string, ApiNodeRun>)
   else if (/\/(?:runs|history)\/[^/]+(?:\/updates)?$/.test(path)) result = run(data as ApiRun)
   else if (/\/history$/.test(path) && Array.isArray(data) && !input.includes('summary=1')) result = data.map(run)

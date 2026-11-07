@@ -29,10 +29,10 @@ import { useStoryboardFlow } from '../logic/useStoryboardFlow'
 import styles from '../styles/flow.module.css'
 import { DownloadHistoryContext } from '../logic/downloadHistory'
 
-interface Props { initialWorkflowId: string; userId?: number; theme: Theme; onToggleTheme: () => void }
+interface Props { initialWorkflowId: string; userId?: number; theme: Theme; onToggleTheme: () => void; onUnavailable: () => void }
 
-export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme, onToggleTheme }: Props) {
-  const flow = useStoryboardFlow(initialWorkflowId, userId)
+export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme, onToggleTheme, onUnavailable }: Props) {
+  const flow = useStoryboardFlow(initialWorkflowId, userId, onUnavailable)
 
   return (
     <TaskCardFeedbackProvider workflowId={flow.wfId}><DownloadHistoryContext value={flow.downloads.history}><div className={styles.page}>

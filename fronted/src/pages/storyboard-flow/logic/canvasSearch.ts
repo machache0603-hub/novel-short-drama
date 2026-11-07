@@ -20,6 +20,12 @@ export interface CanvasSearchDetailSource {
   edited?: boolean
 }
 
+// 首屏只索引名称；第一次输入搜索词时再计算完整正文及缺失的上游内容。
+export function buildCanvasSearchTitles(nodes: readonly FlowNode[]): CanvasSearchEntry[] {
+  return nodes.map(node => ({ id: node.id, title: node.title, needsDetails: true,
+    fields: [{ label: '名称', text: node.title, normalized: node.title.replace(/\s+/gu, ' ').trim().toLocaleLowerCase() }] }))
+}
+
 /** Mirrors the effective-input source selection, including explicit empty overrides. */
 export function canvasSearchDetailSources(
   node: FlowNode,

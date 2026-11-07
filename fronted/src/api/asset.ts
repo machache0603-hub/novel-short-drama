@@ -1,6 +1,7 @@
 // asset 模块接口封装,对应后端 /api/assets/*。
 import { request } from './http'
 import { adminViewAPIPath } from '../utils/adminView'
+import { mediaCacheSessionReady } from '../utils/mediaCache'
 
 export type AssetKind = 'img' | 'audio' | 'video' | 'doc'
 
@@ -139,7 +140,7 @@ export async function fetchAssetPreview(url: string, signal: AbortSignal): Promi
   const cancel = () => { try { if(consumer) worker?.postMessage({type:'cancel-preview',consumer}) } catch { /* worker was replaced */ } }
   signal.addEventListener('abort',cancel,{once:true})
   try {
-    const response = await fetch(url, { credentials: 'include', signal, redirect: 'error', headers: consumer ? {'X-Media-Consumer':consumer} : undefined })
+    const response = await fetch(url, { credentials: 'include', signal, redirect: 'error', headers: { ...(consumer ? {'X-Media-Consumer':consumer} : {}), ...(!mediaCacheSessionReady() ? {'X-Media-Bypass':'1'} : {}) } })
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) {
       await response.body?.cancel()
       throw Object.assign(new Error('缩略图加载失败'), { status: response.status })

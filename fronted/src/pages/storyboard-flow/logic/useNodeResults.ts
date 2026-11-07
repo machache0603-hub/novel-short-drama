@@ -7,7 +7,7 @@ import { useStableEvent } from './useStableEvent'
 import type { VideoResultNavigation } from './videoResultNavigation'
 
 interface Viewer { workflowId:string; nodeId:string; currentId:string; title:string; items:NodeResult[]; index:number; loading:boolean; error:string; inlineVideo:boolean; anchor:{left:number;top:number;width:number;height:number} }
-export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge[],runId:string,states:Record<string,NodeRun>,runStatus:string, actions:{adopt:(id:string,item:NodeResult)=>boolean;add:(id:string,item:NodeResult)=>void;canAdopt:boolean}) {
+export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge[],runId:string,states:Record<string,NodeRun>,runStatus:string, actions:{adopt:(id:string,item:NodeResult)=>boolean;add:(id:string,item:NodeResult)=>void;canAdopt:boolean}, historyIndexed = false) {
  const [archive,setArchive]=useState<{id:string;runs:ApiRun[];error:string}>({id:'',runs:[],error:''})
  const [viewer,setViewer]=useState<Viewer|null>(null)
  const [reload,setReload]=useState(0)
@@ -23,7 +23,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
  const trigger=useRef<HTMLElement|null>(null)
  const panel=useRef<HTMLElement|null>(null)
  useEffect(()=>{
-  if(!workflowId || runStatus==='running')return
+  if(!workflowId || runStatus==='running' || historyIndexed)return
   let active=true
   async function load(){
    try {
@@ -34,7 +34,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
   }
   void load()
   return ()=>{active=false}
- },[workflowId,runId,runStatus,reload])
+ },[workflowId,runId,runStatus,reload,historyIndexed])
  useEffect(()=>{
   const timer=window.setTimeout(()=>setViewer(null),0)
   return()=>{window.clearTimeout(timer);invalidate()}
@@ -44,18 +44,15 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
  function select(base:Viewer,index:number){
   if(index<0||index>=base.items.length)return
   const items=base.items.map(details.read), item=items[index], version=++request.current
-  setViewer({...base,items,index,loading:!!item.truncated,error:''})
+  setViewer({...base,items,index,loading:!!item.state?.outputTruncated,error:''})
   preloadMedia(items,index)
-  if(item.truncated)void details.load(item).then(full=>{
+  if(item.state?.outputTruncated)void details.load(item).then(full=>{
    if(version!==request.current)return
    setViewer(current=>current?.workflowId===base.workflowId && current.items[current.index]?.id===item.id ? {...current,loading:false,error:'',items:current.items.map(old=>old.nodeId===item.nodeId && old.id===item.id ? full : old)} : current)
   }).catch(error=>{
    if(version===request.current)setViewer(current=>current ? {...current,loading:false,error:error instanceof Error?error.message:'读取版本失败'} : current)
   })
-  // Prefetching is silent and never changes the selected version or its error state.
-  for(const adjacent of new Set([(index-1+items.length)%items.length,(index+1)%items.length])) {
-   if(adjacent!==index && items[adjacent].truncated)void details.load(items[adjacent]).catch(()=>undefined)
-  }
+  // 未展示的旧版本正文和生成快照只在实际查看/采用时读取。
  }
  function open(event:MouseEvent,id:string){
   if(shown?.inlineVideo && shown.nodeId===id){event.stopPropagation();close();return}
@@ -67,7 +64,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
   const node=nodes.find(n=>n.id===id)
   const currentImage=items.findIndex(item=>item.id===(node?.role==='image'?node.imageCurrentId:node?.resultCurrentId))
   const index=currentImage>=0?currentImage:own>=0?own:Math.max(0,items.length-1)
-  const base:Viewer={workflowId,nodeId:id,currentId:node?.role==='image' ? node.imageCurrentId ?? '' : node?.resultCurrentId || (states[id]?.status==='done' ? items[own]?.id : '') || '',title:node?.title ?? '任务结果',items,index,loading:false,error:archive.error,inlineVideo:node?.role==='video',anchor:{left:rect.left,top:rect.top,width:rect.width,height:rect.height}}
+  const base:Viewer={workflowId,nodeId:id,currentId:node?.role==='image' ? node.imageCurrentId ?? '' : node?.resultCurrentId || (states[id]?.status==='done' ? items[own]?.id : '') || '',title:node?.title ?? '任务结果',items,index,loading:false,error:!historyIndexed && archive.id===workflowId ? archive.error : '',inlineVideo:node?.role==='video',anchor:{left:rect.left,top:rect.top,width:rect.width,height:rect.height}}
   // 视频导航只需要已有版本清单，展开时读取当前或相邻快照会阻塞单版本历史。
   if(base.inlineVideo || !items.length){request.current++;setViewer(base)}else select(base,index)
  }
@@ -171,20 +168,21 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
   const item=shown.items[shown.index],version=request.current
   if(!item || item.state?.outputTruncated || adopting.current===version)return
   adopting.current=version
+  setViewer(current=>current ? {...current,loading:true,error:''} : current)
   try{
    const full=item.truncated ? await details.load(item) : item
    if(version!==request.current)return
    const latest=actionState.current
    if(latest.workflowId!==shown.workflowId || !latest.actions.canAdopt || latest.runStatus==='running' || latest.nodes.find(node=>node.id===shown.nodeId)?.imageGeneration?.status==='running')return
    if(!latest.actions.adopt(shown.nodeId,full))return
-   setViewer(current=>current ? {...current,currentId:item.id} : current)
+   setViewer(current=>current ? {...current,currentId:item.id,items:current.items.map(old=>old.id===item.id && old.nodeId===item.nodeId?full:old)} : current)
   }catch(error){
    if(version===request.current)setViewer(current=>current ? {...current,error:error instanceof Error?error.message:'读取版本失败'} : current)
-  }finally{if(adopting.current===version)adopting.current=null}
+  }finally{if(adopting.current===version)adopting.current=null;if(version===request.current)setViewer(current=>current?{...current,loading:false}:current)}
  }
  function add(){if(!shown || shown.loading || runStatus==='running')return;const item=shown.items[shown.index];if(item)actions.add(shown.nodeId,item)}
  const active=shown?.items[shown.index]
  const videoNavigation:VideoResultNavigation|undefined=shown?.inlineVideo?{nodeId:shown.nodeId,index:shown.index,count:shown.items.length,loading:shown.loading,disabled:!actions.canAdopt || runStatus==='running',error:shown.error,previous,next,retry,onKeyDown}:undefined
- return {results,viewer:shown,active,videoNavigation,adopt,add,isCurrent:!!active && active.id===shown?.currentId,disabled:!actions.canAdopt || !!active?.state?.outputTruncated || runStatus==='running' || nodes.find(n=>n.id===shown?.nodeId)?.imageGeneration?.status==='running',copyDisabled:!!active?.state?.outputTruncated,ready:archive.id===workflowId,error:archive.id===workflowId?archive.error:'',open,close,dismiss,previous,next,retry,onBackdrop,onKeyDown,setPanelEl,copy}
+ return {results,viewer:shown,active,videoNavigation,adopt,add,isCurrent:!!active && active.id===shown?.currentId,disabled:!actions.canAdopt || !!shown?.loading || !!active?.state?.outputTruncated || runStatus==='running' || nodes.find(n=>n.id===shown?.nodeId)?.imageGeneration?.status==='running',copyDisabled:!!active?.state?.outputTruncated,ready:historyIndexed || archive.id===workflowId,error:!historyIndexed && archive.id===workflowId?archive.error:'',open,close,dismiss,previous,next,retry,onBackdrop,onKeyDown,setPanelEl,copy}
 }
 export type NodeResultsController=ReturnType<typeof useNodeResults>

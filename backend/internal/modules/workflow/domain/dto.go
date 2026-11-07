@@ -59,14 +59,15 @@ type ImageConfigDTO struct {
 	Quality     string          `json:"quality,omitempty"`
 }
 type ImageVersionDTO struct {
-	ID         string          `json:"id"`
-	Attachment AttachmentDTO   `json:"attachment"`
-	CreatedAt  string          `json:"createdAt"`
-	Source     string          `json:"source"`
-	Prompt     string          `json:"prompt,omitempty"`
-	Model      string          `json:"model,omitempty"`
-	Params     *ImageConfigDTO `json:"params,omitempty"`
-	References []AttachmentDTO `json:"references,omitempty"`
+	SnapshotTruncated bool            `json:"snapshotTruncated,omitempty"` // 仅响应摘要；保存时必须恢复服务端原始快照。
+	ID                string          `json:"id"`
+	Attachment        AttachmentDTO   `json:"attachment"`
+	CreatedAt         string          `json:"createdAt"`
+	Source            string          `json:"source"`
+	Prompt            string          `json:"prompt,omitempty"`
+	Model             string          `json:"model,omitempty"`
+	Params            *ImageConfigDTO `json:"params,omitempty"`
+	References        []AttachmentDTO `json:"references,omitempty"`
 }
 
 // ModelRequestPriceDTO is retained for clients that only display per-request prices.
@@ -169,7 +170,8 @@ type WorkflowListItem struct {
 
 // WorkflowDetail 详情:定义 + 最近一次运行快照。
 type WorkflowDetail struct {
-	Workflow WorkflowDTO `json:"workflow"`
+	HistoryIndexed bool        `json:"historyIndexed,omitempty"` // 节点已包含完整版本索引，无需再次读取运行历史。
+	Workflow       WorkflowDTO `json:"workflow"`
 
 	LastRun *RunDTO `json:"lastRun,omitempty"`
 }

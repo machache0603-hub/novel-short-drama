@@ -32,6 +32,29 @@ function load(path) {
 }
 const logic = (name) => load(resolve(root, 'src/pages/storyboard-flow/logic', name + '.ts'))
 
+test('大画布的视频版本分量只建立一份索引，普通连线不混入版本', () => {
+  const { collectNodeResults } = logic('nodeResults')
+  const nodes = Array.from({length:500},(_,i)=>({id:'n'+i,role:'video',resultHistory:[{id:'g'+i,runId:'r'+i,createdAt:String(i).padStart(4,'0'),state:{status:'done',output:'',outputAssetId:'a'+i,generationId:'g'+i}}]}))
+  const edges = nodes.slice(1).map((node,i)=>({from:nodes[i].id,to:node.id,kind:'version'}))
+  nodes.push({id:'separate',role:'video',resultHistory:[]})
+  edges.push({from:'n0',to:'separate'})
+  const results = collectNodeResults(nodes,edges,[],'',{})
+  assert.equal(results.get('n0').length,500)
+  assert.equal(results.get('n0'),results.get('n499'))
+  assert.equal(results.get('n0')[0].id,'g0')
+  assert.equal(results.get('n0')[499].id,'g499')
+  assert.equal(results.get('separate').length,0)
+})
+
+test('首屏名称索引不读取提示词，完整结果索引保留首次匹配顺序', () => {
+  const { buildCanvasSearchTitles } = logic('canvasSearch')
+  const { selectedResultIndex, selectedResultState } = logic('nodeResultSelection')
+  const nodes = [{id:'a',title:'人物',resultHistory:[{id:'g',state:{output:'原结果'}}],get image(){throw Error('首屏不应读取正文')}}, {id:'b',title:'视频',resultCurrentId:'g',resultHistory:[{id:'g',state:{output:'重复结果'}}]}]
+  assert.equal(buildCanvasSearchTitles(nodes)[0].needsDetails,true)
+  const index = selectedResultIndex(nodes)
+  assert.equal(index.get('g'),selectedResultState(nodes[1],nodes))
+})
+
 test('画布折叠分组路由隐藏内部边且保留外部平行边与原索引', () => {
   const { routeCanvasEdges } = logic('canvasEdgeRouting')
   const boxes = new Map([

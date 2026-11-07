@@ -1,5 +1,5 @@
-import { lastCanvas } from './canvasHistory'
-import { useEffect, useRef, useState } from 'react'
+import { lastCanvas, rememberedCanvas } from './canvasHistory'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getExampleCanvas, type PublishedExample } from '../../../api/exampleCanvas'
 import { createWorkflow, listWorkflows, type ApiWfListItem } from '../../../api/workflow'
 import { isAdminView } from '../../../utils/adminView'
@@ -9,8 +9,8 @@ export function useCanvasEntry(userId?: number) {
  const [used, setUsed] = useState(false)
  const [example, setExample] = useState<PublishedExample | null>(null)
  const [workflows, setWorkflows] = useState<ApiWfListItem[]>([])
- const [loading, setLoading] = useState(!isAdminView())
- const [editor, setEditor] = useState(isAdminView())
+ const [loading, setLoading] = useState(() => !isAdminView() && !rememberedCanvas(userId))
+ const [editor, setEditor] = useState(() => isAdminView() || !!rememberedCanvas(userId))
  const [initialWorkflowId, setInitialWorkflowId] = useState('')
  const [busy, setBusy] = useState(false)
  const [error, setError] = useState('')
@@ -19,7 +19,7 @@ export function useCanvasEntry(userId?: number) {
  useEffect(() => {
   alive.current = true
   let active = true
-  if (!isAdminView()) void (async () => {
+  if (!isAdminView() && !rememberedCanvas(userId)) void (async () => {
    try {
     const list = await listWorkflows()
     if (!active) return
@@ -47,5 +47,6 @@ export function useCanvasEntry(userId?: number) {
  }
  function selectCanvas(id: string) { if (id) { setInitialWorkflowId(id); setEditor(true) } }
  function retry() { window.location.reload() }
- return { used, example, workflows, loading, editor, initialWorkflowId, busy, error, newCanvas, selectCanvas, retry }
+ const onUnavailable = useCallback(() => { setEditor(false); setUsed(true); setLoading(false); setWorkflows([]) }, [])
+ return { used, example, workflows, loading, editor, initialWorkflowId, busy, error, newCanvas, selectCanvas, retry, onUnavailable }
 }

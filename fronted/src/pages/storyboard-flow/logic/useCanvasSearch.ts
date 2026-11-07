@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { searchCanvas, type CanvasSearchEntry } from './canvasSearch'
 import type { GroupView } from './workflowGroups'
+import { useStableEvent } from './useStableEvent'
 
 interface SearchDetails { workflowId: string; index: CanvasSearchEntry[]; entries?: CanvasSearchEntry[]; loading: boolean; error: string }
 
@@ -18,7 +19,7 @@ export function useCanvasSearch(workflowId: string, index: CanvasSearchEntry[], 
   const matches = useMemo(() => searchCanvas(searchable, query), [searchable, query])
   const matchedIds = useMemo(() => new Set(matches.map(match => match.id)), [matches])
   const matchedGroupIds = useMemo(() => new Set(groups.filter(group => group.collapsed && group.nodeIds.some(id => matchedIds.has(id))).map(group => group.id)), [groups, matchedIds])
-  function prepare() {
+  const prepare = useStableEvent(() => {
     if (!needsDetails || (pending.current && pending.current.workflowId === workflowId && pending.current.index === index)) return
     const request: SearchDetails = { workflowId, index, loading: true, error: '' }
     pending.current = request
@@ -29,7 +30,12 @@ export function useCanvasSearch(workflowId: string, index: CanvasSearchEntry[], 
     }).catch(error => {
       if (source.current.workflowId === workflowId && source.current.index === index) setDetails({ ...request, loading: false, error: error instanceof Error ? error.message : '关联正文读取失败，请重试' })
     }).finally(() => { if (pending.current === request) pending.current = null })
-  }
+  })
+  useEffect(() => {
+    if (!query.trim()) return
+    const timer = setTimeout(prepare, 0)
+    return () => clearTimeout(timer)
+  }, [workflowId, index, query, prepare])
   function setQuery(value: string) {
     setSearch({ workflowId, query: value })
     if (value.trim()) prepare()

@@ -3,6 +3,14 @@ import type { NodeResult } from './nodeResults'
 import { adoptImage } from './imageTask'
 import { inputPatch } from './taskInput'
 
+export function selectedResultIndex(nodes: Iterable<FlowNode>): ReadonlyMap<string, NodeRun> {
+  const index = new Map<string, NodeRun>()
+  for (const node of nodes) for (const result of node.resultHistory ?? []) {
+    if (!index.has(result.id)) index.set(result.id, result.state)
+  }
+  return index
+}
+
 export function selectedResultState(node: FlowNode, nodes: Iterable<FlowNode>): NodeRun | undefined {
   if (!node.resultCurrentId) return undefined
   for (const source of nodes) {
@@ -13,7 +21,7 @@ export function selectedResultState(node: FlowNode, nodes: Iterable<FlowNode>): 
 
 export function resultAdoption(node: FlowNode, result: NodeResult): Partial<FlowNode> {
   if (node.role === 'image') {
-    const version = node.imageHistory?.find(item => item.id === result.id)
+    const version = result.imageVersion ?? node.imageHistory?.find(item => item.id === result.id)
     return { ...adoptImage(node, result.id), ...(version?.prompt !== undefined ? { model: version.model ?? node.model, image: { ...node.image, prompt: version.prompt, ...version.params, references: version.references } } : {}) }
   }
   return {

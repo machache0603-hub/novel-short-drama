@@ -10,7 +10,7 @@ interface Props { userId?: number; theme: Theme; onToggleTheme: () => void }
 export default function StoryboardFlowPage({ userId, theme, onToggleTheme }: Props) {
  const entry = useCanvasEntry(userId)
  if (entry.loading) return <div className={styles.loading}>正在打开画布…</div>
- if (entry.editor) return <StoryboardFlowEditor initialWorkflowId={entry.initialWorkflowId} userId={userId} theme={theme} onToggleTheme={onToggleTheme} />
+ if (entry.editor) return <StoryboardFlowEditor initialWorkflowId={entry.initialWorkflowId} userId={userId} theme={theme} onToggleTheme={onToggleTheme} onUnavailable={entry.onUnavailable} />
  return <section className={styles.page}>
   <header className={styles.header}>
    <div><h1>{entry.example?.detail.workflow.name || '画布'}</h1><span>{entry.example ? '示例画布 · 仅供查看' : '开始你的创作'}</span></div>

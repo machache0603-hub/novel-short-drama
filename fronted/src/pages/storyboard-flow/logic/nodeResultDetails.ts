@@ -1,4 +1,4 @@
-import { fetchRunOutputs, getWorkflow, type ApiNodeRun } from '../../../api/workflow'
+import { fetchNodeResult, fetchRunOutputs, getWorkflow, type ApiNodeRun } from '../../../api/workflow'
 import { ApiError } from '../../../api/http'
 import { resultFromRun, type NodeResult } from './nodeResults'
 import { imagePreviewUrl } from '../../../utils/mediaPreview'
@@ -32,7 +32,7 @@ export function createNodeResultDetails(workflowId: string) {
 
   function resultKey(item: NodeResult) {
     if (item.state && !sources.has(item.state)) sources.set(item.state, ++sourceVersion)
-    return JSON.stringify([item.nodeId, item.id, item.runId, item.output, item.state && sources.get(item.state), item.state?.inputSnapshot, item.state?.videoSnapshot, item.state?.outputTruncated, item.state?.snapshotTruncated])
+    return JSON.stringify([item.nodeId, item.id, item.runId, item.output, item.assetId, item.imageVersion?.snapshotTruncated, item.state && sources.get(item.state), item.state?.inputSnapshot, item.state?.videoSnapshot, item.state?.outputTruncated, item.state?.snapshotTruncated])
   }
 
   function read(item: NodeResult) {
@@ -44,6 +44,12 @@ export function createNodeResultDetails(workflowId: string) {
   }
 
   async function readState(item: NodeResult) {
+    try {
+      const stored = await readWithDeadline(signal => fetchNodeResult(workflowId,item.nodeId,item.id,signal))
+      return stored.resultHistory?.find(result => result.id === item.id)?.state
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) throw error
+    }
     // 视频快照不可编辑，只读取目标节点的运行输出，避免下载整张画布的正文。
     // 文字结果可能在运行后被修改，仍需优先读取节点保存的历史。
     const video = item.mime?.startsWith('video/') || !!item.state?.videoSnapshot
@@ -70,17 +76,27 @@ export function createNodeResultDetails(workflowId: string) {
     const key = resultKey(item), current = pending.get(key)
     if (current) return current
     const promise = (async () => {
+      if (item.imageVersion) {
+        const stored = await readWithDeadline(signal => fetchNodeResult(workflowId,item.nodeId,item.id,signal))
+        const full = stored.imageHistory?.find(version => version.id === item.id && version.attachment.assetId === item.assetId)
+        if (!full || full.snapshotTruncated) throw new Error('该版本的完整记录暂不可用')
+        const result: NodeResult = { ...item, imageVersion: { ...full, prompt: full.prompt ?? '' }, prompt: full.prompt ?? '', model: full.model, params: full.params, references: full.references?.map(ref => ref.name), truncated: false }
+        remember(key,result)
+        return result
+      }
       const state = await readState(item)
       if (!state || state.outputTruncated || state.snapshotTruncated) throw new Error('该版本的完整记录暂不可用')
       if (!matchesResult(item, state)) throw new Error('该版本的完整记录已不可用')
       const result = { ...resultFromRun(item.nodeId, item.runId ?? '', item.createdAt, state), id: item.id }
-      cache.delete(key)
-      cache.set(key, { result, at: Date.now() })
-      while (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+      remember(key,result)
       return result
     })().finally(() => { pending.delete(key) })
     pending.set(key, promise)
     return promise
+  }
+  function remember(key: string, result: NodeResult) {
+    cache.delete(key);cache.set(key,{result,at:Date.now()})
+    while(cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
   }
   return { read, load }
 }

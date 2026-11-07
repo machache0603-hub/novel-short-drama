@@ -79,6 +79,8 @@ type Service interface {
 	Create(ctx context.Context, name string) (WorkflowDetail, error)
 	Get(ctx context.Context, id string) (WorkflowDetail, error)
 	GetPreview(ctx context.Context, id string) (WorkflowDetail, error)
+	GetCanvas(context.Context, string) (WorkflowDetail, error)
+	ResultDetail(context.Context, string, string, string) (NodeDTO, error)
 	RunPreview(ctx context.Context, id, runID string) (RunDTO, error)
 	RunOutputs(ctx context.Context, id, runID string, nodes []string) (map[string]NodeRunDTO, error)
 	RunSummaries(ctx context.Context, id string) ([]RunSummaryDTO, error)
@@ -408,6 +410,9 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
 		return err
 	}
 	preserveImageGeneration(req.Nodes, f.Workflow.Nodes)
+	if err := restoreImageSnapshots(req.Nodes, f.Workflow.Nodes); err != nil {
+		return err
+	}
 	preserveNodeResults(req.Nodes, f.Workflow.Nodes)
 	if err := s.applyResultTextEdits(ctx, id, &req); err != nil {
 		return err

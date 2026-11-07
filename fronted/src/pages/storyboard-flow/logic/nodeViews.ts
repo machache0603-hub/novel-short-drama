@@ -1,6 +1,6 @@
 import { currentTextResult } from './resultTextEditing'
 import { generationError } from '../../../utils/siteErrors'
-import { selectedResultState } from './nodeResultSelection'
+import { selectedResultIndex, selectedResultState } from './nodeResultSelection'
 import { assetRawUrl, assetPreviewUrl } from '../../../api/asset'
 import { fmtDuration, fmtTokens, imageNodeSize, type Size } from './graph'
 import { STATE_TEXT } from './library'
@@ -36,7 +36,7 @@ function statusClsOf(status: string): NodeView['statusCls'] {
   }
 }
 
-export function assembleAutomaticInput(node: FlowNode, nodeById: Map<string, FlowNode>, upstreamIdsByNode: Map<string, string[]>, runStates: Record<string, NodeRun>, limit = Infinity): string {
+export function assembleAutomaticInput(node: FlowNode, nodeById: Map<string, FlowNode>, upstreamIdsByNode: Map<string, string[]>, runStates: Record<string, NodeRun>, limit = Infinity, resultIndex?: ReadonlyMap<string, NodeRun>): string {
   const upstreamIds = (upstreamIdsByNode.get(node.id) ?? []).filter(id => nodeById.get(id)?.role !== 'image' && !nodeById.get(id)?.mediaDisplayOnly)
   if (!upstreamIds.length) return standaloneInput(node).slice(0, limit)
   let text = ''
@@ -44,7 +44,8 @@ export function assembleAutomaticInput(node: FlowNode, nodeById: Map<string, Flo
     if (text.length >= limit) break
     if (!nodeById.has(upstreamId)) continue
     const source = nodeById.get(upstreamId)!
-    const output = source.mediaDisplayOnly ? `【素材】${source.attachments?.[0]?.name ?? ''}` : source.role === 'image' ? (source.attachments?.[0] ? `【图片】${source.attachments[0].name}` : '') : (selectedResultState(source, nodeById.values()) ?? runStates[upstreamId])?.output ?? ''
+    const selected = resultIndex ? resultIndex.get(source.resultCurrentId ?? '') : selectedResultState(source, nodeById.values())
+    const output = source.mediaDisplayOnly ? `【素材】${source.attachments?.[0]?.name ?? ''}` : source.role === 'image' ? (source.attachments?.[0] ? `【图片】${source.attachments[0].name}` : '') : (selected ?? runStates[upstreamId])?.output ?? ''
     if (!output) continue
     const separator = text ? '\n\n' : ''
     text += (separator + output.slice(0, limit - text.length)).slice(0, limit - text.length)
@@ -79,9 +80,10 @@ export interface NodeViewOptions {
 export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges = [] }: NodeViewOptions): NodeView[] {
   const canResume = Object.keys(runStates).length > 0 && runStatus !== 'running'
   const connections = portConnections(nodeById, edges)
+  const resultIndex = selectedResultIndex(nodes)
   return nodes.map((n) => {
     const live = runStates[n.id]
-    const selectedResult = selectedResultState(n, nodes)
+    const selectedResult = resultIndex.get(n.resultCurrentId ?? '')
     const rs = live?.status === 'running' || live?.status === 'queued' || (n.role === 'video' && live?.status === 'failed') ? live : selectedResult ?? live
     const mediaResult = n.role === 'video' ? videoPreviewState(n, live, selectedResult) : rs
     const videoProgress = n.role === 'video' && !n.mediaDisplayOnly ? videoGenerationProgress(live, runStatus) : undefined
@@ -118,7 +120,7 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       return result ? !!result.state.outputTruncated : runStates[source.id]?.status === 'done'
     }) : !inputOverridden && !localInputOverridden && !canEditConnectedText(n) && upstreamTextRefs.some((item) => item.truncated)
     const needsFullInput = (settingsOpen && selected === n.id) || instrNodeId === n.id || inputNodeId === n.id
-    const automaticInput = assembleAutomaticInput(n, nodeById, upstreamIdsByNode, runStates, needsFullInput ? Infinity : 420)
+    const automaticInput = assembleAutomaticInput(n, nodeById, upstreamIdsByNode, runStates, needsFullInput ? Infinity : 420, resultIndex)
     const connectedTextInput = localInputOverridden ? (n.input ?? '') : ''
     const actualInput = inputOverridden
       ? n.videoInputOverride!.slice(0, needsFullInput ? Infinity : 420)
