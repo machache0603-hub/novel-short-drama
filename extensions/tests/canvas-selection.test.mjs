@@ -21,6 +21,22 @@ test('retry pins its original canvas and never discovers or creates a replacemen
     assert.equal(next.pinnedURL, existing)
   }
 })
+test('retry of an already open loading page starts a timeout and pauses on the original canvas', async () => {
+  const job = { id: 'retry-loading', retryOf: 'old', target: { canvasUrl: existing, nodeId: 'old-node' } }
+  let state = startPinnedCanvasPreparation(job, null, 'retry-loading'), now = 100
+  const io = {
+    save: async next => { state = structuredClone(next) }, now: () => now,
+    listTabs: async () => [{ id: 1, url: existing, status: 'complete' }],
+    call: async (_, command) => { assert.equal(command, 'probe-canvas'); return { ok: true, waiting: true } },
+    createTab: async () => assert.fail('must not create a replacement'),
+  }
+  await advanceCanvasPreparation(state, io)
+  assert.equal(state.probeStartedAt, 100)
+  now = 46000
+  await advanceCanvasPreparation(state, io)
+  assert.equal(state.errorCode, 'page_changed')
+  assert.equal(state.pinnedURL, existing)
+})
 function harness({ preferred = '', tabs: initialTabs = [], pages = {}, history = [], failRead = false } = {}) {
   let saved = startCanvasPreparation('job-one', null, preferred, 'operation-one'), sequence = 100, now = 100
   const tabs = new Map(initialTabs.map(tab => [tab.id, { status: 'complete', ...tab }]))

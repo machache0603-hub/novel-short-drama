@@ -49,6 +49,7 @@ export async function advanceCanvasPreparation(initial, io) {
         // login challenges and unknown layouts never mean "no canvas".
         return save({ phase: 'opening', tabId: null, initialURL: '', sessionURL: '', reused: false, probeStartedAt: undefined })
       }
+      if (state.probeStartedAt == null) await save({ probeStartedAt: io.now() })
       let tab = (await io.listTabs()).filter(usableTab).find(tab => tab.url === candidate)
       const probe = state.probeTabId ? await io.getTab(state.probeTabId) : null
       if (!tab && probe && state.probeCandidateURL === candidate) tab = probe
