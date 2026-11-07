@@ -1555,3 +1555,12 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 4项应用层回归、4项钱包回归及子项通过，覆盖并发低价图片、分辨率结算、昂贵备用渠道拦截、未知占用切换、原价恢复、暂停及终态保护。完整workflow/wallet、go vet/build通过；Windows全量测试仍仅有既有mailsettings权限与user临时目录失败。Linux隔离测试app258项、wallet23项通过，2项数据库测试跳过；13项发布财务守卫fixture通过。没有真实付费测试。
 - 仅覆盖原后端，用户端、管理端及801个静态文件全部保持原字节，878个manifest文件校验一致。前版`releases/20261024-040000-image-pause`；完整备份`/var/backups/dreamfactory/20261024-043000-image-quoted-hold.tar.gz`（948121744字节）读回验证。新PID2368411、health ready，后端SHA256 `46f24a5b2a1e91c913cadc5898abbb2b7ddb38df71ebb0104b9e9daf9c4f306d`；后端中断43.7秒、总发布51.4秒，配置及Nginx原字节恢复。
 - 更新前后严格核对钱包：仅原charge.usage新增预估及定价字段，余额、62条原流水及其他所有账务对象不变。只读核验总额96.50、占用0.30、可用96.20，无未知占用；任务仍paused，原body/key/credential摘要及旧图片选择保持，没有上游新taskID。实际用户浏览器打开“我的余额”后确认可用¥96.20，原图任务仍显示已暂停。发布、Linux测试与余额审计结果位于`Temp/dreamfactory-20261024-043000-image-quoted-hold/`及服务器同名暂存目录。
+
+### 2026-11-08：大画布首屏加载与快照缓存（20261108-canvas-startup）
+
+- 实现提交 `d23b2d4`：最近画布直接加载，列表/模型/模板及媒体缓存握手解除首屏串行等待；新增鉴权画布摘要与单结果详情接口，保留当前完整草稿并恢复摘要历史后保存。IndexedDB 按账号隔离，ETag 经服务器确认后复用，退出清理和权限失效保护；版本索引和视频分量减少重复扫描，全文搜索推迟到首次输入。
+- 浏览器隔离夹具 100 张图片、每张 10 个历史版本，模型/模板延迟 2.5 秒：旧构建首卡 3590ms / JSON 11,955,435 bytes / 11 个额外历史请求；新构建 912ms / JSON 241,557 bytes / 0 个历史请求，热刷新 877ms / JSON 0 bytes（304）。这是本地模拟对比，不是用户实际网络承诺。后端独立长提示词夹具从 14,299,187 降至 201,209 bytes，历史保存与复制内容一致。
+- 前端 lint/build 通过，详情/播放 13 项、搜索 12 项及视图/历史相关针对性回归通过；桌面/390px 浏览器的首屏、缓存、账号隔离、退出清理、超大条目、禁用存储、搜索、旧图片采用和视频历史 10 项回归通过。控制台仅有刻意注入的 404 权限失效和 503 重试错误，无非预期脚本异常。生成请求为 0。
+- 后端 go vet/build 和 workflow 全套通过；Windows 全量测试仍有既有 mailsettings 文件权限与 user 临时目录两项失败，已在 Linux 以 dreamfactory 用户重跑两模块完整测试通过，新应用层摘要/结果测试也通过。无配置项或数据库迁移。
+- 从 `releases/20261108-video-history-performance` 发布，39 个文件、保留管理端及旧哈希资源；代码备份 `/var/backups/dreamfactory/20261108-canvas-startup.before.tar.gz` 11,812,121 bytes 并读回校验。发布前再次核验无活动运行/排队，4 个既有暂停/待核对图片提交检查点更新后摘要及节点状态不变。新后端 PID 2509227，SHA256 `82dbdd6e9d95bad4082c990a7143da60fa6eb7b63f81f5c0a99a53bb07f19681`，health ready，11 个公开入口/资源文件核验通过，公开画布地址可加载且无脚本错误。扩展保持 0.1.20，无需用户重装。
+- 本地发布脚本及日志位于 Temp/dreamfactory-20261108-canvas-startup，首屏报告及截图 Temp/canvas-startup-qa；长期浏览器回归脚本已入库 fronted/scripts/canvas-startup.browser.test.mjs。
