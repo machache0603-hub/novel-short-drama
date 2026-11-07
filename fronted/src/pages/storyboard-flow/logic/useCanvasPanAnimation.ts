@@ -3,7 +3,7 @@ import { useStableEvent } from './useStableEvent'
 
 interface Point { x: number; y: number }
 
-// 每帧沿用现有视角更新，同时同步网格和小地图；取消时停在最后显示的位置。
+// 每帧沿用现有视角更新，同时同步网格和缩放数字；取消时停在最后显示的位置。
 export function useCanvasPanAnimation(onFrame: (pan: Point) => void) {
   const frame = useRef(0)
   const render = useStableEvent(onFrame)

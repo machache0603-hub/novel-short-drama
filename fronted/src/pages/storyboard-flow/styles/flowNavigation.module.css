@@ -10,19 +10,10 @@
 .groupButton { flex: none; height: 34px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; color: var(--accent-ink); background: var(--surface); white-space: nowrap; }
 .groupButton:disabled { opacity: .55; cursor: default; }
 .groupButton[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
-.minimap { position: absolute; right: 18px; bottom: 54px; z-index: 3; width: 190px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 3px 12px color-mix(in srgb, var(--ink) 7%, transparent); }
-.mapHeading { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 11px; font-size: 11px; color: var(--ink-2); }
-.mapHeading span { font-size: 10px; color: var(--ink-3); }
-.minimap svg { display: block; width: 100%; height: 115px; touch-action: none; cursor: crosshair; border-top: 1px solid var(--line); }
-.nodeRect { fill: var(--ink-3); opacity: .65; }
-.nodeRect[data-selected='true'] { fill: var(--accent); opacity: 1; }
-.groupRect { fill: var(--accent-weak); stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.viewport { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
-@media (max-width: 640px) { .navigation { left: 10px; right: 10px; max-width: none; } .search { flex: 1; } .search input { width: 100%; } .minimap { right: 10px; width: 132px; } .minimap svg { height: 78px; } }
+@media (max-width: 640px) { .navigation { left: 10px; right: 10px; max-width: none; } .search { flex: 1; } .search input { width: 100%; } }
 .navigation { left:auto; right:18px; top:58px; gap:4px; }
 .search input { width:170px; height:30px; border-radius:8px; font-size:11px; box-shadow:none; }
 .groupButton { height:30px; border-radius:8px; font-size:11px; color:var(--ink-2); }
-.minimap { bottom:16px; border-radius:12px; box-shadow:none; }
 @media(max-width:720px) { .navigation { top:54px; right:12px; } .search input { width:125px; } }
 
 .search { position: static; }
@@ -37,7 +28,6 @@
 .resultText { display: flex; flex-direction: column; gap: 5px; }
 .resultText strong { font-size: 12px; font-weight: 600; }
 .resultText > span { font-size: 11px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.nodeRect[data-search-match='true'], .groupRect[data-search-match='true'] { fill: var(--canvas-search-color); opacity: 1; stroke: var(--canvas-search-color); stroke-width: 1; vector-effect: non-scaling-stroke; }
 @media(max-width:720px) { .search input { width: min(224px, calc(100vw - 104px)); } }
 @media(max-width:900px) { .navigation { top: 104px; } }
 .selectionHint { position: absolute; top: 40px; right: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-2); white-space: nowrap; font-size: 12px; }

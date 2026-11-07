@@ -1,15 +1,10 @@
-import type { NodeView } from '../logic/types'
-import type { CanvasViewportSource } from '../logic/canvasWindow'
-import type { GroupView } from '../logic/workflowGroups'
-import { useFlowNavigation } from '../logic/useFlowNavigation'
 import type { CanvasSearch } from '../logic/useCanvasSearch'
 import styles from '../styles/flowNavigation.module.css'
 import type { CanvasSelectionTools } from '../logic/canvasClassification'
 
-interface Props { readOnly?: boolean; search: CanvasSearch; canvasNodes: NodeView[]; groups: GroupView[]; viewportSource: CanvasViewportSource; selectionCount: number; selectionTools: CanvasSelectionTools; onGroup: () => void; onNavigate: (x: number, y: number) => void }
-export default function FlowNavigation({ readOnly = false, search, canvasNodes, groups, viewportSource, selectionCount, selectionTools, onGroup, onNavigate }: Props) {
-  const { setMapEl, setLensEl, ...nav } = useFlowNavigation(canvasNodes, groups, viewportSource, onNavigate)
-  return <>
+interface Props { readOnly?: boolean; search: CanvasSearch; selectionCount: number; selectionTools: CanvasSelectionTools; onGroup: () => void }
+export default function FlowNavigation({ readOnly = false, search, selectionCount, selectionTools, onGroup }: Props) {
+  return (
     <div className={styles.navigation} data-read-only={readOnly} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
       <div className={styles.search}>
         <div className={styles.searchField}>
@@ -27,13 +22,5 @@ export default function FlowNavigation({ readOnly = false, search, canvasNodes, 
       {!readOnly && <button className={styles.groupButton} disabled={!selectionCount} title="Ctrl / ⌘ 点选或框选后创建分组" onClick={onGroup}>＋ 分组{selectionCount > 0 && ` (${selectionCount})`}</button>}
       {selectionTools.mode && <span className={styles.selectionHint}>拖动框选 · 右键选区设置分类</span>}
     </div>
-    <div className={styles.minimap} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
-      <button className={styles.mapHeading} aria-expanded={nav.mapOpen} onClick={nav.toggleMap}>小地图<span>{nav.mapOpen ? '收起' : '展开'}</span></button>
-      {nav.mapOpen && <svg ref={setMapEl} viewBox={nav.viewBox} role="img" aria-label="画布小地图，点击定位，方向键平移" tabIndex={0} onPointerDown={nav.onMapDown} onPointerMove={nav.onMapMove} onKeyDown={nav.onMapKey}>
-        {groups.map(group => <rect key={group.id} className={styles.groupRect} data-search-match={search.matchedGroupIds.has(group.id) || undefined} x={group.x} y={group.y} width={group.width} height={group.height} rx="10" />)}
-        {canvasNodes.map(node => <rect key={node.id} data-selected={node.selected} data-search-match={search.matchedIds.has(node.id) || undefined} className={styles.nodeRect} x={node.x} y={node.y} width={node.width} height={node.height} rx="8" />)}
-        <rect ref={setLensEl} className={styles.viewport} />
-      </svg>}
-    </div>
-  </>
+  )
 }

@@ -454,21 +454,6 @@
   text-align: center;
 }
 
-.hint {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 16px;
-  font-size: 11px;
-  color: var(--ink-3);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 4px 14px;
-  border-radius: 16px;
-  z-index: 5;
-  white-space: nowrap;
-  pointer-events: none;
-}
 
 .connectTip {
   position: absolute;
@@ -542,7 +527,6 @@
 :global(:root[data-theme='dark']) .grid { background-image:radial-gradient(#ffffff16 .65px,transparent .8px); }
 .tools { left:16px; bottom:16px; border-radius:10px; background:var(--surface); box-shadow:none; padding:3px; }
 .tools button { width:30px; height:30px; }
-.hint { border:0; background:transparent; color:var(--ink-3); font-size:10px; }
 .edge { stroke:var(--ink-3); stroke-width:1.35; opacity:.6; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
 .edgeSelected,.edgeActive { opacity:1; stroke-width:1.9; }
 
@@ -566,5 +550,3 @@
   box-shadow: 0 0 8px var(--canvas-search-glow), 0 0 22px var(--canvas-search-glow);
 }
 @media (forced-colors: active) { .node[data-search-match='true'][data-node-id] { outline-color: Highlight; } }
-
-@media (max-width: 600px) { .wrap[data-read-only=true] .hint { display: none; } }

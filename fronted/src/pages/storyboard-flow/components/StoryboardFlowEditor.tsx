@@ -67,7 +67,6 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           onDissolveGroup={flow.statePreview ? previewNoop : flow.dissolveGroup}
           onGroupMouseDown={flow.statePreview ? preventPreviewAction : flow.onGroupMouseDown}
           onLocate={flow.focusTask}
-          onNavigate={flow.navigateCanvas}
           edgeViews={flow.edgeViews}
           connecting={flow.connecting}
           setWrapEl={flow.setWrapEl}

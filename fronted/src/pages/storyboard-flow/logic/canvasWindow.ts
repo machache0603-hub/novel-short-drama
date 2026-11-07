@@ -24,23 +24,3 @@ export function intersects(node: NodeBox, view: CanvasViewport, padding = 260) {
   return bounds.right >= view.x - padding && bounds.left <= view.x + view.width + padding &&
     bounds.bottom >= view.y - padding && bounds.top <= view.y + view.height + padding
 }
-
-// Per-canvas transient view, intentionally outside React state. Geometry and
-// document data still use React; the minimap lens and zoom label just follow it.
-export function createCanvasViewportSource(initial = INITIAL_VIEWPORT) {
-  let current = initial
-  const listeners = new Set<(view: CanvasViewport) => void>()
-  return {
-    read: () => current,
-    subscribe(listener: (view: CanvasViewport) => void) {
-      listeners.add(listener)
-      return () => { listeners.delete(listener) }
-    },
-    publish(view: CanvasViewport) {
-      if (current.x === view.x && current.y === view.y && current.width === view.width && current.height === view.height && current.zoom === view.zoom) return
-      current = view
-      listeners.forEach(listener => listener(view))
-    },
-  }
-}
-export type CanvasViewportSource = ReturnType<typeof createCanvasViewportSource>

@@ -435,15 +435,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     trackDrag(move, stop, cancel)
   }
 
-  function navigateCanvas(x: number, y: number) {
-    cancelPanAnimation()
-    const wrap = wrapElRef.current
-    if (!wrap) return
-    viewportRef.current.autoFit = false
-    panRef.current = { x: wrap.clientWidth / 2 - x * zoomRef.current, y: wrap.clientHeight / 2 - y * zoomRef.current }
-    applyView()
-  }
-
   const persistViewport = useCallback(() => {
     window.clearTimeout(viewportSaveTimerRef.current)
     const view = viewportRef.current
@@ -4040,7 +4031,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     toggleGroup,
     dissolveGroup,
     onGroupMouseDown,
-    navigateCanvas,
     edgeViews,
     connecting,
     zoomIn,

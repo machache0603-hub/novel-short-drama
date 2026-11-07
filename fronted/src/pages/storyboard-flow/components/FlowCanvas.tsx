@@ -45,7 +45,6 @@ interface FlowCanvasProps {
   onDissolveGroup: (id: string) => void
   onGroupMouseDown: (event: ReactMouseEvent, id: string) => void
   onLocate: (id: string) => void
-  onNavigate: (x: number, y: number) => void
   loaded: boolean
   nodeViews: NodeView[]
   edgeViews: EdgeView[]
@@ -88,7 +87,7 @@ export default function FlowCanvas({
   downloadBusy,
   uploads, uploadBusy, onUploadRetry, onUploadDismiss,
   onImageDragOver, onImageDrop,
-  onNodeImageAction, onNodeImageHistory, groups, selectionCount, onGroup, onRenameGroup, onToggleGroup, onDissolveGroup, onGroupMouseDown, onLocate, onNavigate,
+  onNodeImageAction, onNodeImageHistory, groups, selectionCount, onGroup, onRenameGroup, onToggleGroup, onDissolveGroup, onGroupMouseDown, onLocate,
   loaded,
   nodeViews,
   edgeViews,
@@ -126,7 +125,7 @@ export default function FlowCanvas({
   const selectEdge = useStableEvent(onEdgeClick)
   const openEdgeMenu = useStableEvent(onEdgeContextMenu)
   const actions = useCanvasActions({ onNodeRetryVideo, onNodeStopVideo, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick })
-  const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, setZoomLabelEl, compact, viewportSource } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
+  const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, setZoomLabelEl, compact } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
   const search = useCanvasSearch(workflowId, searchIndex, groups, onLocate, loadSearchDetails)
   return (
     <div
@@ -182,7 +181,7 @@ export default function FlowCanvas({
         </svg>
       </div>
 
-      <FlowNavigation readOnly={readOnly} search={search} canvasNodes={nodeViews} groups={groups} viewportSource={viewportSource} selectionCount={selectionCount} selectionTools={selectionTools} onGroup={onGroup} onNavigate={onNavigate} />
+      <FlowNavigation readOnly={readOnly} search={search} selectionCount={selectionCount} selectionTools={selectionTools} onGroup={onGroup} />
       {!loaded && <PageLoading label="正在打开画布…" />}
 
       <div className={styles.tools} onMouseDown={(e) => e.stopPropagation()}>
@@ -197,7 +196,6 @@ export default function FlowCanvas({
           <IconFit />
         </button>
       </div>
-      <div className={styles.hint}>{readOnly ? '样式示例 · 顶部切换测试分区 · 拖动空白处平移 · 滚轮缩放 · 刷新保留示例' : '单击任务编辑输入与参数 · Ctrl / ⌘ + 左键点选或框选 · 拖动选中任务可整体移动 · 右键更多操作 · 滚轮缩放'}</div>
       {connecting && <div className={styles.connectTip}>正在连线：右侧出线接左侧，左侧出线接右侧；拖到目标任务松开，Esc 取消</div>}
     </div>
   )

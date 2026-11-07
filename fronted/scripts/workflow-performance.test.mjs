@@ -1751,23 +1751,6 @@ test('画布缓冲窗口平移复用，跨边界、快速跳转和缩放均覆�
   assert.equal(needsCanvasWindow(bufferedViewport({ x: 0, y: 0, width: 100, height: 100, zoom: 0.56 }), { x: 0, y: 0, width: 100, height: 100, zoom: 0.55 }), true)
 })
 
-test('画布实时视角只通知变化，独立画布与卸载监听不会互相影响', () => {
-  const { createCanvasViewportSource, INITIAL_VIEWPORT } = logic('canvasWindow')
-  const first = createCanvasViewportSource(), second = createCanvasViewportSource()
-  const seen = []
-  const stop = first.subscribe(view => seen.push(view))
-  first.publish({ ...INITIAL_VIEWPORT })
-  assert.equal(seen.length, 0)
-  const moved = { ...INITIAL_VIEWPORT, x: -500, zoom: 2 }
-  first.publish(moved)
-  assert.deepEqual(seen, [moved])
-  assert.equal(first.read(), moved)
-  assert.equal(second.read(), INITIAL_VIEWPORT)
-  stop()
-  first.publish({ ...moved, x: 1000 })
-  assert.equal(seen.length, 1)
-})
-
 test('轮询单飞、隐藏暂停、游标重试和取消后的旧响应隔离', async () => {
   const events = new EventTarget()
   globalThis.document = Object.assign(events, { hidden: false })
@@ -3331,14 +3314,6 @@ test('采用视频只切换同系列标记，生成快照不受当前配置编�
   const rows = parameterComparison(view, { ...view, params: { durationSec: 8 } })
   assert.equal(rows.find(row => row.label === '时长').changed, true)
   assert.equal(nodes[0].videoPreferred, true)
-})
-
-test('小地图包含负坐标任务和当前视野，空画布也有有效范围', () => {
-  const { minimapBounds } = logic('useFlowNavigation')
-  const view = { x: 1000, y: 0, width: 500, height: 400, zoom: 1 }
-  const box = minimapBounds([{ x: -900, y: -100, width: 200, height: 300 }], view).split(' ').map(Number)
-  assert.ok(box[0] < -900 && box[1] < -100 && box[0] + box[2] > 1500)
-  assert.ok(minimapBounds([], view).split(' ').every(value => Number.isFinite(Number(value))))
 })
 
 test('所有任务类型的连接点菜单只断开当前侧连线，不暴露整个任务删除操作', () => {
