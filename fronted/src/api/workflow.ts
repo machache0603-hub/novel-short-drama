@@ -203,8 +203,8 @@ export function createWorkflow(name: string) {
   }).then(normalizeWorkflowDetail)
 }
 
-export function getWorkflow(id: string, full = false) {
-  return request<ApiWorkflowDetail>(`/api/workflows/${encodeURIComponent(id)}${full ? '' : '?preview=1'}`, { cache: 'no-store' }).then(normalizeWorkflowDetail)
+export function getWorkflow(id: string, full = false, signal?: AbortSignal) {
+  return request<ApiWorkflowDetail>(`/api/workflows/${encodeURIComponent(id)}${full ? '' : '?preview=1'}`, { cache: 'no-store', signal }).then(normalizeWorkflowDetail)
 }
 
 export function saveWorkflow(
@@ -238,8 +238,8 @@ export interface ApiRunSummary { id: string; status: string; startedAt: string; 
 export function fetchHistoryRun(id: string, runId: string) {
   return request<ApiRun>(`/api/workflows/${encodeURIComponent(id)}/history/${encodeURIComponent(runId)}`)
 }
-export function fetchRunOutputs(id: string, runId: string, nodes: string[]) {
-  return request<Record<string, ApiNodeRun>>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/outputs`, { method: 'POST', body: JSON.stringify({ nodes }) })
+export function fetchRunOutputs(id: string, runId: string, nodes: string[], signal?: AbortSignal) {
+  return request<Record<string, ApiNodeRun>>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/outputs`, { method: 'POST', body: JSON.stringify({ nodes }), signal })
 }
 
 export function fetchRun(id: string, runId: string) {

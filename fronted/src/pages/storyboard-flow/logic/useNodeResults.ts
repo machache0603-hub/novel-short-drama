@@ -62,13 +62,14 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
   event.stopPropagation(); trigger.current=event.currentTarget as HTMLElement
   retryIndex.current=null
   const rect=event.currentTarget.closest('[data-node-id]')?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect()
-  const items=results.get(id) ?? []
+  const items=(results.get(id) ?? []).map(details.read)
   const own=items.findLastIndex(item=>item.nodeId===id)
   const node=nodes.find(n=>n.id===id)
   const currentImage=items.findIndex(item=>item.id===(node?.role==='image'?node.imageCurrentId:node?.resultCurrentId))
   const index=currentImage>=0?currentImage:own>=0?own:Math.max(0,items.length-1)
   const base:Viewer={workflowId,nodeId:id,currentId:node?.role==='image' ? node.imageCurrentId ?? '' : node?.resultCurrentId || (states[id]?.status==='done' ? items[own]?.id : '') || '',title:node?.title ?? '任务结果',items,index,loading:false,error:archive.error,inlineVideo:node?.role==='video',anchor:{left:rect.left,top:rect.top,width:rect.width,height:rect.height}}
-  if(items.length)void select(base,index);else setViewer(base)
+  // 视频导航只需要已有版本清单，展开时读取当前或相邻快照会阻塞单版本历史。
+  if(base.inlineVideo || !items.length){request.current++;setViewer(base)}else select(base,index)
  }
  function dismiss(){request.current++;setViewer(null)}
  function close(){dismiss();trigger.current?.focus({preventScroll:true})}
@@ -97,7 +98,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
  async function switchVideo(index:number){
   if(!shown?.inlineVideo || shown.loading || !actions.canAdopt || runStatus==='running' || switching.current===request.current)return
   const item=shown.items[index]
-  if(!item)return
+  if(!item || index===shown.index)return
   const version=++request.current
   switching.current=version;retryIndex.current=index
   setViewer({...shown,loading:true,error:''})
@@ -116,7 +117,14 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
  }
  function previous(){if(shown?.items.length){const index=(shown.index-1+shown.items.length)%shown.items.length;if(shown.inlineVideo)void switchVideo(index);else select(shown,index)}}
  function next(){if(shown?.items.length){const index=(shown.index+1)%shown.items.length;if(shown.inlineVideo)void switchVideo(index);else select(shown,index)}}
- function retry(){if(shown?.inlineVideo && retryIndex.current!=null){void switchVideo(retryIndex.current);return}setReload(n=>n+1);if(shown?.items.length)void select(shown,shown.index);else close()}
+ function retry(){
+  if(shown?.inlineVideo){
+   if(retryIndex.current!=null)void switchVideo(retryIndex.current)
+   else{setReload(n=>n+1);setViewer(current=>current?{...current,error:''}:current)}
+   return
+  }
+  setReload(n=>n+1);if(shown?.items.length)select(shown,shown.index);else close()
+ }
  function onKeyDown(event:KeyboardEvent){
   event.stopPropagation()
   if(document.fullscreenElement)return

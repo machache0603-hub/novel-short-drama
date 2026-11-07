@@ -1,9 +1,26 @@
-import { fetchRunOutputs, getWorkflow } from '../../../api/workflow'
+import { fetchRunOutputs, getWorkflow, type ApiNodeRun } from '../../../api/workflow'
+import { ApiError } from '../../../api/http'
 import { resultFromRun, type NodeResult } from './nodeResults'
 import { imagePreviewUrl } from '../../../utils/mediaPreview'
 
 const CACHE_SIZE = 64
 const CACHE_LIFETIME = 5 * 60_000
+const REQUEST_TIMEOUT = 20_000
+
+async function readWithDeadline<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
+  try { return await read(controller.signal) }
+  catch (error) {
+    if (controller.signal.aborted) throw new Error('读取版本超时，请重试', { cause: error })
+    throw error
+  } finally { clearTimeout(timer) }
+}
+
+function matchesResult(item: NodeResult, state: ApiNodeRun) {
+  return (!item.state?.generationId || state.generationId === item.state.generationId)
+    && (!item.assetId || state.outputAssetId === item.assetId)
+}
 
 /** Scoped to one mounted workflow, with source-state identity invalidating edited results. */
 export function createNodeResultDetails(workflowId: string) {
@@ -26,19 +43,36 @@ export function createNodeResultDetails(workflowId: string) {
     return entry.result
   }
 
+  async function readState(item: NodeResult) {
+    // 视频快照不可编辑，只读取目标节点的运行输出，避免下载整张画布的正文。
+    // 文字结果可能在运行后被修改，仍需优先读取节点保存的历史。
+    const video = item.mime?.startsWith('video/') || !!item.state?.videoSnapshot
+    if (video && item.runId && (item.assetId || item.state?.generationId)) {
+      try {
+        const state = (await readWithDeadline(signal => fetchRunOutputs(workflowId, item.runId!, [item.nodeId], signal)))[item.nodeId]
+        if (state && !state.outputTruncated && !state.snapshotTruncated && matchesResult(item, state)) return state
+      } catch (error) {
+        // 旧运行过期时，完整版本可能仍保存在节点历史中。
+        // 网络和鉴权失败不再触发一次更大的画布请求。
+        if (!(error instanceof ApiError && error.status === 404)) throw error
+      }
+    }
+    workflowRequest ??= readWithDeadline(signal => getWorkflow(workflowId, true, signal)).finally(() => { workflowRequest = undefined })
+    const detail = await workflowRequest
+    const stored = detail.workflow.nodes.find(node => node.id === item.nodeId)?.resultHistory?.find(result => result.id === item.id)
+    if (stored || video) return stored?.state
+    return item.runId ? (await readWithDeadline(signal => fetchRunOutputs(workflowId, item.runId!, [item.nodeId], signal)))[item.nodeId] : undefined
+  }
+
   async function load(item: NodeResult): Promise<NodeResult> {
     const known = read(item)
     if (!known.truncated) return known
     const key = resultKey(item), current = pending.get(key)
     if (current) return current
     const promise = (async () => {
-      // Adjacent versions share the same request instead of downloading the workflow again.
-      workflowRequest ??= getWorkflow(workflowId, true).finally(() => { workflowRequest = undefined })
-      const detail = await workflowRequest
-      const stored = detail.workflow.nodes.find(node => node.id === item.nodeId)?.resultHistory?.find(result => result.id === item.id)
-      const state = stored?.state ?? (item.runId ? (await fetchRunOutputs(workflowId, item.runId, [item.nodeId]))[item.nodeId] : undefined)
+      const state = await readState(item)
       if (!state || state.outputTruncated || state.snapshotTruncated) throw new Error('该版本的完整记录暂不可用')
-      if ((item.state?.generationId && state.generationId !== item.state.generationId) || (item.assetId && state.outputAssetId !== item.assetId)) throw new Error('该版本的完整记录已不可用')
+      if (!matchesResult(item, state)) throw new Error('该版本的完整记录已不可用')
       const result = { ...resultFromRun(item.nodeId, item.runId ?? '', item.createdAt, state), id: item.id }
       cache.delete(key)
       cache.set(key, { result, at: Date.now() })
