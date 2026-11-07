@@ -1,5 +1,6 @@
 import { fetchRunOutputs, getWorkflow } from '../../../api/workflow'
 import { resultFromRun, type NodeResult } from './nodeResults'
+import { imagePreviewUrl } from '../../../utils/mediaPreview'
 
 const CACHE_SIZE = 64
 const CACHE_LIFETIME = 5 * 60_000
@@ -50,16 +51,18 @@ export function createNodeResultDetails(workflowId: string) {
   return { read, load }
 }
 
-/** Warm only adjacent images; video files stay on their existing metadata loading policy. */
+/** Warm adjacent image previews only; media originals load on explicit playback/view. */
 export function createResultMediaPreloader() {
   const images = new Map<string, HTMLImageElement>()
   return (items: NodeResult[], index: number) => {
     if (typeof Image === 'undefined') return
     for (const offset of [-1, 1]) {
       const item = items[(index + offset + items.length) % items.length]
-      if (!item?.url || item.mime?.startsWith('video/') || images.has(item.url)) continue
+      if (!item?.url || !item.mime?.startsWith('image/') || images.has(item.url)) continue
+      const preview = imagePreviewUrl(item.url, item.assetId, 1024)
+      if (!preview) continue
       const image = new Image()
-      image.src = item.url
+      image.src = preview
       images.set(item.url, image)
       void image.decode().catch(() => { images.delete(item.url!) })
       while (images.size > 4) images.delete(images.keys().next().value!)

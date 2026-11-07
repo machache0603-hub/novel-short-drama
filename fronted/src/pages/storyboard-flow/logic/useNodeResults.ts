@@ -3,7 +3,6 @@ import { fetchHistoryRun, fetchRunHistory, type ApiRun } from '../../../api/work
 import type { FlowNode, FlowEdge, NodeRun } from './types'
 import { collectNodeResults, type NodeResult } from './nodeResults'
 import { createNodeResultDetails, createResultMediaPreloader } from './nodeResultDetails'
-import { resultParameters } from './nodeResultParameters'
 
 interface Viewer { workflowId:string; nodeId:string; currentId:string; title:string; items:NodeResult[]; index:number; loading:boolean; error:string; anchor:{left:number;top:number;width:number;height:number} }
 export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge[],runId:string,states:Record<string,NodeRun>,runStatus:string, actions:{adopt:(id:string,item:NodeResult)=>void;add:(id:string,item:NodeResult)=>void}) {
@@ -137,6 +136,6 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
  }
  function add(){if(!shown || shown.loading || runStatus==='running')return;const item=shown.items[shown.index];if(item)actions.add(shown.nodeId,item)}
  const active=shown?.items[shown.index]
- return {results,viewer:shown,active,adopt,add,isCurrent:!!active && active.id===shown?.currentId,disabled:!!active?.state?.outputTruncated || runStatus==='running' || nodes.find(n=>n.id===shown?.nodeId)?.imageGeneration?.status==='running',copyDisabled:!!active?.state?.outputTruncated,modelLabel:active?.model?.split(':').at(-1),parameterLabel:resultParameters(active),referenceLabel:active?.references?.join('、'),ready:archive.id===workflowId,error:archive.id===workflowId?archive.error:'',open,close,previous,next,retry,onBackdrop,onKeyDown,setPanelEl,copy}
+ return {results,viewer:shown,active,adopt,add,isCurrent:!!active && active.id===shown?.currentId,disabled:!!active?.state?.outputTruncated || runStatus==='running' || nodes.find(n=>n.id===shown?.nodeId)?.imageGeneration?.status==='running',copyDisabled:!!active?.state?.outputTruncated,ready:archive.id===workflowId,error:archive.id===workflowId?archive.error:'',open,close,previous,next,retry,onBackdrop,onKeyDown,setPanelEl,copy}
 }
 export type NodeResultsController=ReturnType<typeof useNodeResults>

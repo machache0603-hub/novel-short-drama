@@ -808,13 +808,6 @@ test('图片质量按协议显示并保存实际参数，旧草稿兼容且历�
   const gemini = { ...gpt, capabilities: { ...gpt.capabilities, qualities: [], defaultQuality: undefined } }
   assert.equal(imageParameterView(gemini, { quality: 'high' }, 0, false).fixedQuality, '由模型决定')
   assert.deepEqual(imageQualityPatch(gemini, { quality: 'high' }), { quality: undefined })
-  const { resultParameters } = logic('nodeResultParameters')
-  assert.equal(resultParameters({ params: { quality: 'high', resolution: '2K', aspectRatio: '4:5' } }), '4:5 · 2K · 质量：高质量')
-  assert.equal(resultParameters({ params: { quality: 'hd', resolution: '4K' } }), '4K · 质量：高清')
-  assert.equal(resultParameters({ params: { quality: 'standard' } }), '质量：标准')
-  assert.equal(resultParameters({ params: { quality: 'auto' } }), '质量：自动')
-  assert.equal(resultParameters({ params: { quality: 'xhigh' } }), '质量：超高质量')
-  assert.equal(resultParameters({ params: { quality: 'max' } }), '质量：极致质量')
   const { resultAdoption } = logic('nodeResultSelection')
   const oldVersion = { id: 'old', attachment: { assetId: 'old-image', kind: 'img' }, source: 'generated', prompt: '旧结果提示词', model: gpt.ref, params: { quality: 'hd', resolution: '4K', aspectRatio: '9:16' } }
   const node = { id: 'image', role: 'image', imageHistory: [oldVersion], image: { quality: 'low' } }
