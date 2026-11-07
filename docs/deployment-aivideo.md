@@ -1570,3 +1570,9 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 实现提交 `8ba2dde`：登录校验、页面代码、画布入口和任务数据四阶段统一为 PageLoading 的全屏“正在打开画布…”，移除旧工作区/工作流加载提示及样式。body Portal 保持位置和主题一致，加载时根界面 inert，完成/失败后恢复；主题在首次布局时应用。不增加等待时长，不等待预览图片或模型目录。
 - 前端 lint/build 通过；隔离浏览器逐阶段暂停 auth、路由 JS、列表、canvas 响应，在 1440×1000 深色和 390×844 浅色中，四阶段截图 SHA256 各自完全一致，帧采样没有中间空画布。预览响应挂起时仍能进入画布并缩放；刷新、503 数据错误、401 登录失效均退出加载并恢复交互。无非预期控制台/脚本异常，无生成请求。CLI Playwright，脚本与报告位于 Temp/canvas-loading-qa.mjs 和 Temp/canvas-loading-qa/。
 - 仅更新用户端静态文件，从 `releases/20261108-canvas-startup` 切换；发布 38 个文件，合并校验 2162 项，保留旧哈希资源与管理端。静态备份 `/var/backups/dreamfactory/20261108-canvas-loading.static-before.tar.gz` 64,019,874 bytes 读回验证；后端 PID 2509227、启动标记 3156818705 和 SHA256 保持，配置未变，health ready。入口与画布 JS/CSS 公开文件摘要核验一致，无服务重启。
+
+### 2026-11-08：移除画布底部提示与小地图（20261108-canvas-cleanup）
+
+- 实现提交 `17ed48c`：删除画布底部常驻操作提示与右下角小地图，同步移除地图边界计算、视角订阅、导航回调和专用样式；缩放数字改为从现有视角 ref 读取。搜索、框选分组、缩放与居中保留，使用文档及 AGENTS/CLAUDE 同步更新。
+- 前端 lint/build、搜索 12 项、视口/框选/分组 4 项回归通过。CLI 浏览器隔离夹具含 100 张图片、每张 10 个历史版本，验证桌面深色与 390px 浅色无提示/小地图，缩放、居中、刷新正常；实际框选可分组，搜索可定位第 99 个离屏任务。无脚本或控制台错误，无生成请求；截图和报告位于 Temp/canvas-cleanup-qa。
+- 仅更新用户端 38 个静态文件，从 `releases/20261108-canvas-loading` 切换，2176 项合并文件摘要通过；静态备份 `/var/backups/dreamfactory/20261108-canvas-cleanup.static-before.tar.gz`（64,497,823 bytes）读回核验。后端 PID 2509227、启动标记 3156818705、二进制及配置保持，health ready，无服务重启。线上入口与画布 JS/CSS 摘要匹配，发布日志位于 Temp/dreamfactory-20261108-canvas-cleanup。
