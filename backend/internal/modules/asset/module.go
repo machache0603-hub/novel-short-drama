@@ -5,8 +5,13 @@
 package asset
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+
+	"backend/internal/pkg/objectstore"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -20,6 +25,16 @@ type Module struct {
 // New 组装 asset 模块。dataDir 为文件系统回落的根目录(pool 为 nil 时启用);
 // pool 非 nil 时全部数据存 PostgreSQL。
 func New(dataDir string, pool *pgxpool.Pool, ownerIDs ...int64) (*Module, error) {
+	return newModule(dataDir, pool, nil, ownerIDs...)
+}
+
+// NewWithObjectStore keeps metadata private and preserves the original
+// repository only as a source for unmigrated assets.
+func NewWithObjectStore(dataDir string, pool *pgxpool.Pool, objects objectstore.Store, ownerIDs ...int64) (*Module, error) {
+	return newModule(dataDir, pool, objects, ownerIDs...)
+}
+
+func newModule(dataDir string, pool *pgxpool.Pool, objects objectstore.Store, ownerIDs ...int64) (*Module, error) {
 	legacyOwnerID := int64(1)
 	if len(ownerIDs) > 0 && ownerIDs[0] > 0 {
 		legacyOwnerID = ownerIDs[0]
@@ -33,6 +48,40 @@ func New(dataDir string, pool *pgxpool.Pool, ownerIDs ...int64) (*Module, error)
 			return nil, fmt.Errorf("init asset module: %w", err)
 		}
 		repo = fsRepo
+	}
+	var catalogs catalogStore
+	if pool != nil {
+		catalogs = &pgCatalogStore{pool: pool}
+	} else if objects != nil {
+		store, err := newFileCatalogStore(dataDir)
+		if err != nil {
+			return nil, err
+		}
+		catalogs = store
+	} else if _, err := os.Stat(filepath.Join(dataDir, ".oss-assets-v1")); err == nil {
+		catalogs = &fileCatalogStore{root: filepath.Join(dataDir, ".oss-assets-v1")}
+	}
+	if catalogs != nil {
+		ctx := context.Background()
+		owners, err := catalogs.Owners(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if objects == nil && len(owners) > 0 {
+			return nil, fmt.Errorf("OSS asset catalog exists: keep ASSET_STORAGE=oss to avoid exposing stale local assets")
+		}
+		for _, owner := range owners {
+			c, _, err := catalogs.Load(ctx, owner)
+			if err != nil {
+				return nil, err
+			}
+			if objects != nil && c.Store != objects.Identity() {
+				return nil, fmt.Errorf("OSS target differs from the existing asset catalog; restore its Bucket/Region/Prefix configuration")
+			}
+		}
+	}
+	if objects != nil {
+		repo = &objectRepository{legacy: repo, catalogs: catalogs, objects: objects, uploadGate: make(chan struct{}, 2)}
 	}
 	svc := newService(repo)
 	svc.derived = newDerivativeStore(dataDir)

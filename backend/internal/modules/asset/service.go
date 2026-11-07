@@ -397,8 +397,10 @@ func (s *service) Upload(ctx context.Context, dir string, files []UploadFile, co
 					return nil, fmt.Errorf("update file %s: %w", rel, err)
 				}
 				overwritten = append(overwritten, overwrittenFile{id: e.ID, data: old})
-				e.Size = int64(len(f.Data))
-				e.UpdatedAt = time.Now()
+				e, err = s.repo.Get(ctx, e.ID)
+				if err != nil {
+					return nil, err
+				}
 				batch[rel] = true
 				out = append(out, toDTO(e))
 				continue
@@ -418,6 +420,10 @@ func (s *service) Upload(ctx context.Context, dir string, files []UploadFile, co
 			return nil, fmt.Errorf("store file %s: %w", rel, err)
 		}
 		createdIDs = append(createdIDs, e.ID)
+		e, err = s.repo.Get(ctx, e.ID)
+		if err != nil {
+			return nil, err
+		}
 		taken[rel] = true
 		batch[rel] = true
 		existing[rel] = e
@@ -427,6 +433,15 @@ func (s *service) Upload(ctx context.Context, dir string, files []UploadFile, co
 }
 
 func (s *service) File(ctx context.Context, id string) (AssetDTO, []byte, error) {
+	if err := requireAssetOwner(ctx); err != nil {
+		return AssetDTO{}, nil, err
+	}
+	if repo, ok := s.repo.(interface {
+		ContentSnapshot(context.Context, string) (assetEntity, []byte, error)
+	}); ok {
+		e, data, err := repo.ContentSnapshot(ctx, id)
+		return toDTO(e), data, err
+	}
 	// Keep the response's content revision paired with the bytes across uploads.
 	// The lock is released before HTTP streaming begins.
 	s.uploadMu.Lock()

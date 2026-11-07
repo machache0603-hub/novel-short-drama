@@ -33,6 +33,7 @@ import (
 	"backend/internal/pkg/errs"
 	"backend/internal/pkg/mailer"
 	"backend/internal/pkg/netguard"
+	"backend/internal/pkg/objectstore"
 	"backend/internal/pkg/response"
 	"backend/internal/server"
 )
@@ -407,7 +408,19 @@ func main() {
 			Name: p.Name, Protocol: p.Protocol, Base: p.Base, Key: p.Key, Models: p.Models,
 		})
 	}
-	assetMod, err := asset.New(cfg.AssetData, pool, legacyOwnerID)
+	var assetMod *asset.Module
+	switch cfg.AssetStorage {
+	case "local":
+		assetMod, err = asset.New(cfg.AssetData, pool, legacyOwnerID)
+	case "oss":
+		var objects objectstore.Store
+		objects, err = objectstore.New(cfg.OSS)
+		if err == nil {
+			assetMod, err = asset.NewWithObjectStore(cfg.AssetData, pool, objects, legacyOwnerID)
+		}
+	default:
+		err = fmt.Errorf("ASSET_STORAGE must be local or oss")
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -530,6 +543,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	workflowMod.StartCatalogSync(ctx)
+	assetMod.StartObjectMaintenance(ctx, logger)
 	videoAPIMod.Start(ctx)
 
 	if err := server.New(cfg.BindHost, cfg.Port, handler, logger).Run(ctx); err != nil {

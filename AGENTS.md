@@ -14,6 +14,10 @@
 
 画布初始化统一使用 PageLoading：登录核验、路由代码加载、入口和任务数据等待都显示同一全屏“正在打开画布…”，旧 app-boot / 局部工作流加载提示删除；组件通过 body Portal 避免画布主题、裁剪和工具栏叠层改变外观，加载期间根界面 inert，结束恢复交互。数据或登录失败正常退出等待；不增加最短等待，不等待模型、模板或媒体预览。主题在布局阶段应用，避免首帧颜色跳变。
 
+## OSS 内网资产存储（2026-11-08）
+
+`ASSET_STORAGE=oss` 使用官方 Go SDK V2 的同地域 HTTPS 内网端点，不走公网或系统代理，凭证只在根 `.env` / Config 中。原始资产按用户、资产 ID 和随机版本存储到私有对象；原 HTTP 鉴权、预览、下载命名和视频 Range 保持，HEAD/身份校验不读取 OSS 正文。独立权威元数据索引存 PostgreSQL 0040 `asset_object_catalogs`，文件回落 `ASSET_DATA/.oss-assets-v1`，必须备份；新文件不写旧仓库。旧资源串行迁移并回读 SHA256 核验后切换指针，保留资产 ID、内容版本及下载状态；旧文件/BYTEA 暂不删除。对象写入意图和延迟至少 24 小时的垃圾清理均持久化，失败不覆盖旧版本；删除不从旧仓库复活。索引存在时禁止改回 local 或更换 Bucket/Region/Prefix，回滚需导出当前资源。派生预览继续使用本机有界缓存；当前单实例，OSS 网络调用不持有元数据锁。`go run ./cmd/oss-check` 在同地域服务器验证小型探针上传、读取、Range、删除，不生成素材。配置、迁移与恢复见 `docs/oss-storage.md`。
+
 ## 项目结构
 
 ### 生成结果预览（2026-11-08）
@@ -106,6 +110,13 @@ go test ./...      # 测试
 | `WORKFLOW_USER_CONCURRENCY` | backend | 单用户跨工作流节点并发初始值,范围 1–64；后台保存后优先采用持久化设置 | `8` |
 | `WORKFLOW_PROVIDER_CONCURRENCY` | backend | 同一服务商来源跨模型并发初始值,范围 1–64；后台保存后优先采用持久化设置 | `4` |
 | `ASSET_DATA` | backend | asset 模块的文件系统回落目录(未配数据库时的存储) | `./asset-data` |
+| `ASSET_STORAGE` | backend | 资产正文存储：local 为原文件/数据库，oss 为同地域私有 OSS；启用后后台迁移旧正文 | `local` |
+| `OSS_BUCKET` | backend | OSS Bucket 名称，不能填 Endpoint | 空 |
+| `OSS_REGION` | backend | Bucket 地域 ID，例如 cn-hangzhou | 空 |
+| `OSS_ENDPOINT` | backend | 与地域一致的 HTTPS 内网 Endpoint，禁止公网回落 | 空 |
+| `OSS_PREFIX` | backend | 本应用对象前缀，须与 RAM 策略及现有资产索引一致 | `aivideo` |
+| `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` | backend | RAM 用户访问凭证，仅后端使用，不记录到日志 | 空 |
+| `OSS_SESSION_TOKEN` | backend | 可选 STS Token；普通 AccessKey 留空，不自动续签 | 空 |
 | `USER_DATA` | backend | user 模块的文件系统回落目录(未配数据库时的存储) | `./user-data` |
 | `PRESET_DATA` | backend | preset 模块(锦囊)的文件系统回落目录 | `./preset-data` |
 | `SMTP_HOST` | backend | 邮件发信 SMTP 服务器(邮箱验证码;留空走模拟) | 空 |

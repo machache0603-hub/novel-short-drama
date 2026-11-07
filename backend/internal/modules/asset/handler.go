@@ -1,11 +1,8 @@
 package asset
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -161,10 +158,18 @@ func (h *handler) upload(w http.ResponseWriter, r *http.Request) {
 // raw 输出文件原始内容;http.ServeContent 提供 Range 支持,音视频可拖动进度。
 func (h *handler) raw(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	dto, data, err := h.svc.File(r.Context(), r.PathValue("id"))
+	dto, body, digest, err := openServiceRaw(r.Context(), h.svc, r.PathValue("id"))
 	if err != nil {
 		response.Error(w, err)
 		return
+	}
+	defer body.Close()
+	if stream, ok := body.(*objectStream); ok {
+		stream.rangeHint(r)
+		if err := stream.prepare(r); err != nil {
+			response.Error(w, err)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", dto.Mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -178,10 +183,10 @@ func (h *handler) raw(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Asset-Version", dto.ContentVersion)
 	if r.Header.Get("X-Media-Identity") == "1" {
-		w.Header().Set("X-Asset-SHA256", fmt.Sprintf("%x", sha256.Sum256(data)))
+		w.Header().Set("X-Asset-SHA256", digest)
 	}
 	mod, _ := time.Parse(time.RFC3339, dto.UpdatedAt)
-	http.ServeContent(w, r, dto.Name, mod, bytes.NewReader(data))
+	http.ServeContent(w, r, dto.Name, mod, body)
 }
 
 func isActiveContentType(contentType string) bool {

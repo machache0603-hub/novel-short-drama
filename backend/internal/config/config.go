@@ -6,6 +6,7 @@
 package config
 
 import (
+	"backend/internal/pkg/objectstore"
 	"os"
 	"sort"
 	"strconv"
@@ -35,15 +36,17 @@ type Config struct {
 	BindHost                    string // HTTP 监听地址；空值监听所有网卡
 	WorkflowUserConcurrency     int
 	WorkflowProviderConcurrency int
-	Port                        string          // HTTP 监听端口,环境变量 PORT,默认 8080
-	CORSOrigins                 []string        // 允许携带 Cookie 跨域访问 API 的来源白名单
-	CookieSecure                bool            // 会话 Cookie 是否只允许 HTTPS 传输
-	AllowDevCode                bool            // 是否允许模拟验证码写日志并随响应返回
-	AdminEmail                  string          // 首次启动时创建管理员所用邮箱
-	AdminPassword               string          // 首次启动时创建管理员所用密码；已有管理员时忽略
-	WorkspaceRoot               string          // 服务器工作区根目录,环境变量 WORKSPACE_ROOT,默认 ./workspace
-	WorkflowData                string          // 工作流数据目录,环境变量 WORKFLOW_DATA,默认 ./workflow-data
-	AssetData                   string          // asset 模块文件系统回落目录,环境变量 ASSET_DATA,默认 ./asset-data
+	Port                        string   // HTTP 监听端口,环境变量 PORT,默认 8080
+	CORSOrigins                 []string // 允许携带 Cookie 跨域访问 API 的来源白名单
+	CookieSecure                bool     // 会话 Cookie 是否只允许 HTTPS 传输
+	AllowDevCode                bool     // 是否允许模拟验证码写日志并随响应返回
+	AdminEmail                  string   // 首次启动时创建管理员所用邮箱
+	AdminPassword               string   // 首次启动时创建管理员所用密码；已有管理员时忽略
+	WorkspaceRoot               string   // 服务器工作区根目录,环境变量 WORKSPACE_ROOT,默认 ./workspace
+	WorkflowData                string   // 工作流数据目录,环境变量 WORKFLOW_DATA,默认 ./workflow-data
+	AssetData                   string   // asset 模块文件系统回落目录,环境变量 ASSET_DATA,默认 ./asset-data
+	AssetStorage                string   // local（原文件/数据库）或 oss（私有内网对象存储）
+	OSS                         objectstore.Config
 	UserData                    string          // user 模块文件系统回落目录,环境变量 USER_DATA,默认 ./user-data
 	PresetData                  string          // preset 模块(锦囊)文件系统回落目录,环境变量 PRESET_DATA,默认 ./preset-data
 	DatabaseURL                 string          // PostgreSQL 连接串,环境变量 DATABASE_URL;为空时回落到 JSON 文件持久化
@@ -90,12 +93,22 @@ func Load() Config {
 		WorkspaceRoot:               getenv("WORKSPACE_ROOT", "./workspace"),
 		WorkflowData:                getenv("WORKFLOW_DATA", "./workflow-data"),
 		AssetData:                   getenv("ASSET_DATA", "./asset-data"),
-		UserData:                    getenv("USER_DATA", "./user-data"),
-		PresetData:                  getenv("PRESET_DATA", "./preset-data"),
-		DatabaseURL:                 getenv("DATABASE_URL", ""),
-		AIPlatforms:                 loadAIPlatforms(),
-		VideoPlatforms:              loadVideoPlatforms(),
-		VideoDNSOverHTTPS:           strings.TrimSpace(getenv("VIDEO_DNS_OVER_HTTPS", "")),
+		AssetStorage:                strings.ToLower(strings.TrimSpace(getenv("ASSET_STORAGE", "local"))),
+		OSS: objectstore.Config{
+			Bucket:          strings.TrimSpace(getenv("OSS_BUCKET", "")),
+			Region:          strings.TrimSpace(getenv("OSS_REGION", "")),
+			Endpoint:        normalizeOSSEndpoint(getenv("OSS_ENDPOINT", "")),
+			Prefix:          strings.Trim(strings.TrimSpace(getenv("OSS_PREFIX", "aivideo")), "/"),
+			AccessKeyID:     strings.TrimSpace(getenv("OSS_ACCESS_KEY_ID", "")),
+			AccessKeySecret: strings.TrimSpace(getenv("OSS_ACCESS_KEY_SECRET", "")),
+			SessionToken:    strings.TrimSpace(getenv("OSS_SESSION_TOKEN", "")),
+		},
+		UserData:          getenv("USER_DATA", "./user-data"),
+		PresetData:        getenv("PRESET_DATA", "./preset-data"),
+		DatabaseURL:       getenv("DATABASE_URL", ""),
+		AIPlatforms:       loadAIPlatforms(),
+		VideoPlatforms:    loadVideoPlatforms(),
+		VideoDNSOverHTTPS: strings.TrimSpace(getenv("VIDEO_DNS_OVER_HTTPS", "")),
 		SMTP: SMTPConfig{
 			Host:     getenv("SMTP_HOST", ""),
 			Port:     getenv("SMTP_PORT", "465"),
@@ -109,6 +122,14 @@ func Load() Config {
 			InsecureHostKey: getbool("REMOTE_INSECURE_HOST_KEY", false),
 		},
 	}
+}
+
+func normalizeOSSEndpoint(value string) string {
+	value = strings.TrimRight(strings.TrimSpace(value), "/")
+	if value != "" && !strings.Contains(value, "://") {
+		value = "https://" + value
+	}
+	return value
 }
 
 func boundedInt(key string, fallback, min, max int) int {

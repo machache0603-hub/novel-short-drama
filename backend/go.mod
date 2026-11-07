@@ -3,6 +3,7 @@ module backend
 go 1.26.3
 
 require (
+	github.com/aliyun/alibabacloud-oss-go-sdk-v2 v1.6.1
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/pkg/sftp v1.13.10
 	golang.org/x/crypto v0.54.0
@@ -17,4 +18,5 @@ require (
 	github.com/kr/fs v0.1.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/time v0.4.0 // indirect
 )

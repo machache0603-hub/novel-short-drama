@@ -90,6 +90,17 @@ func (s *service) MediaIdentity(ctx context.Context, id string) (MediaIdentityDT
 	if err := requireAssetOwner(ctx); err != nil {
 		return MediaIdentityDTO{}, err
 	}
+	if repo, ok := s.repo.(interface {
+		ContentIdentity(context.Context, string) (assetEntity, string, error)
+	}); ok {
+		e, hash, err := repo.ContentIdentity(ctx, id)
+		if err != nil {
+			return MediaIdentityDTO{}, err
+		}
+		if len(hash) == 64 {
+			return MediaIdentityDTO{mediaAsset(e), hash}, nil
+		}
+	}
 	e, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return MediaIdentityDTO{}, err
