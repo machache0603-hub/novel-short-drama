@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, SyntheticEvent } from 'react'
 import { claimCanvasVideo, releaseCanvasVideo, videoTime } from './canvasVideoPlayback'
+import { mediaPosterUrl } from '../../../utils/mediaPreview'
+import type { NodeMedia } from './types'
+import { mediaCacheOwner } from '../../../utils/mediaCache'
 
 export function stopVideoControlEvent(event: SyntheticEvent) { event.stopPropagation() }
 
-export function useCanvasVideoPlayer() {
+export function useCanvasVideoPlayer(media: NodeMedia) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const frameRef = useRef<HTMLDivElement | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -12,8 +15,18 @@ export function useCanvasVideoPlayer() {
   const [muted, setMuted] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
+  const [loaded, setLoaded] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const onInfo = (event: MessageEvent) => {
+      const info = event.data
+      if (info?.type === 'media-info' && info.owner === mediaCacheOwner() && info.assetId === media.assetId && Number.isFinite(info.duration) && info.duration > 0) setDuration(info.duration)
+    }
+    navigator.serviceWorker?.addEventListener('message', onInfo)
+    return () => navigator.serviceWorker?.removeEventListener('message', onInfo)
+  }, [media.assetId])
 
   const onFullscreenChange = useCallback(() => {
     setFullscreen(document.fullscreenElement === frameRef.current)
@@ -25,7 +38,7 @@ export function useCanvasVideoPlayer() {
   }, [onFullscreenChange])
   const setVideoEl = useCallback((el: HTMLVideoElement | null) => {
     const previous = videoRef.current
-    if (previous && previous !== el) { previous.pause(); releaseCanvasVideo(previous) }
+    if (previous && previous !== el) { previous.pause(); previous.removeAttribute('src'); previous.load(); releaseCanvasVideo(previous) }
     videoRef.current = el
   }, [])
 
@@ -47,6 +60,7 @@ export function useCanvasVideoPlayer() {
     setError('')
     if (!video.paused && !video.ended) { video.pause(); return }
     if (video.ended) video.currentTime = 0
+    if (!video.getAttribute('src')) video.src = media.url
     try { await video.play() }
     catch (reason) {
       if (videoRef.current === video && !(reason instanceof DOMException && reason.name === 'AbortError')) {
@@ -68,8 +82,7 @@ export function useCanvasVideoPlayer() {
   function onMetadata(event: SyntheticEvent<HTMLVideoElement>) {
     const video = event.currentTarget
     setDuration(Number.isFinite(video.duration) ? Math.max(0, video.duration) : 0)
-    // Fetch a poster frame without starting playback; preserve metadata preload.
-    if (video.currentTime === 0 && video.duration > 0.01) video.currentTime = 0.01
+    setLoaded(Number.isFinite(video.duration) && video.duration > 0)
   }
   function onTimeUpdate(event: SyntheticEvent<HTMLVideoElement>) { setCurrentTime(event.currentTarget.currentTime) }
   function onReady() { setWaiting(false) }
@@ -99,7 +112,8 @@ export function useCanvasVideoPlayer() {
 
   const time = videoTime(currentTime), totalTime = videoTime(duration)
   return {
-    setFrameEl, setVideoEl, playing, waiting, muted, fullscreen, error, duration,
+    poster: mediaPosterUrl(media.url, media.assetId),
+    setFrameEl, setVideoEl, playing, waiting, muted, fullscreen, error, duration, canSeek: loaded && duration > 0,
     progress: Math.min(duration, Math.max(0, currentTime)), time, totalTime,
     timeDescription: `${time} / ${totalTime}`, togglePlayback, toggleMute, toggleFullscreen, seek,
     onPlay, onPause, onMetadata, onTimeUpdate, onReady, onWaiting, onError, onVolumeChange, onFrameMouseDown,

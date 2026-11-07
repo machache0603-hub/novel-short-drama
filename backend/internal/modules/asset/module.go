@@ -35,6 +35,7 @@ func New(dataDir string, pool *pgxpool.Pool, ownerIDs ...int64) (*Module, error)
 		repo = fsRepo
 	}
 	svc := newService(repo)
+	svc.derived = newDerivativeStore(dataDir)
 	return &Module{svc: svc, h: &handler{svc: svc, uploadGate: make(chan struct{}, 1)}}, nil
 }
 
@@ -43,6 +44,8 @@ func (m *Module) Service() Service { return m.svc }
 
 // RegisterRoutes 注册本模块全部路由。
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/assets/media-manifest", m.h.mediaManifest)
+	mux.HandleFunc("GET /api/assets/{id}/identity", m.h.mediaIdentity)
 	mux.HandleFunc("GET /api/assets/download-states", m.h.downloadStates)
 	mux.HandleFunc("PUT /api/assets/{id}/download-state", m.h.markDownloaded)
 	mux.HandleFunc("GET /api/assets/tree", m.h.tree)

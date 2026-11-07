@@ -149,7 +149,7 @@ export function assetDownloadUrl(id: string, filename: string): string {
 // response stream and never holds a whole generated video in a Blob.
 export async function openAssetContent(id: string, signal: AbortSignal, probe = false, expected: { mime?: string; name?: string; kind?: string } = {}): Promise<Response> {
   const response = await fetch(assetRawUrl(id), {
-    credentials: 'include', redirect: 'error', cache: 'no-store', signal, headers: probe ? { Range: 'bytes=0-0' } : undefined,
+    credentials: 'include', redirect: 'error', cache: 'no-store', signal, headers: { 'X-Media-Bypass': '1', ...(!probe ? { 'X-Media-Identity': '1' } : { Range: 'bytes=0-0' }) },
   })
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)

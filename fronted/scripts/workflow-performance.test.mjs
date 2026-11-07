@@ -1,6 +1,6 @@
 // 无新增依赖的逻辑/SSR 回归；不冒充浏览器帧率测试。
 import assert from 'node:assert/strict'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,7 +25,7 @@ function load(path) {
     if (name.endsWith('.css')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : String(key) })
     if (!name.startsWith('.')) return require(name)
     const base = resolve(dirname(path), name)
-    return load([base, base + '.ts', base + '.tsx'].find(existsSync))
+    return load([base, base + '.ts', base + '.tsx', resolve(base, 'index.ts'), resolve(base, 'index.tsx')].find(file => existsSync(file) && statSync(file).isFile()))
   }
   new Function('require', 'module', 'exports', js)(localRequire, module, module.exports)
   return module.exports
@@ -1955,9 +1955,10 @@ test('媒体卡片保留媒体布局，已生成视频提供块内播放控件�
       assert.match(html, /aria-label="编辑(图片|视频)任务/)
       assert.match(html, /data-canvas-port="true"/, '仍可拖出连线')
       assert.doesNotMatch(html, /class="caption"/, '媒体卡片不再显示底部文字栏')
-      assert.match(html, node.role === 'image' ? /<img\b[^>]*src="\/asset\/photo\/preview\?size=512"/ : /<video\b[^>]*src="\/asset\/movie"/)
+      assert.match(html, node.role === 'image' ? /<img\b[^>]*src="\/asset\/photo\/preview\?size=512"/ : /<video\b[^>]*poster="\/asset\/movie\/preview\?size=512"/)
+      if (node.role === 'video') assert.doesNotMatch(html, /<video\b[^>]*src=/)
       assert.doesNotMatch(html, /controls=""|autoPlay=""/i, '使用独立播放条，不启用原生大控件或自动播放')
-      if (node.role === 'video') { assert.match(html, /aria-label="播放视频"/); assert.match(html, /aria-label="播放进度"/); assert.match(html, /preload="metadata"/) }
+      if (node.role === 'video') { assert.match(html, /aria-label="播放视频"/); assert.match(html, /aria-label="播放进度"/); assert.match(html, /preload="none"/) }
     }
   }
   assert.doesNotMatch(renderToString(React.createElement(NodeCard, { node: views[2], actions, compact: false })), /class="foot"|仅运行当前任务块|重跑当前及下游任务|打开任务编辑器|删除节点/)
@@ -2695,12 +2696,15 @@ test('独立查看窗口支持视频播放控件、图片与多媒体翻页', ()
   opts.runStates.n0 = { ...opts.runStates.n0, outputAssetId: 'clip1', outputMime: 'video/mp4' }
   const html = renderToString(React.createElement(MediaViewer, { node: buildNodeViews(opts)[0], onClose: () => {}, onEdit: () => {} }))
   assert.match(html, /<dialog\b/)
-  assert.match(html, /<video\b[^>]*controls=""/)
+  assert.match(html, /<video\b[^>]*preload="none"/)
+  assert.match(html, /播放(?:<!-- -->)?视频/)
+  assert.doesNotMatch(html, /<video\b[^>]*src=/)
   assert.match(html, /查看下一项/)
   assert.match(html, /关闭媒体预览/)
   opts.nodes[0] = { ...opts.nodes[0], role: 'image', attachments: [{ assetId: 'image', name: '大图', kind: 'img' }] }
   const imageHtml = renderToString(React.createElement(MediaViewer, { node: buildNodeViews(opts)[0], onClose: () => {}, onEdit: () => {} }))
-  assert.match(imageHtml, /<img\b[^>]*src="\/asset\/image"/)
+  assert.match(imageHtml, /<img\b[^>]*src="\/asset\/image\/preview\?size=512"/)
+  assert.match(imageHtml, /查看原图/)
   assert.doesNotMatch(imageHtml, /<video\b/)
 })
 
@@ -3849,16 +3853,16 @@ test('canvas previews preserve canonical original media and reference assets', (
   assert.deepEqual(media, before)
 })
 
-test('only canvas cards opt into previews; full media viewers load original files', () => {
+test('cards and viewers load previews; unplayed video has no source', () => {
   const MediaPreview = load(resolve(root, 'src/pages/storyboard-flow/components/MediaPreview.tsx')).default
   const media = { assetId: 'original-v3', name: '4K.png', url: '/asset/original-v3', kind: 'image', source: 'output' }
   const card = renderToString(React.createElement(MediaPreview, { media, canvasPreview: true }))
   const viewer = renderToString(React.createElement(MediaPreview, { media, controls: true }))
   const video = renderToString(React.createElement(MediaPreview, { media: { ...media, kind: 'video' }, controls: true }))
   assert.match(card, /src="\/asset\/original-v3\/preview\?size=512"/)
-  assert.match(viewer, /src="\/asset\/original-v3"/)
-  assert.match(video, /<video[^>]*src="\/asset\/original-v3"/)
-  assert.doesNotMatch(viewer + video, /preview\?size=/)
+  assert.match(viewer, /src="\/asset\/original-v3\/preview\?size=512"/)
+  assert.match(video, /<video[^>]*preload="none"/)
+  assert.doesNotMatch(video, /<video[^>]*src=/)
 })
 
 

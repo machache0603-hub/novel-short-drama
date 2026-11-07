@@ -2,6 +2,8 @@ import type { PresetsController } from '../logic/usePresets'
 import { useCharacterEditorDescription } from '../logic/useCharacterEditorDescription'
 import { KIND_EDITOR_COPY, KIND_LABELS, KIND_ORDER } from '../logic/types'
 import styles from '../styles/characters.module.css'
+import { imagePreviewUrl, mediaPosterUrl } from '../../../utils/mediaPreview'
+import LazyMedia from '../../../components/LazyMedia'
 
 interface Props {
   p: PresetsController
@@ -138,13 +140,13 @@ function CharacterEditorContent({ p, d }: EditorProps) {
                   <figure key={image.assetId} className={styles.fig}>
                     <div className={styles.pic}>
                       {image.kind === 'img' ? (
-                        <img src={image.thumb} alt={image.note || d.name} loading="lazy" />
+                        <img src={imagePreviewUrl(image.thumb)} alt={image.note || d.name} loading="lazy" decoding="async" />
                       ) : image.kind === 'video' ? (
-                        <video src={image.thumb} muted preload="metadata" />
+                        <img src={mediaPosterUrl(image.thumb)} alt="视频封面" loading="lazy" decoding="async" />
                       ) : (
                         <div className={styles.audioPreview}>
                           <span className={styles.mediaGlyph}>♫<small>{image.note || `${d.name}的音频`}</small></span>
-                          <audio src={image.thumb} controls preload="metadata">当前浏览器不支持音频播放</audio>
+                          <LazyMedia key={image.thumb} url={image.thumb} kind="audio" label={image.note || d.name} />
                         </div>
                       )}
                       {image.isPrimary && image.kind === 'img' && <span className={styles.star}>★ 主形象</span>}

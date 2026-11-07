@@ -71,10 +71,14 @@ type service struct {
 	uploadMu sync.Mutex // serialize collision detection and file creation across generated/uploaded media
 	repo     Repository
 	previews *previewCache
+	derived  *derivativeStore
+	media    *mediaProcessor
 }
 
 func newService(repo Repository) *service {
-	return &service{repo: repo, previews: newPreviewCache()}
+	s := &service{repo: repo, previews: newPreviewCache()}
+	s.media = newMediaProcessor(s)
+	return s
 }
 
 func requireAssetOwner(ctx context.Context) error {
@@ -288,6 +292,15 @@ func (s *service) DeleteDir(ctx context.Context, p string) error {
 /* ---------- 文件 ---------- */
 
 func (s *service) Upload(ctx context.Context, dir string, files []UploadFile, conflict string) (out []AssetDTO, retErr error) {
+	defer func() {
+		if retErr == nil && s.derived != nil {
+			for _, item := range out {
+				if item.Kind == "video" || item.Kind == "audio" {
+					s.media.enqueue(ctx, item.ID)
+				}
+			}
+		}
+	}()
 	s.uploadMu.Lock()
 	defer s.uploadMu.Unlock()
 	if err := requireAssetOwner(ctx); err != nil {
@@ -587,8 +600,8 @@ func toDTO(e assetEntity) AssetDTO {
 		ID: e.ID, Name: path.Base(e.Path), Path: e.Path, Dir: parentOf(e.Path),
 		Kind: e.Kind, Mime: e.Mime, Size: e.Size, Tags: tags,
 		UpdatedAt:      e.UpdatedAt.Format(time.RFC3339),
-		PreviewVersion: e.UpdatedAt.Format(time.RFC3339Nano),
-		ContentVersion: e.ContentVersion,
+		PreviewVersion: contentRevision(e),
+		ContentVersion: contentRevision(e),
 	}
 }
 

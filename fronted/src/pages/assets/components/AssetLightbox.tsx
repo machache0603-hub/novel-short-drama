@@ -1,6 +1,7 @@
 import type { AssetsController } from '../logic/useAssets'
 import { KIND_TEXT, fmtSize } from '../logic/types'
 import styles from '../styles/lightbox.module.css'
+import LazyMedia from '../../../components/LazyMedia'
 
 interface AssetLightboxProps {
   as: AssetsController
@@ -27,7 +28,7 @@ export default function AssetLightbox({ as }: AssetLightboxProps) {
         {it.kind === 'img' && it.url ? (
           <img className={styles.media} src={it.url} alt={it.name} draggable={false} />
         ) : it.kind === 'video' && it.url ? (
-          <video className={styles.media} src={it.url} controls autoPlay />
+          <LazyMedia key={it.url} className={styles.media} url={it.url} label={it.name} />
         ) : it.kind === 'audio' && it.url ? (
           <div className={styles.audioBox}>
             <svg width="260" height="90" viewBox="0 0 72 30" fill="#dfe7e9" aria-hidden="true">
@@ -35,7 +36,7 @@ export default function AssetLightbox({ as }: AssetLightboxProps) {
                 <rect key={i} x={i * 4.5} y={(30 - h) / 2} width="3" height={h} rx="1.5" />
               ))}
             </svg>
-            <audio controls autoPlay src={it.url} />
+            <LazyMedia key={it.url} url={it.url} kind="audio" label={it.name} />
           </div>
         ) : (
           <div className={styles.docBox}>

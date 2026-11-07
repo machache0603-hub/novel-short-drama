@@ -29,7 +29,10 @@ export function useVideoComparison(nodes: FlowNode[], edges: FlowEdge[], states:
   async function togglePlayback() {
     if (playing) { stop(); return }
     const a = leftVideo.current, b = rightVideo.current
-    if (!a || !b || !duration) return
+    if (!a || !b || !left?.url || !right?.url) return
+    setError('')
+    if (!a.getAttribute('src')) a.src = left.url
+    if (!b.getAttribute('src')) b.src = right.url
     const sequence = ++playRequest.current
     const start = time >= duration - .05 ? 0 : time
     a.currentTime = start; b.currentTime = start
@@ -49,7 +52,7 @@ export function useVideoComparison(nodes: FlowNode[], edges: FlowEdge[], states:
     setTime(current)
     const other = rightVideo.current
     if (playing && other && Math.abs(other.currentTime - current) > .15) other.currentTime = current
-    if (playing && current >= duration) stop()
+    if (playing && duration > 0 && current >= duration) stop()
   }
   return { families: families.map(item => ({ value: item.id, label: `${item.title} · ${item.nodes.length} 个版本` })), familyId: family?.id ?? '',
     choices: family?.nodes.map(node => ({ value: node.id, label: `${node.title}${node.videoPreferred ? ' · 已采用' : ''}` })) ?? [],

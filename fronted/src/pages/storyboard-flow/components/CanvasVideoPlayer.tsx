@@ -5,19 +5,19 @@ import styles from '../styles/canvasVideoPlayer.module.css'
 interface Props { media: NodeMedia }
 export default function CanvasVideoPlayer({ media }: Props) {
   const {
-    setFrameEl, setVideoEl, playing, waiting, muted, fullscreen, error, duration, progress,
+    poster, setFrameEl, setVideoEl, playing, waiting, muted, fullscreen, error, duration, progress, canSeek,
     time, totalTime, timeDescription, togglePlayback, toggleMute, toggleFullscreen, seek,
     onPlay, onPause, onMetadata, onTimeUpdate, onReady, onWaiting, onError, onVolumeChange, onFrameMouseDown,
-  } = useCanvasVideoPlayer()
+  } = useCanvasVideoPlayer(media)
   return <div className={styles.player} ref={setFrameEl} data-canvas-video-player data-playing={playing} onMouseDown={onFrameMouseDown} onDoubleClick={onFrameMouseDown}>
-    <video className={styles.video} ref={setVideoEl} data-canvas-video src={media.url} aria-label={media.name} preload="metadata" playsInline muted={muted} draggable={false}
+    <video className={styles.video} ref={setVideoEl} data-canvas-video poster={poster} aria-label={media.name} preload="none" playsInline muted={muted} draggable={false}
       onLoadedMetadata={onMetadata} onDurationChange={onMetadata} onTimeUpdate={onTimeUpdate} onPlay={onPlay} onPause={onPause} onEnded={onPause}
       onPlaying={onReady} onCanPlay={onReady} onWaiting={onWaiting} onError={onError} onVolumeChange={onVolumeChange} />
     {(waiting || error) && <div className={styles.message} role="status">{error || '缓冲中…'}</div>}
     <div className={styles.controls} role="toolbar" aria-label="视频播放控制" data-scroll="true" onMouseDown={stopVideoControlEvent} onPointerDown={stopVideoControlEvent} onClick={stopVideoControlEvent} onDoubleClick={stopVideoControlEvent} onKeyDown={stopVideoControlEvent}>
       <div className={styles.seek}>
         <progress max={duration || 1} value={progress} aria-hidden="true" />
-        <input type="range" min={0} max={duration || 1} step="0.01" value={progress} disabled={!duration} aria-label="播放进度" aria-valuetext={timeDescription} onChange={seek} />
+        <input type="range" min={0} max={duration || 1} step="0.01" value={progress} disabled={!canSeek} aria-label="播放进度" aria-valuetext={timeDescription} onChange={seek} />
       </div>
       <div className={styles.buttons}>
         <button type="button" aria-label={playing ? '暂停视频' : '播放视频'} title={playing ? '暂停' : '播放'} onClick={togglePlayback}>

@@ -69,8 +69,7 @@ export function useNodeCard(node: NodeView, actions: CanvasActions) {
   const canvasThumbs = useMemo(() => node.imageThumbs.slice(0, 4).map(item => ({ ...item, preview: assetPreviewUrl(item.assetId) })), [node.imageThumbs])
   function onThumbnailError(event: React.SyntheticEvent<HTMLImageElement>) {
     const image = event.currentTarget
-    const original = image.dataset.original
-    if (original && image.getAttribute('src') !== original) image.src = original
+    image.alt = '预览暂不可用'
   }
   const nodeEl = useRef<HTMLDivElement | null>(null)
   const setNodeEl = useCallback((el: HTMLDivElement | null) => {

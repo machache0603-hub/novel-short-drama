@@ -4,6 +4,7 @@ import { saveFileName, savePickerOptions, writeAssetStream, type CanvasSaveTarge
 
 import { createDownloadHistory } from './downloadHistory'
 import { isAdminView } from '../../../utils/adminView'
+import { rememberSavedMedia } from '../../../utils/mediaCache'
 
 type SaveKind = 'choosing' | 'saving' | 'saved' | 'browser' | 'error'
 interface SaveTask { id: number; assetId: string; kind: SaveKind; message: string }
@@ -85,7 +86,8 @@ export function useCanvasDownloads() {
       update(id, { kind: 'saving', message: `正在保存 ${name}…` })
       const response = await openAssetContent(job.target.assetId, job.controller.signal, false, job.target)
       await writeAssetStream(response, handle, job.controller.signal)
-      await saved(id, job, response.headers.get('X-Asset-Version') ?? '', 'saved', `已保存 ${name}`)
+      const linked = await rememberSavedMedia(job.target.assetId, handle, response)
+      await saved(id, job, response.headers.get('X-Asset-Version') ?? '', 'saved', `已保存 ${name}${linked ? ' · 下次优先读取本地文件' : ''}`)
     } catch (error) { finishError(error, id, job) }
     finally { releasePicker(id) }
   }

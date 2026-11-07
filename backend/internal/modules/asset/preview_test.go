@@ -125,6 +125,8 @@ type previewRevisionRepository struct {
 func (r *previewRevisionRepository) Get(ctx context.Context, id string) (assetEntity, error) {
 	e, err := r.Repository.Get(ctx, id)
 	e.UpdatedAt = r.revision
+	// Model a content replacement, not a metadata-only rename.
+	e.ContentVersion = r.revision.Format(time.RFC3339Nano)
 	return e, err
 }
 func (r *previewRevisionRepository) Content(ctx context.Context, id string) ([]byte, error) {

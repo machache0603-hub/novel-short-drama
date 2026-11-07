@@ -2,6 +2,8 @@ import type { FlowController } from '../logic/useStoryboardFlow'
 import type { NodeView } from '../logic/types'
 import { useNodeOutputHistory } from '../logic/useNodeOutputHistory'
 import styles from '../styles/nodeOutputHistory.module.css'
+import LazyMedia from '../../../components/LazyMedia'
+import { imagePreviewUrl } from '../../../utils/mediaPreview'
 
 interface Props { node: NodeView; flow: FlowController }
 
@@ -17,7 +19,7 @@ export default function NodeOutputHistory({ node, flow }: Props) {
       <div className={styles.heading}><div><h3>历史输出</h3><p>{node.output || node.outputUrl ? '最近一次输出' : node.runDisabled ? '任务运行中' : '当前任务暂无输出'}</p></div><button className={styles.close} aria-label="收起历史输出" onClick={() => close()}>×</button></div>
       <div className={styles.content} data-scroll="true">
         {node.output || node.outputUrl ? <>
-          {node.outputUrl && (node.outputMime.startsWith('video/') ? <video className={styles.media} src={node.outputUrl} controls preload="metadata" /> : <img className={styles.media} src={node.outputUrl} alt="任务输出" loading="lazy" />)}
+          {node.outputUrl && (node.outputMime.startsWith('video/') ? <LazyMedia key={node.outputUrl} className={styles.media} url={node.outputUrl} label="任务输出" /> : <img className={styles.media} src={imagePreviewUrl(node.outputUrl)} alt="任务输出" loading="lazy" />)}
           {node.output && <><div className={styles.output} data-expanded={flow.outputExpanded} data-scroll="true">{node.output}</div><button className={styles.expand} onClick={flow.toggleOutputExpanded}>{flow.outputExpanded ? '收起全文' : '展开全文'}</button></>}
         </> : <p className={styles.empty}>{node.runDisabled ? '等待本次运行结果…' : '运行任务后，可在这里查看输出。'}</p>}
       </div>

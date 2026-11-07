@@ -41,6 +41,8 @@ type previewFile struct {
 	modified       time.Time
 	originalWidth  int
 	originalHeight int
+	version        string
+	duration       float64
 }
 
 type previewService interface {
@@ -60,15 +62,40 @@ func (s *service) Preview(ctx context.Context, id string, size int) (*previewFil
 	if err != nil {
 		return nil, err
 	}
-	if e.IsDir || e.Kind != "img" || e.Size <= 0 || e.Size > maxPreviewInputBytes {
+	if e.IsDir || (e.Kind != "img" && e.Kind != "video") || e.Size <= 0 || (e.Kind == "img" && e.Size > maxPreviewInputBytes) {
 		return nil, errPreviewImage
 	}
 	u, _ := ctxutil.CurrentUser(ctx)
-	key := previewKey{owner: u.ID, id: e.ID, revision: e.UpdatedAt.UnixNano(), bytes: e.Size, size: size}
+	key := previewKey{owner: u.ID, id: e.ID, version: contentRevision(e), bytes: e.Size, size: size}
 	return s.previews.load(ctx, key, func() (*previewFile, error) {
-		data, err := s.repo.Content(ctx, id)
-		if err != nil {
-			return nil, err
+		variant := fmt.Sprintf("preview-%d", size)
+		if cached, ok := s.derived.read(ctx, u.ID, id, key.version, variant); ok && len(cached.Data) > 0 {
+			return &previewFile{data: cached.Data, mime: cached.Mime, etag: cached.ETag, modified: e.UpdatedAt, originalWidth: cached.Width, originalHeight: cached.Height, version: key.version, duration: cached.Duration}, nil
+		}
+		var data []byte
+		var ow, oh int
+		var duration float64
+		if e.Kind == "video" {
+			poster, posterErr := s.media.ensure(ctx, id)
+			if posterErr != nil {
+				return nil, posterErr
+			}
+			if poster.Version != key.version {
+				return nil, errPreviewImage
+			}
+			data = poster.Data
+			ow, oh = poster.Width, poster.Height
+			duration = poster.Duration
+		} else {
+			// Pair bytes and version under the upload lock; never poison an old key.
+			dto, raw, fileErr := s.File(ctx, id)
+			if fileErr != nil {
+				return nil, fileErr
+			}
+			if dto.ContentVersion != key.version {
+				return nil, errPreviewImage
+			}
+			data = raw
 		}
 		if len(data) == 0 || len(data) > maxPreviewInputBytes {
 			return nil, errPreviewImage
@@ -78,9 +105,15 @@ func (s *service) Preview(ctx context.Context, id string, size int) (*previewFil
 			return nil, err
 		}
 		p.modified = e.UpdatedAt
+		p.version = key.version
+		p.duration = duration
+		if ow > 0 {
+			p.originalWidth, p.originalHeight = ow, oh
+		}
 		// The revision participates even if two different originals happen to
 		// yield identical small previews (for example, changing only fine detail).
-		p.etag = fmt.Sprintf("\"preview-v1-%x-%x\"", sha256.Sum256(p.data), key.revision)
+		p.etag = fmt.Sprintf("\"preview-v2-%x-%x\"", sha256.Sum256(p.data), sha256.Sum256([]byte(key.version)))
+		s.derived.write(ctx, u.ID, id, variant, derivativeRecord{Version: key.version, Data: p.data, Mime: p.mime, ETag: p.etag, Width: p.originalWidth, Height: p.originalHeight, Duration: duration})
 		return p, nil
 	})
 }
@@ -160,6 +193,10 @@ func (h *handler) preview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Vary", "Cookie")
 	w.Header().Add("Vary", "Authorization")
 	w.Header().Set("ETag", p.etag)
+	w.Header().Set("X-Asset-Version", p.version)
+	if p.duration > 0 {
+		w.Header().Set("X-Media-Duration", strconv.FormatFloat(p.duration, 'f', 3, 64))
+	}
 	w.Header().Set("X-Original-Width", strconv.Itoa(p.originalWidth))
 	w.Header().Set("X-Original-Height", strconv.Itoa(p.originalHeight))
 	// Last-Modified has only second precision. Require our precise ETag for

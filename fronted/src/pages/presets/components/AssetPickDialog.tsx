@@ -1,5 +1,6 @@
 import type { PresetsController } from '../logic/usePresets'
 import styles from '../styles/assetPick.module.css'
+import { imagePreviewUrl, mediaPosterUrl } from '../../../utils/mediaPreview'
 
 interface Props {
   p: PresetsController
@@ -43,9 +44,9 @@ export default function AssetPickDialog({ p }: Props) {
               onDoubleClick={() => p.onPickerItemDoubleClick(a.id)}
             >
               {a.kind === 'img' ? (
-                <img src={a.thumb} alt={a.name} loading="lazy" />
+                <img src={imagePreviewUrl(a.thumb)} alt={a.name} loading="lazy" decoding="async" />
               ) : a.kind === 'video' ? (
-                <video src={a.thumb} muted preload="metadata" />
+                <img src={mediaPosterUrl(a.thumb)} alt="视频封面" loading="lazy" decoding="async" />
               ) : (
                 <i className={styles.mediaGlyph}>♫</i>
               )}

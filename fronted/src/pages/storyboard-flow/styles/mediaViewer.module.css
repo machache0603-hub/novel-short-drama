@@ -36,3 +36,5 @@
 .imageNavigation button{background:#161616aa;color:#fff;border-color:#ffffff30}
 .imageDialog .saveImage{position:fixed;right:60px;top:16px;min-height:32px;background:#161616dd;color:#fff;border-color:#ffffff60}
 .imageDialog .saveImage:hover{background:#333;color:#fff}
+.localImage{position:fixed;right:156px;top:16px}.localImage button{min-height:32px;background:#161616dd;color:#fff;border-color:#ffffff60}
+.imageDialog .originalImage{position:fixed;right:282px;top:16px;min-height:32px;background:#161616dd;color:#fff;border-color:#ffffff60}

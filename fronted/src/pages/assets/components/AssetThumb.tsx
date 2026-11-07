@@ -1,5 +1,6 @@
 import type { AssetItem } from '../logic/types'
 import styles from '../styles/grid.module.css'
+import { imagePreviewUrl, mediaPosterUrl } from '../../../utils/mediaPreview'
 
 interface AssetThumbProps {
   item: AssetItem
@@ -10,10 +11,10 @@ interface AssetThumbProps {
 export default function AssetThumb({ item, mini }: AssetThumbProps) {
   if (item.kind === 'img' && item.url) {
     // draggable=false:禁止把缩略图拖出再放回页面,否则浏览器会把它当成新文件触发上传
-    return <img className={styles.thumbMedia} src={item.url} alt={item.name} loading="lazy" draggable={false} />
+    return <img className={styles.thumbMedia} src={imagePreviewUrl(item.url)} alt={item.name} loading="lazy" decoding="async" draggable={false} />
   }
   if (item.kind === 'video' && item.url) {
-    return <video className={styles.thumbMedia} src={item.url} preload="metadata" muted draggable={false} />
+    return <><img className={styles.thumbMedia} src={mediaPosterUrl(item.url)} alt="视频封面" loading="lazy" decoding="async" draggable={false} /><span aria-label="视频">▷</span></>
   }
   if (item.kind === 'audio') {
     return (

@@ -4,6 +4,7 @@ import { IconArrange, IconStop } from './FlowIcons'
 import CanvasToolbarMenu from './CanvasToolbarMenu'
 import CanvasThemeToggle from './CanvasThemeToggle'
 import FlowSelect from './FlowSelect'
+import MediaStorage from '../../../components/MediaStorage'
 import styles from '../styles/topBar.module.css'
 interface FlowTopBarProps { flow: FlowController; theme: Theme; onToggleTheme: () => void }
 export default function FlowTopBar({ flow, theme, onToggleTheme }: FlowTopBarProps) {
@@ -18,6 +19,7 @@ export default function FlowTopBar({ flow, theme, onToggleTheme }: FlowTopBarPro
         <button disabled={!flow.canSetTaskDefaults} onClick={flow.openTaskDefaults}>模板设置</button>
         <button disabled={!flow.canSetTaskDefaults} onClick={flow.openBrowserVideo}>豆包个人账号</button>
         <button disabled={!flow.hasVideoNodes} onClick={flow.compareVideos}>版本对比</button>
+        <MediaStorage />
       </CanvasToolbarMenu>
     </div>
     {flow.runStatus === 'running' && <button className={styles.btn} onClick={flow.onStop}><IconStop />停止</button>}

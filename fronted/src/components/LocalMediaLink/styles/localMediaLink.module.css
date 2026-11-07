@@ -1,0 +1,1 @@
+.root{position:relative;display:inline-flex;align-items:center}.message{position:absolute;right:0;top:calc(100% + 10px);width:250px;max-width:75vw;z-index:3;padding:10px 12px;border-radius:8px;border:1px solid #ffffff25;background:#26282c;color:#f4f4f4;font-size:12px;line-height:1.6;box-shadow:0 4px 16px #0004}

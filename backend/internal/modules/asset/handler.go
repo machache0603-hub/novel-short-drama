@@ -2,8 +2,10 @@ package asset
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -158,6 +160,7 @@ func (h *handler) upload(w http.ResponseWriter, r *http.Request) {
 
 // raw 输出文件原始内容;http.ServeContent 提供 Range 支持,音视频可拖动进度。
 func (h *handler) raw(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	dto, data, err := h.svc.File(r.Context(), r.PathValue("id"))
 	if err != nil {
 		response.Error(w, err)
@@ -174,6 +177,9 @@ func (h *handler) raw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": dto.Name}))
 	}
 	w.Header().Set("X-Asset-Version", dto.ContentVersion)
+	if r.Header.Get("X-Media-Identity") == "1" {
+		w.Header().Set("X-Asset-SHA256", fmt.Sprintf("%x", sha256.Sum256(data)))
+	}
 	mod, _ := time.Parse(time.RFC3339, dto.UpdatedAt)
 	http.ServeContent(w, r, dto.Name, mod, bytes.NewReader(data))
 }

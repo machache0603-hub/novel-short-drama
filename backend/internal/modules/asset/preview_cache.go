@@ -16,6 +16,7 @@ type previewKey struct {
 	owner    int64
 	id       string
 	revision int64
+	version  string
 	bytes    int64
 	size     int
 }
