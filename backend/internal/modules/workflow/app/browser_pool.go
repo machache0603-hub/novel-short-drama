@@ -1,0 +1,442 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"backend/internal/modules/workflow/domain"
+	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/errs"
+)
+
+const browserPoolDevice = "pool"
+
+func browserJobOwner(storeOwner int64, j domain.BrowserVideoJob) int64 {
+	if j.Pool {
+		return j.OwnerID
+	}
+	return storeOwner
+}
+
+func browserPoolAdmin(ctx context.Context) error {
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return err
+	}
+	if u.Role != "admin" || ctxutil.IsReadOnly(ctx) {
+		return errs.Forbidden(10003, "仅管理员可管理网站豆包账号池")
+	}
+	return nil
+}
+
+func poolSettings(state *domain.BrowserVideoState) *domain.BrowserPoolSettings {
+	if state.Pool == nil {
+		state.Pool = &domain.BrowserPoolSettings{Concurrency: 1, Prices: map[string]string{}}
+	}
+	return state.Pool
+}
+
+func poolCalendar(now time.Time) (string, time.Time) {
+	// 本站每日上限固定北京时间，不受服务器或提交代码时的时区影响。
+	local := now.In(time.FixedZone("Asia/Shanghai", 8*60*60))
+	return local.Format("2006-01-02"), time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, local.Location())
+}
+
+func poolSubmitted(a domain.BrowserPoolAccount, now time.Time) int {
+	day, _ := poolCalendar(now)
+	if a.Day != day {
+		return 0
+	}
+	return a.Submitted
+}
+
+func poolReserved(state domain.BrowserVideoState, device string) int {
+	n := 0
+	for _, j := range state.Jobs {
+		if j.DeviceID == device && !browserTerminal(j) && !j.SubmissionStarted && j.Phase != "queued" {
+			n++
+		}
+	}
+	return n
+}
+
+func poolBlocked(a domain.BrowserPoolAccount, now time.Time) bool {
+	if a.BlockedReason == "" {
+		return false
+	}
+	until, err := time.Parse(time.RFC3339, a.BlockedUntil)
+	return err != nil || now.Before(until)
+}
+
+func poolOnline(d domain.BrowserVideoDevice, now time.Time) bool {
+	return !d.LastSeen.IsZero() && now.Sub(d.LastSeen) < 90*time.Second
+}
+
+func poolDeviceBusy(state domain.BrowserVideoState, device string) bool {
+	return slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return j.DeviceID == device && browserPending(j) })
+}
+
+// 所有选取与名额预占均在 browserMu 内完成，并和任务一起原子持久化。
+func poolCandidate(state domain.BrowserVideoState, model string, now time.Time) string {
+	active := 0
+	for _, j := range state.Jobs {
+		if !browserTerminal(j) && j.Phase != "queued" && j.Phase != "attention" {
+			active++
+		}
+	}
+	if state.Pool == nil || active >= max(1, state.Pool.Concurrency) {
+		return ""
+	}
+	devices := slices.Clone(state.Devices)
+	slices.SortStableFunc(devices, func(a, b domain.BrowserVideoDevice) int {
+		if a.Pool != nil && b.Pool != nil && a.Pool.Priority != b.Pool.Priority {
+			return a.Pool.Priority - b.Pool.Priority
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	for _, d := range devices {
+		a := d.Pool
+		if a == nil || !a.Enabled || d.Revoked || !poolOnline(d, now) || poolBlocked(*a, now) || !slices.Contains(a.Models, model) || poolDeviceBusy(state, d.ID) {
+			continue
+		}
+		if poolSubmitted(*a, now)+poolReserved(state, d.ID) < a.DailyLimit {
+			return d.ID
+		}
+	}
+	return ""
+}
+
+func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDTO {
+	_, reset := poolCalendar(now)
+	out := domain.BrowserPoolDTO{BrowserPoolSettings: *poolSettings(&state), Timezone: "Asia/Shanghai", NextReset: reset.Format(time.RFC3339), Accounts: []domain.BrowserPoolAccountDTO{}}
+	for _, d := range state.Devices {
+		if d.Pool == nil || d.Revoked {
+			continue
+		}
+		a := *d.Pool
+		a.Submitted = poolSubmitted(a, now)
+		reserved := poolReserved(state, d.ID)
+		status := "可用"
+		switch {
+		case !a.Enabled:
+			status = "已停用"
+		case poolBlocked(a, now):
+			status = "需要处理"
+		case !poolOnline(d, now):
+			status = "浏览器离线"
+		case poolDeviceBusy(state, d.ID):
+			status = "任务处理中"
+		case a.Submitted+reserved >= a.DailyLimit:
+			status = "今日上限已用完"
+		case a.BlockedReason == "quota_exhausted":
+			status = "等待重新核验额度"
+		}
+		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
+	}
+	for _, j := range state.Jobs {
+		if j.Phase == "queued" {
+			out.Queued++
+		} else if browserPending(j) {
+			out.Active++
+		}
+	}
+	return out
+}
+
+func (s *service) BrowserPool(ctx context.Context) (domain.BrowserPoolDTO, error) {
+	if err := browserPoolAdmin(ctx); err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	return poolDTO(state, time.Now()), nil
+}
+
+func validPoolPrice(value string) bool {
+	if value == "" {
+		return false
+	}
+	p := modelPrice{Mode: "per_request", UnitPrice: value}
+	return p.Validate("per_request") == nil && strings.Trim(value, "0.") != ""
+}
+
+func (s *service) SaveBrowserPool(ctx context.Context, req domain.BrowserPoolSettings) (domain.BrowserPoolDTO, error) {
+	if err := browserPoolAdmin(ctx); err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	if req.Concurrency < 1 || req.Concurrency > 16 {
+		return domain.BrowserPoolDTO{}, browserError("账号池同时生成数须为 1–16")
+	}
+	for model, price := range req.Prices {
+		if (model != "seedance-2.0" && model != "seedance-2.0-fast") || price != "" && !validPoolPrice(price) {
+			return domain.BrowserPoolDTO{}, browserError("请填写有效的按次售价（大于 0，最多六位小数）")
+		}
+	}
+	if req.Enabled && !validPoolPrice(req.Prices["seedance-2.0"]) && !validPoolPrice(req.Prices["seedance-2.0-fast"]) {
+		return domain.BrowserPoolDTO{}, browserError("启用网站账号池前，请至少配置一个型号的售价")
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	if poolSettings(&state).Revision != req.Revision {
+		return domain.BrowserPoolDTO{}, browserError("账号池设置已变化，请重新加载后保存")
+	}
+	req.Revision++
+	state.Pool = &req
+	if err = s.saveBrowserState(ctx, 0, state); err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	return poolDTO(state, time.Now()), nil
+}
+
+func (s *service) BrowserPoolPairing(ctx context.Context) (domain.BrowserVideoPairing, error) {
+	if err := browserPoolAdmin(ctx); err != nil {
+		return domain.BrowserVideoPairing{}, err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return domain.BrowserVideoPairing{}, err
+	}
+	p := domain.BrowserVideoPairing{Code: "pool." + randHex(24), ExpiresAt: time.Now().Add(5 * time.Minute)}
+	state.PairHash, state.PairExpires = browserHash(p.Code), p.ExpiresAt
+	return p, s.saveBrowserState(ctx, 0, state)
+}
+
+func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req domain.BrowserPoolAccountUpdate) (domain.BrowserPoolDTO, error) {
+	if err := browserPoolAdmin(ctx); err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || len([]rune(req.Name)) > 40 || req.DailyLimit < 1 || req.DailyLimit > 100 || req.Priority < 0 || req.Priority > 999 || len(req.Models) < 1 || len(req.Models) > 2 {
+		return domain.BrowserPoolDTO{}, browserError("请填写账号名称、1–100 的每日上限、0–999 的优先级及可用型号")
+	}
+	for _, model := range req.Models {
+		if model != "seedance-2.0" && model != "seedance-2.0-fast" {
+			return domain.BrowserPoolDTO{}, browserError("账号型号无效")
+		}
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	if poolSettings(&state).Revision != req.Revision {
+		return domain.BrowserPoolDTO{}, browserError("账号池设置已变化，请重新加载后保存")
+	}
+	i := slices.IndexFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == id && d.Pool != nil })
+	if i < 0 {
+		return domain.BrowserPoolDTO{}, browserError("账号连接不存在")
+	}
+	d := &state.Devices[i]
+	d.Name = req.Name
+	d.Pool.Enabled, d.Pool.DailyLimit, d.Pool.Priority, d.Pool.Models = req.Enabled, req.DailyLimit, req.Priority, slices.Compact(slices.Sorted(slices.Values(req.Models)))
+	state.Pool.Revision++
+	if err = s.saveBrowserState(ctx, 0, state); err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	return poolDTO(state, time.Now()), nil
+}
+
+func (s *service) BrowserPoolAccountAction(ctx context.Context, id, action string) (domain.BrowserPoolDTO, error) {
+	if err := browserPoolAdmin(ctx); err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	i := slices.IndexFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == id && d.Pool != nil })
+	if i < 0 {
+		return domain.BrowserPoolDTO{}, browserError("账号连接不存在")
+	}
+	if poolDeviceBusy(state, id) {
+		return domain.BrowserPoolDTO{}, browserError("请先在扩展继续原任务，或由任务发起人结束本次任务")
+	}
+	switch action {
+	case "resume":
+		state.Devices[i].Pool.BlockedReason, state.Devices[i].Pool.BlockedUntil = "", ""
+	case "remove":
+		state.Devices = slices.Delete(state.Devices, i, i+1)
+	default:
+		return domain.BrowserPoolDTO{}, browserError("账号操作无效")
+	}
+	poolSettings(&state).Revision++
+	if err = s.saveBrowserState(ctx, 0, state); err != nil {
+		return domain.BrowserPoolDTO{}, err
+	}
+	return poolDTO(state, time.Now()), nil
+}
+
+// 调用方持有 browserMu。内部聚合用于计算全池队号；投影必须再按 OwnerID 过滤，禁止直接返回。
+func (s *service) userBrowserState(ctx context.Context, owner int64) (domain.BrowserVideoState, error) {
+	state, err := s.browserVideos.Load(ctx, owner)
+	if err != nil {
+		return state, err
+	}
+	pool, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return state, err
+	}
+	state.Jobs = append(state.Jobs, pool.Jobs...)
+	state.Pool = pool.Pool
+	return state, nil
+}
+
+func (s *service) browserUserJobState(ctx context.Context, owner int64, id string) (int64, domain.BrowserVideoState, error) {
+	state, err := s.browserVideos.Load(ctx, owner)
+	if err != nil {
+		return owner, state, err
+	}
+	if browserJobIndex(state, id, "") >= 0 {
+		return owner, state, nil
+	}
+	pool, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return 0, pool, err
+	}
+	i := browserJobIndex(pool, id, "")
+	if i < 0 || pool.Jobs[i].OwnerID != owner {
+		return 0, domain.BrowserVideoState{}, ErrRunNotFound
+	}
+	return 0, pool, nil
+}
+
+func (s *service) poolModels(ctx context.Context) ([]VideoModelDTO, error) {
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.browserVideos.Load(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	list := []VideoModelDTO{}
+	if state.Pool == nil || !state.Pool.Enabled {
+		return list, nil
+	}
+	for _, model := range []string{"seedance-2.0", "seedance-2.0-fast"} {
+		price := state.Pool.Prices[model]
+		if !validPoolPrice(price) {
+			continue
+		}
+		dto := browserVideoModel(browserPoolDevice, model, "网站豆包账号池", "platform")
+		dto.Ready = slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
+			return d.Pool != nil && d.Pool.Enabled && !d.Revoked && slices.Contains(d.Pool.Models, model)
+		})
+		if !dto.Ready {
+			dto.ConfigError = "网站账号池暂未配置该型号的可用账号"
+		}
+		dto.Price = modelDisplayPrice([]*modelPrice{{Mode: "per_request", UnitPrice: price}})
+		dto.RequestPrice = requestPriceOnly(dto.Price)
+		list = append(list, dto)
+	}
+	return list, nil
+}
+
+func poolWaitLabel(state domain.BrowserVideoState, model string) string {
+	if state.Pool == nil || !state.Pool.Enabled {
+		return "网站账号池已暂停接单"
+	}
+	online, quota, attention := false, false, false
+	now := time.Now()
+	for _, d := range state.Devices {
+		if d.Pool == nil || !d.Pool.Enabled || !slices.Contains(d.Pool.Models, model) {
+			continue
+		}
+		if poolOnline(d, now) {
+			online = true
+		}
+		if poolBlocked(*d.Pool, now) && d.Pool.BlockedReason != "quota_exhausted" {
+			attention = true
+		}
+		if !poolBlocked(*d.Pool, now) && poolSubmitted(*d.Pool, now) < d.Pool.DailyLimit {
+			quota = true
+		}
+	}
+	if !online {
+		return "等待网站账号连接"
+	}
+	if !quota {
+		if attention {
+			return "等待网站账号恢复连接或权限"
+		}
+		return "等待网站账号额度恢复"
+	}
+	return "等待网站账号分配"
+}
+
+func poolQueue(state domain.BrowserVideoState, job domain.BrowserVideoJob) *domain.QueueStatusDTO {
+	q := &domain.QueueStatusDTO{}
+	for _, j := range state.Jobs {
+		if j.Pool == job.Pool && (job.Pool || j.DeviceID == job.DeviceID) && j.Phase == "queued" {
+			q.Total++
+			if j.ID == job.ID {
+				q.Position = q.Total
+			}
+		}
+	}
+	return q
+}
+
+func poolAccountFailure(state *domain.BrowserVideoState, j *domain.BrowserVideoJob, code string) bool {
+	if !j.Pool || j.SubmissionStarted || j.SessionURL != "" || !slices.Contains([]string{"quota_exhausted", "login", "verification", "model_access"}, code) {
+		return false
+	}
+	i := slices.IndexFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == j.DeviceID })
+	if i < 0 || state.Devices[i].Pool == nil {
+		return false
+	}
+	a := state.Devices[i].Pool
+	a.BlockedReason, a.BlockedUntil = code, ""
+	if code == "quota_exhausted" {
+		_, next := poolCalendar(time.Now())
+		a.BlockedUntil = next.Format(time.RFC3339)
+	}
+	// 派发版本进入新的尝试。旧浏览器凭证无法访问重新派发后的任务或素材。
+	j.DeviceID, j.Phase, j.ErrorCode, j.QuotaDay = "", "queued", "", ""
+	j.Preparation, j.ReferenceUploads = nil, nil
+	j.Attempt++
+	j.Revision++
+	st := j.Run.States[j.NodeID]
+	st.Status, st.Error = "queued", ""
+	st.VideoProgress = browserVideoProgress("queued", nil)
+	j.Run.States[j.NodeID] = st
+	return true
+}
+
+func poolOwnerError() error { return fmt.Errorf("网站账号池任务缺少有效所属用户") }
+
+func validPoolAttempt(ctx context.Context, j domain.BrowserVideoJob) bool {
+	return !j.Pool || j.Attempt > 0 && domain.BrowserAttempt(ctx) == j.Attempt
+}
+
+func browserJobMessage(j domain.BrowserVideoJob) string {
+	if !j.Pool {
+		return browserMessages[j.ErrorCode]
+	}
+	switch j.ErrorCode {
+	case "pool_billing":
+		return browserMessages[j.ErrorCode]
+	case "generation":
+		return "视频生成失败，请检查任务内容后重试；本次本站费用已释放"
+	case "uncertain":
+		return "网站账号池提交结果待核对，请联系管理员处理；系统不会重复生成"
+	case "download":
+		return "视频已生成，等待网站账号连接回传，请联系管理员处理"
+	default:
+		return "网站账号池任务已暂停，请联系管理员处理，或结束本次等待"
+	}
+}

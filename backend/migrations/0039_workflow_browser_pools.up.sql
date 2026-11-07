@@ -1,0 +1,7 @@
+CREATE TABLE workflow_browser_pools (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    singleton BOOLEAN NOT NULL DEFAULT TRUE UNIQUE CHECK (singleton),
+    payload JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

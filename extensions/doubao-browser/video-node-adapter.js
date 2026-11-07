@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.15'
+  const version = '0.1.16'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()
@@ -13,6 +13,7 @@
   const label = el => (el.getAttribute('aria-label') || el.title || el.innerText || '').trim()
   const one = list => { if (list.length !== 1) throw new Error('page_changed'); return list[0] }
   const normalized = text => text.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').trim()
+  const jobKey = job => job.pool ? `${job.id}:${job.attempt}` : job.id
   const surface = () => one([...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible))
   function guard(payload) {
     if (!/^https:\/\/www\.doubao\.com\/chat\/\d+$/.test(location.href) || location.href !== payload.canvasURL) throw new Error('page_changed')
@@ -125,9 +126,9 @@
   async function checkCanvas(payload) { guard(payload); return { ok: true } }
   async function createNode(payload) {
     const s = guard(payload)
-    if (created.has(payload.job.id)) throw new Error('uncertain')
+    if (created.has(jobKey(payload.job))) throw new Error('uncertain')
     const old = new Set(nodes().map(el => el.dataset.id))
-    created.set(payload.job.id, '')
+    created.set(jobKey(payload.job), '')
     await click(one([...s.querySelectorAll('[data-canvas-bottom-toolbar] button[aria-label="视频生成"]')].filter(visible)))
     const c = await waitFor(() => {
       const list = [...s.querySelectorAll('[data-canvas-generation-composer="video"]')].filter(el => visible(el) && !old.has(el.dataset.canvasGenerationItemId))
@@ -135,7 +136,7 @@
       return list[0]
     })
     const id = c.dataset.canvasGenerationItemId
-    created.set(payload.job.id, id)
+    created.set(jobKey(payload.job), id)
     // Checkpoint the owned node before waiting for its separate input engine.
     // A background tab can expose the node while leaving its editor hidden.
     // configure/select waits for that editor; resuming must use this same ID.
@@ -144,7 +145,7 @@
   }
   async function recoverNode(payload) {
     guard(payload)
-    const id = created.get(payload.job.id)
+    const id = created.get(jobKey(payload.job))
     if (!id || !untouched(id)) throw new Error('uncertain')
     return { ok: true, nodeId: id }
   }
@@ -164,7 +165,7 @@
         if ([...document.querySelectorAll('[data-testid="settings_modal"] iframe')].some(el => /\/member\/subscription(?:\?|$)/.test(el.getAttribute('src') || ''))) return 'upgrade'
         return model.innerText.replace(/\s+/g, '') === `模型${expected}`.replace(/\s+/g, '') ? 'selected' : ''
       })
-      if (selected === 'upgrade') { step = 'model-access'; throw new Error('parameters') }
+      if (selected === 'upgrade') { step = 'model-access'; throw new Error('model_access') }
     }
     const button = c.querySelector('button[data-creation-params-panel-id]')
     step = 'open-video-parameters'
@@ -288,10 +289,15 @@
   }
   async function verify(payload) {
     const c = await select(payload)
-    if (!untouched(payload.nodeId) || committed.has(payload.job.id)) throw new Error('uncertain')
+    if (!untouched(payload.nodeId) || committed.has(jobKey(payload.job))) throw new Error('uncertain')
     verifyParams(c, payload.job); verifyReferences(c, payload.job, payload.job.references.length)
     if (readEditor(c) !== normalized(payload.job.prompt)) throw new Error('page_changed')
     const send = c.querySelector('[data-testid="chat_input_send_button"]')
+    // 只在本节点发送控件明确禁用时检查编辑器内的语义提示，不扫描正文或其他任务。
+    if (send && (send.disabled || send.getAttribute('aria-disabled') === 'true' || send.getAttribute('data-disabled') === 'true')) {
+      const alerts = [...c.querySelectorAll('[role="alert"],[role="status"]')].filter(el => visible(el) && !el.closest('[contenteditable],textarea,[data-testid="attachment-image-card"]'))
+      if (alerts.some(el => /(?:今日|今日剩余|每日).{0,12}(?:次数|额度).{0,12}(?:用完|用尽|不足|已达上限)|(?:次数|额度)(?:已用完|已耗尽|不足)/u.test(el.innerText))) throw new Error('quota_exhausted')
+    }
     if (!visible(send) || send.disabled || send.getAttribute('aria-disabled') === 'true' || send.getAttribute('data-disabled') === 'true') throw new Error('parameters')
     send.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     await waitFor(() => hitPoint(send))
@@ -382,7 +388,7 @@
     await verify(payload)
     const c = composer(payload.nodeId)
     // One and only one click, with no Enter fallback or auto retry.
-    await click(c.querySelector('[data-testid="chat_input_send_button"]'), () => committed.add(payload.job.id))
+    await click(c.querySelector('[data-testid="chat_input_send_button"]'), () => committed.add(jobKey(payload.job)))
     return { ok: true, accepted: false }
   }
   const handlers = { 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe, 'watch-progress': watchProgress, 'unwatch-progress': unwatchProgress }
@@ -392,7 +398,7 @@
     const uploadEvidence = { dispatched: false }
     // The worker activates the task tab. Windows can still report an occluded
     // document as hidden; use actual control readiness, not visibilityState.
-    Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence })).then(reply).catch(error => reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), code: ['login', 'verification', 'parameters', 'uncertain', 'editor_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' }))
+    Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence })).then(reply).catch(error => reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), code: ['quota_exhausted', 'model_access', 'login', 'verification', 'parameters', 'uncertain', 'editor_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' }))
     return true
   }
   globalThis.mojianVideoNodeAdapter = { version, listener, created, committed, staged, stopWatching }

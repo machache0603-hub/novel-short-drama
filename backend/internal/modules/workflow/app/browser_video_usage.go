@@ -17,6 +17,7 @@ func browserUsageID(owner int64, jobID string) string {
 }
 
 func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJob, state domain.BrowserVideoState) domain.UsageRecord {
+	owner = browserJobOwner(owner, j)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	r := domain.UsageRecord{ID: browserUsageID(owner, j.ID), UserID: owner, UserName: fmt.Sprintf("用户 #%d", owner), CreatedAt: j.Run.StartedAt}
 	backfill := j.UsageRecord == nil && (j.Phase != "queued" || j.Revision > 1)
@@ -37,12 +38,21 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 	r.Kind, r.Title, r.Model, r.Provider = "video", cleanUsageText(j.Title, nil), j.Model, "豆包个人账号"
 	r.WorkflowID, r.NodeID, r.RunID = j.WorkflowID, j.NodeID, j.ID
 	r.ExecutionMode, r.WalletTracked, r.Usage = "personal_browser", false, nil
+	if j.Pool {
+		r.ExecutionMode, r.WalletTracked, r.Provider = "pool_browser", true, "网站豆包账号池"
+		if j.Billing != nil {
+			r.Usage = j.Billing.Usage
+		}
+	}
 	phase := j.Phase
 	if browserTerminal(j) && !j.Published {
 		phase = "saving"
 	}
 	labels := map[string]string{"queued": "等待浏览器领取", "preparing": "准备画布与参考素材", "submitting": "正在提交网页任务", "accepted": "网页任务已受理", "generating": "网页生成中", "downloading": "下载并回传视频", "saving": "保存任务结果", "done": "视频已保存到画布", "failed": "生成失败", "stopped": "已停止本站等待", "attention": "已暂停，等待处理"}
 	label := labels[phase]
+	if j.Pool && phase == "queued" {
+		label = poolWaitLabel(state, j.Model)
+	}
 	if label == "" {
 		label = "等待状态同步"
 	}
@@ -79,16 +89,7 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 		}
 	}
 	if phase == "queued" {
-		queue := &domain.QueueStatusDTO{}
-		for _, other := range state.Jobs {
-			if other.DeviceID == j.DeviceID && other.Phase == "queued" {
-				queue.Total++
-				if other.ID == j.ID {
-					queue.Position = queue.Total
-				}
-			}
-		}
-		progress.Queue = queue
+		progress.Queue = poolQueue(state, j)
 	}
 	previous := r.Progress
 	changed := previous == nil || previous.Phase != phase || previous.Label != label
@@ -99,7 +100,7 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 	if changed {
 		message := label
 		if backfill {
-			message = "补录个人账号任务当前状态，较早阶段时间未完整记录；" + message
+			message = "补录浏览器任务当前状态，较早阶段时间未完整记录；" + message
 			r.Historical = true
 		}
 		level := "info"
@@ -149,6 +150,15 @@ func (s *service) saveBrowserState(ctx context.Context, owner int64, state domai
 		return err
 	}
 	s.browserEvents.notify(owner)
+	if owner == 0 {
+		seen := map[int64]bool{}
+		for _, j := range state.Jobs {
+			if !seen[j.OwnerID] {
+				s.browserEvents.notify(j.OwnerID)
+				seen[j.OwnerID] = true
+			}
+		}
+	}
 	if err := s.syncBrowserUsage(ctx, state); err != nil && s.logger != nil {
 		s.logger.Error("同步个人账号使用记录失败，将在下次同步恢复", "owner", owner, "error", err)
 	}

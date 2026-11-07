@@ -31,8 +31,16 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	}
 	if selected < 0 {
 		for i, j := range state.Jobs {
-			if j.DeviceID == device && j.Phase == "queued" {
+			eligible := j.DeviceID == device
+			if owner == 0 {
+				eligible = state.Pool != nil && state.Pool.Enabled && j.Billing != nil && j.Billing.Ready && poolCandidate(state, j.Model, time.Now()) == device
+			}
+			if eligible && j.Phase == "queued" {
 				selected = i
+				if owner == 0 {
+					j.DeviceID = device
+					j.Attempt++
+				}
 				j.Phase = "preparing"
 				j.Revision++
 				st := j.Run.States[j.NodeID]
@@ -53,6 +61,7 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	j := state.Jobs[selected]
 	j.Run = RunDTO{}
 	j.UsageRecord = nil
+	j.OwnerID, j.Billing = 0, nil
 	for _, d := range state.Devices {
 		if d.ID == device {
 			cache := d.CanvasCache
@@ -69,6 +78,9 @@ func (s *service) repairBrowserPublication(ctx context.Context, token string) er
 	s.browserMu.Unlock()
 	if err != nil {
 		return err
+	}
+	if owner == 0 {
+		return s.repairBrowserPool(ctx)
 	}
 	for _, job := range state.Jobs {
 		if job.DeviceID != device || !browserTerminal(job) || job.Published {
@@ -104,7 +116,7 @@ func (s *service) BrowserReference(ctx context.Context, token, id, assetID strin
 		return "", "", nil, err
 	}
 	i := browserJobIndex(state, id, device)
-	if i < 0 || browserTerminal(state.Jobs[i]) {
+	if i < 0 || browserTerminal(state.Jobs[i]) || !validPoolAttempt(ctx, state.Jobs[i]) {
 		return "", "", nil, ErrRunNotFound
 	}
 	found := false
@@ -116,7 +128,7 @@ func (s *service) BrowserReference(ctx context.Context, token, id, assetID strin
 	if !found || s.assets == nil {
 		return "", "", nil, ErrUnauthorized
 	}
-	file, err := s.assets.ReadAsset(ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: owner}), assetID)
+	file, err := s.assets.ReadAsset(ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: browserJobOwner(owner, state.Jobs[i])}), assetID)
 	if err == nil && (len(file.Data) == 0 || len(file.Data) > browserReferenceImageBytes) {
 		return "", "", nil, browserError("参考图已变更或超过本站单张 30MB 上限，请检查原任务素材")
 	}
@@ -133,10 +145,10 @@ func (s *service) browserJobContext(ctx context.Context, token, id string) (cont
 		return ctx, "", err
 	}
 	i := browserJobIndex(state, id, device)
-	if i < 0 {
+	if i < 0 || !validPoolAttempt(ctx, state.Jobs[i]) {
 		return ctx, "", ErrRunNotFound
 	}
-	return ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: owner}), state.Jobs[i].WorkflowID, nil
+	return ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: browserJobOwner(owner, state.Jobs[i])}), state.Jobs[i].WorkflowID, nil
 }
 
 func browserTransition(from, to string) bool {
@@ -180,11 +192,31 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		return ErrRunNotFound
 	}
 	j := &state.Jobs[i]
+	if !validPoolAttempt(ctx, *j) {
+		return ErrRunNotFound
+	}
 	if browserTerminal(*j) {
 		return browserError("任务已结束，请刷新浏览器扩展")
 	}
 	if !browserTransition(j.Phase, event.Phase) {
 		return browserError("任务状态冲突，请重新同步")
+	}
+	if event.Phase == "attention" && event.SessionURL == "" && poolAccountFailure(&state, j, event.ErrorCode) {
+		return s.saveBrowserState(ctx, owner, state)
+	}
+	if j.Pool && event.Phase == "attention" {
+		for k := range state.Devices {
+			if state.Devices[k].ID == device && state.Devices[k].Pool != nil {
+				a := state.Devices[k].Pool
+				switch event.ErrorCode {
+				case "login", "verification", "model_access":
+					a.BlockedReason, a.BlockedUntil = event.ErrorCode, ""
+				case "quota_exhausted":
+					_, next := poolCalendar(time.Now())
+					a.BlockedReason, a.BlockedUntil = event.ErrorCode, next.Format(time.RFC3339)
+				}
+			}
+		}
 	}
 	if event.Phase == "preparing" && (j.SubmissionStarted || j.SessionURL != "" || j.ErrorCode == "uncertain") {
 		return browserError("提交结果待确认，禁止重复提交")
@@ -222,6 +254,19 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	j.Preparation = event.Preparation
 	j.Phase = event.Phase
 	if event.Phase == "submitting" {
+		if j.Pool && !j.SubmissionStarted {
+			for k := range state.Devices {
+				if state.Devices[k].ID == device && state.Devices[k].Pool != nil {
+					a := state.Devices[k].Pool
+					day, _ := poolCalendar(time.Now())
+					if a.Day != day {
+						a.Day, a.Submitted = day, 0
+					}
+					a.Submitted++
+					j.QuotaDay = day
+				}
+			}
+		}
 		j.SubmissionStarted = true
 	}
 	j.Revision++
@@ -229,7 +274,7 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	st.Error = ""
 	if j.Phase == "attention" {
 		st.VideoProgress = &contract.VideoProgressDTO{Phase: "browser_" + j.ErrorCode, Kind: "stage", Progress: 10}
-		st.Error = browserMessages[j.ErrorCode]
+		st.Error = browserJobMessage(*j)
 	} else {
 		st.VideoProgress = browserVideoProgress(j.Phase, j.GenerationPercent)
 	}
@@ -238,7 +283,7 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	}
 	if j.Phase == "failed" {
 		st.Status = "failed"
-		st.Error = browserMessages[j.ErrorCode]
+		st.Error = browserJobMessage(*j)
 		j.Run.Status = "failed"
 		j.Run.FinishedAt = nowStr()
 	}
@@ -273,6 +318,9 @@ func (s *service) CompleteBrowserVideo(ctx context.Context, token, id string, da
 		return ErrRunNotFound
 	}
 	j := &state.Jobs[i]
+	if !validPoolAttempt(ctx, *j) {
+		return ErrRunNotFound
+	}
 	if j.Phase == "done" && j.Published {
 		return nil
 	}
@@ -338,7 +386,7 @@ func (s *service) BrowserUploadCheck(ctx context.Context, token, id string) erro
 		return err
 	}
 	i := browserJobIndex(state, id, device)
-	if i < 0 {
+	if i < 0 || !validPoolAttempt(ctx, state.Jobs[i]) {
 		return ErrRunNotFound
 	}
 	phase := state.Jobs[i].Phase
@@ -353,6 +401,9 @@ func (s *service) BrowserUploadCheck(ctx context.Context, token, id string) erro
 func (s *service) publishBrowserVideo(ctx context.Context, j *domain.BrowserVideoJob) error {
 	if j.Published {
 		return nil
+	}
+	if err := s.finishBrowserPoolBilling(ctx, j); err != nil {
+		return err
 	}
 	f, err := s.repo.Load(ctx, j.WorkflowID)
 	if err != nil {
@@ -391,7 +442,7 @@ func (s *service) stopBrowserVideo(ctx context.Context, wf, id string) error {
 	defer unlock()
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	state, err := s.browserVideos.Load(ctx, u.ID)
+	storeOwner, state, err := s.browserUserJobState(ctx, u.ID, id)
 	if err != nil {
 		return err
 	}
@@ -414,11 +465,11 @@ func (s *service) stopBrowserVideo(ctx context.Context, wf, id string) error {
 	st.Error = ""
 	j.Run.States[j.NodeID] = st
 	j.Run.Logs = append(j.Run.Logs, LogEntry{Time: time.Now().Format("15:04:05"), Level: "info", Message: "已停止本站等待；已提交的个人账号任务请在原网页取消"})
-	if err := s.saveBrowserState(ctx, u.ID, state); err != nil {
+	if err := s.saveBrowserState(ctx, storeOwner, state); err != nil {
 		return err
 	}
 	if err := s.publishBrowserVideo(ctx, j); err != nil {
 		return fmt.Errorf("保存停止状态: %w", err)
 	}
-	return s.saveBrowserState(ctx, u.ID, state)
+	return s.saveBrowserState(ctx, storeOwner, state)
 }

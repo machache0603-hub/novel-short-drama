@@ -83,7 +83,11 @@ func (s *service) BrowserPair(ctx context.Context, code, name string) (map[strin
 		return nil, ErrUnauthorized
 	}
 	owner, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || owner <= 0 {
+	isPool := parts[0] == browserPoolDevice
+	if isPool {
+		owner, err = 0, nil
+	}
+	if err != nil || owner <= 0 && !isPool {
 		return nil, ErrUnauthorized
 	}
 	s.browserMu.Lock()
@@ -95,11 +99,18 @@ func (s *service) BrowserPair(ctx context.Context, code, name string) (map[strin
 	if time.Now().After(state.PairExpires) || !browserSame(state.PairHash, browserHash(code)) {
 		return nil, ErrUnauthorized
 	}
-	if len(state.Devices) >= 16 {
+	limit := 16
+	if isPool {
+		limit = 100
+	}
+	if len(state.Devices) >= limit {
 		return nil, browserError("浏览器连接数量已达上限")
 	}
 	id := randHex(12)
 	token := fmt.Sprintf("bv.%d.%s.%s", owner, id, randHex(32))
+	if isPool {
+		token = "bv.pool." + id + "." + randHex(32)
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "我的浏览器"
@@ -107,12 +118,21 @@ func (s *service) BrowserPair(ctx context.Context, code, name string) (map[strin
 	if len([]rune(name)) > 40 {
 		return nil, browserError("连接名称最多 40 字")
 	}
-	state.Devices = append(state.Devices, domain.BrowserVideoDevice{ID: id, Name: name, TokenHash: browserHash(token), LastSeen: time.Now()})
+	d := domain.BrowserVideoDevice{ID: id, Name: name, TokenHash: browserHash(token), LastSeen: time.Now()}
+	if isPool {
+		d.Pool = &domain.BrowserPoolAccount{DailyLimit: 2, Models: []string{"seedance-2.0-fast"}}
+		poolSettings(&state).Revision++
+	}
+	state.Devices = append(state.Devices, d)
 	state.PairHash = ""
 	if err := s.saveBrowserState(ctx, owner, state); err != nil {
 		return nil, err
 	}
-	return map[string]string{"token": token, "deviceId": id}, nil
+	scope := "personal"
+	if isPool {
+		scope = "pool"
+	}
+	return map[string]string{"token": token, "deviceId": id, "scope": scope}, nil
 }
 
 // Caller holds browserMu. An opaque token can access one device, never another
@@ -123,7 +143,10 @@ func (s *service) browserAuth(ctx context.Context, token string) (int64, string,
 		return 0, "", domain.BrowserVideoState{}, ErrUnauthorized
 	}
 	owner, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil || owner <= 0 {
+	if parts[1] == browserPoolDevice {
+		owner, err = 0, nil
+	}
+	if err != nil || owner <= 0 && parts[1] != browserPoolDevice {
 		return 0, "", domain.BrowserVideoState{}, ErrUnauthorized
 	}
 	state, err := s.browserVideos.Load(ctx, owner)
@@ -173,14 +196,19 @@ func (s *service) browserModels(ctx context.Context) ([]VideoModelDTO, error) {
 	list := []VideoModelDTO{}
 	for _, d := range devices {
 		for _, variant := range []string{"seedance-2.0", "seedance-2.0-fast"} {
-			name := "豆包个人账号 · " + d.Name + " · Seedance 2.0"
-			if strings.HasSuffix(variant, "-fast") {
-				name += " Fast"
-			}
-			list = append(list, VideoModelDTO{Ref: "browser:" + d.ID + ":" + variant, Name: name, Source: "personal", Protocol: "doubao-browser", Model: variant, Ready: true, DefaultMode: "omni", Modes: []contract.VideoModeDTO{{ID: "omni", Name: "多图参考", DurationMin: 5, DurationMax: 15, DurationOptions: []int{5, 10, 15}, DurationDefault: 15, ImageMax: 9, Resolutions: []string{"720p"}, AspectRatios: []string{"16:9", "9:16", "1:1"}}}})
+			list = append(list, browserVideoModel(d.ID, variant, "豆包个人账号 · "+d.Name, "personal"))
 		}
 	}
-	return list, nil
+	pool, err := s.poolModels(ctx)
+	return append(list, pool...), err
+}
+
+func browserVideoModel(device, variant, label, source string) VideoModelDTO {
+	name := label + " · Seedance 2.0"
+	if strings.HasSuffix(variant, "-fast") {
+		name += " Fast"
+	}
+	return VideoModelDTO{Ref: "browser:" + device + ":" + variant, Name: name, Source: source, Protocol: "doubao-browser", Model: variant, Ready: true, DefaultMode: "omni", Modes: []contract.VideoModeDTO{{ID: "omni", Name: "多图参考", DurationMin: 5, DurationMax: 15, DurationOptions: []int{5, 10, 15}, DurationDefault: 15, ImageMax: 9, Resolutions: []string{"720p"}, AspectRatios: []string{"16:9", "9:16", "1:1"}}}}
 }
 
 func browserModel(ref string) (string, string, bool) {
@@ -206,15 +234,31 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	state, err := s.browserVideos.Load(ctx, u.ID)
+	storeOwner := u.ID
+	if device == browserPoolDevice {
+		storeOwner = 0
+	}
+	state, err := s.browserVideos.Load(ctx, storeOwner)
 	if err != nil {
 		return "", err
 	}
-	if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == device && !d.Revoked }) {
+	if storeOwner == 0 {
+		if state.Pool == nil || !state.Pool.Enabled || !validPoolPrice(state.Pool.Prices[model]) {
+			return "", browserError("网站账号池尚未启用或该型号未配置售价，请选择其他模型")
+		}
+		if s.billing == nil {
+			return "", browserError("网站账号池计费暂不可用")
+		}
+		if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
+			return !d.Revoked && d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model)
+		}) {
+			return "", browserError("网站账号池暂未配置该型号的可用账号")
+		}
+	} else if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == device && !d.Revoked }) {
 		return "", browserError("请先连接个人账号浏览器")
 	}
 	for _, j := range state.Jobs {
-		if j.WorkflowID == f.Workflow.ID && browserPending(j) {
+		if browserJobOwner(storeOwner, j) == u.ID && j.WorkflowID == f.Workflow.ID && browserPending(j) {
 			return "", ErrAlreadyRun
 		}
 	}
@@ -229,14 +273,18 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	if busy {
 		return "", ErrAlreadyRun
 	}
-	if len(state.Jobs) >= 100 {
+	jobLimit := 100
+	if storeOwner == 0 {
+		jobLimit = 1000
+	}
+	if len(state.Jobs) >= jobLimit {
 		// Never discard the only durable audit checkpoint if the usage store
 		// was temporarily unavailable during an earlier task completion.
 		if err := s.syncBrowserUsage(ctx, state); err != nil {
 			return "", browserError("使用记录正在恢复，请稍后重试")
 		}
 		state.Jobs = slices.DeleteFunc(state.Jobs, func(j domain.BrowserVideoJob) bool { return browserTerminal(j) && j.Published })
-		if len(state.Jobs) >= 100 {
+		if len(state.Jobs) >= jobLimit {
 			return "", browserError("未完成任务过多，请先处理已有任务")
 		}
 	}
@@ -303,8 +351,32 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	}
 	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: browserVideoProgress("queued", nil), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
 	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
+	if storeOwner == 0 {
+		j.Pool, j.OwnerID, j.DeviceID = true, u.ID, ""
+		j.Billing = &domain.BrowserPoolBilling{Price: state.Pool.Prices[model]}
+	}
 	state.Jobs = append(state.Jobs, j)
-	return id, s.saveBrowserState(ctx, u.ID, state)
+	if err := s.saveBrowserState(ctx, storeOwner, state); err != nil {
+		return "", err
+	}
+	if j.Pool {
+		i := len(state.Jobs) - 1
+		if err := s.reserveBrowserPoolBilling(ctx, &state.Jobs[i]); err != nil {
+			s.failPoolBilling(&state.Jobs[i])
+			if saveErr := s.saveBrowserState(context.WithoutCancel(ctx), storeOwner, state); saveErr != nil {
+				return "", saveErr
+			}
+			if publishErr := s.publishBrowserVideo(context.WithoutCancel(ctx), &state.Jobs[i]); publishErr != nil {
+				return "", publishErr
+			}
+			if saveErr := s.saveBrowserState(context.WithoutCancel(ctx), storeOwner, state); saveErr != nil {
+				return "", saveErr
+			}
+			return "", err
+		}
+		return id, s.saveBrowserState(ctx, storeOwner, state)
+	}
+	return id, nil
 }
 
 func browserJobIndex(state domain.BrowserVideoState, id, device string) int {
@@ -322,16 +394,10 @@ func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) Run
 		}
 	}
 	if j.Phase == "queued" {
-		position, total := 0, 0
-		for _, other := range state.Jobs {
-			if other.DeviceID == j.DeviceID && other.Phase == "queued" {
-				total++
-				if other.ID == j.ID {
-					position = total
-				}
-			}
+		st.Queue = poolQueue(state, j)
+		if j.Pool {
+			st.VideoProgress.Label = poolWaitLabel(state, j.Model)
 		}
-		st.Queue = &domain.QueueStatusDTO{Position: position, Total: total}
 	}
 	r.States[j.NodeID] = st
 	if browserTerminal(j) && !j.Published {
@@ -354,7 +420,7 @@ func (s *service) browserRun(ctx context.Context, wf, id string) (RunDTO, error)
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	state, err := s.browserVideos.Load(ctx, u.ID)
+	_, state, err := s.browserUserJobState(ctx, u.ID, id)
 	if err != nil {
 		return RunDTO{}, err
 	}
@@ -375,12 +441,12 @@ func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *Work
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	state, err := s.browserVideos.Load(ctx, u.ID)
+	state, err := s.userBrowserState(ctx, u.ID)
 	if err != nil {
 		return err
 	}
 	for _, j := range state.Jobs {
-		if j.WorkflowID == wf && browserPending(j) {
+		if (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) {
 			r := browserJobRun(j, state)
 			detail.LastRun = &r
 		}
@@ -398,12 +464,12 @@ func (s *service) browserActive(ctx context.Context, wf string, nodeIDs ...strin
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	state, err := s.browserVideos.Load(ctx, u.ID)
+	state, err := s.userBrowserState(ctx, u.ID)
 	if err != nil {
 		return false, err
 	}
 	return slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
-		return j.WorkflowID == wf && browserPending(j) && (len(nodeIDs) == 0 || slices.Contains(nodeIDs, j.NodeID))
+		return (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) && (len(nodeIDs) == 0 || slices.Contains(nodeIDs, j.NodeID))
 	}), nil
 }
 
@@ -413,6 +479,9 @@ func validBrowserSession(raw string) bool {
 }
 
 var browserMessages = map[string]string{
+	"quota_exhausted":          "当前账号额度已用完，等待恢复",
+	"model_access":             "当前账号没有所选型号的使用权限",
+	"pool_billing":             "本站余额或计费状态异常，本次任务未提交，请检查余额后重试",
 	"reference_download":       "参考图读取失败，请检查网络后继续；不会重新生成视频",
 	"reference_timeout":        "参考图读取超时，请检查网络后继续",
 	"reference_size":           "参考图文件超过本站单张 30MiB 限额，请调整素材后重试",

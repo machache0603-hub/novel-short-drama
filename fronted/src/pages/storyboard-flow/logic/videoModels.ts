@@ -61,7 +61,7 @@ export function videoModelDialogOptions(models: ApiVideoModel[], nodes: FlowNode
       selected: !!target && target.model === model.ref,
       canUse: !!target && model.ready !== false,
       useLabel: model.source === 'platform' ? '使用系统模型' : '使用此模型',
-      credentialNotice: model.source === 'platform' && model.protocol !== 'mock' && model.ready === true ? '系统密钥已配置 · 无需填写 Token' : '',
+      credentialNotice: model.ref.startsWith('browser:pool:') ? '网站自动分配账号 · 按次收费 · 无需连接个人浏览器' : model.source === 'platform' && model.protocol !== 'mock' && model.ready === true ? '系统密钥已配置 · 无需填写 Token' : '',
     })),
   }
 }
@@ -120,6 +120,7 @@ export function videoNodeOptions(models: ApiVideoModel[], ref: string, params: V
       : '尚未选择视频模型，不会发起真实生成。请在视频编辑器的生成配置中选择已有模型；系统模型由管理员在管理后台配置，也可添加自己的模型。'
       : !model ? '原视频模型已失效，请重新配置或选择。'
       : model.ready === false ? '当前模型暂不可用，请重新选择模型或联系本站客服。'
+      : model.ref.startsWith('browser:pool:') ? '使用网站账号池，按显示价格收取本站费用；提示词与参考素材将发送到网站维护的账号。'
       : model.source === 'platform' && model.ready === true ? '当前使用系统模型，后端自动使用管理员配置的密钥，无需在页面填写 Token。' : '',
     resolutionOptions,
     durationMin: mode?.durationMin ?? (h3 ? 1 : 0),

@@ -29,6 +29,11 @@ func NewBrowserVideoStore(root string, pool *pgxpool.Pool) *BrowserVideoStore {
 // must continue to authenticate and Load a single owner.
 func (s *BrowserVideoStore) List(ctx context.Context) (map[int64]domain.BrowserVideoState, error) {
 	out := map[int64]domain.BrowserVideoState{}
+	shared, err := s.Load(ctx, 0)
+	if err != nil {
+		return nil, fmt.Errorf("读取网站账号池: %w", err)
+	}
+	out[0] = shared
 	if s.pool != nil {
 		rows, err := s.pool.Query(ctx, "SELECT user_id,payload FROM workflow_browser_video")
 		if err != nil {
@@ -77,7 +82,11 @@ func (s *BrowserVideoStore) Load(ctx context.Context, owner int64) (domain.Brows
 	var data []byte
 	var err error
 	if s.pool != nil {
-		err = s.pool.QueryRow(ctx, "SELECT payload FROM workflow_browser_video WHERE user_id=$1", owner).Scan(&data)
+		if owner == 0 {
+			err = s.pool.QueryRow(ctx, "SELECT payload FROM workflow_browser_pools WHERE singleton=TRUE").Scan(&data)
+		} else {
+			err = s.pool.QueryRow(ctx, "SELECT payload FROM workflow_browser_video WHERE user_id=$1", owner).Scan(&data)
+		}
 	} else {
 		data, err = os.ReadFile(filepath.Join(s.root, fmt.Sprintf("%d.json", owner)))
 	}
@@ -98,7 +107,11 @@ func (s *BrowserVideoStore) Save(ctx context.Context, owner int64, state domain.
 		return err
 	}
 	if s.pool != nil {
-		_, err = s.pool.Exec(ctx, "INSERT INTO workflow_browser_video(user_id,payload) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET payload=EXCLUDED.payload", owner, data)
+		if owner == 0 {
+			_, err = s.pool.Exec(ctx, "INSERT INTO workflow_browser_pools(singleton,payload) VALUES(TRUE,$1) ON CONFLICT(singleton) DO UPDATE SET payload=EXCLUDED.payload,updated_at=now()", data)
+		} else {
+			_, err = s.pool.Exec(ctx, "INSERT INTO workflow_browser_video(user_id,payload) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET payload=EXCLUDED.payload", owner, data)
+		}
 		return err
 	}
 	if err = os.MkdirAll(s.root, 0700); err != nil {

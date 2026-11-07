@@ -124,7 +124,10 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 	for owner, state := range browserStates {
 		for _, job := range state.Jobs {
 			if browserPending(job) {
-				resumableUsage = append(resumableUsage, browserUsageID(owner, job.ID))
+				resumableUsage = append(resumableUsage, browserUsageID(browserJobOwner(owner, job), job.ID))
+				if job.Pool && job.Billing != nil {
+					svc.resumableImageCharges[job.ID] = job.OwnerID
+				}
 			}
 		}
 	}
@@ -284,6 +287,7 @@ func (m *Module) SetBilling(b Billing) {
 	m.svc.billing = b
 	deliveryPriority := m.svc.resumeImageDeliveries()
 	m.svc.resumeImageSubmissions(deliveryPriority)
+	m.svc.resumeBrowserPool()
 }
 
 // ResumableImageCharge is consulted once during wallet startup reconciliation.

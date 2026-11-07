@@ -25,7 +25,7 @@ func (s *service) UpdateBrowserCanvas(ctx context.Context, token string, req dom
 		return empty, err
 	}
 	i := browserJobIndex(state, req.JobID, device)
-	if i < 0 {
+	if i < 0 || !validPoolAttempt(ctx, state.Jobs[i]) {
 		return empty, ErrUnauthorized
 	}
 	j := state.Jobs[i]

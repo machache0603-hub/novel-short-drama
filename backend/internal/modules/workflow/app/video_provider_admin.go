@@ -1,6 +1,7 @@
 package app
 
 import (
+	workflowhttp "backend/internal/modules/workflow/http"
 	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/modules/workflow/internal/task/video/miaowuai_store"
 	videotasks "backend/internal/modules/workflow/internal/task/video/nocannobb_com"
@@ -184,6 +185,7 @@ func (r *videoModelRegistry) enableManaged(ctx context.Context, id string, enabl
 	return fmt.Errorf("服务商不存在")
 }
 func (m *Module) RegisterAdminRoutes(mux *http.ServeMux) {
+	workflowhttp.NewHandler(m.svc).RegisterBrowserPoolAdminRoutes(mux)
 	m.registerUsageAdminRoutes(mux)
 	m.registerConcurrencyAdminRoutes(mux)
 	m.registerExampleAdminRoutes(mux)

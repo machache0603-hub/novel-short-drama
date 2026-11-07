@@ -39,3 +39,36 @@ func (m *Module) BeginQuoted(ctx context.Context, userID int64, id, label string
 		return nil
 	})
 }
+
+// EnsureQuoted 供持久化账号池队列恢复使用，同一任务和原始报价只预占一次。
+// 不改变普通 BeginQuoted 对重复请求的行为，也不能重新打开已退款的任务。
+func (m *Module) EnsureQuoted(ctx context.Context, userID int64, id, label string, quote meter.Usage) (meter.Usage, error) {
+	amount, err := providerAmount(quote.EstimatedCost)
+	if err != nil || quote.Settled || quote.ActualCost != "" {
+		return meter.Usage{}, errAmount
+	}
+	var receipt meter.Usage
+	err = m.svc.repo.transact(ctx, []int64{userID}, func(data map[int64]account) error {
+		a := data[userID]
+		if c, exists := a.Charges[id]; exists {
+			n, e := providerAmount(c.Usage.EstimatedCost)
+			if e != nil || n != amount || c.Label != label || c.Refunded || !c.Active || c.Usage.Settled || c.Usage.PricingMode != quote.PricingMode || c.Usage.UnitPrice != quote.UnitPrice {
+				return errConflict
+			}
+			receipt = c.Usage
+			return nil
+		}
+		if available(a) < amount {
+			return errInsufficient
+		}
+		if a.Charges == nil {
+			a.Charges = map[string]charge{}
+		}
+		receipt = meter.Usage{Status: "pending", EstimatedCost: money(amount)}
+		receipt.CopyPricing(quote)
+		a.Charges[id] = charge{Active: true, ID: id, Label: label, Usage: receipt, CreatedAt: time.Now().UTC().Format(time.RFC3339)}
+		data[userID] = a
+		return nil
+	})
+	return receipt, err
+}

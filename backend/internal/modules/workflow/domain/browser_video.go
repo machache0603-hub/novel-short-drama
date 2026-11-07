@@ -1,6 +1,20 @@
 package domain
 
-import "time"
+import (
+	"backend/internal/pkg/meter"
+	"context"
+	"time"
+)
+
+type browserAttemptKey struct{}
+
+func WithBrowserAttempt(ctx context.Context, attempt uint64) context.Context {
+	return context.WithValue(ctx, browserAttemptKey{}, attempt)
+}
+func BrowserAttempt(ctx context.Context) uint64 {
+	v, _ := ctx.Value(browserAttemptKey{}).(uint64)
+	return v
+}
 
 // Browser credentials authorize only the paired account's browser-video queue.
 // No browser cookies, passwords or provider credentials are stored here.
@@ -11,6 +25,7 @@ type BrowserVideoDevice struct {
 	LastSeen    time.Time               `json:"lastSeen"`
 	Revoked     bool                    `json:"revoked,omitempty"`
 	CanvasCache BrowserVideoCanvasCache `json:"canvasCache"`
+	Pool        *BrowserPoolAccount     `json:"pool,omitempty"`
 }
 
 // A reusable canvas belongs to one saved connection. It is not a video
@@ -34,6 +49,11 @@ type BrowserVideoReference struct {
 }
 
 type BrowserVideoJob struct {
+	OwnerID           int64                    `json:"ownerId,omitempty"`
+	Pool              bool                     `json:"pool,omitempty"`
+	Attempt           uint64                   `json:"attempt,omitempty"`
+	QuotaDay          string                   `json:"quotaDay,omitempty"`
+	Billing           *BrowserPoolBilling      `json:"billing,omitempty"`
 	ID                string                   `json:"id"`
 	WorkflowID        string                   `json:"workflowId"`
 	NodeID            string                   `json:"nodeId"`
@@ -62,10 +82,67 @@ type BrowserVideoJob struct {
 }
 
 type BrowserVideoState struct {
+	Pool        *BrowserPoolSettings `json:"pool,omitempty"`
 	PairHash    string               `json:"pairHash,omitempty"`
 	PairExpires time.Time            `json:"pairExpires"`
 	Devices     []BrowserVideoDevice `json:"devices"`
 	Jobs        []BrowserVideoJob    `json:"jobs"`
+}
+
+// 网站账号池独立保存；每日计数为本站调度上限，不代表网页实际余额。
+type BrowserPoolSettings struct {
+	Enabled     bool              `json:"enabled"`
+	Concurrency int               `json:"concurrency"`
+	Revision    uint64            `json:"revision"`
+	Prices      map[string]string `json:"prices"`
+}
+
+type BrowserPoolAccount struct {
+	Enabled       bool     `json:"enabled"`
+	DailyLimit    int      `json:"dailyLimit"`
+	Priority      int      `json:"priority"`
+	Models        []string `json:"models"`
+	Day           string   `json:"day,omitempty"`
+	Submitted     int      `json:"submitted"`
+	BlockedReason string   `json:"blockedReason,omitempty"`
+	BlockedUntil  string   `json:"blockedUntil,omitempty"`
+}
+
+type BrowserPoolBilling struct {
+	Price     string       `json:"price"`
+	Ready     bool         `json:"ready"`
+	Finalized bool         `json:"finalized"`
+	Usage     *meter.Usage `json:"usage,omitempty"`
+}
+
+type BrowserPoolAccountUpdate struct {
+	Revision   uint64   `json:"revision"`
+	Name       string   `json:"name"`
+	Enabled    bool     `json:"enabled"`
+	DailyLimit int      `json:"dailyLimit"`
+	Priority   int      `json:"priority"`
+	Models     []string `json:"models"`
+}
+
+type BrowserPoolAccountDTO struct {
+	ID          string                  `json:"id"`
+	Name        string                  `json:"name"`
+	LastSeen    time.Time               `json:"lastSeen"`
+	Online      bool                    `json:"online"`
+	Status      string                  `json:"status"`
+	Reserved    int                     `json:"reserved"`
+	Remaining   int                     `json:"remaining"`
+	CanvasCache BrowserVideoCanvasCache `json:"canvasCache"`
+	BrowserPoolAccount
+}
+
+type BrowserPoolDTO struct {
+	BrowserPoolSettings
+	Timezone  string                  `json:"timezone"`
+	NextReset string                  `json:"nextReset"`
+	Accounts  []BrowserPoolAccountDTO `json:"accounts"`
+	Queued    int                     `json:"queued"`
+	Active    int                     `json:"active"`
 }
 
 type BrowserVideoPairing struct {

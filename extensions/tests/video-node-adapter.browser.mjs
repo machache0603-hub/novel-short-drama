@@ -66,6 +66,13 @@ try {
   assert.equal(await page.evaluate(() => uploads), 1)
   const prepared = await call('prepare-prompt'); assert.equal(prepared.ok, true, JSON.stringify({ ...prepared, editor: await page.locator('[data-canvas-generation-composer] [contenteditable]').evaluate(e => ({ text: e.innerText, html: e.innerHTML })) }))
   assert.equal((await call('verify')).ok, true, 'logical blank lines preserved despite Chromium innerText paragraph spacing')
+  await page.locator('[data-canvas-generation-composer] [data-testid=chat_input_send_button]').evaluate(el => { el.disabled = true })
+  await page.evaluate(() => { const el = document.createElement('div'); el.id = 'quota-alert'; el.role = 'alert'; el.textContent = '今日次数已用完'; document.body.append(el) })
+  assert.equal((await call('verify')).code, 'parameters', 'unrelated quota text cannot trigger account rotation')
+  await page.evaluate(() => document.querySelector('[data-canvas-generation-composer]').append(document.querySelector('#quota-alert')))
+  assert.equal((await call('verify')).code, 'quota_exhausted', 'only a disabled send button with this composer alert reports quota')
+  await page.locator('#quota-alert').evaluate(el => el.remove())
+  await page.locator('[data-canvas-generation-composer] [data-testid=chat_input_send_button]').evaluate(el => { el.disabled = false })
   assert.match(await page.locator('[data-canvas-generation-composer] [contenteditable]').innerHTML(), /林壮<div><br><\/div><div>镜头/)
   assert.equal(await page.locator('#chat').innerText(), '用户原有工作对话草稿')
   assert.equal((await call('observe')).accepted, false, 'old video is excluded')
@@ -143,7 +150,7 @@ try {
   const rejected = await call('observe'); assert.equal(rejected.failed, true); assert.equal(rejected.failureReason, 'content_review'); assert.equal(rejected.videoURL, '')
   await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
   payload = { ...payload, nodeId: (await call('create-node')).nodeId, job: { ...job, model: 'seedance-2.0' } }
-  const blocked = await call('configure'); assert.equal(blocked.code, 'parameters'); assert.equal(blocked.step, 'model-access')
+  const blocked = await call('configure'); assert.equal(blocked.code, 'model_access'); assert.equal(blocked.step, 'model-access')
   assert.equal(await page.evaluate(() => submits), 0)
   console.log('PASS: exact video node, real menu and slider layout, uploaded reference ordering, preserved prompt/chat, single submit, model upgrade pause, old-result exclusion')
 } finally { await browser.close() }

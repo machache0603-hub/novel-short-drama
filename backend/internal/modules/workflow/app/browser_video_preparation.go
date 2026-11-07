@@ -25,7 +25,7 @@ func browserPreparationLabel(j domain.BrowserVideoJob) string {
 	p := j.Preparation
 	if p == nil {
 		if j.Phase == "attention" {
-			return browserMessages[j.ErrorCode]
+			return browserJobMessage(j)
 		}
 		return ""
 	}
@@ -37,7 +37,7 @@ func browserPreparationLabel(j domain.BrowserVideoJob) string {
 		if label != "" {
 			label += "："
 		}
-		return label + browserMessages[j.ErrorCode]
+		return label + browserJobMessage(j)
 	}
 	if p.ReceivedBytes > 0 {
 		label += fmt.Sprintf("（已读取 %.1f MB", float64(p.ReceivedBytes)/(1<<20))

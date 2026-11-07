@@ -50,7 +50,7 @@ export function videoEditorView(node: NodeView, models: ApiVideoModel[]) {
     modelValue: model ? node.modelRef : '',
     missingModel: !!node.modelRef && !model,
     canGenerate: !node.runDisabled && !!model && model.ready !== false && !parameterError,
-    generationHint: node.runDisabled ? '工作流运行中，请等待结束' : parameterError || (!model || model.ready === false ? '请先在生成配置中选择可用模型' : model.protocol === 'doubao-browser' ? '使用个人账号网页额度生成，本站不扣模型费用；请保持浏览器在线' : generation.generationLabel === '重新生成' ? '在当前视频块生成，已有结果保留；可能产生模型费用' : '仅生成当前视频，可能产生模型费用'),
+    generationHint: node.runDisabled ? '工作流运行中，请等待结束' : parameterError || (!model || model.ready === false ? '请先在生成配置中选择可用模型' : model.ref.startsWith('browser:pool:') ? '使用网站账号池，按本站售价预占余额，成功保存后结算；任务素材由网站账号处理' : model.protocol === 'doubao-browser' ? '使用个人账号网页额度生成，本站不扣模型费用；请保持浏览器在线' : generation.generationLabel === '重新生成' ? '在当前视频块生成，已有结果保留；可能产生模型费用' : '仅生成当前视频，可能产生模型费用'),
     referenceHint: model?.protocol === 'doubao-browser' ? BROWSER_VIDEO_REFERENCE_HINT : model?.protocol === 'yihong-seedance' ? `参考图最多 ${mode?.imageMax ?? 0} 张（本站单张 ≤25MB）、音频 ${mode?.audioMax ?? 0} 段、视频 ${mode?.videoMax ?? 0} 段。参考素材将上传至易红。建议图片长边不超过 1280 像素、2MB；上传后的链接 72 小时有效。` : model?.protocol === 'seedance-video-tasks' ? `${mode?.id === 'frames' ? '首尾帧' : mode?.id === 'first' ? '首帧' : mode?.name ?? 'Seedance'} · 参考图最多 ${mode?.imageMax ?? 0} 张，每张 <30MB；参考视频、音频每段 2～15 秒，2.0 各类总时长 ≤15 秒。${model.referenceReady === false ? '请管理员配置素材公网地址。' : ''}` : mode?.id === 'omni' ? '1～9 张参考图 · JPG / PNG / WebP · 每张 ≤ 5MB。按图片顺序引用人物、场景或风格。' : mode?.id === 'frames' ? '选择首帧和尾帧，描述画面之间的动作与镜头变化。' : h3 ? '上传参考图后可切换全能参考或首尾帧。' : '参考图支持范围由所选模型决定。',
     uploadAccept: h3 ? '.txt,.md,.json,.csv' : undefined,
     preview: node.mediaItems[0],

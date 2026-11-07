@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -74,7 +75,13 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 	if !ok {
 		return
 	}
-	mux.HandleFunc("POST /api/browser-video/pair", func(w http.ResponseWriter, r *http.Request) {
+	handle := func(pattern string, fn http.HandlerFunc) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			attempt, _ := strconv.ParseUint(r.Header.Get("X-Browser-Job-Attempt"), 10, 64)
+			fn(w, r.WithContext(domain.WithBrowserAttempt(r.Context(), attempt)))
+		})
+	}
+	handle("POST /api/browser-video/pair", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Code string `json:"code"`
 			Name string `json:"name"`
@@ -85,11 +92,15 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 		result, err := svc.BrowserPair(r.Context(), req.Code, req.Name)
 		browserResponse(w, result, err)
 	})
-	mux.HandleFunc("POST /api/browser-video/claim", func(w http.ResponseWriter, r *http.Request) {
+	handle("POST /api/browser-video/claim", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(browserToken(r), "bv.pool.") && r.Header.Get("X-Browser-Pool-Version") != "1" {
+			browserResponse(w, nil, errs.InvalidParam(60041, "网站账号池需要 0.1.16 或更新的浏览器扩展"))
+			return
+		}
 		result, err := svc.ClaimBrowserVideo(r.Context(), browserToken(r))
 		browserResponse(w, result, err)
 	})
-	mux.HandleFunc("PUT /api/browser-video/canvas", func(w http.ResponseWriter, r *http.Request) {
+	handle("PUT /api/browser-video/canvas", func(w http.ResponseWriter, r *http.Request) {
 		var req domain.BrowserVideoCanvasUpdate
 		if !decodeBrowser(w, r, &req) {
 			return
@@ -97,7 +108,7 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 		result, err := svc.UpdateBrowserCanvas(r.Context(), browserToken(r), req)
 		browserResponse(w, result, err)
 	})
-	mux.HandleFunc("GET /api/browser-video/jobs/{jobId}/references/{assetId}", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /api/browser-video/jobs/{jobId}/references/{assetId}", func(w http.ResponseWriter, r *http.Request) {
 		_, mime, data, err := svc.BrowserReference(r.Context(), browserToken(r), r.PathValue("jobId"), r.PathValue("assetId"))
 		if err != nil {
 			response.Error(w, err)
@@ -108,11 +119,11 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write(data)
 	})
-	mux.HandleFunc("GET /api/browser-video/jobs/{jobId}/references/{assetId}/metadata", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /api/browser-video/jobs/{jobId}/references/{assetId}/metadata", func(w http.ResponseWriter, r *http.Request) {
 		result, err := svc.BrowserReferenceMetadata(r.Context(), browserToken(r), r.PathValue("jobId"), r.PathValue("assetId"))
 		browserResponse(w, result, err)
 	})
-	mux.HandleFunc("PUT /api/browser-video/jobs/{jobId}/references/{assetId}/direct-upload", func(w http.ResponseWriter, r *http.Request) {
+	handle("PUT /api/browser-video/jobs/{jobId}/references/{assetId}/direct-upload", func(w http.ResponseWriter, r *http.Request) {
 		var req domain.BrowserReferenceUploadRequest
 		if !decodeBrowser(w, r, &req) {
 			return
@@ -120,18 +131,18 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 		result, err := svc.BrowserReferenceUpload(r.Context(), browserToken(r), r.PathValue("jobId"), r.PathValue("assetId"), req)
 		browserResponse(w, result, err)
 	})
-	mux.HandleFunc("GET /api/browser-video/jobs/{jobId}/references/{assetId}/direct-upload", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /api/browser-video/jobs/{jobId}/references/{assetId}/direct-upload", func(w http.ResponseWriter, r *http.Request) {
 		result, err := svc.BrowserReferenceUploadStatus(r.Context(), browserToken(r), r.PathValue("jobId"), r.PathValue("assetId"))
 		browserResponse(w, result, err)
 	})
-	mux.HandleFunc("POST /api/browser-video/jobs/{jobId}/events", func(w http.ResponseWriter, r *http.Request) {
+	handle("POST /api/browser-video/jobs/{jobId}/events", func(w http.ResponseWriter, r *http.Request) {
 		var event domain.BrowserVideoEvent
 		if !decodeBrowser(w, r, &event) {
 			return
 		}
 		browserResponse(w, nil, svc.UpdateBrowserVideo(r.Context(), browserToken(r), r.PathValue("jobId"), event))
 	})
-	mux.HandleFunc("POST /api/browser-video/jobs/{jobId}/result", func(w http.ResponseWriter, r *http.Request) {
+	handle("POST /api/browser-video/jobs/{jobId}/result", func(w http.ResponseWriter, r *http.Request) {
 		if err := svc.BrowserUploadCheck(r.Context(), browserToken(r), r.PathValue("jobId")); err != nil {
 			browserResponse(w, nil, err)
 			return

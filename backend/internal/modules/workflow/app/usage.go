@@ -64,8 +64,11 @@ func (s *service) beginUsage(ctx context.Context, kind, title, model, wf, node, 
 	}
 	t := &usageTrace{s: s, r: domain.UsageRecord{ID: "ur_" + randHex(16), RequestID: ctxutil.RequestID(ctx), UserID: u.ID, UserName: u.Name, Kind: kind, Title: title, Model: model, WorkflowID: wf, NodeID: node, RunID: run, Status: "queued", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}}
 	t.loadSecrets()
-	if _, _, personal := browserModel(model); personal {
+	if device, _, personal := browserModel(model); personal {
 		t.r.ExecutionMode, t.r.Provider = "personal_browser", "豆包个人账号"
+		if device == browserPoolDevice {
+			t.r.ExecutionMode, t.r.Provider = "pool_browser", "网站豆包账号池"
+		}
 	}
 	t.r.Events = []domain.UsageEvent{{Time: t.r.CreatedAt, Level: "info", Message: "请求已接收，等待校验与执行"}}
 	if err := t.persistLocked(); err != nil {

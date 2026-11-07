@@ -81,7 +81,7 @@ func (s *service) browserUploadJob(ctx context.Context, token, jobID, assetID st
 		return 0, "", state, -1, err
 	}
 	i := browserJobIndex(state, jobID, device)
-	if i < 0 || state.Jobs[i].Phase != "preparing" || state.Jobs[i].SubmissionStarted {
+	if i < 0 || state.Jobs[i].Phase != "preparing" || state.Jobs[i].SubmissionStarted || !validPoolAttempt(ctx, state.Jobs[i]) {
 		return 0, "", state, -1, browserError("任务不在素材准备阶段，不能上传")
 	}
 	for _, ref := range state.Jobs[i].References {
@@ -114,7 +114,7 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 			s.browserMu.Unlock()
 			return empty, browserError("参考图已有上传记录，请核对原上传，不会重复发送")
 		}
-		if old.Phase == "uploading" && !s.browserUploads[jobID+":"+assetID] {
+		if old.Phase == "uploading" && !s.browserUploads[old.ID] {
 			old.Phase = "uncertain"
 		}
 		s.browserMu.Unlock()
@@ -163,14 +163,17 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 	if s.browserUploads == nil {
 		s.browserUploads = make(map[string]bool)
 	}
-	key := jobID + ":" + assetID
+	key := receipt.ID
+	attempt := state.Jobs[i].Attempt
 	s.browserUploads[key] = true
 	upload := s.browserUpload
 	if upload == nil {
 		upload = doubaoweb.NewUploader().Upload
 	}
 	// 共用应用的关闭信号及后台等待组；授权不落盘、不写日志。
-	if !s.startImageBackground(func() { s.runBrowserReferenceUpload(owner, device, jobID, receipt, ticket, mime, data, upload) }) {
+	if !s.startImageBackground(func() {
+		s.runBrowserReferenceUpload(owner, device, jobID, attempt, receipt, ticket, mime, data, upload)
+	}) {
 		delete(s.browserUploads, key)
 		return empty, browserError("服务正在重启，请稍后核对本次上传")
 	}
@@ -186,7 +189,7 @@ func (s *service) BrowserReferenceUploadStatus(ctx context.Context, token, jobID
 	}
 	for _, result := range state.Jobs[i].ReferenceUploads {
 		if result.AssetID == assetID {
-			if result.Phase == "uploading" && !s.browserUploads[jobID+":"+assetID] {
+			if result.Phase == "uploading" && !s.browserUploads[result.ID] {
 				result.Phase = "uncertain"
 			}
 			return result, nil
@@ -195,7 +198,7 @@ func (s *service) BrowserReferenceUploadStatus(ctx context.Context, token, jobID
 	return domain.BrowserReferenceUpload{Phase: "none", AssetID: assetID}, nil
 }
 
-func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, receipt domain.BrowserReferenceUpload, ticket doubaoweb.Ticket, mime string, data []byte, upload func(context.Context, doubaoweb.Ticket, string, []byte) error) {
+func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, attempt uint64, receipt domain.BrowserReferenceUpload, ticket doubaoweb.Ticket, mime string, data []byte, upload func(context.Context, doubaoweb.Ticket, string, []byte) error) {
 	ctx, cancel := context.WithTimeout(s.imageDeliveryCtx, 2*time.Minute)
 	defer cancel()
 	done := make(chan struct{})
@@ -214,7 +217,7 @@ func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, r
 				s.browserMu.Lock()
 				st, e := s.browserVideos.Load(ctx, owner)
 				i := browserJobIndex(st, jobID, device)
-				active := e == nil && i >= 0 && st.Jobs[i].Phase == "preparing" && !st.Jobs[i].SubmissionStarted
+				active := e == nil && i >= 0 && st.Jobs[i].Attempt == attempt && st.Jobs[i].Phase == "preparing" && !st.Jobs[i].SubmissionStarted
 				s.browserMu.Unlock()
 				if !active {
 					cancel()
@@ -231,12 +234,12 @@ func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, r
 	receipt.UpdatedAt = nowStr()
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	defer delete(s.browserUploads, jobID+":"+receipt.AssetID)
+	defer delete(s.browserUploads, receipt.ID)
 	persistCtx, end := context.WithTimeout(context.Background(), 5*time.Second)
 	defer end()
 	state, loadErr := s.browserVideos.Load(persistCtx, owner)
 	i := browserJobIndex(state, jobID, device)
-	if loadErr != nil || i < 0 || browserTerminal(state.Jobs[i]) {
+	if loadErr != nil || i < 0 || state.Jobs[i].Attempt != attempt || browserTerminal(state.Jobs[i]) {
 		return
 	}
 	for n, old := range state.Jobs[i].ReferenceUploads {

@@ -1,7 +1,7 @@
 import { mediaOrigin } from './core.js'
 let active = ''
 const limit = 200 * 1024 * 1024
-async function transfer({ config, jobId, videoURL, params }) {
+async function transfer({ config, jobId, attempt, videoURL, params }) {
   if (active) return
   active = jobId
   const heartbeat = setInterval(() => { void chrome.runtime.sendMessage({ type: 'heartbeat' }) }, 20000)
@@ -21,10 +21,10 @@ async function transfer({ config, jobId, videoURL, params }) {
     await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error('download')), 15000); video.onloadedmetadata = () => { clearTimeout(timer); resolve() }; video.onerror = () => { clearTimeout(timer); reject(new Error('download')) } })
     const [rw, rh] = params.aspectRatio.split(':').map(Number)
     if (Math.abs(video.duration - params.durationSec) > 1 || Math.abs(video.videoWidth / video.videoHeight - rw / rh) > 0.05 || Math.min(video.videoWidth, video.videoHeight) < 700) throw new Error('result_parameters')
-    const result = await fetch(`${config.origin}/api/browser-video/jobs/${jobId}/result`, { method: 'POST', credentials: 'omit', headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'video/mp4' }, body: blob, signal: AbortSignal.timeout(600000) })
+    const result = await fetch(`${config.origin}/api/browser-video/jobs/${jobId}/result`, { method: 'POST', credentials: 'omit', headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'video/mp4', ...(attempt ? { 'X-Browser-Job-Attempt': String(attempt) } : {}) }, body: blob, signal: AbortSignal.timeout(600000) })
     const envelope = await result.json(); if (!result.ok || envelope.code !== 0) throw new Error('download')
-    await chrome.runtime.sendMessage({ type: 'transfer-done', jobId })
-  } catch (error) { await chrome.runtime.sendMessage({ type: 'transfer-error', jobId, errorCode: error.message === 'result_parameters' ? 'result_parameters' : 'download' }) }
+    await chrome.runtime.sendMessage({ type: 'transfer-done', jobId, attempt })
+  } catch (error) { await chrome.runtime.sendMessage({ type: 'transfer-error', jobId, attempt, errorCode: error.message === 'result_parameters' ? 'result_parameters' : 'download' }) }
   finally { if (objectURL) URL.revokeObjectURL(objectURL); clearInterval(heartbeat); active = '' }
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {

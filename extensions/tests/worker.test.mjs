@@ -44,6 +44,8 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   }
   globalThis.fetch = async (raw, init) => {
     const path = new URL(raw).pathname; let data
+    assert.equal(init.headers['X-Browser-Pool-Version'], '1')
+    if (job?.pool && !path.endsWith('/claim')) assert.equal(init.headers['X-Browser-Job-Attempt'], String(job.attempt))
     if (path.endsWith('/pair')) data = { token: 'test-token', deviceId: 'one' }
     else if (path.endsWith('/claim')) { if (job?.phase === 'queued') job.phase = 'preparing'; data = job ? { ...job, canvasCache: cache } : null }
     else if (path.endsWith('/canvas')) {
@@ -155,6 +157,17 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   job = null
   await tick(); await tick()
   assert.deepEqual(values.canvasCreation, beforeStop, 'stopped website tasks do not advance canvas creation')
+  job = { id: 'br_pool', pool: true, attempt: 1, phase: 'queued', references: [], prompt: 'camp', params: { durationSec: 15, resolution: '720p', aspectRatio: '16:9' } }
+  for (let i = 0; i < 12; i++) await tick()
+  assert.equal(job.phase, 'generating')
+  const poolSubmits = submits
+  job = { ...job, attempt: 3, phase: 'queued', sessionUrl: undefined }
+  for (let i = 0; i < 12; i++) await tick()
+  assert.equal(values.local.attempt, 3)
+  assert.equal(submits, poolSubmits + 1, 'a new server assignment does not reuse an old local submission intent')
+  await message({ type: 'transfer-error', jobId: job.id, attempt: 1, errorCode: 'download' })
+  assert.equal(job.phase, 'generating', 'late transfer errors from a previous assignment are ignored')
+  assert.equal(values.local.errorCode, '')
   // A message originating in a provider tab cannot change site credentials.
   assert.equal(listener({ type: 'pair' }, { id: 'fixture', url: 'https://www.doubao.com/chat/session' }, () => assert.fail('untrusted sender')), false)
 })

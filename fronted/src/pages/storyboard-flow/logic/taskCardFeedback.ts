@@ -67,7 +67,7 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
 }
 
 export function useTaskProgressDescription(progressKind: TaskCardMessage['progressKind'], progress?: number) {
-  if (progressKind === 'browser') return { label: '生成进度', title: '同步个人账号画布显示的生成百分比；成片下载并保存后才完成任务' }
+  if (progressKind === 'browser') return { label: '生成进度', title: '同步生成页面显示的百分比；成片下载并保存后才完成任务' }
   if (progressKind === 'indeterminate') return { label: '处理中', title: '等待当前阶段完成；未提供可确认的百分比' }
   return { label: '阶段进度', title: progress != null ? '按实际处理阶段更新，不代表视频或图片的渲染完成比例' : '' }
 }

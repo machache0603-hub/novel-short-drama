@@ -45,6 +45,7 @@ export default function UsageDetail({ record, busy, error, copied, checkedAt, se
             {record.runId && <div><dt>运行编号</dt><dd>{record.runId}</dd></div>}
           </dl>
           <section className={styles.detailSection}><h3>费用与用量</h3>
+            {record.executionMode === 'pool_browser' && <p className={styles.muted}>网站账号池按提交时的本站售价结算；以下为本站钱包记录，不代表网页账号费用。</p>}
             {record.executionMode === 'personal_browser' ? <p className={styles.muted}>使用个人账号网页额度，本站不扣模型费用；不记录或推算个人账号的费用回执。</p> : record.usage ? <dl className={styles.facts}>{receiptFields(record).map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl> : <p className={styles.muted}>没有费用回执。未记录不等于免费，请以钱包流水为准。</p>}
           </section>
           <section className={styles.detailSection}><h3>执行日志 <span>{record.events?.length ?? 0} 条</span></h3>

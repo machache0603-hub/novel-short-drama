@@ -18,16 +18,17 @@ let stoppedWatchKey = ''
 const storage = chrome.storage.local
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
-const api = async (config, path, body = {}, method = 'POST') => {
-  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
+const api = async (config, path, body = {}, method = 'POST', job) => {
+  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
   const envelope = await response.json()
   if (!response.ok || envelope.code !== 0) { const error = new Error(envelope.message || '网站连接失败'); error.code = envelope.code; throw error }
   return envelope.data
 }
-const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra })
+const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra }, 'POST', job)
 async function canvasStep(config, job) {
   if (!job?.id) throw new Error('请从网站视频任务块发送任务')
-  const { canvasCreation: saved, canvasURL } = await storage.get(['canvasCreation', 'canvasURL'])
+  const { canvasCreation: storedCanvas, canvasURL } = await storage.get(['canvasCreation', 'canvasURL'])
+  const saved = job.pool && storedCanvas?.attempt !== job.attempt ? null : storedCanvas
   const revision = job.canvasCache?.revision || 0
   // A different worker may have changed this connection's cache. Restart only
   // discovery, never discard an unconfirmed creation intent. A lost response to
@@ -36,6 +37,7 @@ async function canvasStep(config, job) {
   const ownSave = saved?.phase === 'ready' && saved.sessionURL === job.canvasCache?.url
   const reset = changed && !ownSave && !(canvasPending(saved) && saved.selectIntent)
   const initial = startCanvasPreparation(job.id, reset ? null : saved, preferredCanvas(job, canvasURL), crypto.randomUUID())
+  if (job.pool) initial.attempt = job.attempt
   if (initial.cacheRevision === undefined || initial.jobId !== saved?.jobId || ownSave) initial.cacheRevision = revision
   await storage.set({ canvasCreation: initial })
   const state = await advanceCanvasPreparation(initial, {
@@ -57,7 +59,7 @@ async function canvasStep(config, job) {
   if (update) {
     // Persist before advancing the video task. A failed response is retried on
     // the next claim against the current revision, without recreating a canvas.
-    const cache = await api(config, '/canvas', update, 'PUT')
+    const cache = await api(config, '/canvas', update, 'PUT', job)
     await storage.set({ currentJob: { ...job, canvasCache: cache }, canvasURL: cache.url, canvasCreation: { ...state, cacheRevision: cache.revision } })
   }
   if (state.phase === 'ready') await storage.set({ canvasURL: state.sessionURL })
@@ -149,7 +151,7 @@ async function download(config, job, local) {
   }
   await saveLocal({ ...local, downloadPermission: null, errorCode: '', transferring: true })
   await ensureTransferDocument()
-  await chrome.runtime.sendMessage({ target: 'transfer', config, jobId: job.id, videoURL: local.videoURL, params: job.params })
+  await chrome.runtime.sendMessage({ target: 'transfer', config, jobId: job.id, attempt: job.attempt, videoURL: local.videoURL, params: job.params })
 }
 
 async function tick() {
@@ -172,7 +174,7 @@ async function tick() {
       }
       return
     }
-    let local = stored?.jobId === job.id ? stored : { jobId: job.id }
+    let local = stored?.jobId === job.id && (!job.pool || stored.attempt === job.attempt) ? stored : { jobId: job.id, attempt: job.attempt }
     const action = actionFor(job, local)
     if (action === 'reconcile') {
       local = { ...local, intent: true, sessionURL: job.sessionUrl || '' }
@@ -196,7 +198,7 @@ async function tick() {
         const confirmActive = async () => {
           let current
           try { current = await api(config, '/claim') } catch { throw preparationError('connection', 'check-task') }
-          if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted) throw preparationError('uncertain', 'check-task')
+          if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted || job.pool && current.attempt !== job.attempt) throw preparationError('uncertain', 'check-task')
         }
         const progress = async preparation => {
           const latest = (await storage.get('local')).local
@@ -214,7 +216,7 @@ async function tick() {
           call: (command, payload) => nodeCall(local.tabId, command, payload),
           directReference: next => advanceDirectReference(job, next, {
             save: savePreparation, progress, confirmActive,
-            api: (path, body, method) => api(config, path, body, method),
+            api: (path, body, method) => api(config, path, body, method, job),
             page: (command, payload) => directReferenceCall(next.tabId, command, payload),
             checkReference: index => nodeCall(next.tabId, 'check-reference', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL, index }).then(result => { if (!result?.ok) throw preparationError(result?.code || 'reference_upload', 'check-reference', index + 1) }),
             release: payload => directReferenceCall(next.tabId, 'release', payload).catch(() => {}),
@@ -328,7 +330,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const paired = await api({ origin }, '/pair', { code: message.code, name: message.name })
       await storage.set({ config: { origin, ...paired }, local: null, currentJob: null, canvasCreation: null, canvasMode: 'auto', canvasURL: '' }); void tick(); return { ok: true }
     }
-    if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL', 'canvasCreation', 'canvasMode']); return { origin: config?.origin, job: currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } }
+    if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL', 'canvasCreation', 'canvasMode']); return { origin: config?.origin, scope: config?.scope, job: currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } }
     if (message.type === 'open-page') return openTaskPage()
     if (['create-canvas', 'bind-canvas'].includes(message.type)) throw new Error('请在网站视频任务块点击发送，扩展会自动复用可用画布，没有时才创建，无需单独创建或绑定。')
     if (message.type === 'inspect-page') {
@@ -363,12 +365,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     }
     if (message.type === 'transfer-done') {
       const { local } = await storage.get('local')
-      if (local?.jobId === message.jobId) await saveLocal({ ...local, returned: true, errorCode: '', transferring: false })
+      if (local?.jobId === message.jobId && (local.attempt || 0) === (message.attempt || 0)) await saveLocal({ ...local, returned: true, errorCode: '', transferring: false })
       void tick(); return { ok: true }
     }
     if (message.type === 'transfer-error') {
       const { config, currentJob, local } = await storage.get(['config', 'currentJob', 'local'])
-      if (local?.jobId === message.jobId) {
+      if (local?.jobId === message.jobId && (local.attempt || 0) === (message.attempt || 0)) {
         await saveLocal({ ...local, transferring: false, errorCode: message.errorCode === 'result_parameters' ? 'result_parameters' : 'download' })
         if (currentJob?.id === message.jobId) await report(config, currentJob, 'attention', { errorCode: 'download' })
       }
