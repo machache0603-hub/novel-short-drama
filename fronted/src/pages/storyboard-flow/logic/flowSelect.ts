@@ -3,6 +3,7 @@ import type { VideoParameterOption } from './useVideoParameterSelect'
 import { modelPriceDisplay } from './modelPriceLabel'
 
 export interface FlowSelectOption extends VideoParameterOption {
+  badge?: string
   icon?: string
   iconUrl?: string
   description?: string

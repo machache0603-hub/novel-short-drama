@@ -2,7 +2,7 @@ import { modelBrandIcon } from './modelBrand'
 import { useCallback, useEffect, useRef } from 'react'
 import type { ApiVideoModel } from '../../../api/workflow'
 import type { NodeView } from './types'
-import { H3_PROTOCOL, selectableVideoModels, videoModelDisplayName, videoNodeOptions } from './videoModels'
+import { H3_PROTOCOL, selectableVideoModels, videoModelDisplayName, videoModelSelectLabels, videoNodeOptions } from './videoModels'
 import { videoGenerationState } from './nodeMedia'
 import { BROWSER_VIDEO_REFERENCE_HINT, currentVideoMode, videoModes, videoModeOptions, videoParameterError } from './videoModes'
 import type { FlowSelectOption } from './flowSelect'
@@ -29,7 +29,7 @@ export function videoEditorView(node: NodeView, models: ApiVideoModel[]) {
   const modelChoices = selectableModels.length
     ? [
       { value: '', label: '选择一个视频模型', disabled: true },
-      ...selectableModels.map((item) => ({ value: item.ref, label: videoModelDisplayName(item), ...modelPriceDisplay(item.price, item.requestPrice), icon: item.icon || (item.ref.startsWith('route-video:') ? '✦' : undefined), iconUrl: modelBrandIcon(`${item.protocol} ${item.model}`), disabled: item.ready === false, description: item.protocol === 'autodl-minimax-h3' ? '文生视频、多图参考与首尾帧生成' : '视频生成模型' })),
+      ...selectableModels.map((item) => ({ value: item.ref, ...videoModelSelectLabels(item), ...modelPriceDisplay(item.price, item.requestPrice), icon: item.icon || (item.ref.startsWith('route-video:') ? '✦' : undefined), iconUrl: modelBrandIcon(`${item.protocol} ${item.model}`), disabled: item.ready === false })),
     ] satisfies FlowSelectOption[]
     : [{ value: '', label: '无可用模型', disabled: true }] satisfies FlowSelectOption[]
   return {

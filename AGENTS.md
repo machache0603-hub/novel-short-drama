@@ -667,7 +667,8 @@ backend/
 
 视频任务浮层素材行由 `ComposerMediaStrip.tsx` 呈现，48px 缩略图、8px 间距，追加入口位于末尾；文件名及来源悬停展示。`composerMedia.ts` 汇聚本任务与直接连线的音视频素材，按资产 ID 去重、排除版本边，展开后按类型筛选；提示词在下方独立滚动（14px/24px），底部模型参数固定。
 
-媒体连线只供参考：图像与纯音视频块不参与上游正文合并；仅有媒体上游时保留本任务可编辑输入，混合连线只合并文字上游。前端 `assembleAutomaticInput` / `hasTextUpstream` 与后端 `textUpstreamIDs` 保持一致，素材读取和依赖关系保留。画布模型菜单宽 280px、选项高 48px，模式菜单宽 144px、时长菜单宽 260px。
+媒体连线只供参考：图像与纯音视频块不参与上游正文合并；仅有媒体上游时保留本任务可编辑输入，混合连线只合并文字上游。前端 `assembleAutomaticInput` / `hasTextUpstream` 与后端 `textUpstreamIDs` 保持一致，素材读取和依赖关系保留。画布视频模型菜单宽 320px，其他模型菜单宽 280px、选项最小高 48px，模式菜单宽 144px、时长菜单宽 260px。
+视频编辑器及模板的个人豆包/网站账号池选择器以 Seedance 型号为主标题，触发器单独显示“个人 / 账号池”标签，选项第二行显示连接名称或网站账号池计费说明；长账号名称换行，悬停显示完整型号及账号。`videoModelSelectLabels` 只处理展示，不修改稳定模型引用、提交账号或价格。
 
 视频输入的 @ 素材选择使用 `VideoMentionMenu.tsx` + `useVideoMentionPosition.ts`：240px 光标锚定浮层挂载至 body，自动避让视口，素材单行名称与 28px 缩略图，来源通过悬停查看；方向键/回车/Esc 和鼠标悬停共享选中状态，不撑高编辑器。
 

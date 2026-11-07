@@ -118,6 +118,6 @@ export function useVideoParameterSelect<Option extends VideoParameterOption>(val
   }, [active, open])
   return { id, open, phase, side, activeId: open && options[active] ? `${id}-${active}` : undefined, setRootEl, onKeyDown, onBlur, preserveFocus, finishAnimation,
     toggle: () => { if (disabled) return; if (open) close(); else reveal() }, choose, highlight: setActive,
-    selectedIcon: options[selected]?.icon, label: options[selected]?.label ?? String(value), isDefault: value === '', invalid: !!options[selected]?.disabled,
+    selectedOption: options[selected], selectedIcon: options[selected]?.icon, label: options[selected]?.label ?? String(value), isDefault: value === '', invalid: !!options[selected]?.disabled,
     items: options.map((option, index) => ({ ...option, index, id: `${id}-${index}`, selected: selected === index, active: active === index })) }
 }

@@ -36,6 +36,21 @@ export function videoModelDisplayName(model: ApiVideoModel) {
   return name
 }
 
+// 选择器先展示型号，账号单独放在说明中，避免 Fast 等区别被长连接名称挤掉。
+export function videoModelSelectLabels(model: ApiVideoModel): { label: string; description: string; badge?: string } {
+  if (model.protocol !== 'doubao-browser') return {
+    label: videoModelDisplayName(model),
+    description: model.protocol === H3_PROTOCOL ? '文生视频、多图参考与首尾帧生成' : '视频生成模型',
+  }
+  const variant = model.model || model.ref.split(':').at(-1)
+  const label = variant === 'seedance-2.0-fast' ? 'Seedance 2.0 Fast' : variant === 'seedance-2.0' ? 'Seedance 2.0' : videoModelDisplayName(model)
+  if (model.ref.startsWith('browser:pool:')) return { label, badge: '账号池', description: '网站账号池 · 按次收费' }
+  const prefix = '豆包个人账号 · ', suffix = ` · ${label}`
+  const account = model.name.startsWith(prefix) && model.name.endsWith(suffix)
+    ? model.name.slice(prefix.length, -suffix.length).trim() : model.name
+  return { label, badge: '个人', description: `个人账号 · ${account || '已连接浏览器'}` }
+}
+
 export function videoProtocolLabel(protocol: string) {
   if (protocol === 'yihong-seedance') return '易红 API · Seedance'
   if (protocol === 'miaowu-seedance') return '喵呜 API · Seedance'
