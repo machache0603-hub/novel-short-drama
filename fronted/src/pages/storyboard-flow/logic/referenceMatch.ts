@@ -1,4 +1,4 @@
-import type { EditableGraph } from './editHistory'
+import type { EditableGraph } from './types'
 import type { FlowNode } from './types'
 import { currentImage } from './imageTask'
 import { connectCanvasNodes } from './canvasConnections'

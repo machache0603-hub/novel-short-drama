@@ -32,7 +32,6 @@ import { imageRunActive, nodeRunActive, runActivityReason, type RunActivityNode 
 import { useNodeResults } from './useNodeResults'
 import { useCanvasDownloads } from './useCanvasDownloads'
 import { taskMediaSaveTarget, type CanvasSaveTarget } from './canvasSaveFile'
-import { buildRunHistoryViews } from './runHistory'
 import { assistModelNotice, preferredAssistModel } from './assistModels'
 import { H3_PROTOCOL, patchVideoModelForm, selectableVideoModels, selectableVideoProtocols, videoModelDialogOptions, videoModelFormError } from './videoModels'
 import { taskModelSelectOptions, workflowSelectOptions } from './flowSelect'
@@ -98,8 +97,6 @@ import {
   deleteModel,
   deleteTemplate,
   deleteVideoModel,
-  fetchRunHistory,
-  fetchHistoryRun,
   fetchRunOutputs,
   getWorkflow,
   listModels,
@@ -112,20 +109,18 @@ import {
   updateModel as apiUpdateModel,
   updateVideoModel as apiUpdateVideoModel,
 } from '../../../api/workflow'
-import type { ApiImageModel, ApiModel, ApiRunSummary, ApiTemplate, ApiVideoModel, ApiWfListItem, ApiWorkflowDetail } from '../../../api/workflow'
+import type { ApiImageModel, ApiModel, ApiTemplate, ApiVideoModel, ApiWfListItem, ApiWorkflowDetail } from '../../../api/workflow'
 import { NODE_H, NODE_W, edgePath, edgePathTo, nodeCenter, type Size } from './graph'
 import { BLANK_SEED, DEFAULT_WORKFLOW_NAME, ROLE_SEEDS } from './library'
 import type { NodeSeed } from './library'
 import type {
   AiDialogState,
-  DrawerTab,
   EdgeView,
   FlowEdge,
   FlowGroup,
   FlowNode,
   NodeAttachment,
   NodeRole,
-  LogEntry,
   ModelForm,
   NodeRun,
   RunStatus,
@@ -150,7 +145,6 @@ function uniqueAttachments(assets: ApiAsset[]): NodeAttachment[] {
 }
 
 
-const DRAWER_H_KEY = 'mojian-flow-drawer-h'
 const AUTOSAVE_MS = 4000 // 自动保存的快照对比间隔
 
 // 引用编辑器的目标字段:任务指令 / 提示词 / 输入
@@ -162,25 +156,6 @@ function sanitizeName(s: string): string {
 }
 
 // 卡片只展示紧凑摘要,完整内容仍可在输入/输出区域查看。
-
-function readStoredSize(key: string, def: number, min: number, max: number): number {
-  try {
-    const v = Number(localStorage.getItem(key))
-    if (Number.isFinite(v) && v >= min && v <= max) return v
-  } catch {
-    // 忽略
-  }
-  return def
-}
-
-function storeSize(key: string, v: number) {
-  try {
-    localStorage.setItem(key, String(v))
-  } catch {
-    // 忽略
-  }
-}
-
 
 let nodeIdSeq = 0
 
@@ -218,8 +193,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const [wfName, setWfName] = useState('')
   const [statePreview, setStatePreview] = useState(false)
   const [previewSection, setPreviewSection] = useState('preview_group_empty')
-  const graphHistory = useWorkflowGraph()
-  const { nodes, edges, groups, setNodes, setEdges, setGroups } = graphHistory
+  const workflowGraph = useWorkflowGraph()
+  const { nodes, edges, groups, setNodes, setEdges, setGroups } = workflowGraph
   const [remoteRunImages, setRemoteRunImages] = useState<{ workflowId: string; nodes: RunActivityNode[] }>({ workflowId: '', nodes: [] })
   const [inputSourceView, setInputSourceView] = useState<InputSourceView | null>(null)
   const [sourceRestoring, setSourceRestoring] = useState(false)
@@ -240,7 +215,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const [runStarting, setRunStarting] = useState(false)
   const [runFeedback, setRunFeedback] = useState<{ workflowId: string; nodeId: string; message: import('./taskCardFeedback').TaskCardMessage } | null>(null)
   const [runStates, setRunStates] = useState<Record<string, NodeRun>>({})
-  const [logs, setLogs] = useState<LogEntry[]>([])
 
   // ---------- 画布与界面 ----------
   const [selected, setSelected] = useState<string | null>(null)
@@ -263,7 +237,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const [outputExpanded, setOutputExpanded] = useState(false) // 设置面板中输出区是否展开全文
   const [instrNodeId, setInstrNodeId] = useState<string | null>(null) // 任务指令弹窗对应的节点
 
-  // ---------- 多工作流 / 自动保存 / 撤销删除 ----------
+  // ---------- 多工作流 / 自动保存 ----------
   const [wfList, setWfList] = useState<ApiWfListItem[]>([])
   const lastSavedRef = useRef<{ name: string; nodes: FlowNode[]; edges: FlowEdge[]; groups: import('./types').FlowGroup[] } | null>(null)
   const saveInFlightRef = useRef<Promise<boolean> | null>(null)
@@ -271,11 +245,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const graphRef = useRef<{ nodes: FlowNode[]; edges: FlowEdge[] }>({ nodes: [], edges: [] })
   const modelPreferences = useRef(createTaskModelPreferences())
   const imageModelCatalogs = useRef(new Map<number, ApiImageModel[]>())
-  const [history, setHistory] = useState<ApiRunSummary[]>([]) // 历史列表只取摘要，点击时加载
-  const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyError, setHistoryError] = useState('')
-  const [historyOpeningId, setHistoryOpeningId] = useState('')
-  const historyRequestRef = useRef(0)
   const activeRunRef = useRef({ workflowId: '', runId: '' })
   const openingRef = useRef(0)
   // ---------- 资产库选择器(为任务指令弹窗中的节点挑附件) ----------
@@ -326,12 +295,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const [videoModelFormOpen, setVideoModelFormOpen] = useState(false)
   const [videoModelSaving, setVideoModelSaving] = useState(false)
   const videoModelSavingRef = useRef(false)
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>('log')
-  const [drawerOpen, setDrawerOpen] = useState(true)
-  // 默认只显示画布；用户通过顶栏按钮手动展开底部面板。
-  const [drawerVisible, setDrawerVisible] = useState(false)
-  const drawerElRef = useRef<HTMLDivElement | null>(null)
-  const drawerHRef = useRef(readStoredSize(DRAWER_H_KEY, 190, 120, 560))
   const [toast, setToast] = useState<string | null>(null)
   const downloads = useCanvasDownloads()
   const { menu: ctxMenu, setMenu: setCtxMenu, setMenuEl: setCtxMenuEl, onMenuKeyDown } = useFlowContextMenu()
@@ -394,37 +357,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   /* ---------- 画布几何(命令式) ---------- */
 
-  const travelGraph = useStableEvent((redo: boolean) => {
-    cancelPanAnimation()
-    cancelDrag()
-    flushFrame()
-    clearAlignmentGuides()
-    flushEditorDrafts()
-    const result = graphHistory.travel(redo)
-    if (!result) return
-    graphRef.current = result.graph
-    edgesRef.current = result.graph.edges
-    posRef.current = new Map(result.graph.nodes.map(node => [node.id, { x: node.x, y: node.y }]))
-    setSelected(null)
-    setSelectedEdge(null)
-    setMultiSelected(previous => new Set([...previous].filter(id => result.graph.nodes.some(node => node.id === id))))
-    setSettingsOpen(false)
-    setInstrNodeId(null)
-    setInputNodeId(null)
-    setRenamingNodeId(null)
-    setCtxMenu(null)
-    if (result.viewport) {
-      const restored = restoreViewport(result.viewport, viewportRef.current.size)
-      panRef.current = restored.pan
-      zoomRef.current = restored.zoom
-    }
-    applyView()
-    showToast(redo ? '已重做' : '已撤销')
-    void doSave(true)
-  })
-  function undoEdit() { travelGraph(false) }
-  function redoEdit() { travelGraph(true) }
-
   function toggleSelectionMode() {
     if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
     cancelDrag()
@@ -438,17 +370,16 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   function setSelectedImageCategory(category: ImageCategoryChoice) {
     if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
     flushEditorDrafts()
-    graphHistory.flush()
     const ids = new Set(ctxMenu?.kind === 'selection' ? ctxMenu.nodeIds : ctxMenu?.kind === 'node' && ctxMenu.nodeId ? [ctxMenu.nodeId] : multiSelected.size ? multiSelected : selected ? [selected] : [])
     setCtxMenu(null)
-    const graph = graphHistory.readGraph()
+    const graph = workflowGraph.readGraph()
     const next = classifyImages(graph.nodes, ids, category)
     if (next === graph.nodes) return
     graphRef.current = { ...graphRef.current, nodes: next }
     setNodes(next)
     const label = IMAGE_CATEGORY_CHOICES.find(choice => choice.value === category)?.label
-    showToast(`已将 ${selectedImages(next, ids).length} 张图片设为${label}，Ctrl+Z 可撤销`)
-    void doSave(true)
+    showToast(`已将 ${selectedImages(next, ids).length} 张图片设为${label}`)
+    void doSave()
   }
 
   function createGroup() {
@@ -457,7 +388,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const ids = ctxMenu?.kind === 'selection' ? new Set(ctxMenu.nodeIds) : multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])
     setCtxMenu(null)
     if (!ids.size) { showToast('请先 Ctrl / ⌘ 点选或框选任务'); return }
-    const existing = graphHistory.readGraph().groups
+    const existing = workflowGraph.readGraph().groups
     if (existing.some(group => group.nodeIds.some(id => ids.has(id)))) { showToast('选中的任务已属于分组，请先解散原分组'); return }
     const name = `分组 ${existing.length + 1}`
     setGroups([...existing, { id: `group_${newNodeId()}`, name, nodeIds: [...ids], collapsed: false }])
@@ -482,7 +413,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     event.preventDefault()
     cancelPanAnimation()
     cancelDrag()
-    const group = graphHistory.readGraph().groups.find(item => item.id === id)
+    const group = workflowGraph.readGraph().groups.find(item => item.id === id)
     if (!group) return
     const start = new Map(group.nodeIds.flatMap(nodeId => { const pos = posRef.current.get(nodeId); return pos ? [[nodeId, { ...pos }] as const] : [] }))
     const element = wrapElRef.current?.querySelector<SVGGElement>(`[data-group-id="${CSS.escape(id)}"]`)
@@ -552,7 +483,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }, [cancelPanAnimation, persistViewport])
 
-  const fitViewportNodes = useStableEvent((items: FlowNode[], size: Size, connections: FlowEdge[] = edgesRef.current, itemGroups: FlowGroup[] = graphHistory.readGraph().groups) => {
+  const fitViewportNodes = useStableEvent((items: FlowNode[], size: Size, connections: FlowEdge[] = edgesRef.current, itemGroups: FlowGroup[] = workflowGraph.readGraph().groups) => {
     const boxes = canvasNodeBoxes(items, imageSizes)
     return fitCanvasViewport(canvasFitBoxes(boxes, routeCanvasEdges(connections, boxes, itemGroups)), size)
   })
@@ -665,14 +596,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     flushFrame()
     clearAlignmentGuides()
     flushEditorDrafts()
-    graphHistory.flush()
     const graph = graphRef.current
-    const layoutGroups = graphHistory.readGraph().groups
+    const layoutGroups = workflowGraph.readGraph().groups
     const geometry = graph.nodes.map((node) => ({ id: node.id, ...nodeGeometry(node.id)! }))
     const result = layoutWorkflowByCategory(graph.nodes, geometry, layoutGroups)
     const next = applyNodePositions(graph.nodes, result.positions)
     if (next !== graph.nodes) {
-      graphHistory.beginViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
       posRef.current = result.positions
       graphRef.current = { ...graph, nodes: next }
       setNodes(next)
@@ -693,9 +622,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       zoomRef.current = fitted.zoom
       applyView(false)
     }
-    graphHistory.endViewEdit(snapshotViewport(panRef.current, zoomRef.current, viewportRef.current.size))
-    showToast(next === graph.nodes ? '任务块已按类别排列，已定位排列区域' : `已整理 ${next.length} 个任务块，保持可读缩放；Ctrl+Z 可撤销`)
-    if (next !== graph.nodes) void doSave(true)
+    showToast(next === graph.nodes ? '任务块已按类别排列，已定位排列区域' : `已整理 ${next.length} 个任务块，保持可读缩放`)
+    if (next !== graph.nodes) void doSave()
   }
 
   // 滚轮(或触控板捏合)直接以光标为中心缩放;移动画布用左键拖拽空白处。
@@ -779,7 +707,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       const box = nodeGeometry(node.id)
       return box ? [[node.id, box] as const] : []
     }))
-    const routes = routeCanvasEdges(graphHistory.readGraph().edges, boxes, graphHistory.readGraph().groups)
+    const routes = routeCanvasEdges(workflowGraph.readGraph().edges, boxes, workflowGraph.readGraph().groups)
     for (const [index, paths] of edgePaths.current) {
       const d = routes[index]?.d ?? ''
       paths.forEach(path => { if (path.getAttribute('d') !== d) path.setAttribute('d', d) })
@@ -818,21 +746,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setWfId(wf.id)
     setWfName(wf.name)
     graphRef.current = { nodes: wf.nodes, edges: wf.edges }
-    graphHistory.resetGraph({ nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? [] })
+    workflowGraph.resetGraph({ nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? [] })
     setSelected(null)
     setSelectedEdge(null)
     setSettingsOpen(false)
-    setHistory([])
     setMultiSelected(new Set())
-    historyRequestRef.current++
-    setHistoryLoading(false)
-    setHistoryError('')
-    setHistoryOpeningId('')
-    if (drawerTab === 'history') void loadRunHistory(wf.id)
     cancelPollRef.current()
     if (detail.lastRun) {
       setRunStates(currentResultStates(detail.workflow.nodes, detail.lastRun.states))
-      setLogs(detail.lastRun.logs)
       if (detail.lastRun.status === 'running') {
         setRunId(detail.lastRun.id)
         setRunStatus('running')
@@ -842,10 +763,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       }
     } else {
       setRunStates(currentResultStates(detail.workflow.nodes, {}))
-      setLogs([])
       setRunStatus('idle')
     }
-    lastSavedRef.current = { name: wf.name, nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? graphHistory.readGraph().groups }
+    lastSavedRef.current = { name: wf.name, nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? workflowGraph.readGraph().groups }
     for (const node of wf.nodes) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id)
     rememberCanvas(wf.id, userId)
   }
@@ -861,7 +781,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     posRef.current = new Map(nextNodes.map((node) => [node.id, { x: node.x, y: node.y }]))
     setNodes(nextNodes)
     setEdges(nextEdges)
-    lastSavedRef.current = { name: wf.name, nodes: nextNodes, edges: nextEdges, groups: wf.groups ?? graphHistory.readGraph().groups }
+    lastSavedRef.current = { name: wf.name, nodes: nextNodes, edges: nextEdges, groups: wf.groups ?? workflowGraph.readGraph().groups }
     for (const node of nextNodes) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id)
   }
 
@@ -918,7 +838,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       showToast('运行中不能切换工作流,可先停止')
       return
     }
-    await doSave(true) // 切走前静默保存当前改动
+    await doSave() // 切走前静默保存当前改动
     try {
       applyDetail(await getWorkflow(id))
     } catch (err) {
@@ -931,7 +851,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       showToast('运行中不能新建工作流,可先停止')
       return
     }
-    await doSave(true)
+    await doSave()
     try {
       const detail = await createWorkflow(DEFAULT_WORKFLOW_NAME)
       setWfList((prev) => [
@@ -1037,7 +957,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       const y1 = Math.min(start.y, cur.y)
       const x2 = Math.max(start.x, cur.x)
       const y2 = Math.max(start.y, cur.y)
-      const hidden = collapsedGroupIndex(groupViews(graphHistory.readGraph().groups, graphRef.current.nodes))
+      const hidden = collapsedGroupIndex(groupViews(workflowGraph.readGraph().groups, graphRef.current.nodes))
       const hit = selectNodesInRect([...posRef.current.keys()].filter(id => !hidden.has(id)), nodeGeometry, { left: x1, right: x2, top: y1, bottom: y2 })
       retainSelectionRect({ left: x1, right: x2, top: y1, bottom: y2 }, hit)
       setSelecting(false)
@@ -1214,7 +1134,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
           hovered = drop
           previewPath = ''
           if (drop) {
-            const graph = graphHistory.readGraph()
+            const graph = workflowGraph.readGraph()
             const candidate = connectCanvasNodes(graph.nodes, graph.edges, id, drop.id, fromSide, drop.side)
             const state = candidate.error ? 'invalid' : 'valid'
             drop.port?.setAttribute('data-connect-target', state)
@@ -1261,7 +1181,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       if (action === 'menu') openSelectionMenu(selectionAnchor)
       return
     }
-    const edge = graphHistory.readGraph().edges[index]
+    const edge = workflowGraph.readGraph().edges[index]
     if (!edge) return
     openingRef.current++
     flushEditorDrafts()
@@ -1287,11 +1207,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   const removeEdge = useStableEvent((edge: FlowEdge) => {
     // 固定打开操作时的连线对象，其他编辑改变数组顺序后也不能误删邻线。
-    const exists = graphHistory.readGraph().edges.includes(edge)
+    const exists = workflowGraph.readGraph().edges.includes(edge)
     if (exists) {
       flushEditorDrafts()
       setEdges(previous => previous.filter(item => item !== edge))
-      showToast('已删除连线，Ctrl+Z 可撤销')
+      showToast('已删除连线')
     }
     setSelectedEdge(null)
     setCtxMenu(null)
@@ -1299,11 +1219,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   function disconnectReference(targetId: string, sourceId: string) {
     if (!loaded || !wfId || isAdminView() || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current) return
-    const target = graphHistory.readGraph().nodes.find(node => node.id === targetId)
+    const target = workflowGraph.readGraph().nodes.find(node => node.id === targetId)
     if (!target || target.autoOutputFor || target.imageGeneration?.status === 'running') return
     flushEditorDrafts()
-    graphHistory.flush() // 撤销断线时恢复的是已提交的最新草稿。
-    const graph = graphHistory.readGraph()
+    const graph = workflowGraph.readGraph()
     const next = disconnectReferenceSource(graph, targetId, sourceId)
     if (next === graph) return
     graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
@@ -1311,11 +1230,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setEdges(next.edges)
     setSelectedEdge(null)
     setMention(null)
-    showToast('已断开连线，Ctrl+Z 可撤销')
+    showToast('已断开连线')
   }
 
   function matchingPrompt(id: string) {
-    const graph = graphHistory.readGraph()
+    const graph = workflowGraph.readGraph()
     const node = graph.nodes.find(item => item.id === id)
     if (!node || node.autoOutputFor || node.imageGeneration?.status === 'running') throw new Error('当前任务不可编辑。')
     const byId = new Map(graph.nodes.map(item => [item.id, item]))
@@ -1325,7 +1244,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   function checkReferenceMatchEditable(id: string) {
-    const target = graphHistory.readGraph().nodes.find(node => node.id === id)
+    const target = workflowGraph.readGraph().nodes.find(node => node.id === id)
     const locked = target?.role === 'image' ? imageTaskLocked(id) : runStatus === 'running'
     if (!loaded || !wfId || isAdminView() || locked || referenceUploadRef.current || taskImageUploadsRef.current) throw new Error('当前不可匹配，请等待任务运行或上传结束。')
   }
@@ -1333,23 +1252,22 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   function previewReferenceMatch(id: string) {
     checkReferenceMatchEditable(id)
     flushEditorDrafts()
-    return prepareReferenceMatch(graphHistory.readGraph(), id, matchingPrompt(id))
+    return prepareReferenceMatch(workflowGraph.readGraph(), id, matchingPrompt(id))
   }
 
   function confirmReferenceMatch(plan: ReferenceMatchPlan) {
     checkReferenceMatchEditable(plan.targetId)
     flushEditorDrafts()
     if (matchingPrompt(plan.targetId) !== plan.prompt) throw new Error('正文已变化，请重新匹配。')
-    const next = applyReferenceMatch(graphHistory.readGraph(), plan)
-    graphHistory.flush()
+    const next = applyReferenceMatch(workflowGraph.readGraph(), plan)
     graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
     setNodes(next.nodes)
     setEdges(next.edges)
     setMention(null)
-    showToast('已匹配参考图并更新正文，Ctrl+Z 可撤销')
+    showToast('已匹配参考图并更新正文')
   }
 
-  // Delete 删除选中连线/节点;Ctrl+S 保存;Ctrl+Z 撤销最近一次删除或整理;
+  // Delete 删除选中连线/节点。
   // Escape 取消拖拽连线 / 关闭右键菜单与弹窗
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -1369,19 +1287,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
         setModelDlgOpen(false)
         return
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        autosaveRef.current.save(false)
-        return
-      }
       if (statePreview) return
       const target = e.target as HTMLElement
       if (target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"]')) return
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
-        e.preventDefault()
-        travelGraph(e.shiftKey || e.key.toLowerCase() === 'y')
-        return
-      }
       if (e.key === 'Delete') {
         if (multiSelected.size > 0) {
           removeMultiSelectedNodes()
@@ -1623,7 +1531,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   async function confirmVideoEditor() {
     const workflowId = wfId
     const sequence = openingRef.current
-    if (await doSave(true)) {
+    if (await doSave()) {
       if (activeRunRef.current.workflowId !== workflowId || openingRef.current !== sequence) return
       closeInstrDialog()
       showToast('视频任务已保存，未发起生成')
@@ -1713,8 +1621,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       if (!title) { showToast('未识别到场景、人物或道具名称，已保留原名'); return }
       if (title === node.title) { showToast('当前名称已符合提示词'); return }
       commitNodeFields(id, { title })
-      const saved = await doSave(true)
-      if (saved && activeRunRef.current === active) showToast(`已命名为「${title}」，Ctrl+Z 可撤销`)
+      const saved = await doSave()
+      if (saved && activeRunRef.current === active) showToast(`已命名为「${title}」`)
     } catch (error) {
       if (stillCurrent()) showToast(errMsg(error, '智能命名失败，已保留原名'))
     }
@@ -1901,7 +1809,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     else toggleNodeSettings(id)
   }
 
-  // 批量删除 Ctrl+框选的任务块(整体一次快照,Ctrl+Z 一次全部撤销)
+  // 批量删除 Ctrl+框选的任务块
   function removeMultiSelectedNodes() {
     const ids = multiSelected
     if (ids.size === 0) return
@@ -1911,7 +1819,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setMultiSelected(new Set())
     setSelected(null)
     setSettingsOpen(false)
-    showToast(`已删除 ${ids.size} 个任务块,Ctrl+Z 可撤销`)
+    showToast(`已删除 ${ids.size} 个任务块`)
   }
 
   function removeNode(id: string) {
@@ -1920,7 +1828,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const node = g.nodes.find((n) => n.id === id)
     deleteNode(id)
     setSettingsOpen(false)
-    if (node) showToast(`已删除节点「${node.title}」,Ctrl+Z 可撤销`)
+    if (node) showToast(`已删除节点「${node.title}」`)
   }
 
   // 视频的连线输入独立保存在当前节点；不写回上游或其他分支。
@@ -1970,7 +1878,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setNodes(nextNodes)
     setEdges(nextEdges)
     setSelectedEdge(null)
-    showToast(`已删除接口及 ${graph.edges.length - nextEdges.length} 条相关连线，Ctrl+Z 可撤销`)
+    showToast(`已删除接口及 ${graph.edges.length - nextEdges.length} 条相关连线`)
   }
 
   // 提前建立图索引:运行轮询会频繁刷新视图,避免每个节点再反复扫描全部连线和节点。
@@ -2023,7 +1931,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   async function restoreSourceInput() {
     if (!inputSourceView || sourceRestoring) return
     setSourceRestoring(true)
-    try { if (await restoreVideoInput(inputSourceView.nodeId)) { setInputSourceView(null); void doSave(true) } }
+    try { if (await restoreVideoInput(inputSourceView.nodeId)) { setInputSourceView(null); void doSave() } }
     finally { setSourceRestoring(false) }
   }
   const openVideoComparison = useStableEvent(async (id: string) => {
@@ -2047,7 +1955,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const next = preferVideo(graph.nodes, graph.edges, id)
     graphRef.current = { ...graph, nodes: next }
     setNodes(next)
-    void doSave(true)
+    void doSave()
     showToast('已标记采用版本，同系列其他版本保留')
   }
 
@@ -2158,7 +2066,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   async function confirmInput() {
-    if (await doSave(true)) {
+    if (await doSave()) {
       showToast('已保存')
       setInputNodeId(null)
     }
@@ -2182,44 +2090,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
 
   /* ---------- 面板显隐与拖拽调整大小 ---------- */
-
-  function toggleDrawerVisible() {
-    setDrawerVisible((v) => !v)
-  }
-
-  function setDrawerEl(el: HTMLDivElement | null) {
-    drawerElRef.current = el
-    if (el && drawerOpen) el.style.height = `${drawerHRef.current}px`
-  }
-
-  // 抽屉展开/收起时同步高度(收起交还给 CSS 的 36px)
-  useEffect(() => {
-    const el = drawerElRef.current
-    if (el) el.style.height = drawerOpen ? `${drawerHRef.current}px` : ''
-  }, [drawerOpen, drawerVisible])
-
-  // 拖拽底部栏上缘调高度
-  function onDrawerResizeStart(e: ReactMouseEvent) {
-    if (!drawerOpen) return
-    e.preventDefault()
-    const el = drawerElRef.current
-    if (!el) return
-    const sy = e.clientY
-    const h0 = el.getBoundingClientRect().height
-    el.style.transition = 'none' // 拖拽期间关掉高度过渡,保证跟手
-    const mv = (ev: MouseEvent) => {
-      const h = Math.min(560, Math.max(120, Math.round(h0 + (sy - ev.clientY))))
-      drawerHRef.current = h
-      el.style.height = `${h}px`
-    }
-    const up = () => {
-      window.removeEventListener('mousemove', mv)
-      window.removeEventListener('mouseup', up)
-      el.style.transition = ''
-      storeSize(DRAWER_H_KEY, drawerHRef.current)
-    }
-    trackDrag(mv, up, up)
-  }
 
   /* ---------- 模型管理 ---------- */
 
@@ -2368,10 +2238,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     try {
       // 只保存现有模型引用，不创建自定义模型，也不向浏览器索取或复制系统 Token。
       updateVideoModelRef(target.nodeId, ref)
-      const persisted = await doSave(true)
+      const persisted = await doSave()
       if (activeRunRef.current.workflowId !== target.workflowId) return
       if (persisted) closeModelDialog()
-      showToast(persisted ? `已绑定「${model.name}」。未发起生成，请运行视频块或整体工作流。` : '已选择模型，但绑定尚未保存，请重试保存工作流')
+      showToast(persisted ? `已绑定「${model.name}」。未发起生成，请运行视频任务块。` : '已选择模型，但绑定尚未保存，请稍后重新选择模型')
     } finally {
       videoModelSavingRef.current = false
       setVideoModelSaving(false)
@@ -2398,9 +2268,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       resetVideoModelForm()
       if (target && activeRunRef.current.workflowId === target.workflowId && graphRef.current.nodes.some((node) => node.id === target.nodeId && node.role === 'video')) {
         updateVideoModelRef(target.nodeId, saved.ref, saved)
-        const persisted = await doSave(true)
+        const persisted = await doSave()
         closeModelDialog()
-        showToast(persisted ? 'H3 配置已保存并绑定当前视频块。请运行视频块或整体工作流；仅运行输入不会重新生成视频。' : '模型已配置，节点绑定暂未保存，请保存工作流后重试')
+        showToast(persisted ? 'H3 配置已保存并绑定当前视频块。请运行视频任务块；仅运行输入不会重新生成视频。' : '模型已配置，节点绑定暂未保存，请稍后重新选择模型')
         return
       }
       showToast(f.id ? '视频模型已更新' : '视频模型已添加,视频块的模型下拉里可以选到它了')
@@ -2935,7 +2805,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   }
   function imageTaskLocked(id: string) {
     return isAdminView() || runStarting || runStartPendingRef.current
-      || graphHistory.readGraph().nodes.find(node => node.id === id)?.imageGeneration?.status === 'running'
+      || workflowGraph.readGraph().nodes.find(node => node.id === id)?.imageGeneration?.status === 'running'
       || nodeRunActive(id, { status: runStatus, states: runStates })
   }
   function updateImageModel(id: string, model: string, selectedModel?: ApiImageModel) {
@@ -2957,7 +2827,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   async function readImageGeneration(workflowId: string, nodeId: string, remoteNode = false) {
     const sequence = openingRef.current
     const active = () => viewportRef.current.workflowId === workflowId && openingRef.current === sequence
-      && (remoteNode || graphHistory.readGraph().nodes.some(node => node.id === nodeId && node.role === 'image'))
+      && (remoteNode || workflowGraph.readGraph().nodes.some(node => node.id === nodeId && node.role === 'image'))
     // 新建/复制节点会立即打开编辑器，自动保存可能尚未发出或仍在等待响应。
     // 仅查询服务器已确认保存的节点；undefined 让现有轮询稍后再检查。
     // remoteNode 仅用于工作流详情已确认存在、但当前页尚未载入的外部任务。
@@ -2981,7 +2851,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const active = () => imageWatchers.current.get(key) === watcher
     const check = async () => {
       if (!active()) return
-      if (viewportRef.current.workflowId !== workflowId || (!remoteNode && !graphHistory.readGraph().nodes.some(node => node.id === nodeId && node.role === 'image'))) { imageWatchers.current.delete(key); return }
+      if (viewportRef.current.workflowId !== workflowId || (!remoteNode && !workflowGraph.readGraph().nodes.some(node => node.id === nodeId && node.role === 'image'))) { imageWatchers.current.delete(key); return }
       try {
         const result = await readImageGeneration(workflowId, nodeId, remoteNode)
         if (!active()) return
@@ -3545,25 +3415,22 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
 
   /* ---------- 保存 / 运行 / 停止 ---------- */
 
-  async function doSave(silent: boolean) {
+  async function doSave() {
     if (!wfId || statePreview) return false
-    const snap = { name: wfName, nodes: flushEditorDrafts(), edges: graphRef.current.edges, groups: graphHistory.readGraph().groups }
+    const snap = { name: wfName, nodes: flushEditorDrafts(), edges: graphRef.current.edges, groups: workflowGraph.readGraph().groups }
     const saved = lastSavedRef.current
     if (!saveInFlightRef.current && saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
-      if (!silent) showToast('工作流已保存')
       return true
     }
     const persist = async () => {
       const saved = lastSavedRef.current
       if (saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
-        if (!silent) showToast('工作流已保存')
         return true
       }
       try {
         await saveWorkflow(wfId, { ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) })
         lastSavedRef.current = snap
         setWfList((prev) => prev.map((w) => w.id === wfId ? { ...w, name: snap.name, nodeCount: snap.nodes.length } : w))
-        if (!silent) showToast('工作流已保存')
         return true
       } catch (err) {
         showToast(errMsg(err, '保存失败'))
@@ -3578,14 +3445,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     return result
   }
   // 供定时器/全局监听调用的最新引用(effect 只做赋值,不触发渲染)
-  const autosaveRef = useRef<{ dirty: () => boolean; save: (silent?: boolean) => void }>({ dirty: () => false, save: () => {} })
+  const autosaveRef = useRef<{ dirty: () => boolean; save: () => void }>({ dirty: () => false, save: () => {} })
   useEffect(() => {
     graphRef.current = { nodes, edges }
     autosaveRef.current = {
       dirty: () => !statePreview && loaded && lastSavedRef.current !== null &&
         (editorDirtyRef.current.size > 0 || lastSavedRef.current.name !== wfName || lastSavedRef.current.nodes !== nodes || lastSavedRef.current.edges !== edges || lastSavedRef.current.groups !== groups),
-      save: (silent = true) => {
-        if (!saving) void doSave(silent)
+      save: () => {
+        if (!saving) void doSave()
       },
     }
   })
@@ -3605,10 +3472,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     }
   }, [])
 
-  function onSave() {
-    void doSave(false)
-  }
-
   // 轮询运行状态。wfIdArg 必须显式传入:applyDetail 恢复轮询时 state 里的 wfId 还是旧值,
   // 定时器闭包一旦捕获旧 id 会永远查错工作流。
   function startPolling(wfIdArg: string, rid: string, preserveLocalDefinition = false) {
@@ -3619,21 +3482,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       }
       if (dto.reset) setRunStates(dto.states)
       else if (Object.keys(dto.states).length) setRunStates((prev) => ({ ...prev, ...dto.states }))
-      if (dto.reset) setLogs(dto.logs)
-      else if (dto.logs.length) setLogs((prev) => [...prev, ...dto.logs])
       void hydrateOpenOutput(dto.states)
       setRunStatus(dto.status as RunStatus)
       if (dto.status !== 'running') {
         // A text task may have planned image blocks while the run was finishing.
-        // Reload only the definition so live run states and logs stay intact.
+        // Reload only the definition so live run states stay intact.
         const expected = activeRunRef.current
-        const graphAtRead = graphHistory.readGraph()
+        const graphAtRead = workflowGraph.readGraph()
         const savedAtRead = lastSavedRef.current
         const dirtyAtRead = editorDirtyRef.current.size > 0 || saveInFlightRef.current != null
           || savedAtRead?.nodes !== graphAtRead.nodes || savedAtRead?.edges !== graphAtRead.edges || savedAtRead?.groups !== graphAtRead.groups
         if (!preserveLocalDefinition) void getWorkflow(wfIdArg).then((detail) => {
           if (activeRunRef.current !== expected) return
-          const current = graphHistory.readGraph()
+          const current = workflowGraph.readGraph()
           if (!dirtyAtRead && current === graphAtRead && lastSavedRef.current === savedAtRead && !saveInFlightRef.current && !editorDirtyRef.current.size) {
             syncWorkflowDefinition(detail)
             return
@@ -3677,7 +3538,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const run = detail.lastRun
     if (run?.status === 'running') {
       activeRunRef.current = { workflowId, runId: run.id }
-      setRunId(run.id); setRunStatus('running'); setRunStates(run.states); setLogs(run.logs)
+      setRunId(run.id); setRunStatus('running'); setRunStates(run.states)
       startPolling(workflowId, run.id, true)
     }
     const scope = executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode)
@@ -3702,7 +3563,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     const context = activeRunRef.current
     try {
       setRunFeedback({ workflowId, nodeId: from, message: { label: '正在提交', message: '正在保存提示词并提交任务。' } })
-      if (!(await doSave(true))) {
+      if (!(await doSave())) {
         if (activeRunRef.current === context) setRunFeedback({ workflowId, nodeId: from, message: { label: '提交失败', message: '保存未成功，任务尚未提交，请重试。', tone: 'error' } })
         return
       }
@@ -3731,9 +3592,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       setRunId(rid)
       setRunStatus('running')
       setRunStates(queued)
-      setLogs([])
-      setDrawerTab('log')
-      setDrawerOpen(true)
       if (from && mode === 'single') showToast(graphRef.current.nodes.find(node => node.id === from)?.role === 'video' ? '在当前视频块生成，已有结果保留，可从右上角查看' : '仅运行当前任务，上下游任务保留原结果')
       startPolling(workflowId, rid)
     } catch (err) {
@@ -3820,7 +3678,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setCtxMenu(null)
   }
 
-  /* ---------- 产出落地 / 运行历史 ---------- */
+  /* ---------- 产出落地 ---------- */
 
   // 把节点输出存为工作区文件(工作区「工作流产出」目录,穹智堂编辑器可直接打开)
   async function saveOutputToWorkspace(id: string) {
@@ -3849,64 +3707,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
       showToast(`已存入资产库「工作流产出/${name}」`)
     } catch (err) {
       showToast(errMsg(err, '存入资产库失败'))
-    }
-  }
-
-  function onDrawerTabClick(tab: DrawerTab) {
-    setDrawerTab(tab)
-    if (tab === 'history') void loadRunHistory()
-  }
-
-  function refreshRunHistory() { void loadRunHistory() }
-
-  async function loadRunHistory(workflowId = wfId) {
-    if (!workflowId) return
-    const request = ++historyRequestRef.current
-    setHistoryLoading(true)
-    setHistoryError('')
-    try {
-      const list = await fetchRunHistory(workflowId)
-      if (request !== historyRequestRef.current || workflowId !== activeRunRef.current.workflowId) return
-      setHistory(list)
-    } catch (err) {
-      if (request === historyRequestRef.current && workflowId === activeRunRef.current.workflowId) setHistoryError(errMsg(err, '读取运行历史失败'))
-    } finally {
-      if (request === historyRequestRef.current) setHistoryLoading(false)
-    }
-  }
-
-  // 查看某次历史运行:把它的节点状态与日志载入画布(运行中不可切换)
-  async function viewHistoryRun(i: number) {
-    const summary = history[i]
-    if (!summary || runStatus === 'running' || historyOpeningId) return
-    const expected = activeRunRef.current
-    setHistoryOpeningId(summary.id)
-    let run
-    try { run = await fetchHistoryRun(wfId, summary.id) } catch (err) {
-      if (expected === activeRunRef.current) showToast(errMsg(err, '读取历史失败'))
-      return
-    } finally {
-      setHistoryOpeningId((current) => current === summary.id ? '' : current)
-    }
-    if (expected !== activeRunRef.current) return
-    activeRunRef.current = { workflowId: wfId, runId: run.id }
-    openingRef.current++
-    setRunId(run.id)
-    setRunStates(run.states)
-    setLogs(run.logs)
-    setRunStatus(run.status === 'running' ? 'idle' : (run.status as RunStatus))
-    setDrawerTab('log')
-    showToast('已载入该次运行的节点状态与日志')
-  }
-
-  async function copyLogs() {
-    const text = logs.map((l) => `[${l.time}] [${l.level}] ${l.message}`).join('\n')
-    if (!text) return
-    try {
-      await navigator.clipboard.writeText(text)
-      showToast('日志已复制到剪贴板')
-    } catch {
-      showToast('复制失败,请手动选择复制')
     }
   }
 
@@ -3981,7 +3781,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
   const ctxImageIds = new Set(ctxMenu?.kind === 'selection' ? ctxMenu.nodeIds : ctxMenu?.kind === 'node' && ctxMenu.nodeId ? [ctxMenu.nodeId] : [])
   const ctxImages = selectedImages(nodes, ctxImageIds)
 
-  const historyViews = useMemo(() => buildRunHistoryViews(history, runId), [history, runId])
 
   // 资产库选择器的展示数据(缩略图地址在这里拼好,组件不碰网络层)
   const pickerViews = pickerItems.map((a) => ({
@@ -4090,7 +3889,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     saving,
     runStarting,
     runActivityHint: runActivityReason([...nodes, ...(remoteRunImages.workflowId === wfId ? remoteRunImages.nodes.filter(node => !nodeById.has(node.id)) : [])], { status: runStatus, states: runStates }),
-    onSave,
     arrangeNodes,
     onStop,
     stopPausedVideo,
@@ -4120,7 +3918,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     setInstrEditorEl,
     resultTextSources,
     updateResultText,
-    saveResultText: () => doSave(true),
+    saveResultText: () => doSave(),
     setInputEditorEl,
     onInstrEditorInput,
     onInputEditorInput,
@@ -4154,7 +3952,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     readImageGeneration,
     controlImageGeneration,
     imageTaskLocked,
-    saveImageDraft: () => doSave(true),
+    saveImageDraft: () => doSave(),
     selectImageVersion,
     addImageReferences,
     previewImage,
@@ -4213,10 +4011,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     dissolveGroup,
     onGroupMouseDown,
     navigateCanvas,
-    canUndo: graphHistory.canUndo,
-    canRedo: graphHistory.canRedo,
-    undoEdit,
-    redoEdit,
     edgeViews,
     connecting,
     zoomIn,
@@ -4378,11 +4172,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     outputExpanded,
     toggleOutputExpanded,
     copyNodeOutput,
-    // 面板显隐与拖拽调整
-    drawerVisible,
-    toggleDrawerVisible,
-    setDrawerEl,
-    onDrawerResizeStart,
     // 多工作流管理
     wfList,
     workflowChoices: workflowSelectOptions(wfList),
@@ -4396,28 +4185,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number) {
     ctxResume,
     saveOutputToWorkspace,
     saveOutputToAsset,
-    // 运行历史
     nodes,
-    onDrawerTabClick,
-    historyViews,
-    historyLoading,
-    historyError,
-    historyOpeningId,
-    refreshRunHistory,
-    viewHistoryRun,
-    copyLogs,
     // 提示词引用编辑器
     setPromptEditorEl,
     onPromptEditorInput,
     stripInputBlankLines,
     formatInputSentences,
     preserveInputSelection,
-    // 抽屉
-    drawerTab,
-    setDrawerTab,
-    drawerOpen,
-    setDrawerOpen,
-    logs,
     // 提示
     toast,
   }

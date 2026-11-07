@@ -15,8 +15,7 @@ import (
 func (h *Handler) runEvents(w http.ResponseWriter, r *http.Request) {
 	workflow, run := r.PathValue("id"), r.PathValue("runId")
 	since, e1 := strconv.ParseUint(r.URL.Query().Get("since"), 10, 64)
-	offset, e2 := strconv.Atoi(r.URL.Query().Get("offset"))
-	if !strings.HasPrefix(run, "br_") || e1 != nil || e2 != nil || offset < 0 {
+	if !strings.HasPrefix(run, "br_") || e1 != nil {
 		response.Error(w, errs.InvalidParam(60001, "无效的实时状态请求"))
 		return
 	}
@@ -26,7 +25,7 @@ func (h *Handler) runEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cancel()
-	dto, err := h.svc.RunUpdates(r.Context(), workflow, run, since, offset)
+	dto, err := h.svc.RunUpdates(r.Context(), workflow, run, since)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -60,7 +59,7 @@ func (h *Handler) runEvents(w http.ResponseWriter, r *http.Request) {
 			if err != nil || !write("run", data) {
 				return false
 			}
-			since, offset = dto.Version, dto.LogOffset
+			since = dto.Version
 		}
 		return true
 	}
@@ -82,7 +81,7 @@ func (h *Handler) runEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-updates:
 			var err error
-			dto, err = h.svc.RunUpdates(r.Context(), workflow, run, since, offset)
+			dto, err = h.svc.RunUpdates(r.Context(), workflow, run, since)
 			if err != nil || !sendUpdate() {
 				return
 			}

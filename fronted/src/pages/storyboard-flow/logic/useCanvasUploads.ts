@@ -37,7 +37,7 @@ function releaseBatch(batch: UploadBatch) {
   batch.previews.forEach(preview => { if (preview.url) URL.revokeObjectURL(preview.url) })
 }
 
-// 本地预览不进入工作流定义、自动保存或撤销历史；只有上传成功的服务器资产才创建正式节点。
+// 本地预览不进入工作流定义或自动保存；只有上传成功的服务器资产才创建正式节点。
 export function useCanvasUploads(options: Options) {
   const [previews, setPreviews] = useState<CanvasUploadPreview[]>([])
   const batches = useRef(new Map<string, UploadBatch>())

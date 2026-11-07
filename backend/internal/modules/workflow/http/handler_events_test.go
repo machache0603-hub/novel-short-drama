@@ -35,7 +35,7 @@ func (s *eventsStub) WatchBrowserRun(context.Context, string, string) (<-chan st
 	}
 	return s.changes, func() { close(s.closed) }, nil
 }
-func (s *eventsStub) RunUpdates(_ context.Context, _, _ string, since uint64, offset int) (domain.RunUpdateDTO, error) {
+func (s *eventsStub) RunUpdates(_ context.Context, _, _ string, since uint64) (domain.RunUpdateDTO, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.value

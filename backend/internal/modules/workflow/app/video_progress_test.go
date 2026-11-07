@@ -65,7 +65,7 @@ func TestVideoProgressPublishesUpdatesAndWaitsForAssetSave(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = s.StopRun(ctx, wf.Workflow.ID, id) })
 			pauseTestWait(t, sink.entered)
-			before, err := s.RunUpdates(ctx, wf.Workflow.ID, id, 0, 0)
+			before, err := s.RunUpdates(ctx, wf.Workflow.ID, id, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -75,7 +75,7 @@ func TestVideoProgressPublishesUpdatesAndWaitsForAssetSave(t *testing.T) {
 			}
 			close(sink.release)
 			for deadline := time.Now().Add(3 * time.Second); ; {
-				after, err := s.RunUpdates(ctx, wf.Workflow.ID, id, before.Version, before.LogOffset)
+				after, err := s.RunUpdates(ctx, wf.Workflow.ID, id, before.Version)
 				if err != nil {
 					t.Fatal(err)
 				}

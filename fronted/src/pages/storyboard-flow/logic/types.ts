@@ -103,12 +103,6 @@ export interface NodeRun {
 
 export interface VideoSnapshot { prompt: string; model: string; params: VideoParams; references: string[] }
 
-export interface LogEntry {
-  time: string
-  level: string
-  message: string
-}
-
 
 export type RunStatus = 'idle' | 'running' | 'done' | 'failed' | 'stopped'
 
@@ -233,7 +227,6 @@ export interface EdgeView {
   selected: boolean
 }
 
-export type DrawerTab = 'log' | 'history'
 
 // 画布右键菜单状态(x/y 为屏幕坐标,worldX/worldY 为画布世界坐标)
 export interface CtxMenuState {
@@ -265,3 +258,5 @@ export interface AiDialogState {
   loading: boolean
   result: { title?: string; instr: string; nodes?: { role: 'image' | 'video' | 'work' | 'universal'; title: string; prompt: string; instructions?: string }[] } | null
 }
+
+export interface EditableGraph { nodes: FlowNode[]; edges: FlowEdge[]; groups: FlowGroup[] }

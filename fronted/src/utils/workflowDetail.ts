@@ -14,7 +14,6 @@ export function normalizeWorkflowDetail(detail: ApiWorkflowDetail): ApiWorkflowD
     lastRun: detail.lastRun ? {
       ...detail.lastRun,
       states: detail.lastRun.states ?? {},
-      logs: detail.lastRun.logs ?? [],
     } : detail.lastRun,
   }
 }

@@ -77,7 +77,7 @@ test('批量手动分类优先，保留预设和内容，混选跳过视频并�
   assert.equal(workflowNodeCategory(result[1]).key, 'image:prop')
   assert.equal(result[2], nodes[2]); assert.equal(result[3], nodes[3])
   assert.equal(result[0].imagePreset, nodes[0].imagePreset); assert.equal(result[0].attachments, nodes[0].attachments)
-  assert.equal(classifyImages(result, ids, 'prop'), result, '无变化时不创建保存和撤销步骤')
+  assert.equal(classifyImages(result, ids, 'prop'), result, '无变化时不触发保存')
   const automatic = classifyImages(result, ids, 'auto')
   assert.equal(workflowNodeCategory(automatic[0]).key, 'image:character')
   assert.equal(workflowNodeCategory(automatic[1]).key, 'image:scene')

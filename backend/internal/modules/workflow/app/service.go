@@ -85,7 +85,7 @@ type Service interface {
 	Save(ctx context.Context, id string, req SaveReq) error
 	StartRun(ctx context.Context, id, from, mode string) (string, error)
 	RunStatus(ctx context.Context, id, runID string) (RunDTO, error)
-	RunUpdates(ctx context.Context, id, runID string, since uint64, offset int) (RunUpdateDTO, error)
+	RunUpdates(ctx context.Context, id, runID string, since uint64) (RunUpdateDTO, error)
 	WatchBrowserRun(context.Context, string, string) (<-chan struct{}, func(), error)
 	StopRun(ctx context.Context, id, runID string) error
 	RunHistory(ctx context.Context, id string) ([]RunDTO, error)

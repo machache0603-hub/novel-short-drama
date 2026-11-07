@@ -110,15 +110,6 @@ export function IconRegenerate({ className }: IconProps) {
   return <Base className={className}><path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v3h3" /></Base>
 }
 
-export function IconSave({ className }: IconProps) {
-  return (
-    <Base className={className}>
-      <path d="M3 3.5A1.5 1.5 0 0 1 4.5 2h6L13 4.5v8a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 12.5z" />
-      <path d="M5.5 2v3h4V2M5.5 14v-4h5v4" />
-    </Base>
-  )
-}
-
 export function IconPlus({ className }: IconProps) {
   return (
     <Base className={className}>
@@ -139,22 +130,6 @@ export function IconFit({ className }: IconProps) {
   return (
     <Base className={className}>
       <rect x="3" y="3" width="10" height="10" rx="2" />
-    </Base>
-  )
-}
-
-export function IconLog({ className }: IconProps) {
-  return (
-    <Base className={className}>
-      <path d="M3 4h10M3 8h7M3 12h9" />
-    </Base>
-  )
-}
-
-export function IconHistory({ className }: IconProps) {
-  return (
-    <Base className={className}>
-      <path d="M2 7a6 6 0 1 1 1.5 5M2 3v4h4M8 4.5V8l2.5 1.5" />
     </Base>
   )
 }

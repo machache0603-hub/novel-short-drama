@@ -14,10 +14,6 @@ interface FlowContextMenuProps {
   menu: CtxMenuState | null
   classification?: CanvasClassificationTools
   onGroup?: () => void
-  onUndo?: () => void
-  onRedo?: () => void
-  canUndo?: boolean
-  canRedo?: boolean
   templates: ApiTemplate[]
   setMenuEl: (el: HTMLDivElement | null) => void
   onMenuKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
@@ -54,7 +50,7 @@ interface FlowContextMenuProps {
 export default function FlowContextMenu({
   menu,
   classification, onGroup,
-  templates, onUndo, onRedo, canUndo, canRedo,
+  templates,
   setMenuEl,
   onMenuKeyDown,
   canResume,
@@ -94,8 +90,6 @@ export default function FlowContextMenu({
       {menu.kind === 'selection' ? (
         <>
           <button role="menuitem" onClick={onGroup} disabled={!classification?.enabled}><FlowIcon name="custom" />创建分组</button>
-          <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
-          <button role="menuitem" disabled={!canUndo} onClick={onUndo}><span className={styles.createIcon}>↶</span>撤销<span className={styles.shortcut}>Ctrl+Z</span></button>
         </>
       ) : menu.kind === 'edge' ? (
         <button role="menuitem" className={styles.danger} onClick={onDeleteEdge}><IconTrash />删除连线</button>
@@ -104,15 +98,12 @@ export default function FlowContextMenu({
           <button role="menuitem" className={styles.danger} disabled={!menu.port?.connectionCount} onClick={onDeletePort}>
             <IconTrash />断开此侧连线
           </button>
-          <p className={styles.portHint}>{menu.port?.connectionCount ? `断开 ${menu.port.connectionCount} 条相关连线` : '当前连接点尚未连接'}<span>断开后可用 Ctrl+Z 撤销</span></p>
+          <p className={styles.portHint}>{menu.port?.connectionCount ? `断开 ${menu.port.connectionCount} 条相关连线` : '当前连接点尚未连接'}</p>
         </>
       ) : menu.kind === 'canvas' ? (
         <>
           <CanvasCreateMenu onAdd={onAddBlank} imagePresets={imagePresets} onAddImagePreset={onAddImagePreset} />
           <button role="menuitem" className={styles.aiItem} onClick={onUploadImages}><FlowIcon name="image" />上传素材</button>
-          <div className={styles.sep} />
-          <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
-          <button role="menuitem" disabled={!canUndo} onClick={onUndo}><span className={styles.createIcon}>↶</span>撤销<span className={styles.shortcut}>Ctrl+Z</span></button>
           {templates.length > 0 && (
             <>
               <div className={styles.groupLabel}>我的模板</div>
@@ -145,9 +136,6 @@ export default function FlowContextMenu({
           <button role="menuitem" onClick={onViewMedia} disabled={!canViewMedia}><FlowIcon name="image" />预览素材</button>
           <button role="menuitem" onClick={onDuplicate}><FlowIcon name="custom" />复制副本</button>
           <button role="menuitem" onClick={onDownloadImage} disabled={!canDownloadMedia || downloadBusy}><FlowIcon name="output" />素材另存为…</button>
-          <div className={styles.sep} />
-          <button role="menuitem" disabled={!canRedo} onClick={onRedo}><span className={styles.createIcon}>↷</span>重做<span className={styles.shortcut}>Ctrl+Shift+Z</span></button>
-          <button role="menuitem" disabled={!canUndo} onClick={onUndo}><span className={styles.createIcon}>↶</span>撤销<span className={styles.shortcut}>Ctrl+Z</span></button>
           <div className={styles.sep} />
           <button role="menuitem" className={styles.danger} onClick={onDelete}><IconTrash />删除素材</button>
         </>

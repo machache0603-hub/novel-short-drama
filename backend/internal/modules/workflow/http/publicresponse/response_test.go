@@ -38,6 +38,9 @@ func TestPublicSnapshotsKeepPrivateDiagnosticsAndUserContent(t *testing.T) {
 		}
 	}
 	public := Detail(detail)
+	if len(public.LastRun.Logs) != 0 || len(run.Logs) != 2 {
+		t.Fatal("公共画布应只返回空日志，私有诊断必须保留")
+	}
 	if public.Workflow.Nodes[0].Input != content || public.LastRun.States["n"].Output != content || !reflect.DeepEqual(public.LastRun.States["n"].Usage, state.Usage) {
 		t.Fatal("user content or billing changed")
 	}

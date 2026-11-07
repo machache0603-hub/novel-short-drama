@@ -89,7 +89,7 @@ export function useFlowContextMenu() {
   const onMenuKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     // 保存仍交给页面快捷键处理，避免菜单获焦后触发浏览器的“网页另存为”。
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') return
-    // 菜单中的 Delete/Ctrl+Z 等不能落到画布的快捷键监听器。
+    // 菜单中的 Delete 等不能落到画布的快捷键监听器。
     event.stopPropagation()
     if (event.key === 'Escape' || event.key === 'Tab') {
       if (event.key === 'Escape') event.preventDefault()

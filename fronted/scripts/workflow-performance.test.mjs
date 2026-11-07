@@ -1000,7 +1000,7 @@ test('空图可整理，环图停止布局；长链不依赖递归且所有坐�
   assert.equal(layoutWorkflow([nodes[0]], [{ from: '0', to: '0' }]).cycle, true)
 })
 
-test('整理与撤销仅应用坐标，保留后续编辑内容、附件以及新增任务', () => {
+test('排列位置更新仅应用坐标，保留后续编辑内容、附件以及新增任务', () => {
   const { applyNodePositions } = logic('workflowLayout')
   const nodes = [{ id: 'a', x: 1, y: 2, input: '整理后修改的提示词', attachments: [{ assetId: 'image' }] }, { id: 'new', x: 80, y: 90, input: '新增任务' }]
   const result = applyNodePositions(nodes, new Map([['a', { x: 500, y: -200 }]]))
@@ -1320,55 +1320,6 @@ test('视频输入显示可编辑来源、本块生效说明与恢复入口', ()
   assert.doesNotMatch(edited, /readonly=""/i)
 })
 
-test('运行历史格式化本地时间、当前记录和全部终态，保留接口顺序与索引', () => {
-  const { buildRunHistoryViews } = logic('runHistory')
-  const startedAt = '2026-09-07T08:30:05+08:00'
-  const rows = ['done', 'failed', 'stopped', 'running', 'queued', 'idle', 'future'].map((status, i) => ({ id: 'run-' + i, status, startedAt, nodeCount: i }))
-  const views = buildRunHistoryViews(rows, 'run-1')
-  assert.deepEqual(views.map((view) => view.id), rows.map((row) => row.id))
-  assert.deepEqual(views.map((view) => view.index), [0, 1, 2, 3, 4, 5, 6])
-  assert.equal(views[1].current, true)
-  assert.equal(views.filter((view) => view.current).length, 1)
-  assert.deepEqual(views.map((view) => view.statusText), ['已完成', '失败', '已停止', '运行中', '排队中', '未运行', '未知状态'])
-  assert.deepEqual(views.map((view) => view.tone), ['success', 'error', 'neutral', 'pending', 'pending', 'neutral', 'neutral'])
-  assert.equal(views[0].time, new Date(startedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }))
-  assert.equal(views[0].dateTime, '2026-09-07T00:30:05.000Z')
-  const invalid = buildRunHistoryViews([{ id: 'bad', status: 'done', startedAt: '', nodeCount: -1 }], '')[0]
-  assert.equal(invalid.fullTime, '时间未知')
-  assert.equal(invalid.dateTime, undefined)
-  assert.equal(invalid.nodeCount, 0)
-})
-
-test('运行历史面板提供紧凑记录、空态、加载、错误和只读查看入口', () => {
-  const Panel = load(resolve(root, 'src/pages/storyboard-flow/components/RunHistoryPanel.tsx')).default
-  const items = logic('runHistory').buildRunHistoryViews([{ id: 'r', status: 'done', startedAt: '2026-09-07T08:30:00+08:00', nodeCount: 4 }], 'r')
-  const seen = []
-  const props = { items, loading: false, error: '', openingId: '', running: false, onRefresh: () => seen.push('refresh'), onView: (i) => seen.push(i) }
-  const render = (patch) => renderToString(React.createElement(Panel, { ...props, ...patch }))
-  const html = render({})
-  assert.match(html, /aria-label="运行记录列表"/)
-  assert.match(html, /aria-current="true"/)
-  assert.match(html, /当前查看/)
-  assert.match(html, /查看日志/)
-  assert.match(html, /4 个任务/)
-  assert.doesNotMatch(html, /重新运行|重新生成|<input|<textarea/)
-  const empty = render({ items: [] })
-  assert.match(empty, /还没有运行记录/)
-  assert.doesNotMatch(empty, /aria-label="运行记录列表"/)
-  const loading = render({ items: [], loading: true })
-  assert.match(loading, /正在读取运行记录/)
-  assert.doesNotMatch(loading, /还没有运行记录/)
-  assert.match(render({ items: [], error: '读取失败' }), /role="alert"/)
-  const pending = render({ openingId: 'r' })
-  assert.match(pending, /载入中/)
-  assert.match(pending, /aria-current="true" aria-busy="true" disabled=""/)
-  assert.match(render({ running: true }), /aria-current="true" aria-busy="false" disabled=""/)
-  const buttons = elements(Panel(props)).filter((el) => el.type === 'button')
-  buttons[0].props.onClick()
-  buttons[1].props.onClick()
-  assert.deepEqual(seen, ['refresh', 0])
-})
-
 test('全部任务块不再提供添加连接点入口，移除底部统计及操作按钮', () => {
   const NodeCard = load(resolve(root, 'src/pages/storyboard-flow/components/NodeCard.tsx')).default
   const opts = fixture(1)
@@ -1418,12 +1369,14 @@ test('AI 润色弹窗内选择模型，处理加载、失效模型、错误及�
   assert.match(render({ aiDialog: { ...flow.aiDialog, error: '模型配置不存在' } }), /role="alert">模型配置不存在/)
 })
 
-test('画布顶部保留保存和停止，移除整张工作流运行入口', () => {
+test('画布顶部移除撤销、日志与手动保存，运行中仍可停止', () => {
   const TopBar = load(resolve(root, 'src/pages/storyboard-flow/components/FlowTopBar.tsx')).default
   const html = renderToString(React.createElement(TopBar, { flow: { workflowChoices: logic('flowSelect').workflowSelectOptions([]), wfId: '', wfName: '', runStatus: 'idle' } }))
   assert.doesNotMatch(html, /配置可用的 AI 模型|>模型</)
   assert.doesNotMatch(html, /运行工作流/)
-  assert.match(html, /保存/)
+  assert.doesNotMatch(html, /保存工作流|撤销编辑|重做编辑|显示底部面板|日志与历史|>保存</)
+  const running = renderToString(React.createElement(TopBar, { flow: { workflowChoices: [], runStatus: 'running' } }))
+  assert.match(running, />停止</)
 })
 
 test('视频三模式完整参数、模式切换与参考图边界', () => {
@@ -1799,14 +1752,6 @@ test('画布实时视角只通知变化，独立画布与卸载监听不会互�
   assert.equal(seen.length, 1)
 })
 
-test('虚拟列表末尾和清空数据不会越界', () => {
-  const { virtualRange } = logic('useVirtualRows')
-  for (const count of [0, 1, 1000]) {
-    const range = virtualRange(count, 28, 999999, 300)
-    assert.ok(range.start <= range.end && range.end <= count && range.end - range.start < 25)
-  }
-})
-
 test('轮询单飞、隐藏暂停、游标重试和取消后的旧响应隔离', async () => {
   const events = new EventTarget()
   globalThis.document = Object.assign(events, { hidden: false })
@@ -1820,16 +1765,16 @@ test('轮询单飞、隐藏暂停、游标重试和取消后的旧响应隔离',
   assert.equal(calls.length, 1)
   events.dispatchEvent(new Event('visibilitychange'))
   assert.equal(calls.length, 1)
-  complete({ version: 4, logOffset: 2, reset: true, status: 'running', states: {}, logs: [] })
+  complete({ version: 4, reset: true, status: 'running', states: {}, logs: [] })
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(applied.length, 1)
   document.hidden = true; events.dispatchEvent(new Event('visibilitychange'))
   assert.equal(timers.size, 0)
   document.hidden = false; events.dispatchEvent(new Event('visibilitychange'))
-  assert.equal(calls[1][2], 4); assert.equal(calls[1][3], 2)
+  assert.equal(calls[1][2], 4); assert.equal(calls[1][3].aborted, false)
   cancel()
-  assert.equal(calls[1][4].aborted, true)
-  complete({ version: 5, logOffset: 3, status: 'done', states: {}, logs: [] })
+  assert.equal(calls[1][3].aborted, true)
+  complete({ version: 5, status: 'done', states: {}, logs: [] })
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(applied.length, 1)
   assert.equal(timers.size, 0)
@@ -3267,31 +3212,6 @@ test('媒体卡片标出未配置和历史模拟 GIF，不把占位图误认为�
   assert.doesNotMatch(html, /<button/)
 })
 
-test('连续编辑可逐步撤销重做，新编辑清除重做分支，并限制历史容量', () => {
-  const { recordEdit, travelEdit, EDIT_HISTORY_LIMIT } = logic('editHistory')
-  const initial = { nodes: [{ id: 'a', x: 0, input: '原文' }], edges: [], groups: [] }
-  let history = { past: [], future: [] }, graph = initial
-  for (let i = 1; i <= 105; i++) { const next = { ...graph, nodes: [{ ...graph.nodes[0], x: i }] }; history = recordEdit(history, { before: graph, after: next }); graph = next }
-  assert.equal(history.past.length, EDIT_HISTORY_LIMIT)
-  for (let i = 105; i > 5; i--) { const result = travelEdit(history, false); assert.equal(result.graph.nodes[0].x, i - 1); history = result.history }
-  assert.equal(travelEdit(history, false), null)
-  let result = travelEdit(history, true); assert.equal(result.graph.nodes[0].x, 6)
-  const changed = { ...result.graph, nodes: [{ ...result.graph.nodes[0], input: '新分支' }] }
-  history = recordEdit(result.history, { before: result.graph, after: changed })
-  assert.equal(travelEdit(history, true), null)
-  assert.equal(initial.nodes[0].input, '原文')
-})
-
-test('任务删除与连线、分组可原子撤销，整理同时恢复对应视角', () => {
-  const { recordEdit, travelEdit } = logic('editHistory')
-  const before = { nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }], groups: [{ id: 'g', name: '场景', nodeIds: ['a', 'b'] }] }
-  const after = { nodes: [before.nodes[0]], edges: [], groups: [{ ...before.groups[0], nodeIds: ['a'] }] }
-  const beforeView = { zoom: 1 }, afterView = { zoom: .5 }
-  const history = recordEdit({ past: [], future: [] }, { before, after, beforeView, afterView })
-  const undo = travelEdit(history, false); assert.equal(undo.graph, before); assert.equal(undo.viewport, beforeView)
-  const redo = travelEdit(undo.history, true); assert.equal(redo.graph, after); assert.equal(redo.viewport, afterView)
-})
-
 test('分组按实际节点和接口尺寸包围，折叠索引仅改变展示且空组自动清理', () => {
   const { groupViews, collapsedGroupIndex, pruneGroups } = logic('workflowGroups')
   const nodes = [{ id: 'a', x: -50, y: 20, width: 204, height: 600 }, { id: 'b', x: 450, y: 70, width: 204, height: 160 }]
@@ -3436,12 +3356,12 @@ test('连接点右键与键盘操作固定节点、方向和接口 ID，阻止�
   assert.equal(prevented, 8)
   assert.equal(stopped, 8)
   input.onKeyDown({ ...event, key: 'z', ctrlKey: true })
-  assert.equal(menus.length, 8, '保留画布撤销快捷键')
+  assert.equal(menus.length, 8, '连接点不处理文本编辑快捷键')
   output.onMouseDown(event)
   assert.deepEqual(drags, [])
 })
 
-test('图片替换、历史选择和撤销快照保留单张当前输出及独立参考草稿', () => {
+test('图片替换和历史选择保留单张当前输出及独立参考草稿', () => {
   const { appendImage, adoptImage } = logic('imageTask')
   const old = { assetId: 'a', name: '第一张.png', kind: 'img' }, next = { assetId: 'b', name: '第二张.png', kind: 'img' }
   const empty = featureNode('image', { role: 'image', title: '图片', image: { references: [{ assetId: 'reference', kind: 'img' }] } })
@@ -3861,7 +3781,6 @@ test('空工作流接口的 null 集合规范为空数组，保留已有节点�
   assert.deepEqual(detail.workflow.nodes, [])
   assert.deepEqual(detail.workflow.edges, [])
   assert.deepEqual(detail.lastRun.states, {})
-  assert.deepEqual(detail.lastRun.logs, [])
   assert.equal(raw.workflow.nodes, null)
   const nodes = [{ id: 'one', input: '保留正文', inputs: null }]
   assert.equal(normalizeWorkflowDetail({ workflow: { nodes, edges: [] }, memory: [] }).workflow.nodes, nodes)

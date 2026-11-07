@@ -73,8 +73,9 @@ func (s *service) WatchBrowserRun(ctx context.Context, workflow, run string) (<-
 	return ch, cancel, nil
 }
 
-func browserRunUpdate(run RunDTO, since uint64, offset int) RunUpdateDTO {
+func browserRunUpdate(run RunDTO, since uint64) RunUpdateDTO {
 	run = previewRun(run)
+	run.Logs = nil // 日志已退出画布，只用节点状态生成同步游标。
 	// Stable, JS-safe snapshot cursor (not a monotonic sequence). Queue position
 	// and publication change independently of a job's submission revision.
 	data, _ := json.Marshal(run)
@@ -83,10 +84,10 @@ func browserRunUpdate(run RunDTO, since uint64, offset int) RunUpdateDTO {
 	if version == 0 {
 		version = 1
 	}
-	changed := since != version || offset < 0 || offset > len(run.Logs)
-	dto := RunUpdateDTO{ID: run.ID, Version: version, Reset: changed, Status: run.Status, States: map[string]NodeRunDTO{}, Logs: []LogEntry{}, LogOffset: len(run.Logs)}
+	changed := since != version
+	dto := RunUpdateDTO{ID: run.ID, Version: version, Reset: changed, Status: run.Status, States: map[string]NodeRunDTO{}, Logs: []LogEntry{}}
 	if changed {
-		dto.States, dto.Logs = run.States, run.Logs
+		dto.States = run.States
 	}
 	return dto
 }

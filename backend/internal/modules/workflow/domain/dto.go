@@ -416,6 +416,7 @@ type NodeResultDTO struct {
 }
 
 // RunUpdateDTO is an incremental, retryable runtime snapshot.
+// Logs / LogOffset 仅保留空值兼容未刷新的旧页面；画布已移除日志传输。
 type RunUpdateDTO struct {
 	ID        string                `json:"id"`
 	Version   uint64                `json:"version"`

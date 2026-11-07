@@ -31,7 +31,7 @@ func TestBrowserEventsPersistBeforeNotificationAndIsolateOwners(t *testing.T) {
 			t.Fatal("unauthorized watcher")
 		}
 	}
-	initial, err := s.RunUpdates(ctx, wf, id, 0, 0)
+	initial, err := s.RunUpdates(ctx, wf, id, 0)
 	if err != nil || !initial.Reset {
 		t.Fatal(initial, err)
 	}
@@ -62,7 +62,7 @@ func TestBrowserEventsPersistBeforeNotificationAndIsolateOwners(t *testing.T) {
 		t.Fatal("another user notified")
 	default:
 	}
-	update, err := s.RunUpdates(ctx, wf, id, initial.Version, initial.LogOffset)
+	update, err := s.RunUpdates(ctx, wf, id, initial.Version)
 	if err != nil || !update.Reset || update.States["video"].VideoProgress.Progress != value {
 		t.Fatal(update, err)
 	}
@@ -70,14 +70,14 @@ func TestBrowserEventsPersistBeforeNotificationAndIsolateOwners(t *testing.T) {
 	if strings.Contains(string(data), "第一行") || strings.Contains(string(data), "doubao.com") {
 		t.Fatal("private prompt or session in event")
 	}
-	again, err := s.RunUpdates(ctx, wf, id, update.Version, update.LogOffset)
+	again, err := s.RunUpdates(ctx, wf, id, update.Version)
 	if err != nil || again.Reset || len(again.States) != 0 || len(again.Logs) != 0 || again.Version != update.Version {
 		t.Fatal("unchanged snapshot", again, err)
 	}
 	// A server restart retains the cursor and recovers entirely from durable data.
 	restarted := newTestService(t)
 	restarted.browserVideos = s.browserVideos
-	restored, err := restarted.RunUpdates(ctx, wf, id, update.Version, update.LogOffset)
+	restored, err := restarted.RunUpdates(ctx, wf, id, update.Version)
 	if err != nil || restored.Reset {
 		t.Fatal("unstable restart cursor", restored, err)
 	}
@@ -89,7 +89,7 @@ func TestBrowserEventsPersistBeforeNotificationAndIsolateOwners(t *testing.T) {
 	default:
 		t.Fatal("stop not notified")
 	}
-	stopped, err := s.RunUpdates(ctx, wf, id, update.Version, update.LogOffset)
+	stopped, err := s.RunUpdates(ctx, wf, id, update.Version)
 	if err != nil || stopped.Status == "running" || !stopped.Reset {
 		t.Fatal(stopped, err)
 	}
@@ -104,9 +104,9 @@ func TestBrowserEventsPersistBeforeNotificationAndIsolateOwners(t *testing.T) {
 func TestBrowserCursorIncludesQueueAndPublication(t *testing.T) {
 	s, ctx, token, device := browserFixture(t)
 	wf, id := browserWorkflow(t, s, ctx, device)
-	first, _ := s.RunUpdates(ctx, wf, id, 0, 0)
+	first, _ := s.RunUpdates(ctx, wf, id, 0)
 	browserWorkflow(t, s, ctx, device)
-	queued, err := s.RunUpdates(ctx, wf, id, first.Version, first.LogOffset)
+	queued, err := s.RunUpdates(ctx, wf, id, first.Version)
 	if err != nil || !queued.Reset || queued.States["video"].Queue.Total != 2 {
 		t.Fatal(queued, err)
 	}
@@ -120,13 +120,13 @@ func TestBrowserCursorIncludesQueueAndPublication(t *testing.T) {
 	st.OutputAssetID = "result"
 	job.Run.States[job.NodeID] = st
 	state := domain.BrowserVideoState{Jobs: []domain.BrowserVideoJob{*job}}
-	saving := browserRunUpdate(browserJobRun(*job, state), 0, 0)
+	saving := browserRunUpdate(browserJobRun(*job, state), 0)
 	if saving.Status != "running" || saving.States[job.NodeID].OutputAssetID != "" {
 		t.Fatal("premature result", saving)
 	}
 	job.Published = true
 	job.Run.States[job.NodeID] = st
-	published := browserRunUpdate(browserJobRun(*job, state), saving.Version, saving.LogOffset)
+	published := browserRunUpdate(browserJobRun(*job, state), saving.Version)
 	if !published.Reset || published.Status != "succeeded" || published.States[job.NodeID].OutputAssetID != "result" {
 		t.Fatal("publication absent", published)
 	}

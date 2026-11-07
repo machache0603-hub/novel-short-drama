@@ -19,7 +19,7 @@ export default function NodePortSettings({ node, selectNames = false, onRename, 
         <PortList nodeId={node.id} direction="input" ports={node.inputPorts} selectNames={selectNames} onRename={onRename} onRemove={onRemove} onSideChange={onSideChange} />
         <PortList nodeId={node.id} direction="output" ports={node.outputPorts} selectNames={selectNames} onRename={onRename} onRemove={onRemove} onSideChange={onSideChange} />
       </div>
-      <small>删除接口会断开相关连线，可用 Ctrl+Z 撤销。接口名称也可悬停画布连接点查看。</small>
+      <small>删除接口会断开相关连线。接口名称也可悬停画布连接点查看。</small>
     </section>
   )
 }

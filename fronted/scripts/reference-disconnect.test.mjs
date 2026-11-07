@@ -21,7 +21,6 @@ function load(path) {
   return module.exports
 }
 const { disconnectReferenceSource } = load(resolve(root, 'disconnectReference.ts'))
-const { recordEdit, travelEdit } = load(resolve(root, 'editHistory.ts'))
 const image = (assetId, name = assetId + '.png') => ({ assetId, name, kind: 'img', mime: 'image/png' })
 const node = (id, role = 'image', extra = {}) => ({ id, role, title: id, icon: 'image', io: false, x: 0, y: 0, model: '', instructions: '', instr: '', input: '', reads: [], writes: [], ...extra })
 const edge = (from, to, extra = {}) => ({ from, to, ...extra })
@@ -42,9 +41,6 @@ test('断开聚合端口连线，仅修改目标节点并保留版本线、其�
   assert.equal(get(next, 'target').image.references, target.image.references)
   assert.equal(get(next, 'target').imageHistory, target.imageHistory)
   assert.equal(get(next, 'a'), a); assert.equal(get(next, 'other'), other); assert.equal(next.groups, g.groups)
-  const step = { before: g, after: next }, undo = travelEdit(recordEdit({ past: [], future: [] }, step), false)
-  assert.equal(undo.graph, g)
-  assert.equal(travelEdit(undo.history, true).graph, next)
 })
 
 test('首尾帧及历史资产记号只在断线后不可达时清理', () => {

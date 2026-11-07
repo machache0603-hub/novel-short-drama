@@ -1,4 +1,4 @@
-import type { EditableGraph } from './editHistory'
+import type { EditableGraph } from './types'
 import { currentImage } from './imageTask'
 import type { FlowEdge, FlowNode, NodeAttachment } from './types'
 
@@ -35,7 +35,7 @@ function referenceIdentities(target: FlowNode, nodes: FlowNode[], edges: FlowEdg
   return { items, assets }
 }
 
-// 一次切断该来源到当前任务的所有普通端口连线；调用方将节点与边同次记入撤销历史。
+// 一次切断该来源到当前任务的所有普通端口连线；调用方同时提交节点与边的更新。
 export function disconnectReferenceSource(graph: EditableGraph, targetId: string, sourceId: string): EditableGraph {
   const edges = graph.edges.filter(edge => edge.kind === 'version' || edge.from !== sourceId || edge.to !== targetId)
   if (edges.length === graph.edges.length) return graph

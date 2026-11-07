@@ -28,18 +28,21 @@ func TestRunUpdatesBoundedAndRetryable(t *testing.T) {
 	}
 	r.log("info", "开始")
 	s.runs[r.id] = r
-	first, err := s.RunUpdates(ctx, r.wfID, r.id, 0, 0)
+	first, err := s.RunUpdates(ctx, r.wfID, r.id, 0)
 	if err != nil || !first.Reset || len(first.States) != 1000 {
 		t.Fatalf("首次快照错误: %v", err)
 	}
 	if !first.States["n0"].OutputTruncated || first.States["n0"].Output == full {
 		t.Fatal("轮询不应携带完整正文")
 	}
+	if len(first.Logs) != 0 || first.LogOffset != 0 || len(r.logs) != 1 {
+		t.Fatal("画布不传输日志，内部诊断仍保留")
+	}
 	encoded, _ := json.Marshal(first)
 	if len(encoded) > 2<<20 {
 		t.Fatalf("千节点摘要过大: %d", len(encoded))
 	}
-	unchanged, err := s.RunUpdates(ctx, r.wfID, r.id, first.Version, first.LogOffset)
+	unchanged, err := s.RunUpdates(ctx, r.wfID, r.id, first.Version)
 	if err != nil || len(unchanged.States) != 0 || len(unchanged.Logs) != 0 {
 		t.Fatalf("未变化时应返回空增量: %v", err)
 	}
@@ -52,26 +55,23 @@ func TestRunUpdatesBoundedAndRetryable(t *testing.T) {
 	r.touch("n5")
 	r.log("error", "失败")
 	r.mu.Unlock()
-	update, _ := s.RunUpdates(ctx, r.wfID, r.id, first.Version, first.LogOffset)
-	retry, _ := s.RunUpdates(ctx, r.wfID, r.id, first.Version, first.LogOffset)
+	update, _ := s.RunUpdates(ctx, r.wfID, r.id, first.Version)
+	retry, _ := s.RunUpdates(ctx, r.wfID, r.id, first.Version)
 	a, _ := json.Marshal(update)
 	b, _ := json.Marshal(retry)
-	if string(a) != string(b) || len(update.States) != 1 || len(update.Logs) != 1 {
-		t.Fatal("增量应可幂等重试，只携带变更节点与新增日志")
+	if string(a) != string(b) || len(update.States) != 1 || len(update.Logs) != 0 {
+		t.Fatal("增量应可幂等重试，只携带变更节点，不传输日志")
 	}
-	reset, _ := s.RunUpdates(ctx, r.wfID, r.id, update.Version+99, 999)
+	reset, _ := s.RunUpdates(ctx, r.wfID, r.id, update.Version+99)
 	if !reset.Reset || len(reset.States) != 1000 {
 		t.Fatal("无效游标必须完整重置")
-	}
-	if _, err := s.RunUpdates(ctx, r.wfID, r.id, 0, -1); err == nil {
-		t.Fatal("负日志游标必须拒绝")
 	}
 	outputs, err := s.RunOutputs(ctx, r.wfID, r.id, []string{"n0"})
 	if err != nil || len(outputs) != 1 || outputs["n0"].Output != full {
 		t.Fatal("按需正文不能截断")
 	}
 	other := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: u.ID + 1})
-	if _, err := s.RunUpdates(other, r.wfID, r.id, 0, 0); !errors.Is(err, ErrRunNotFound) {
+	if _, err := s.RunUpdates(other, r.wfID, r.id, 0); !errors.Is(err, ErrRunNotFound) {
 		t.Fatal("增量接口必须隔离用户")
 	}
 	if _, err := s.RunOutputs(other, r.wfID, r.id, []string{"n0"}); err == nil {

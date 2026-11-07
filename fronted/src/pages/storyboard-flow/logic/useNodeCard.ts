@@ -74,7 +74,7 @@ export function useNodeCard(node: NodeView, actions: CanvasActions) {
     nodeEl.current = el
     actions.nodeElRef(node.id)(el)
   }, [actions, node.id])
-  // 布局/撤销改变坐标时回调 ref 不会重新挂载，显式同步坐标。
+  // 布局改变坐标时回调 ref 不会重新挂载，显式同步坐标。
   useLayoutEffect(() => {
     const el = nodeEl.current
     if (el) el.style.transform = 'translate(' + node.x + 'px, ' + node.y + 'px)'

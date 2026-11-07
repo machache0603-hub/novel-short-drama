@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"backend/internal/modules/workflow/domain"
-	"backend/internal/pkg/errs"
 )
 
 type RunUpdateDTO = domain.RunUpdateDTO
@@ -19,16 +18,13 @@ func (r *liveRun) touch(id string) {
 	r.stateVersions[id] = r.version
 }
 
-func (s *service) RunUpdates(ctx context.Context, id, runID string, since uint64, offset int) (RunUpdateDTO, error) {
+func (s *service) RunUpdates(ctx context.Context, id, runID string, since uint64) (RunUpdateDTO, error) {
 	if strings.HasPrefix(runID, "br_") {
 		run, err := s.browserRun(ctx, id, runID)
 		if err != nil {
 			return RunUpdateDTO{}, err
 		}
-		return browserRunUpdate(run, since, offset), nil
-	}
-	if offset < 0 {
-		return RunUpdateDTO{}, errs.InvalidParam(60001, "无效的运行游标")
+		return browserRunUpdate(run, since), nil
 	}
 	u, err := workflowUser(ctx)
 	if err != nil {
@@ -42,18 +38,16 @@ func (s *service) RunUpdates(ctx context.Context, id, runID string, since uint64
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	reset := since == 0 || since > r.version || offset > len(r.logs)
+	reset := since == 0 || since > r.version
 	if reset {
-		since, offset = 0, 0
+		since = 0
 	}
 	dto := RunUpdateDTO{ID: runID, Version: r.version, Reset: reset, Status: r.status,
-		States: map[string]NodeRunDTO{}, Logs: append([]LogEntry{}, r.logs[offset:]...), LogOffset: len(r.logs)}
+		States: map[string]NodeRunDTO{}, Logs: []LogEntry{}}
 	for id, st := range r.states {
 		if reset || r.stateVersions[id] > since {
 			dto.States[id] = previewState(*st)
 		}
-	}
-	if reset || since != r.version {
 	}
 	return dto, nil
 }

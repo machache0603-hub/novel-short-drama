@@ -1,7 +1,0 @@
-.scroll { overflow: auto; min-height: 0; overflow-anchor: none; }
-.tasks { max-height: 340px; }
-.tasks .row { height: 68px; }
-.tasks .row > button { box-sizing: border-box; height: 100%; width: 100%; margin: 0; }
-.logs { height: 100%; }
-.logs .row { height: 28px; white-space: nowrap; line-height: 28px; }
-.row { contain: layout style; }

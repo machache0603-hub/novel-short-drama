@@ -91,16 +91,7 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) runHistory(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("summary") == "1" {
-		list, err := h.svc.RunSummaries(r.Context(), r.PathValue("id"))
-		if err != nil {
-			response.Error(w, err)
-			return
-		}
-		response.OK(w, list)
-		return
-	}
-	list, err := h.svc.RunHistory(r.Context(), r.PathValue("id"))
+	list, err := h.svc.RunSummaries(r.Context(), r.PathValue("id"))
 	if err != nil {
 		response.Error(w, err)
 		return

@@ -164,12 +164,6 @@ export interface ApiNodeRun {
   error?: string
 }
 
-export interface ApiLogEntry {
-  time: string
-  level: string
-  message: string
-}
-
 
 export interface ApiRun {
   id: string
@@ -177,7 +171,6 @@ export interface ApiRun {
   startedAt: string
   finishedAt?: string
   states: Record<string, ApiNodeRun>
-  logs: ApiLogEntry[]
 }
 
 export interface ApiRunUpdate {
@@ -186,12 +179,10 @@ export interface ApiRunUpdate {
   reset: boolean
   status: string
   states: Record<string, ApiNodeRun>
-  logs: ApiLogEntry[]
-  logOffset: number
 }
 
-export function fetchRunUpdates(id: string, runId: string, since: number, offset: number, signal?: AbortSignal) {
-  return request<ApiRunUpdate>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/updates?since=${since}&offset=${offset}`, { signal })
+export function fetchRunUpdates(id: string, runId: string, since: number, signal?: AbortSignal) {
+  return request<ApiRunUpdate>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/updates?since=${since}`, { signal })
 }
 
 export interface ApiWorkflowDetail {

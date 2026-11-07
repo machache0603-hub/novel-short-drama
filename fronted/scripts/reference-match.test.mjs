@@ -94,15 +94,11 @@ test('已有连线复用、环路禁止；过期图片、重名和重复资产�
   assert.throws(() => applyReferenceMatch(dup, prepareReferenceMatch(dup, 't', '张三 另一名称')), /同一张图片/)
 })
 
-test('视频上游正文保存为本任务覆盖，单次历史可同时撤销文本和连线', () => {
-  const { recordEdit, travelEdit } = load(resolve(root, 'editHistory.ts'))
+test('视频上游正文保存为本任务覆盖，同时更新引用连线', () => {
   const g = graph([source('a', '张三'), node('up', 'work', { input: '上游原文' }), node('t', 'video')], [{ from: 'up', to: 't' }])
   const next = applyReferenceMatch(g, prepareReferenceMatch(g, 't', '张三走来'))
   assert.match(get(next, 't').videoInputOverride, /张三走来$/)
   assert.equal(get(next, 'up'), get(g, 'up'))
-  const history = recordEdit({ past: [], future: [] }, { before: g, after: next })
-  assert.equal(travelEdit(history, false).graph, g)
-  assert.equal(travelEdit(travelEdit(history, false).history, true).graph, next)
 })
 
 test('分镜中的场景和七个人物文件名全部替换为稳定引用，普通叙述、台词和时间码保持原文', () => {
@@ -160,7 +156,7 @@ test('同名图片由所选候选决定，取消勾选不替换；两个不同�
   assert.equal(previewReferenceReplacement(conflict).count, 1)
 })
 
-test('只用当前版本文件名，确认前文件名变化拒绝写入，撤销同时还原正文和连线', () => {
+test('只用当前版本文件名，确认前文件名变化拒绝写入', () => {
   const input = '视角依据：营地.png；林昭.png'
   const a = node('a', 'image', { title: '场景', attachments: [image('old', '旧图.png')], imageCurrentId: 'now', imageHistory: [{ id: 'old', attachment: image('old', '旧图.png') }, { id: 'now', attachment: image('new', '营地.png') }] })
   const g = graph([a, source('b', '林昭'), node('up', 'work', { input }), node('t', 'video')], [{ from: 'up', to: 't' }])
@@ -168,10 +164,6 @@ test('只用当前版本文件名，确认前文件名变化拒绝写入，撤�
   const next = applyReferenceMatch(g, plan)
   assert.equal(get(next, 'up'), get(g, 'up'))
   assert.match(get(next, 't').videoInputOverride, /视角依据：\{\{图片:a:场景\}\}；\{\{图片:b:林昭\}\}$/)
-  const { recordEdit, travelEdit } = load(resolve(root, 'editHistory.ts'))
-  const undo = travelEdit(recordEdit({ past: [], future: [] }, { before: g, after: next }), false)
-  assert.deepEqual(undo.graph, g)
-  assert.deepEqual(travelEdit(undo.history, true).graph, next)
   a.imageHistory[1].attachment.name = '更新名称.png'
   assert.throws(() => applyReferenceMatch(g, plan), /图片或名称已变化/)
 })

@@ -7,7 +7,7 @@ import { ApiError } from '../../../api/http'
 // unsupported SSE, tab suspension and server restarts. Never submits a task.
 export function subscribeBrowserRun(workflowId: string, runId: string, apply: (update: ApiRunUpdate) => void) {
   let stopped = false
-  let version = 0, offset = 0, serial = 0, epoch = 0
+  let version = 0, serial = 0, epoch = 0
   let fallbackTimer = 0, reconnectTimer = 0, retryDelay = 1000
   let lastAlive = Date.now()
   let initialFetchAttempted = false
@@ -18,7 +18,7 @@ export function subscribeBrowserRun(workflowId: string, runId: string, apply: (u
     if (stopped || document.hidden) return
     serial++
     if (update.reset || update.version !== version) apply(update)
-    version = update.version; offset = update.logOffset
+    version = update.version
     if (update.status !== 'running') cancel()
   }
   function close() {
@@ -36,7 +36,7 @@ export function subscribeBrowserRun(workflowId: string, runId: string, apply: (u
     lastAlive = Date.now()
     const connectedAt = lastAlive
     try {
-      closeStream = openBrowserRunEvents(workflowId, runId, version, offset, {
+      closeStream = openBrowserRunEvents(workflowId, runId, version, {
         alive: () => {
           if (generation === epoch) {
             lastAlive = Date.now()
@@ -63,7 +63,7 @@ export function subscribeBrowserRun(workflowId: string, runId: string, apply: (u
     const pending = new AbortController(), before = serial
     controller = pending
     try {
-      const update = await fetchRunUpdates(workflowId, runId, version, offset, pending.signal)
+      const update = await fetchRunUpdates(workflowId, runId, version, pending.signal)
       // A GET started before a newer pushed update must not roll it back.
       if (!pending.signal.aborted && serial === before) receive(update)
     } catch (error) {

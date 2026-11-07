@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/pkg/errs"
@@ -40,20 +39,8 @@ func states(values map[string]domain.NodeRunDTO) map[string]domain.NodeRunDTO {
 	return out
 }
 
-func logs(values []domain.LogEntry) []domain.LogEntry {
-	out := slices.Clone(values)
-	for i := range out {
-		if out[i].Level == "error" || out[i].Level == "warn" || out[i].Level == "warning" {
-			out[i].Message = publicerr.Generation(out[i].Message)
-		} else if strings.Contains(out[i].Message, "接入 ") {
-			out[i].Message = "本站任务开始执行。"
-		}
-	}
-	return out
-}
-
 func run(value domain.RunDTO) domain.RunDTO {
-	value.States, value.Logs = states(value.States), logs(value.Logs)
+	value.States, value.Logs = states(value.States), []domain.LogEntry{}
 	return value
 }
 
@@ -86,7 +73,8 @@ func Detail(value domain.WorkflowDetail) domain.WorkflowDetail {
 }
 
 func RunUpdate(value domain.RunUpdateDTO) domain.RunUpdateDTO {
-	value.States, value.Logs = states(value.States), logs(value.Logs)
+	value.LogOffset = 0
+	value.States, value.Logs = states(value.States), []domain.LogEntry{}
 	return value
 }
 

@@ -8,7 +8,7 @@ import ts from 'typescript'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 class ApiError extends Error { constructor(status) { super('request failed'); this.status = status } }
 const flush = async () => { for (let i=0;i<8;i++) await Promise.resolve() }
-const update = (version, percent = version, status = 'running') => ({ id:'br_test', version, reset:true, status, logOffset:0, logs:[], states:{ v:{ status:'running', videoProgress:{ kind:'browser', progress:percent } } } })
+const update = (version, percent = version, status = 'running') => ({ id:'br_test', version, reset:true, status, states:{ v:{ status:'running', videoProgress:{ kind:'browser', progress:percent } } } })
 
 function fixture(t, supported = true) {
   const originals = Object.fromEntries(['window','document','EventSource'].map(k => [k, globalThis[k]]))
@@ -67,15 +67,15 @@ test('reconnect sends latest cursor; hidden tabs abort reads and dispose stale c
   const f=fixture(t), first=f.streams[0]
   first.emit('run',update(77,40));first.emit('error')
   await f.advance(1000)
-  assert.equal(f.streams.length,2);assert.match(f.streams[1].url,/since=77&offset=0$/)
+  assert.equal(f.streams.length,2);assert.match(f.streams[1].url,/since=77$/)
   first.emit('run',update(88,90));assert.equal(f.applied.at(-1).version,77)
   const second=f.streams[1];second.emit('run',update(78,41))
   let finish;f.fetch(()=>new Promise(resolve=>finish=resolve))
   await f.advance(29000);assert.equal(f.gets.length,1)
-  await f.hide(true);assert.equal(second.closed,true);assert.equal(f.gets[0][4].aborted,true)
+  await f.hide(true);assert.equal(second.closed,true);assert.equal(f.gets[0][3].aborted,true)
   finish(update(99,99));await flush();await f.advance(60000)
   assert.equal(f.streams.length,2);assert.equal(f.gets.length,1)
-  await f.hide(false);assert.equal(f.streams.length,3);assert.match(f.streams[2].url,/since=78&offset=0$/)
+  await f.hide(false);assert.equal(f.streams.length,3);assert.match(f.streams[2].url,/since=78$/)
   f.streams[2].emit('run',update(79,42,'cancelled'))
   assert.equal(f.timers.size,0)
 })

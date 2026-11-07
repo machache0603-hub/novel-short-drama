@@ -25,7 +25,7 @@ func TestQueueRunIncrementalUpdatesAndImageProjection(t *testing.T) {
 			}
 		}()
 		synctest.Wait()
-		before, err := s.RunUpdates(testWorkflowContext(), "wf", "run", 0, 0)
+		before, err := s.RunUpdates(testWorkflowContext(), "wf", "run", 0)
 		if err != nil || before.States["video"].Queue == nil || before.States["video"].Queue.Position != 1 {
 			t.Fatalf("missing run queue: %+v %v", before, err)
 		}
@@ -37,7 +37,7 @@ func TestQueueRunIncrementalUpdatesAndImageProjection(t *testing.T) {
 			}
 		}()
 		synctest.Wait()
-		after, err := s.RunUpdates(testWorkflowContext(), "wf", "run", before.Version, before.LogOffset)
+		after, err := s.RunUpdates(testWorkflowContext(), "wf", "run", before.Version)
 		if err != nil || after.States["video"].Queue == nil || after.States["video"].Queue.Total != 2 {
 			t.Fatal("queue-only change missing from incremental poll", after, err)
 		}

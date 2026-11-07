@@ -1,16 +1,16 @@
-import type { ApiLogEntry, ApiNodeRun, ApiRun, ApiRunUpdate, ApiWfNode, ApiWorkflowDetail } from '../api/workflow'
+import type { ApiNodeRun, ApiRun, ApiRunUpdate, ApiWfNode, ApiWorkflowDetail } from '../api/workflow'
 import { generationError, siteErrors } from './siteErrors'
 
 function state(value: ApiNodeRun): ApiNodeRun { return { ...value, error: generationError(value.error) } }
 function states(values: Record<string, ApiNodeRun> | null) {
   return values ? Object.fromEntries(Object.entries(values).map(([id, value]) => [id, state(value)])) : values
 }
-function log(value: ApiLogEntry): ApiLogEntry {
-  if (['error', 'warn', 'warning'].includes(value.level)) return { ...value, message: generationError(value.message) }
-  return value.message.includes('接入 ') ? { ...value, message: '本站任务开始执行。' } : value
-}
 function run<T extends ApiRun | ApiRunUpdate>(value: T): T {
-  return { ...value, states: states(value.states), logs: value.logs?.map(log) ?? value.logs }
+  const output = { ...value, states: states(value.states) }
+  // 丢弃旧响应中的画布日志，任务状态和结果继续复用。
+  Reflect.deleteProperty(output, 'logs')
+  Reflect.deleteProperty(output, 'logOffset')
+  return output
 }
 function node(value: ApiWfNode): ApiWfNode {
   return { ...value, imageGeneration: value.imageGeneration ? { ...value.imageGeneration, error: generationError(value.imageGeneration.error), notice: value.imageGeneration.notice ? '本站正在处理此任务，请稍后查看状态。' : value.imageGeneration.notice } : value.imageGeneration,

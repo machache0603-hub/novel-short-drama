@@ -25,10 +25,9 @@ type Service interface {
 	Save(context.Context, string, domain.SaveReq) error
 	StartRun(context.Context, string, string, string) (string, error)
 	RunStatus(context.Context, string, string) (domain.RunDTO, error)
-	RunUpdates(context.Context, string, string, uint64, int) (domain.RunUpdateDTO, error)
+	RunUpdates(context.Context, string, string, uint64) (domain.RunUpdateDTO, error)
 	WatchBrowserRun(context.Context, string, string) (<-chan struct{}, func(), error)
 	StopRun(context.Context, string, string) error
-	RunHistory(context.Context, string) ([]domain.RunDTO, error)
 	Assist(context.Context, domain.AssistReq) (domain.AssistResp, error)
 	Models(context.Context) ([]domain.ModelDTO, error)
 	CreateModel(context.Context, domain.UserModelReq) (domain.ModelDTO, error)

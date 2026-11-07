@@ -7,7 +7,6 @@ export function pollRun(workflowId: string, runId: string, apply: (update: ApiRu
   if (runId.startsWith('br_')) return subscribeBrowserRun(workflowId, runId, apply)
   let stopped = false
   let version = 0
-  let offset = 0
   let timer = 0
   let controller: AbortController | undefined
   let busy = false
@@ -16,11 +15,10 @@ export function pollRun(workflowId: string, runId: string, apply: (update: ApiRu
     busy = true
     controller = new AbortController()
     try {
-      const update = await fetchRunUpdates(workflowId, runId, version, offset, controller.signal)
+      const update = await fetchRunUpdates(workflowId, runId, version, controller.signal)
       if (stopped) return
       if (update.reset || update.version !== version) apply(update)
       version = update.version
-      offset = update.logOffset
       if (update.status !== 'running') { cancel(); return }
     } catch {
       // 保留游标，网络恢复后可幂等重试。

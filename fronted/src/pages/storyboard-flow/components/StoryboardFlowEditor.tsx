@@ -12,7 +12,6 @@ import AssetPickerDialog from './AssetPickerDialog'
 import AttachMentionMenu from './AttachMentionMenu'
 import RefPreview from './RefPreview'
 import ReferenceImagePreview from './ReferenceImagePreview'
-import BottomDrawer from './BottomDrawer'
 import FlowCanvas from './FlowCanvas'
 import FlowContextMenu from './FlowContextMenu'
 import InputSourcesDialog from './InputSourcesDialog'
@@ -104,11 +103,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
         <ImageTaskPanel flow={flow} />
         <NodeSettingsPanel flow={flow} setEditorEl={flow.setInputEditorEl} />
       </div>
-      {flow.drawerVisible && (
-        <BottomDrawer flow={flow} setPanelEl={flow.setDrawerEl} onResizeStart={flow.onDrawerResizeStart} />
-      )}
       <FlowContextMenu
-        onUndo={flow.undoEdit} onRedo={flow.redoEdit} canUndo={flow.canUndo} canRedo={flow.canRedo}
         menu={flow.ctxMenu}
         classification={flow.ctxClassification}
         onGroup={flow.createGroup}
