@@ -1584,3 +1584,9 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 前端 lint/build、编辑历史/断线/匹配/整理 48 项针对性测试通过。CLI 浏览器验证拖动、右键菜单内快捷键、删除恢复连线和分组、文字原生撤销、草稿保存、新建与分支、整理视角及刷新，桌面与 390px 无脚本/控制台异常，真实生成请求为 0。报告和截图位于 Temp/canvas-undo-qa。
 - 后端 workflow 全套、go vet/build 通过；Windows 全量测试中的既有 mailsettings 权限与 user 临时目录问题，在 Linux 以 dreamfactory 用户重跑两模块完整测试均通过。Linux 画布摘要、删除历史恢复及容量限制测试通过，覆盖伪造结果拒绝、跨账号隔离和两轮删除/恢复。
 - 从 `releases/20261108-canvas-cleanup` 发布 39 个文件，保留管理端、旧哈希资源和扩展 0.1.20；代码备份 `/var/backups/dreamfactory/20261108-canvas-undo.before.tar.gz`（11,832,565 bytes）读回校验。切换前再次确认无活动运行/排队，4 个既有暂停/待核对图片检查点及节点状态保持。新后端 PID 2510966，SHA256 `9e161dfd06810e3add57fabb93bfa7baff643bd70a3ca827c6eddd1a66d1c8ec`，health ready；11 个公开文件摘要核验通过，线上入口浏览器检查无脚本异常。发布脚本及日志位于 Temp/dreamfactory-20261108-canvas-undo。
+
+### 2026-11-08：视频模型名称与账号来源分行（20261108-model-labels）
+
+- 实现提交 `811ea11`：视频编辑器与模板预设优先显示 Seedance 2.0 / Fast，触发器用“个人 / 账号池”标签区分来源；下拉第二行显示连接名称或账号池收费说明，长连接名换行，悬停保留完整信息。视频菜单扩为 320px 并限制在视口内，模型引用、账号选择及价格不变。
+- 前端 lint/build 通过；CLI Playwright 隔离夹具在 1440×1000 和 390×844 验证主型号无截断、多个个人账号、账号池、普通版/Fast 切换、键盘操作、保存刷新及模板预设。无控制台/脚本异常，无真实生成请求；截图 Temp/model-label-qa，脚本 Temp/model-label-qa.mjs。
+- 从 `releases/20261108-canvas-undo` 静态发布 38 个文件，2203 项合并文件摘要核验通过；备份 `/var/backups/dreamfactory/20261108-model-labels.static-before.tar.gz`（65,411,834 bytes）读回校验。后端 PID 2510966、启动标记 3157222662、二进制及配置保持，无服务重启，health ready。线上入口与画布 JS/CSS 摘要一致，公开页面浏览器检查无脚本异常。发布日志位于 Temp/dreamfactory-20261108-model-labels。
