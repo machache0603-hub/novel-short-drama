@@ -25,13 +25,24 @@
 
 - Windows：go vet/build通过，全量go test除原有mailsettings Unix0600权限断言外通过。Ubuntu Go1.26.3：全量vet/test/build通过；ai及app的输出上限、文本计费/路由/价格/图片快照相关race回归通过。
 - 两端lint/build、站内错误提示测试、admin/scripts/browser-pool.browser.mjs通过；原有用户端::highlight及大分块构建提示保留。无真实生成、无生产账号配置写入。
-- 浏览器增强回归覆盖真实隔离后端的价格与上限保存/重开/清空、默认值、非法上限、用户端接口地址脱敏。内容失败样式使用模拟历史响应，不创建真实失败任务。最终画布交互与部署结果待补充。
+- 浏览器增强回归覆盖真实隔离后端的价格与上限保存/重开/清空、默认值、非法上限、用户端接口地址脱敏。内容失败样式使用模拟历史响应，不创建真实失败任务。最终17项浏览器断言通过；普通账号画布模型管理只显示平台名称/型号，保留本人地址；旧unsafe错误正确呈现。调试中的失败来自测试夹具的模型白名单、URL前缀、canvas接口匹配和菜单角色定位，修正夹具后通过，未据此改动产品交互。
+- 浏览器环境：Browser plugin not available，沿用项目Playwright与本机Chrome headless，隔离临时后端、虚拟渠道和独立账号；后台1440×1000浅色、390×844暗色，用户画布1440×1000。页面有实际内容，无框架报错/脚本异常；设置保存、重开、清空和画布入口均实际操作。截图位于本机临时目录novel-security3-20261108（text-output-settings-desktop.png、text-output-settings-mobile-dark.png、public-model-settings.png、content-review-error.png），不进入仓库。
+- 上线前只读检查：旧后台及豆包托管服务健康，近期无新运行的生成；两个DeepSeek型号价格仍为空。代码提交 `f88b325` 与 `cc85dbf` 已推送main。
+
+### 第三轮上线结果（2026-11-08 14:02 UTC）
+
+- 当前版本：`/var/www/DreamFactoryOfAnimation/releases/20261108-security3-cc85dbf`。后端588份Go源码/go.mod/go.sum与Ubuntu全量检查的源码逐一比对一致；正式二进制SHA256为 `2c7d2e8b1804eba0b1775adea0d0b70a8d7076f9697836e0abdef4a975a1c479`。
+- 已替换后端并重启API（PID2551321），发布用户端及admin/dist；旧哈希资源保留，避免旧标签页加载不到分块。两站HTTPS HTML和全部入口JS/CSS与发布文件逐字节一致。两端登录页面实际渲染正常，无脚本/CSP错误；API health为ready。
+- 后台来源隔离仍通过：用户站/admin/跳转到独立后台域名，用户站/api/admin/me返回404，用户站Origin请求后台/me返回403；CSP/HSTS/nosniff及后台DENY均保留。
+- 根.env文件内容、640权限、root:dreamfactory归属及Nginx配置/片段哈希均与发布前一致；没有修改数据库结构或执行额外迁移命令。豆包托管服务PID2525798未变，3个原有图片暂停标记完整保留。
+- 回滚目标为 `20261108-security2-35bb217`；本次只读配置副本、用户及工作流JSON备份位于 `/var/backups/dreamfactory/security3-20261108-cc85dbf`（目录700）。没有重试已有生成、改生产价格或发起真实付费请求。
+- 验收边界：带登录态的模型API、画布和设置交互在隔离后端完成；线上验收使用未登录浏览器及文件一致性检查，没有借用生产管理员/用户会话。DeepSeek实际渠道推理Token是否受限仍须管理员定价后按上文实测，不声明已验证。PG价格JSON沿用现有序列化，未连接生产PG执行写入测试。
 
 ---
 
 ## 第二轮复核修复（基于 aca429a，2026-11-08）
 
-本节为最新行为；下方 `51367a3` 的验收记录保留作历史。Claude 的更正已确认：AuthResp.Token 原本已有 json:"-"，此前不存在浏览器响应体泄露令牌问题。
+本节记录第二轮行为；输出上限兼容以第三轮为准，下方 `51367a3` 的验收记录保留作历史。Claude 的更正已确认：AuthResp.Token 原本已有 json:"-"，此前不存在浏览器响应体泄露令牌问题。
 
 | 项目 | 本轮处理 | 复核入口 / 回归 |
 |---|---|---|
