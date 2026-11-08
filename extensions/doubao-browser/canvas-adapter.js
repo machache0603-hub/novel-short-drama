@@ -172,8 +172,74 @@
     return false
   }
   const openEntries = () => replies().flatMap(el => controls(el)).filter(el => /^(打开|进入|查看)画布$/.test(text(el)))
-  const existingEntries = () => replies().flatMap(el => controls(el)).filter(el => /^(打开|进入|查看)画布$/.test(text(el)) || /^新画布\s+创建时间[:：]/.test(text(el)))
-  function probeCanvas(payload) {
+  const canvasArtifact = el => {
+    const block = el.closest('[data-plugin-identifier]')
+    return block && /^block_type:10030\s*\|\s*artifact_block\.resource_type:16$/.test(block.getAttribute('data-plugin-identifier')) ? block : null
+  }
+  const existingEntries = () => [...new Set(replies().flatMap(el => controls(el)).filter(el => canvasArtifact(el) || /^(打开|进入|查看)画布$/.test(text(el)) || /^新画布\s+创建时间[:：]/.test(text(el))))]
+  let scrollRestore
+  function restoreConversationScroll() {
+    const saved = scrollRestore
+    scrollRestore = null
+    if (saved?.url === currentSession() && saved.element.isConnected) saved.element.scrollTo({ top: saved.top, behavior: 'instant' })
+  }
+  function conversationScroller() {
+    // 只沿当前会话消息寻找滚动容器，不滚动侧栏、输入框或画布。
+    const scrollers = new Set()
+    for (const message of [...userMessages(), ...replies()]) {
+      for (let el = message.parentElement; el && el !== document.body; el = el.parentElement) {
+        if (el.closest('[role="application"][aria-label="无限画布"]')) break
+        if (el.clientHeight > 120 && el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { scrollers.add(el); break }
+      }
+    }
+    return scrollers.size === 1 ? [...scrollers][0] : null
+  }
+  const pageBusy = () => [...document.querySelectorAll('[data-streaming="true"],[aria-busy="true"]')].some(visible)
+  async function settleConversation(element) {
+    // 虚拟列表在滚动后的下一轮渲染才挂载旧消息；等待短暂稳定而非立即判空。
+    await new Promise(resolve => {
+      let quiet
+      const finish = () => { clearTimeout(quiet); clearTimeout(limit); observer.disconnect(); resolve() }
+      const changed = () => { clearTimeout(quiet); quiet = setTimeout(finish, 200) }
+      const observer = new MutationObserver(changed)
+      const limit = setTimeout(finish, 1200)
+      observer.observe(element, { childList: true, subtree: true }); changed()
+    })
+  }
+  async function findExistingEntry(payload) {
+    let entries = existingEntries()
+    if (entries.length) return { entries, complete: true }
+    const scroller = conversationScroller()
+    if (!scroller) return { entries, complete: true }
+    scrollRestore = { url: currentSession(), element: scroller, top: scroller.scrollTop }
+    const deadline = Date.now() + 8000
+    let top = 0, complete = false
+    try {
+      for (let count = 0; count < 32 && Date.now() < deadline; count++) {
+        guard(payload)
+        if (!scroller.isConnected) break
+        const previousHeight = scroller.scrollHeight
+        scroller.scrollTo({ top, behavior: 'instant' })
+        await settleConversation(scroller)
+        guard(payload)
+        entries = existingEntries()
+        if (entries.length) return { entries, complete: true }
+        if (pageBusy()) break
+        // 旧消息/图片异步补载会改变高度并触发页面自身滚动锚定；不能把跳到底部
+        // 当成完整遍历。重新从头核验，稳定到目标位置后才推进扫描。
+        const expected = Math.min(top, Math.max(0, scroller.scrollHeight - scroller.clientHeight))
+        if (scroller.scrollHeight !== previousHeight || Math.abs(scroller.scrollTop - expected) > 2) { top = 0; continue }
+        const next = scroller.scrollTop + Math.max(100, scroller.clientHeight * .75)
+        if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) { complete = true; break }
+        if (next <= top) break
+        top = next
+      }
+      return { entries: [], complete }
+    } finally {
+      if (!entries.length) restoreConversationScroll()
+    }
+  }
+  async function probeCanvas(payload) {
     guard({})
     if (home()) return { ok: true, unavailable: true }
     if (location.href !== payload.sessionURL) throw new Error('page_changed')
@@ -183,19 +249,22 @@
       const surface = surfaces[0]
       const generate = surface.querySelector('[data-canvas-bottom-toolbar="true"] button[aria-label="视频生成"]')
       if (visible(generate) && !generate.disabled && generate.getAttribute('data-disabled') !== 'true' && !generate.closest('[aria-busy="true"]')) {
+        restoreConversationScroll()
         return { ok: true, ready: true, sessionURL: currentSession() }
       }
       return { ok: true, waiting: true }
     }
-    const entries = existingEntries()
-    if (entries.length) return { ok: true, openCanvas: true }
-    if ([...document.querySelectorAll('[data-streaming="true"],[aria-busy="true"]')].some(visible)) return { ok: true, waiting: true }
-    if ([...document.querySelectorAll('canvas,.react-flow,iframe')].some(visible)) return { ok: true, waiting: true }
+    if (payload.inspectOnly) return { ok: true, needsReveal: true }
+    if (!existingEntries().length && (pageBusy() || [...document.querySelectorAll('canvas,.react-flow,iframe')].some(visible))) return { ok: true, waiting: true }
+    const { entries, complete } = await findExistingEntry(payload)
+    if (entries.length > 1) { restoreConversationScroll(); throw new Error('canvas_uncertain') }
+    if (entries.length === 1) return { ok: true, openCanvas: true, entryId: canvasArtifact(entries[0])?.getAttribute('data-block-id') || '' }
+    if (!complete) return { ok: true, waiting: true }
     // An ordinary, fully loaded conversation is not a canvas. Inspect only its
     // structure; do not return message contents or send anything into its draft.
     if (userMessages().length && replies().length && !document.querySelector('[role="application"][aria-label="无限画布"]')) {
       try { editor() } catch { return { ok: true, waiting: true } }
-      return { ok: true, notCanvas: true }
+      return payload.knownCanvas ? { ok: true, waiting: true } : { ok: true, notCanvas: true }
     }
     const pageText = document.body.innerText
     if (!userMessages().length && !replies().length && pageText.length < 1000 && /未找到页面/.test(pageText) && /页面不存在/.test(pageText)) return { ok: true, unavailable: true }
@@ -214,13 +283,19 @@
     }).sort((a, b) => Number(/画布/.test(b.innerText)) - Number(/画布/.test(a.innerText)))
     return { ok: true, ready: true, urls: [...new Set(links.map(el => el.href))] }
   }
-  function openExistingCanvas(payload) {
+  async function openExistingCanvas(payload) {
     guard(payload)
     if (!currentSession()) throw new Error('page_changed')
-    const entry = existingEntries().at(-1)
-    if (!entry) throw new Error('page_changed')
-    click(entry)
-    return { ok: true }
+    try {
+      const mounted = () => [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible)
+      if (mounted().length) { one(mounted()); return { ok: true } }
+      const entries = existingEntries().filter(el => !payload.entryId || canvasArtifact(el)?.getAttribute('data-block-id') === payload.entryId)
+      click(one(entries))
+      // 打开画布需要异步加载。过早恢复滚动会卸载虚拟列表中的卡片，
+      // 连带取消尚未完成的打开操作；确认面板挂载后才恢复原阅读位置。
+      await waitFor(() => mounted().length && one(mounted()), payload)
+      return { ok: true }
+    } finally { restoreConversationScroll() }
   }
   function observeCanvas(payload) {
     guard(payload)

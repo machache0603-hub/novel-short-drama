@@ -53,8 +53,14 @@ async function canvasStep(config, job) {
     call: async (tabId, command, payload) => {
       const tab = await chrome.tabs.get(tabId)
       if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('任务页面已切换')
-      await activateTaskTab(tab)
+      // 已就绪画布先只读核验，避免素材直传期间每个步骤都抢占用户窗口。
+      if (command !== 'probe-canvas') await activateTaskTab(tab)
       await chrome.scripting.executeScript({ target: { tabId }, files: ['canvas-adapter.js'] })
+      if (command === 'probe-canvas') {
+        const inspected = await chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload: { ...payload, inspectOnly: true } })
+        if (!inspected.ok || inspected.ready || inspected.unavailable) return inspected
+        await activateTaskTab(tab)
+      }
       return chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload })
     },
   })
@@ -408,7 +414,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const { config, currentJob: job, local, canvasCreation } = await storage.get(['config', 'currentJob', 'local', 'canvasCreation'])
       if (message.jobId && (message.jobId !== job?.id || (message.attempt || 0) !== (job?.attempt || 0) || ['done', 'failed', 'stopped'].includes(job.phase))) throw new Error('任务状态已变化，请查看当前任务后再继续。')
       if (local?.downloadPermission && !await chrome.permissions.contains({ origins: [local.downloadPermission] })) throw new Error('请先允许本次视频下载权限，再继续回传。')
-      if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', probeStartedAt: Date.now(), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
+      if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', probeStartedAt: Date.now(), ...(canvasCreation.phase === 'checking' ? { probeOpened: false } : {}), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
       if (job?.phase === 'attention' && !submissionStarted(job, local)) {
         if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
         await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '' })

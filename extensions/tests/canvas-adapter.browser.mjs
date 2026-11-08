@@ -146,5 +146,64 @@ try {
   assert.equal((await call('probe-canvas', { sessionURL: existingURL })).notCanvas, true)
   await page.setContent('<h1>未找到页面</h1><p>页面不存在，请确认网址是否正确。</p>')
   assert.equal((await call('probe-canvas', { sessionURL: existingURL })).unavailable, true)
+
+  // 真实页面的虚拟消息列表：滚动到较早消息后才挂载画布资源卡片。
+  await page.goto(existingURL); await page.addScriptTag({ content: script })
+  await page.evaluate(() => {
+    document.querySelector('#draft').innerText = '不要修改这个聊天草稿'
+    const messages = document.querySelector('#messages')
+    messages.innerHTML = '<div id="transcript" style="height:300px;overflow-y:auto"><div style="height:3000px;position:relative"><div id="virtual-message" style="position:absolute;left:0;right:0"></div></div></div>'
+    const scroll = document.querySelector('#transcript'), slot = document.querySelector('#virtual-message')
+    window.reopenCount = 0
+    let shiftPending = true
+    const render = () => {
+      if (scroll.scrollTop < 100 && shiftPending) {
+        shiftPending = false
+        scroll.firstElementChild.style.height = '3500px'
+        scroll.scrollTop = 3200
+      }
+      slot.style.top = scroll.scrollTop + 'px'
+      slot.innerHTML = '<div data-testid="send_message">会话消息</div><div data-testid="receive_message"></div>'
+      const reply = slot.lastElementChild
+      if (scroll.scrollTop < 100) {
+        reply.innerHTML = '<div data-plugin-identifier="block_type:10030 | artifact_block.resource_type:16" data-block-id="original-canvas"><button type="button">已改名的创作画布<br>创建时间：11-06 04:33</button></div>'
+        const card = reply.querySelector('button')
+        card.onclick = () => setTimeout(() => {
+          if (!card.isConnected) return // 网页异步打开时，卡片提前卸载会取消操作。
+          window.reopenCount++
+          const app = document.createElement('div'); app.setAttribute('role', 'application'); app.setAttribute('aria-label', '无限画布')
+          app.innerHTML = '<div data-canvas-bottom-toolbar="true"><button aria-label="视频生成">视频生成</button></div><div data-node-id="original-video"></div>'
+          document.body.append(app)
+        }, 350)
+      } else reply.textContent = '后续普通消息，不包含画布入口'
+    }
+    scroll.addEventListener('scroll', () => setTimeout(render, 60))
+    scroll.scrollTop = 2700; render()
+  })
+  assert.equal(await page.getByRole('button', { name: /已改名的创作画布/ }).count(), 0)
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL, knownCanvas: true, inspectOnly: true })).needsReveal, true)
+  assert.equal(await page.locator('#transcript').evaluate(el => el.scrollTop), 2700, '只读核验不会滚动后台页面')
+  const virtual = await call('probe-canvas', { sessionURL: existingURL, knownCanvas: true })
+  assert.equal(virtual.openCanvas, true, JSON.stringify(virtual))
+  assert.equal(virtual.entryId, 'original-canvas')
+  assert.equal((await call('open-existing-canvas', { sessionURL: existingURL, entryId: virtual.entryId })).ok, true)
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL })).ready, true)
+  assert.equal(await page.locator('[data-node-id="original-video"]').count(), 1)
+  assert.equal(await page.evaluate(() => window.reopenCount), 1)
+  assert.equal(await page.evaluate(() => window.submits), 0)
+  assert.equal(await page.locator('#draft').innerText(), '不要修改这个聊天草稿')
+  assert.equal(await page.locator('#transcript').evaluate(el => el.scrollTop), 2700)
+  assert.equal((await call('open-existing-canvas', { sessionURL: existingURL, entryId: virtual.entryId })).ok, true)
+  assert.equal(await page.evaluate(() => window.reopenCount), 1, '已打开面板的重复回执核对不能再点击入口')
+
+  // 已确认的画布找不到入口时不能降级为普通会话，避免创建替代画布。
+  await page.goto(existingURL); await page.addScriptTag({ content: script })
+  await page.evaluate(() => { document.querySelector('#messages').innerHTML = '<div data-testid="send_message">消息</div><div data-testid="receive_message">回复</div>' })
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL, knownCanvas: true })).waiting, true)
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL })).notCanvas, true)
+  await page.evaluate(() => { document.querySelector('[data-testid=receive_message]').innerHTML = '<button>新画布 创建时间：昨天</button><button>新画布 创建时间：今天</button>' })
+  assert.equal((await call('probe-canvas', { sessionURL: existingURL })).code, 'canvas_uncertain')
+  assert.equal((await call('open-existing-canvas', { sessionURL: existingURL })).ok, false)
+  assert.equal(await page.evaluate(() => window.submits), 0)
   console.log('PASS: Work > Skills > Create canvas, preserved skill chip, one request, dynamic session ID, readiness wait, exact-session recovery, user draft and login guards')
 } finally { await browser.close() }

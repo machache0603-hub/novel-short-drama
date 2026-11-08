@@ -8,6 +8,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false
   const phases = []
   let tabActive = false, activations = 0
+  let canvasPaneOpen = true, canvasReopens = 0
   let generationPercent, loseProgressResponse = false, generationKey = 'a'.repeat(64), nodeCreates = 0
   let eventGate
   let transferState, transferFails = false, downloadAllowed = true
@@ -33,9 +34,10 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     windows: { get: async () => ({ focused: true, state: 'normal' }), update: async () => {} },
     tabs: { query: async () => openedTabs ? [{ id: 1, status: 'complete', url: tabURL }] : [], update: async (_, { url, active }) => { if (url) tabURL = url; if (active !== undefined) { tabActive = active; if (active) activations++ } return { id: 1, windowId: 2, url: tabURL, status: 'complete', active: tabActive } }, create: async ({ url }) => { openedTabs++; tabURL = url; tabActive = false; return { id: 1 } }, get: async () => ({ id: 1, windowId: 2, status: 'complete', url: tabURL, active: tabActive }), sendMessage: async (_, message) => {
       if (message.channel === 'mojian-canvas') {
-        assert.equal(tabActive, true, 'canvas preparation must activate its page before interacting')
+        if (!message.payload?.inspectOnly) assert.equal(tabActive, true, 'canvas preparation must activate its page before interacting')
         if (message.command === 'discover-canvases') return { ok: true, ready: true, urls: [] }
-        if (message.command === 'probe-canvas') return { ok: true, ready: canvasSubmitted, sessionURL: tabURL, notCanvas: !canvasSubmitted }
+        if (message.command === 'probe-canvas') return canvasSubmitted && !canvasPaneOpen ? { ok: true, ...(message.payload.inspectOnly ? { needsReveal: true } : { openCanvas: true }) } : { ok: true, ready: canvasSubmitted, sessionURL: tabURL, notCanvas: !canvasSubmitted }
+        if (message.command === 'open-existing-canvas') { canvasPaneOpen = true; canvasReopens++; return { ok: true } }
         if (message.command === 'prepare-work') { canvasSubmitted = false; return { ok: true, pageURL: tabURL } }
         if (message.command === 'select-canvas') return { ok: true }
         if (message.command === 'prepare-canvas-submit') return { ok: true, draft: 'create a canvas' }
@@ -243,6 +245,36 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   await message({ type: 'transfer-error', jobId: job.id, attempt: 1, errorCode: 'download' })
   assert.equal(job.phase, 'generating', 'late transfer errors from a previous assignment are ignored')
   assert.equal(values.local.errorCode, '')
+  // A ready checkpoint must reopen the original pane, including an explicit
+  // continue after a prior open timed out. No replacement node/canvas is made.
+  job = { id: 'br_reopen', phase: 'preparing', references: [], prompt: 'camp', params: { durationSec: 15 } }
+  values.currentJob = structuredClone(job)
+  values.canvasCreation = { id: 'reopen', jobId: job.id, phase: 'ready', sessionURL: tabURL, tabId: 1, cacheRevision: cache.revision }
+  values.local = { jobId: job.id, canvasNodeId: 'original-node', canvasSessionURL: tabURL, videoStep: 'references', referenceIndex: 0, targetReported: true, tabId: 1 }
+  tabActive = false
+  const beforeReadyCheck = activations, beforeReopenNodes = nodeCreates, beforeReopenSubmits = submits
+  await tick()
+  assert.equal(activations, beforeReadyCheck, 'ready revalidation during reference preparation does not steal focus')
+  assert.equal(values.local.videoStep, 'prompt')
+  canvasPaneOpen = false
+  await tick()
+  assert.equal(canvasReopens, 1)
+  assert.equal(values.local.canvasNodeId, 'original-node')
+  assert.equal(values.local.videoStep, 'prompt', 'closed pane is opened before any further video preparation')
+  assert.equal(nodeCreates, beforeReopenNodes)
+  assert.equal(submits, beforeReopenSubmits)
+  job.phase = 'attention'
+  values.currentJob = structuredClone(job)
+  values.local.errorCode = 'page_changed'
+  values.canvasCreation.errorCode = 'page_changed'
+  values.canvasCreation.errorStep = 'check-existing-canvas'
+  canvasPaneOpen = false
+  await message({ type: 'continue' }); await wait(20)
+  assert.equal(canvasReopens, 2, 'explicit continue can reopen the same pane after a failed open')
+  assert.equal(canvasSubmits, canvasesBeforeRetry)
+  assert.equal(submits, beforeReopenSubmits)
+  job = null
+  await tick()
   // A message originating in a provider tab cannot change site credentials.
   assert.equal(listener({ type: 'pair' }, { id: 'fixture', url: 'https://www.doubao.com/chat/session' }, () => assert.fail('untrusted sender')), false)
 })

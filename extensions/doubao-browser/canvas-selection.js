@@ -27,6 +27,13 @@ const discoveryPhases = new Set(['discovering', 'checking', 'history'])
 const usableTab = tab => tab && (entryURL(tab.url) || canvasURL(tab.url))
 
 export async function advanceCanvasPreparation(initial, io) {
+  // 就绪记录只证明曾打开过；同一任务准备期间也可能关掉面板或刷新标签页。
+  // 此时固定原画布重新核验，不能进入新建分支，也不丢弃原视频节点检查点。
+  if (initial.phase === 'ready' && !initial.errorCode) {
+    const url = canvasURL(initial.sessionURL)
+    if (!url) { const state = { ...initial, errorCode: 'canvas_uncertain', errorStep: 'check-existing-canvas' }; await io.save(state); return state }
+    initial = { ...initial, phase: 'checking', pinnedURL: url, candidates: [url], checkedURLs: [], historyChecked: true, probeOpened: false, probeStartedAt: io.now() }
+  }
   if (!discoveryPhases.has(initial.phase)) return advanceCanvasCreation(initial, io)
   let state = initial
   const save = async patch => { state = { ...state, ...patch }; await io.save(state); return state }
@@ -59,7 +66,7 @@ export async function advanceCanvasPreparation(initial, io) {
       }
       if (tab.status !== 'complete') return timedOut() ? attention() : state
       await save({ tabId: tab.id })
-      const result = await io.call(tab.id, 'probe-canvas', { sessionURL: candidate })
+      const result = await io.call(tab.id, 'probe-canvas', { sessionURL: candidate, knownCanvas: candidate === state.preferredURL || candidate === state.pinnedURL })
       if (!result.ok) return attention(result.code)
       if (result.ready) {
         if (canvasURL(result.sessionURL) !== candidate) return attention('canvas_uncertain')
@@ -72,7 +79,7 @@ export async function advanceCanvasPreparation(initial, io) {
       if (timedOut()) return attention()
       if (result.openCanvas && !state.probeOpened) {
         await save({ probeOpened: true })
-        const opened = await io.call(tab.id, 'open-existing-canvas', { sessionURL: candidate })
+        const opened = await io.call(tab.id, 'open-existing-canvas', { sessionURL: candidate, entryId: result.entryId })
         if (!opened.ok) return attention(opened.code)
       }
       return state

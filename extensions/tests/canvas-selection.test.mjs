@@ -88,6 +88,33 @@ test('later tasks revalidate and reuse the same canvas instead of creating per t
   assert.equal(h.state().jobId, 'job-two'); assert.equal(h.state().sessionURL, existing)
   assert.deepEqual(h.counts.probes, [existing, existing]); assert.equal(h.counts.createCanvas, 0)
 })
+
+test('same task reopens a closed canvas after a persisted ready checkpoint without replacing it', async () => {
+  const pages = { [existing]: 'canvas' }
+  const h = harness({ preferred: existing, tabs: [{ id: 1, url: existing }], pages })
+  await h.run()
+  const ready = h.state()
+  pages[existing] = 'closed'
+  await h.tick()
+  assert.equal(h.counts.openCanvas, 1, 'ready is rechecked before the next preparation step')
+  await h.run()
+  assert.equal(h.state().phase, 'ready')
+  assert.equal(h.state().jobId, ready.jobId)
+  assert.equal(h.state().sessionURL, ready.sessionURL)
+  assert.equal(h.counts.createCanvas, 0)
+  assert.equal(h.counts.sends, 0)
+})
+
+test('a once-ready canvas becoming inaccessible never falls back to creating a new canvas', async () => {
+  const pages = { [existing]: 'canvas' }
+  const h = harness({ preferred: existing, tabs: [{ id: 1, url: existing }], pages })
+  await h.run()
+  pages[existing] = 'deleted'
+  await h.tick()
+  assert.equal(h.state().errorCode, 'uncertain')
+  assert.equal(h.counts.createCanvas, 0)
+  assert.equal(h.counts.newTabs, 0)
+})
 test('closed tab reopens the recorded canvas URL; closing a tab is not deleting a canvas', async () => {
   const h = harness({ preferred: existing, pages: { [existing]: 'canvas' } })
   await h.run()
