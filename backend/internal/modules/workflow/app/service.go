@@ -530,7 +530,7 @@ func (s *service) Models(ctx context.Context) ([]ModelDTO, error) {
 			prices = append(prices, target.Price)
 		}
 		price := modelDisplayPrice(prices)
-		out = append(out, ModelDTO{Ref: "route-text:" + group.Model, Name: group.Name, Source: "platform", Model: group.Model, Base: targets[0].Base, Price: price, RequestPrice: requestPriceOnly(price)})
+		out = append(out, ModelDTO{Ref: "route-text:" + group.Model, Name: group.Name, Source: "platform", Model: group.Model, Price: price, RequestPrice: requestPriceOnly(price)})
 	}
 	// User-owned models remain private and explicit; platform models are
 	// published only through an administrator-managed route group.

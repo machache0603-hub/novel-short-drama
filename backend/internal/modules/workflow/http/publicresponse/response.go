@@ -78,9 +78,20 @@ func RunUpdate(value domain.RunUpdateDTO) domain.RunUpdateDTO {
 	return value
 }
 
+// 平台、管理分组模型的上游接口地址只在服务端使用；用户自建模型保留本人填写的地址。
 func model(value domain.VideoModelDTO) domain.VideoModelDTO {
 	if value.ConfigError != "" {
 		value.ConfigError = publicerr.Model
+	}
+	if value.Source != "user" {
+		value.Base = ""
+	}
+	return value
+}
+
+func textModel(value domain.ModelDTO) domain.ModelDTO {
+	if value.Source != "user" {
+		value.Base = ""
 	}
 	return value
 }
@@ -101,6 +112,14 @@ func OK(w http.ResponseWriter, data any) {
 		out := slices.Clone(value)
 		for i := range out {
 			out[i] = run(out[i])
+		}
+		data = out
+	case domain.ModelDTO:
+		data = textModel(value)
+	case []domain.ModelDTO:
+		out := slices.Clone(value)
+		for i := range out {
+			out[i] = textModel(out[i])
 		}
 		data = out
 	case domain.VideoModelDTO:

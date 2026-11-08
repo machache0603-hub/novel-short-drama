@@ -43,22 +43,45 @@ func Generation(raw string) string {
 	switch {
 	case contains("勿重复", "不要重复", "受理情况", "结果待核对", "查询失败", "下载失败", "保存失败", "保存视频任务", "save video task output", "服务重启", "已中断"):
 		return Uncertain
-	case contains("insufficient", "quota", "余额", "额度", "401", "403", "unauthorized", "forbidden", "api key", "api_key", "token", "密钥", "鉴权"):
+	// 内容拦截优先于状态码：部分上游用 403/400 返回审核拒绝。
+	case contains("content_policy", "content_filter", "safety", "unsafe", "nsfw", "flagged", "inappropriate", "sensitive", "moderation", "审核", "敏感", "违规", "违禁", "不合规", "不安全", "风控"):
+		return Content
+	case contains("insufficient", "quota", "余额", "额度", "unauthorized", "forbidden", "api key", "api_key", "token", "密钥", "鉴权") || statusCode(text, "401", "403"):
 		return Unavailable
 	case contains("context canceled", "context cancelled", "用户取消", "手动停止"):
 		return Stopped
-	case contains("429", "rate limit", "rate_limit", "too many requests", "繁忙", "限流"):
+	case contains("rate limit", "rate_limit", "too many requests", "繁忙", "限流") || statusCode(text, "429"):
 		return Busy
 	case contains("timeout", "timed out", "deadline exceeded", "超时"):
 		return Timeout
-	case contains("content_policy", "content_filter", "safety", "sensitive", "moderation", "审核", "敏感", "违规"):
-		return Content
 	case contains("invalid parameter", "invalid_parameter", "invalid argument", "参数", "参考图", "参考素材", "分辨率", "画幅", "时长", "提示词"):
 		return Parameters
 	default:
 		return Failed
 	}
 }
+
+// statusCode 只匹配独立出现的状态码，避免任务号、错误编号等十六进制串里
+// 恰好含有 401/403/429 时被误判。
+func statusCode(text string, codes ...string) bool {
+	for _, code := range codes {
+		for start := 0; ; {
+			i := strings.Index(text[start:], code)
+			if i < 0 {
+				break
+			}
+			i += start
+			end := i + len(code)
+			if (i == 0 || !isCodeChar(text[i-1])) && (end == len(text) || !isCodeChar(text[end])) {
+				return true
+			}
+			start = i + 1
+		}
+	}
+	return false
+}
+
+func isCodeChar(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' }
 
 // API only replaces codes that can wrap driver/configuration details. Other
 // business errors (login, local wallet, graph validation) keep their meaning.
