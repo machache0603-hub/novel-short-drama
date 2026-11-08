@@ -19,7 +19,7 @@ export default function AuthPage({ onAuthed }: AuthPageProps) {
 
       <div className={styles.hudTop} aria-hidden="true">
         <span>
-          <b>QIONGZHITANG</b> STATION · AUTH GATE
+          <b>漫剧造梦场</b> STATION · AUTH GATE
         </span>
         <span className={styles.hudMid}>
           灵枢引擎 <b>v2.7.0</b> · 星轨同步 <b>99.4%</b>

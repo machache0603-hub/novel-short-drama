@@ -66,7 +66,7 @@ type SMTPConfig struct {
 	Port     string // 端口,环境变量 SMTP_PORT,默认 465(隐式 TLS)
 	User     string // 发件邮箱账号,环境变量 SMTP_USER
 	Pass     string // SMTP 授权码,环境变量 SMTP_PASS
-	FromName string // 发件人显示名,环境变量 SMTP_FROM,默认「穹智堂」
+	FromName string // 发件人显示名,环境变量 SMTP_FROM,默认「漫剧造梦场」
 }
 
 // RemoteConfig 远程 SSH 安全配置。
@@ -120,7 +120,7 @@ func Load() Config {
 			Port:     getenv("SMTP_PORT", "465"),
 			User:     getenv("SMTP_USER", ""),
 			Pass:     getenv("SMTP_PASS", ""),
-			FromName: getenv("SMTP_FROM", "穹智堂"),
+			FromName: getenv("SMTP_FROM", "漫剧造梦场"),
 		},
 		Remote: RemoteConfig{
 			KnownHosts:      getenv("REMOTE_KNOWN_HOSTS", ""),

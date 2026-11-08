@@ -82,7 +82,7 @@ await page.route('**/api/**', async route => {
 })
 try {
   await page.goto(`${testURL}#/account-settings/doubao-pool`)
-  assert.equal(await page.title(), '穹智堂管理工作站')
+  assert.equal(await page.title(), '漫剧造梦场 · 管理工作站')
   await page.getByRole('heading', { name: '网站豆包账号池', exact: true }).waitFor()
   await page.getByLabel('Seedance 2.0 · 元 / 次', { exact: true }).fill('2.5')
   await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).fill('1.2')

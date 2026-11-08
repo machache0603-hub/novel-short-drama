@@ -3743,7 +3743,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   /* ---------- 产出落地 ---------- */
 
-  // 把节点输出存为工作区文件(工作区「工作流产出」目录,穹智堂编辑器可直接打开)
+  // 把节点输出存为工作区文件(工作区「工作流产出」目录,漫剧造梦场编辑器可直接打开)
   async function saveOutputToWorkspace(id: string) {
     const node = nodes.find((n) => n.id === id)
     const text = await loadNodeOutput(id)

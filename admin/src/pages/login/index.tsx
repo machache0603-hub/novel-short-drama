@@ -12,7 +12,7 @@ export default function LoginPage({ onAuthed }: LoginPageProps) {
     <div className={styles.portal}>
       <div className={styles.card}>
         <div className={styles.brandRow}>
-          <h1 className={styles.brandName}>穹智堂</h1>
+          <h1 className={styles.brandName}>漫剧造梦场</h1>
           <span className={styles.brandTag}>ADMIN GATE</span>
         </div>
         <p className={styles.sub}>管理工作站 · 仅限管理员进入</p>
@@ -76,7 +76,7 @@ export default function LoginPage({ onAuthed }: LoginPageProps) {
         <button className={styles.primary} disabled={lg.busy} onClick={lg.submit}>
           进入管理工作站
         </button>
-        <p className={styles.foot}>© 2026 穹智堂 · 忘记密码请在用户端找回后重试</p>
+        <p className={styles.foot}>© 2026 漫剧造梦场 · 忘记密码请在用户端找回后重试</p>
       </div>
     </div>
   )

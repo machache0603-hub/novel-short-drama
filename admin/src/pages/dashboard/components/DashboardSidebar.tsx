@@ -14,9 +14,9 @@ export default function DashboardSidebar({ tab, onSelect, user, onLogout }: Prop
   return (
     <aside className={styles.sidebar}>
       <div className={styles.brand}>
-        <i>穹</i>
+        <i>梦</i>
         <div>
-          <b>穹智堂</b>
+          <b>漫剧造梦场</b>
           <small>ADMIN CONSOLE</small>
         </div>
       </div>

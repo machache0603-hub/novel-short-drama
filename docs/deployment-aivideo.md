@@ -1653,3 +1653,11 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 入口资源 index-Byb1jzeW.js / index-W5-DoaZN.css；发布脚本及截图在本机 Temp/novel-admin-enterprise-20261108，服务器 /var/tmp/dreamfactory-20261108-admin-enterprise 与备份目录保存发布结果。
 
 - 视觉复核补充（20261108-admin-enterprise-fit）：限制桌面表格高度，1487×1058 的首屏内可直接看到分页与页脚。最终本地及线上静态资源重复验证通过，增加分页入口边界断言。最终 current 为 releases/20261108-admin-enterprise-fit，资源 index-DpgR2ZDW.js / index-D2B5nZY3.css；6 个静态文件、2231 项合并摘要，备份 /var/backups/dreamfactory/20261108-admin-enterprise-fit.static-before.tar.gz（4,594,664 bytes），切换核验 0.274 秒。后端 PID、二进制、配置保持，health ready。最终包和截图在 Temp/novel-admin-enterprise-fit-20261108。
+
+
+### 2026-11-08：统一网站名称（20261108-brand-rename）
+
+- 对外站名统一为“漫剧造梦场”：补齐管理员入口标题、登录页及页脚、侧栏名称与“梦”字标识、用户登录页角落标识、公开视频 OpenAPI 标题、SMTP 默认发件人及配置模板。线上环境和持久化邮件配置原已使用新名称，未改凭据或发送邮件。域名、数据库/容器/二进制标识、初始化邮箱及存储键保留兼容；AGENTS.md 与 CLAUDE.md 同步约定。
+- 管理员登录卡片使用可收缩网格，品牌副标在窄屏换行，修复 320px 横向溢出。前后端 lint/build、Go vet/build 通过；Windows 全量测试仍为既有 mailsettings 文件权限和 user 临时路径两项失败，在 Ubuntu 以非特权用户复核这两项通过，config、videoapi 全部测试通过。
+- CLI Playwright 检查用户端/管理端登录页 1440、390、320px，管理后台原账号池回归覆盖桌面、窄屏和明暗主题。本地构建与线上真实静态资源均通过，测试业务 API 隔离模拟，无脚本异常，无真实生成或业务写入。全文检索确认对外中文及英文旧名称已清除。
+- current 从 releases/20261108-admin-enterprise-fit 切换至 releases/20261108-brand-rename；发布 45 个文件并保留旧哈希资源，代码备份 /var/backups/dreamfactory/20261108-brand-rename.before.tar.gz（12,243,721 bytes）已读回校验，私有配置备份为同名 .metadata 目录。短暂阻止新写入并确认无活动任务后切换，恢复耗时 4.7 秒；后端 PID 2524245，SHA256 7d8b87ca792154c8aa7a9de08610e93b45272f366e15be6ae659fcf74897293c，health ready。1 个个人连接、2 个服务器账号及 4 个暂停图片检查点保持；浏览器服务继续使用 releases/20261108-cookie-timestamps，未重启。

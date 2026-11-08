@@ -1,8 +1,9 @@
-/* 管理端登录(ADMIN GATE):穹智堂令牌体系,纸面 + 顶部黛青辉光,素净卡片,明暗自动 */
+/* 管理端登录(ADMIN GATE):漫剧造梦场令牌体系,纸面 + 顶部黛青辉光,素净卡片,明暗自动 */
 .portal {
   min-height: 100vh;
   overflow: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 48px 24px;
   background:
@@ -13,6 +14,7 @@
 .card {
   width: 372px;
   max-width: 100%;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -29,17 +31,20 @@
 
 .brandRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px;
+  gap: 6px 10px;
 }
 .brandName {
   margin: 0;
+  white-space: nowrap;
   font-family: var(--serif);
   font-size: 26px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 .brandTag {
+  white-space: nowrap;
   font-size: 10px;
   letter-spacing: 0.24em;
   color: var(--accent-ink);
