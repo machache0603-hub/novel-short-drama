@@ -1641,3 +1641,15 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 新增回归先在旧代码复现失败，修复后本机和 Ubuntu 非特权 supervisor 全部 7 项通过，覆盖小数到期、旧记录、HTTP 回执、编辑、状态和幂等重试。发布后原 Go 后端已成功同步 revision 1 / 40 条 Cookie，服务器只读登录检查为 valid；原账号及停用设置保留，没有生成任务。
 - 仅将浏览器服务从 /opt/dreamfactory-browser/releases/20261108-cookies 切换到 releases/20261108-cookie-timestamps，更新 2 个源码/测试文件，私有资料目录不迁移。代码备份 /var/backups/dreamfactory/20261108-cookie-timestamps.code-before.tar.gz（4,836 bytes）读回核验；重启前确认无在途号池任务和管理员窗口，浏览器服务恢复 1.6 秒。网站仍为 releases/20261108-doubao-accounts，后端 PID 2521044、二进制、配置、两个连接凭证和账号配置保持；没有重启网站服务。
 - 发布脚本、Node 测试日志和恢复报告位于本机 Temp/novel-cookie-timestamps-20261108、服务器 /var/tmp/dreamfactory-20261108-cookie-timestamps，不包含 Cookie 原文。
+
+
+### 2026-11-08：管理后台企业风格与豆包账号表格（20261108-admin-enterprise）
+
+- 后台统一冷灰底色、无衬线字体与紧凑侧栏；豆包账号管理改为一账号一行，显示名称/ID、登录状态、来源、启停、最近检查与到期参考。支持名称/ID 多词搜索、状态/排队/启停/来源组合筛选、10/20/50 条分页、固定表头和窄屏横向滚动。筛选回首页，主动翻页回表格顶部，后台刷新保留筛选与页码，数量缩减后显示有效页；更多操作使用顶层 popover，避免滚动容器裁剪。
+- Cookie 单个/批量导入、编辑、检查和远程登录继续使用原接口。列表、翻页和筛选仅读取摘要，编辑才读取原文；检查全部账号不受筛选或分页影响。定价、型号、每日上限、优先级和启停/移除入口仍在原账号池设置，个人连接保持。未新增后端接口、数据库迁移、环境配置或依赖。
+- admin lint/build 通过。既有 Playwright/Chrome 在本地构建和线上真实静态资源（业务 API 与 VNC 隔离模拟）验证 30 个账号、组合筛选、空结果与重置、三档分页、状态轮询保留页码、列表缩减、翻页滚动、全部检查、更多菜单/Esc，以及原导入/编辑/部分失败/定价/草稿/远程登录流程。1440×1100、设计参考尺寸 1487×1058、390×844 与明暗主题截图已核验，零控制台/脚本错误，无真实生成或生产业务写入。Browser plugin not available，继续沿用用户要求的 CLI。Go vet/build 通过；全量 go test 仍为既有 Windows mailsettings 私有权限断言及 user 临时目录测试两项失败，本次未改后端。
+- 视觉核对保留窄侧栏、标题/状态条、统一工具栏、组合筛选、细线表格与分页的布局；采用 24px 标题、13px 正文和 6px 圆角。保留原侧栏分组与图标，使用真实账号统计替代概念数据；到期时间标为参考，原编辑和设置语义不变。
+- 仅更新管理端 6 个静态文件，从 releases/20261108-doubao-accounts 切换到 releases/20261108-admin-enterprise；2229 项合并摘要核验通过，旧哈希资源保留。静态备份 /var/backups/dreamfactory/20261108-admin-enterprise.static-before.tar.gz（4,429,339 bytes）读回校验。后端 PID 2521044、启动标记 3159460964、二进制与配置保持，无服务重启；云端浏览器仍使用 releases/20261108-cookie-timestamps。health ready，公开入口与 JS/CSS 摘要一致，切换核验 0.315 秒。
+- 入口资源 index-Byb1jzeW.js / index-W5-DoaZN.css；发布脚本及截图在本机 Temp/novel-admin-enterprise-20261108，服务器 /var/tmp/dreamfactory-20261108-admin-enterprise 与备份目录保存发布结果。
+
+- 视觉复核补充（20261108-admin-enterprise-fit）：限制桌面表格高度，1487×1058 的首屏内可直接看到分页与页脚。最终本地及线上静态资源重复验证通过，增加分页入口边界断言。最终 current 为 releases/20261108-admin-enterprise-fit，资源 index-DpgR2ZDW.js / index-D2B5nZY3.css；6 个静态文件、2231 项合并摘要，备份 /var/backups/dreamfactory/20261108-admin-enterprise-fit.static-before.tar.gz（4,594,664 bytes），切换核验 0.274 秒。后端 PID、二进制、配置保持，health ready。最终包和截图在 Temp/novel-admin-enterprise-fit-20261108。

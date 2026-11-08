@@ -1,12 +1,12 @@
-/* 穹智堂管理工作站 · 全局设计令牌(与用户端同源:黛青主色 + 冷调墨色,自动明暗) */
+/* 企业管理界面：统一中性底色、无衬线字体与黛青交互色，保留自动明暗。 */
 :root {
-  --paper: #f5f6f6;
+  --paper: #f5f7fa;
   --surface: #ffffff;
-  --surface-2: #ecf0f1;
-  --ink: #1e2a2e;
-  --ink-2: #5a6b70;
-  --ink-3: #93a3a8;
-  --line: #e1e7e8;
+  --surface-2: #eef1f5;
+  --ink: #1f2937;
+  --ink-2: #586576;
+  --ink-3: #7b8796;
+  --line: #e2e7ee;
   --accent: #2e6e85;
   --accent-ink: #245a6e;
   --accent-weak: #e4eef2;
@@ -21,7 +21,7 @@
   --shadow: 0 8px 28px rgba(30, 42, 46, 0.14);
   --sans: 'PingFang SC', 'HarmonyOS Sans SC', 'Source Han Sans SC', 'Noto Sans CJK SC',
     'Microsoft YaHei', system-ui, sans-serif;
-  --serif: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', serif;
+  --serif: var(--sans);
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: light dark;
 }
@@ -33,7 +33,7 @@
     --surface-2: #242d31;
     --ink: #e3e9ea;
     --ink-2: #9daeb3;
-    --ink-3: #68787e;
+    --ink-3: #8e9da5;
     --line: #2b3539;
     --accent: #7cb9ce;
     --accent-ink: #9cccdd;

@@ -7,6 +7,7 @@
   background: var(--surface);
   border-right: 1px solid var(--line);
   padding: 18px 12px 14px;
+  overflow-y: auto;
 }
 
 .brand {
@@ -18,7 +19,7 @@
 .brand i {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: 6px;
   background: var(--accent);
   color: var(--on-accent);
   display: grid;
@@ -41,8 +42,8 @@
 }
 
 .group {
-  font-size: 10px;
-  letter-spacing: 0.2em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   color: var(--ink-3);
   margin: 0;
   padding: 12px 10px 5px;
@@ -55,8 +56,8 @@
   width: 100%;
   font-size: 13px;
   color: var(--ink-2);
-  border-radius: 8px;
-  padding: 7px 10px;
+  border-radius: 5px;
+  padding: 10px;
   text-align: left;
 }
 .item svg {
@@ -133,7 +134,7 @@
 }
 
 @media (max-width: 640px) {
-  .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; gap: 4px; padding: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; gap: 4px; padding: 8px; border-right: 0; border-bottom: 1px solid var(--line); max-height: 190px; }
   .brand, .group, .spacer { display: none; }
   .item { width: auto; flex: 1; justify-content: center; padding: 8px 5px; white-space: nowrap; font-size: 12px; gap: 4px; }
   .account { display: contents; }

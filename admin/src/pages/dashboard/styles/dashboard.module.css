@@ -8,7 +8,7 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 26px 30px 30px;
+  padding: 24px;
 }
 
 /* 轻提示:右下角,自动消失 */

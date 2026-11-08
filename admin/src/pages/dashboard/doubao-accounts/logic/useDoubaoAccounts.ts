@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchBrowserPool } from '../../../../api/browserPool'
 import type { PoolAccount } from '../../../../api/browserPool'
-import { checkedLabel, sessionLabel } from '../../../../utils/browserSession'
 import { useCookiePool } from './useCookiePool'
 import { useHostedPool } from './useHostedPool'
+import { useAccountList } from './useAccountList'
 
 export function useDoubaoAccounts() {
   const [accounts, setAccounts] = useState<PoolAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
   const pending = useRef<AbortController | null>(null)
   const alive = useRef(true)
+  const tableEl = useRef<HTMLDivElement | null>(null)
   const refresh = useCallback(() => {
     pending.current?.abort()
     const controller = new AbortController()
@@ -24,7 +27,7 @@ export function useDoubaoAccounts() {
     }).finally(() => {
       if (pending.current === controller) {
         pending.current = null
-        if (alive.current) setLoading(false)
+        if (alive.current) { setLoading(false); setRefreshing(false) }
       }
     })
   }, [])
@@ -36,9 +39,13 @@ export function useDoubaoAccounts() {
   }, [refresh])
   const host = useHostedPool(refresh)
   const { setEditorEl, ...cookies } = useCookiePool(refresh)
+  const list = useAccountList(accounts, () => tableEl.current?.scrollTo({ top: 0 }))
+  const setTableEl = useCallback((el: HTMLDivElement | null) => { tableEl.current = el }, [])
+  const reload = () => { setRefreshing(true); void refresh() }
   return {
-    accounts: accounts.map(account => ({ ...account, sessionLabel: sessionLabel(account.hostSession), checkedLabel: checkedLabel(account.hostSession) })),
-    loading, error, refresh, host, cookies, setEditorEl,
+    accounts, list, loading, refreshing, error, reload, host, cookies, setEditorEl, setTableEl,
+    showHelp, toggleHelp: () => setShowHelp(previous => !previous),
     validCount: accounts.filter(account => account.hostSession?.status === 'valid').length,
+    enabledCount: accounts.filter(account => account.enabled).length,
   }
 }

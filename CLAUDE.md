@@ -22,6 +22,9 @@
 
 管理员主侧边栏「豆包账号管理」独立路由 `#/doubao-accounts`，页面 `admin/src/pages/dashboard/doubao-accounts/` 集中导入、编辑、登录检测和远程登录；原「账号设置 → 豆包账号池」保留定价、额度及调度，两页互相链接。原 Cookie 管理地址保持兼容。Cookie 编辑器随页面卸载清空，不在路由或本地存储保存原文。
 
+
+管理员后台沿用企业管理布局：中性明暗底色、无衬线字体和紧凑侧栏。豆包账号管理使用一账号一行的摘要表格，支持名称/ID 多关键词搜索、登录状态（含排队）、启停和来源组合筛选，10/20/50 条分页及固定表头；筛选变动回第一页，后台刷新保留筛选和页码，数量减少时显示有效页，主动翻页回到表格顶部。编辑/检查保留行操作，远程登录、初始化和停止浏览器收纳到原生弹出菜单。列表与分页不读取 Cookie 原文，检查全部仍覆盖所有服务器账号；定价、型号、额度和启停设置不迁移。表格窄屏横向滚动，菜单位于顶层避免裁剪。验证见 admin/scripts/browser-pool.browser.mjs。
+
 网站号池统一服务器托管，原个人电脑扩展/个人模型继续保留；旧电脑号池历史和已派发任务保留，不再接新任务或创建池配对。Ubuntu 非特权服务 `services/doubao-host/` 使用有沙箱 Chromium、Xvfb、Openbox 和环回 VNC，只经 Unix socket 连接网站。后台单个/批量导入 Cookie-Editor/Playwright JSON、Cookie 文本，最多 20 个账号/2MiB，每账号 200 条/256KiB；仅 doubao.com/www.doubao.com，重复会话、版本冲突和幂等均校验。Cookie 原文仅存服务私有 0600 session.json 和 0700 独立浏览器目录，只有可写管理员明确编辑时读取，列表/业务数据库/日志不含原文；个人 Cookie 仍不离开个人浏览器。
 
 Cookie 到期秒数允许小数并原样传给浏览器；返回网站的 expiresAt / updatedAt / checkedAt / nextCheckAt 摘要统一为安全整数毫秒，读取旧 session.json 和幂等回执时同样规范化，避免一个账号让整个池状态解码失败。
