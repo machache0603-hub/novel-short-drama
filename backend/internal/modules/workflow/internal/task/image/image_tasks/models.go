@@ -29,6 +29,15 @@ func Capabilities(model string) *contract.ImageCapabilitiesDTO {
 	}
 	if directGPTImageModel(model) {
 		c.Note = "尺寸按模型限制保持画幅与计费档位；1K 不支持 16:9、9:16、21:9，请选择 2K 或 4K。"
+		c.AspectRatiosByResolution = make(map[string][]string)
+		for _, resolution := range c.Resolutions {
+			c.AspectRatiosByResolution[resolution] = []string{}
+			for _, ratio := range c.AspectRatios {
+				if _, err := ImageSizeForModel(model, ratio, resolution); err == nil {
+					c.AspectRatiosByResolution[resolution] = append(c.AspectRatiosByResolution[resolution], ratio)
+				}
+			}
+		}
 	}
 	if strings.HasPrefix(model, "gemini-") {
 		// This endpoint documents no selectable Gemini quality values. Omit it

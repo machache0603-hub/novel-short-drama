@@ -319,7 +319,8 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 	if err != nil {
 		return WorkflowDetail{}, fmt.Errorf("get workflow %s: %w", id, err)
 	}
-	changed := migrateGlobalInstr(&f.Workflow)
+	changed := repairOrphanedImageSelections(f.Workflow.Nodes)
+	changed = migrateGlobalInstr(&f.Workflow) || changed
 	changed = archiveNodeResults(&f.Workflow, f.Runs) || changed
 	if f.LastRun != nil {
 		changed = archiveNodeResults(&f.Workflow, []RunDTO{*f.LastRun}) || changed
@@ -421,6 +422,7 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
 	if f.Workflow.PreviewKind != "" {
 		return ErrWorkflowPreview
 	}
+	repairOrphanedImageSelections(f.Workflow.Nodes)
 	preserveCanvasNodes(&req, f.Workflow)
 	if err := validateGraph(req.Nodes, req.Edges); err != nil {
 		return err
@@ -431,6 +433,11 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
 		return err
 	}
 	preserveNodeResults(req.Nodes, historySources)
+	// Server-owned history merges can change an otherwise valid empty draft.
+	// Validate the final aggregate before any definition/result writes.
+	if err := normalizeImageNodes(req.Nodes); err != nil {
+		return err
+	}
 	if err := s.applyResultTextEdits(ctx, id, &req); err != nil {
 		return err
 	}

@@ -69,13 +69,14 @@ type ImageRequestDTO struct {
 // ImageCapabilitiesDTO describes selectable site parameters without credentials.
 // Empty qualities means the upstream determines quality and no field is sent.
 type ImageCapabilitiesDTO struct {
-	Resolutions       []string `json:"resolutions"`
-	AspectRatios      []string `json:"aspectRatios"`
-	Qualities         []string `json:"qualities"`
-	MaxReferences     int      `json:"maxReferences"`
-	DefaultResolution string   `json:"defaultResolution"`
-	DefaultQuality    string   `json:"defaultQuality,omitempty"`
-	Note              string   `json:"note,omitempty"`
+	AspectRatiosByResolution map[string][]string `json:"aspectRatiosByResolution,omitempty"`
+	Resolutions              []string            `json:"resolutions"`
+	AspectRatios             []string            `json:"aspectRatios"`
+	Qualities                []string            `json:"qualities"`
+	MaxReferences            int                 `json:"maxReferences"`
+	DefaultResolution        string              `json:"defaultResolution"`
+	DefaultQuality           string              `json:"defaultQuality,omitempty"`
+	Note                     string              `json:"note,omitempty"`
 }
 
 type ImageMediaDTO struct {

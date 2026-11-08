@@ -78,6 +78,8 @@ export interface ApiModelRequestPrice { min: string; max: string }
 export type ApiModelPrice = (ApiModelRequestPrice & { mode: 'per_request' | 'per_second' })
   | { mode: 'per_token'; input: ApiModelRequestPrice; output: ApiModelRequestPrice }
 export interface ApiImageCapabilities {
+  // Missing entries inherit aspectRatios; an explicit [] allows no combination.
+  aspectRatiosByResolution?: Record<string, string[]>
   resolutions: string[]
   aspectRatios: string[]
   qualities: string[]

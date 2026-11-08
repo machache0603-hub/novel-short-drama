@@ -152,3 +152,18 @@ func TestImageFallbackCapabilitiesUseIntersection(t *testing.T) {
 		t.Fatal("unsafe union or mutated driver capabilities", c)
 	}
 }
+
+func TestImageFallbackIntersectsResolutionRatioPairsWithoutMutatingSource(t *testing.T) {
+	a := &contract.ImageCapabilitiesDTO{Resolutions: []string{"1K", "2K"}, AspectRatios: []string{"1:1", "16:9"}, AspectRatiosByResolution: map[string][]string{"1K": {"1:1"}, "2K": {"1:1", "16:9"}}}
+	b := &contract.ImageCapabilitiesDTO{Resolutions: []string{"1K", "2K"}, AspectRatios: []string{"1:1", "16:9"}, AspectRatiosByResolution: map[string][]string{"2K": {}}}
+	for _, pair := range [][2]*contract.ImageCapabilitiesDTO{{a, b}, {b, a}} {
+		got := intersectImageCapabilities(intersectImageCapabilities(nil, pair[0]), pair[1])
+		if !reflect.DeepEqual(got.AspectRatiosByResolution["1K"], []string{"1:1"}) || len(got.AspectRatiosByResolution["2K"]) != 0 {
+			t.Fatal("unsafe combination union", got)
+		}
+		got.AspectRatiosByResolution["1K"][0] = "changed"
+	}
+	if a.AspectRatiosByResolution["1K"][0] != "1:1" {
+		t.Fatal("mutated source")
+	}
+}

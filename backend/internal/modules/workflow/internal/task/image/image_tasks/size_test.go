@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,9 @@ func TestDirectGPTImageSizesRespectUpstreamLimitsAndBillingTier(t *testing.T) {
 		for _, ratio := range Capabilities(model).AspectRatios {
 			for resolution, tier := range map[string][2]int{"1K": {0, 1024}, "2K": {1024, 2048}, "4K": {2048, 4096}} {
 				size, err := ImageSizeForModel(model, ratio, resolution)
+				if allowed := slices.Contains(Capabilities(model).AspectRatiosByResolution[resolution], ratio); allowed != (err == nil) {
+					t.Fatalf("advertised combination disagrees with driver: %s %s %s", model, resolution, ratio)
+				}
 				unsupported := resolution == "1K" && (ratio == "16:9" || ratio == "9:16" || ratio == "21:9")
 				if unsupported {
 					if err == nil || !strings.Contains(err.Error(), "2K") {

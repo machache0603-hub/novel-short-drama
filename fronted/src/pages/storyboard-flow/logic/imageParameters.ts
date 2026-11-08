@@ -35,16 +35,22 @@ export function imageParameterView(model: ApiImageModel | undefined, config: Api
   const allowedQualities = capabilities?.qualities ?? legacyQualities
   const ratio = config?.aspectRatio || '1:1'
   const resolution = config?.resolution || capabilities?.defaultResolution || '1K'
+  const combinations = capabilities?.aspectRatiosByResolution
+  const resolutionRatios = combinations?.[resolution] ?? allowedRatios
   const quality = qualityValue(model, config)
   const issues: string[] = []
   if (!allowedResolutions.includes(resolution)) issues.push(`当前模型仅支持 ${allowedResolutions.join(' / ') || '管理员配置的分辨率'}，已保存的 ${resolution} 不支持，请重新选择分辨率。`)
   if (!allowedRatios.includes(ratio)) issues.push(`当前模型不支持已保存的 ${ratio} 比例，请重新选择。`)
+  if (allowedRatios.includes(ratio) && allowedResolutions.includes(resolution) && !resolutionRatios.includes(ratio)) issues.push(`当前模型的 ${resolution} 不支持 ${ratio}，请调整分辨率或比例。`)
   if (quality && !allowedQualities.includes(quality)) issues.push('当前模型不支持已保存的图片质量，请重新选择。')
   if (capabilities && referenceCount > capabilities.maxReferences) issues.push(`当前模型最多支持 ${capabilities.maxReferences} 张参考图，已添加 ${referenceCount} 张，请移除多余图片或断开对应连线。`)
   return {
     ratio, resolution, quality,
-    ratios: choices(allowedRatios, ratio, disabled),
-    resolutions: choices(allowedResolutions, resolution, disabled),
+    ratios: choices(allowedRatios.filter(value => resolutionRatios.includes(value)), ratio, disabled),
+    resolutions: choices(allowedResolutions, resolution, disabled).map(option => {
+      const unsupported = !(combinations?.[option.value] ?? allowedRatios).includes(ratio)
+      return unsupported ? { ...option, disabled: true, label: `${option.label}（不支持当前比例）` } : option
+    }),
     qualities: choices(allowedQualities, quality, disabled, qualityNames),
     fixedQuality: allowedQualities.length === 0 ? '由模型决定' : '',
     parameterError: issues.join(' '),

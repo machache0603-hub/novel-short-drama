@@ -234,6 +234,9 @@ func (s *service) runImageDelivery(ctx context.Context, r domain.ImageDelivery, 
 }
 
 func (s *service) publishImageDelivery(ctx context.Context, r domain.ImageDelivery) error {
+	if r.Attachment == nil {
+		return ErrInvalidImage
+	}
 	updateCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	unlock := s.lockWorkflow(updateCtx, r.WorkflowID)
@@ -247,16 +250,33 @@ func (s *service) publishImageDelivery(ctx context.Context, r domain.ImageDelive
 		if n.ID != r.NodeID {
 			continue
 		}
+		if n.Role != roleImage {
+			return nil // A repurposed node must not receive the old image result.
+		}
+		currentJob := n.ImageGeneration != nil && n.ImageGeneration.ID == r.ID
+		if !currentJob {
+			// Deleted/restored or cleared nodes no longer own the old runtime.
+			// Keep that result in the asset library; only an existing valid image
+			// selection can receive it as an additional, non-current history item.
+			if n.ImageCurrentID == "" || normalizeImageNodes([]NodeDTO{*n}) != nil {
+				return nil
+			}
+		}
 		if !slices.ContainsFunc(n.ImageHistory, func(v ImageVersionDTO) bool { return v.ID == r.ID }) {
 			version := r.Version
 			version.Attachment = *r.Attachment
 			n.ImageHistory = append(n.ImageHistory, version)
 		}
-		if n.ImageGeneration != nil && n.ImageGeneration.ID == r.ID {
+		if currentJob {
 			n.ImageGeneration = &ImageGenerationDTO{ID: r.ID, Status: "succeeded", Usage: r.Usage, Phase: "completed", Progress: 100, ProgressKind: "stage", ResultAssetID: r.Attachment.AssetID}
 			n.ImageCurrentID = r.ID
 			n.Attachments = []AttachmentDTO{*r.Attachment}
 		}
+		validated := []NodeDTO{*n}
+		if err := normalizeImageNodes(validated); err != nil {
+			return err
+		}
+		f.Workflow.Nodes[i] = validated[0]
 		f.Workflow.UpdatedAt = nowStr()
 		return s.storeDefinition(updateCtx, f)
 	}

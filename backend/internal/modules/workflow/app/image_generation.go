@@ -92,6 +92,11 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 	if loadErr != nil {
 		return loadErr
 	}
+	if repairOrphanedImageSelections(f.Workflow.Nodes) {
+		if err := s.storeDefinition(ctx, f); err != nil {
+			return err
+		}
+	}
 	// The selected history version is authoritative. Older persisted definitions
 	// may still have a stale attachment projection; match the workflow runner
 	// before collecting references or resolving any image tokens.
@@ -537,6 +542,21 @@ func preserveImageGeneration(incoming []NodeDTO, stored []NodeDTO) {
 						n.ImageCurrentID = v.ID
 						n.Attachments = []AttachmentDTO{v.Attachment}
 					}
+				}
+			}
+			// Undoing to an empty draft must not leave preserved generated
+			// history without a current version. Retain the previous selection,
+			// including an uploaded version if that is what the user selected.
+			if n.ImageCurrentID == "" && len(n.ImageHistory) > 0 {
+				for _, v := range old.ImageHistory {
+					if v.ID != old.ImageCurrentID {
+						continue
+					}
+					if !slices.ContainsFunc(n.ImageHistory, func(x ImageVersionDTO) bool { return x.ID == v.ID }) {
+						n.ImageHistory = append(n.ImageHistory, v)
+					}
+					n.ImageCurrentID, n.Attachments = v.ID, []AttachmentDTO{v.Attachment}
+					break
 				}
 			}
 		}

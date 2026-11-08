@@ -12,6 +12,12 @@ func intersectImageCapabilities(a, b *contract.ImageCapabilitiesDTO) *contract.I
 		copy.Resolutions = slices.Clone(b.Resolutions)
 		copy.AspectRatios = slices.Clone(b.AspectRatios)
 		copy.Qualities = slices.Clone(b.Qualities)
+		if b.AspectRatiosByResolution != nil {
+			copy.AspectRatiosByResolution = make(map[string][]string)
+			for resolution, ratios := range b.AspectRatiosByResolution {
+				copy.AspectRatiosByResolution[resolution] = slices.Clone(ratios)
+			}
+		}
 		return &copy
 	}
 	intersection := func(left, right []string) []string {
@@ -23,7 +29,23 @@ func intersectImageCapabilities(a, b *contract.ImageCapabilitiesDTO) *contract.I
 		}
 		return out
 	}
-	a.Resolutions = intersection(a.Resolutions, b.Resolutions)
+	resolutions := intersection(a.Resolutions, b.Resolutions)
+	if a.AspectRatiosByResolution != nil || b.AspectRatiosByResolution != nil {
+		combinations := make(map[string][]string)
+		for _, resolution := range resolutions {
+			left, ok := a.AspectRatiosByResolution[resolution]
+			if !ok {
+				left = a.AspectRatios
+			}
+			right, ok := b.AspectRatiosByResolution[resolution]
+			if !ok {
+				right = b.AspectRatios
+			}
+			combinations[resolution] = intersection(intersection(left, right), intersection(a.AspectRatios, b.AspectRatios))
+		}
+		a.AspectRatiosByResolution = combinations
+	}
+	a.Resolutions = resolutions
 	a.AspectRatios = intersection(a.AspectRatios, b.AspectRatios)
 	a.Qualities = intersection(a.Qualities, b.Qualities)
 	a.MaxReferences = min(a.MaxReferences, b.MaxReferences)
