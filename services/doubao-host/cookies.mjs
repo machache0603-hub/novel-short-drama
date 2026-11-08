@@ -4,6 +4,8 @@ const fail = code => Object.assign(new Error(code), { code })
 const domains = new Set(['doubao.com', '.doubao.com', 'www.doubao.com', '.www.doubao.com'])
 const authNames = new Set(['sessionid', 'sessionid_ss', 'sid_tt'])
 const digest = value => createHash('sha256').update(value).digest('hex')
+// 浏览器 Cookie 的秒数可带小数；返回网站的毫秒摘要必须符合 Go int64。
+const integerTimestamp = value => Number.isFinite(value) && value > 0 && value <= Number.MAX_SAFE_INTEGER ? Math.trunc(value) : 0
 
 // Cookie-Editor / Playwright JSON，以及浏览器复制的 Cookie 请求头。
 // 不接收其他网站、脚本、URL 或本地路径，错误不带原始输入。
@@ -55,13 +57,13 @@ export function parseCookies(input) {
   const fingerprints = [...new Set(cookies.filter(c => (authNames.has(c.name) || c.name === 'uid_tt') && c.value).map(c => digest(`${c.name === 'uid_tt' ? 'user' : 'session'}:${c.value}`)))]
   // 未识别的登录格式仍允许检查，但同一份 Cookie 不可重复建账号。
   fingerprints.push(digest(JSON.stringify([...cookies].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))))))
-  const expirations = cookies.filter(c => authNames.has(c.name) && c.expires > 0).map(c => c.expires * 1000)
+  const expirations = cookies.filter(c => authNames.has(c.name) && c.expires > 0).map(c => integerTimestamp(c.expires * 1000))
   return { cookies, fingerprints, hash: digest(JSON.stringify(cookies)), expiresAt: expirations.length ? Math.min(...expirations) : 0 }
 }
 
 export function sessionSummary(session = {}) {
   return { revision: session.revision || 0, source: session.source || 'browser', status: session.status || 'unchecked', cookieCount: session.cookies?.length || 0,
-    updatedAt: session.updatedAt || 0, checkedAt: session.checkedAt || 0, expiresAt: session.expiresAt || 0, checkRequested: Boolean(session.checkRequested), nextCheckAt: session.nextCheckAt || 0 }
+    updatedAt: integerTimestamp(session.updatedAt), checkedAt: integerTimestamp(session.checkedAt), expiresAt: integerTimestamp(session.expiresAt), checkRequested: Boolean(session.checkRequested), nextCheckAt: integerTimestamp(session.nextCheckAt) }
 }
 
 // 只使用页面明确的登录/验证状态。缺少“登录”按钮不等于登录成功。

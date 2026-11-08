@@ -11,6 +11,10 @@ import { createSupervisor } from '../server.mjs'
 const id = 'c'.repeat(24), other = 'd'.repeat(24), origin = 'https://canvas.example.com'
 const cookie = { name: 'sessionid', value: 'test-only-cookie-never-real', domain: '.doubao.com', path: '/', httpOnly: true, secure: true, sameSite: 'no_restriction', session: false, expirationDate: 2000000000 }
 const config = id => ({ origin, deviceId: id, token: `bv.pool.${id}.${'0'.repeat(64)}`, scope: 'pool' })
+const fractionalCookie = { ...cookie, expirationDate: 1795749357.270474 }
+const assertTimestamps = summary => {
+  for (const field of ['expiresAt', 'updatedAt', 'checkedAt', 'nextCheckAt']) assert.equal(Number.isSafeInteger(summary[field]), true, `${field} must fit the backend integer timestamp contract`)
+}
 
 test('Cookie-Editor, Playwright and header inputs preserve semantics and reject foreign or ambiguous input', () => {
   const parsed = parseCookies([cookie]).cookies[0]
@@ -21,6 +25,17 @@ test('Cookie-Editor, Playwright and header inputs preserve semantics and reject 
   assert.equal(parseCookies([{ ...cookie, session: true }]).cookies[0].expires, undefined)
   assert.equal(parseCookies([{ ...cookie, expirationDate: 1 }]).expiresAt, 1000, '过期不是格式错误，交给登录检查判断')
   for (const invalid of [[{ ...cookie, domain: 'doubao.com.evil.test' }], [{ ...cookie, domain: '.bytedance.com' }], [{ ...cookie, path: '/' + '\r\n' }], [cookie, cookie], [{ ...cookie, expirationDate: 'tomorrow' }], [{ ...cookie, partitionKey: { topLevelSite: 'https://evil.test' } }], 'sessionid=a\nother=b', [], 'a=' + 's'.repeat(300000)]) assert.throws(() => parseCookies(invalid))
+})
+
+test('fractional Cookie expiry keeps browser precision and returns integer millisecond metadata', () => {
+  const parsed = parseCookies([fractionalCookie])
+  assert.equal(parsed.cookies[0].expires, fractionalCookie.expirationDate)
+  assert.equal(parsed.expiresAt, 1795749357270)
+  // 已经保存的旧摘要也必须可读，不能让一个小数时间戳阻断整个账号池。
+  const old = sessionSummary({ expiresAt: fractionalCookie.expirationDate * 1000 })
+  assertTimestamps(old)
+  assert.equal(old.expiresAt, 1795749357270)
+  for (const expiresAt of [undefined, null, -1, NaN, Infinity]) assert.equal(sessionSummary({ expiresAt }).expiresAt, 0)
 })
 
 test('Cookie replacement is durable, revision checked, idempotent and removes old browser state only for its account', async () => {
@@ -63,8 +78,20 @@ test('supervisor exports cookies only through explicit endpoint, idle checks nev
   const base = `http://127.0.0.1:${supervisor.server.address().port}`
   const call = async (method, url, value) => { const r = await fetch(base + url, { method, body: value === undefined ? undefined : JSON.stringify(value) }); return { status: r.status, body: await r.json() } }
   try {
-    const imported = await call('PUT', `/profiles/${id}/cookies`, { cookies: [cookie], revision: 0, requestId: 'request-cookie-http-12345' })
+    const value = { cookies: [fractionalCookie], revision: 0, requestId: 'request-cookie-http-12345' }
+    const imported = await call('PUT', `/profiles/${id}/cookies`, value)
     assert.equal(imported.status, 200); assert.equal(checked, 0)
+    assertTimestamps(imported.body.session)
+    const sessions = new Sessions(store)
+    const legacy = await sessions.load(id)
+    legacy.expiresAt = fractionalCookie.expirationDate * 1000
+    await sessions.save(id, legacy)
+    assertTimestamps((await call('GET', '/status')).body.profiles[0].session)
+    const editable = (await call('GET', `/profiles/${id}/cookies`)).body
+    assertTimestamps(editable)
+    assert.equal(editable.cookies[0].expires, fractionalCookie.expirationDate)
+    const retried = (await call('PUT', `/profiles/${id}/cookies`, value)).body.session
+    assertTimestamps(retried); assert.equal(retried.revision, 1, '旧回执恢复复用原账号版本')
     assert.equal((await call('POST', `/profiles/${id}/check`)).status, 200); assert.equal(checked, 0)
     assert.equal((await call('POST', `/profiles/${id}/check-now`)).body.session.status, 'expired'); assert.equal(checked, 1)
     const status = await call('GET', '/status')

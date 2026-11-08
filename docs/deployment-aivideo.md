@@ -1633,3 +1633,11 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 原主侧栏「Cookie 管理」改为「豆包账号管理」，新路由 #/doubao-accounts，旧 #/cookie-management 保持兼容。页面列出网站服务器号池账号，提供 Cookie 单个/批量导入、编辑、登录检查与远程登录补充；账号名称、型号、每日额度、优先级、启停、移除和价格均保持原位置与行为。仅更新入口、页面文案和对应代码目录。
 - 管理端 lint/build 通过，CLI Playwright 在 1440×1100 与 390×844 验证新旧地址、侧栏选中、刷新、前进后退、Cookie 导入/编辑及清理草稿；原账号额度、定价和重复保存回归通过，无非预期控制台错误。没有操作真实账号或提交生成，截图位于 Temp/novel-doubao-accounts-20261108。
 - 仅发布管理端 6 个静态文件，从 releases/20261108-cookie-sidebar 切换到 releases/20261108-doubao-accounts；2227 项合并摘要核验通过，备份 /var/backups/dreamfactory/20261108-doubao-accounts.static-before.tar.gz（4,285,545 bytes）读回验证。后端 PID 2521044、启动标记 3159460964、二进制和配置保持，未重启服务；health ready，公开管理员入口与 JS/CSS 摘要匹配。
+
+
+### 2026-11-08：Cookie 小数过期时间兼容（20261108-cookie-timestamps）
+
+- 账号“1”的导入已保存，但 Cookie-Editor 的到期秒数带小数；云端回执 expiresAt 以小数毫秒返回，Go int64 解码失败，导致导入提示“云端浏览器响应异常”，并阻断整个池的状态同步。浏览器原始到期精度保留，仅将对网站的时间摘要规范为安全整数毫秒；旧私有 session.json、状态列表、编辑读取及幂等回执一并兼容，无需重导或新增账号。
+- 新增回归先在旧代码复现失败，修复后本机和 Ubuntu 非特权 supervisor 全部 7 项通过，覆盖小数到期、旧记录、HTTP 回执、编辑、状态和幂等重试。发布后原 Go 后端已成功同步 revision 1 / 40 条 Cookie，服务器只读登录检查为 valid；原账号及停用设置保留，没有生成任务。
+- 仅将浏览器服务从 /opt/dreamfactory-browser/releases/20261108-cookies 切换到 releases/20261108-cookie-timestamps，更新 2 个源码/测试文件，私有资料目录不迁移。代码备份 /var/backups/dreamfactory/20261108-cookie-timestamps.code-before.tar.gz（4,836 bytes）读回核验；重启前确认无在途号池任务和管理员窗口，浏览器服务恢复 1.6 秒。网站仍为 releases/20261108-doubao-accounts，后端 PID 2521044、二进制、配置、两个连接凭证和账号配置保持；没有重启网站服务。
+- 发布脚本、Node 测试日志和恢复报告位于本机 Temp/novel-cookie-timestamps-20261108、服务器 /var/tmp/dreamfactory-20261108-cookie-timestamps，不包含 Cookie 原文。
