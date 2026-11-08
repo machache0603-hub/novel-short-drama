@@ -1695,3 +1695,13 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 另以隔离 CLI Playwright 抽查概览、用户、系统设置、监控、文本/图片/视频服务商、管理分组、使用记录与开放 API 共 10 个页面；本地与线上静态构建均通过桌面明暗、390px 手机、导航、确认/编辑弹窗、输入焦点及控制台检查。豆包账号暗色截图补充等待主题切换稳定后的只读核验，固定账号列与按钮使用正确暗色背景。业务 API/VNC 均为模拟，未修改真实账号、Cookie 或发起视频生成。
 - 网站 current 从 releases/20261108-accounts-management 原子切换到 releases/20261108-admin-ui-polish，仅发布 admin 的 6 个静态文件；保留旧哈希资产，2254 项文件摘要及公网入口/JS/CSS 校验通过。静态备份 /var/backups/dreamfactory/20261108-admin-ui-polish.static-before.tar.gz（5,431,969 bytes）已读回验证，health ready，切换核验 0.270 秒。
 - 后端 PID 2525813 / 启动标记 3160779187，云端浏览器 PID 2525798 / 启动标记 3160779081 保持；浏览器仍使用 releases/20261108-accounts-management。二进制、配置摘要一致，后端/浏览器/Nginx 均未重启，未执行迁移或修改业务数据。入口 index-D1p22751.js / index-CSiqeKQV.css；脚本、日志与截图位于本机 Temp/novel-admin-ui-polish-20261108，服务器发布记录位于 /var/tmp/dreamfactory-20261108-admin-ui-polish。
+
+### 2026-11-08：深色侧栏、靛紫主题与固定操作列（20261108-admin-indigo）
+
+- 代码提交 `3d3c0b5` 已推送 main，包含交接的 25 个 admin 文件和同步的 AGENTS.md / CLAUDE.md。全后台改为深色侧栏、浅灰工作区、靛紫主色、统一描边按钮和状态胶囊；豆包账号与用户管理操作列固定右侧，豆包行操作补充装饰 SVG。业务逻辑、后端、用户端、数据库迁移、环境配置与 services 源码未改动。
+- 复核发现手机上固定操作列过宽会遮住账号，补充两列按钮排列与列宽，豆包窄屏取消左侧固定但保留右侧操作。同时为操作区和表格保留最小可用高度，将底部说明限制为内部滚动，解决较矮手机视口中“导入 Cookie”被表格挤住的问题。桌面设计与 0/10/20/50 条记录的固定区域保持。
+- 本地 npm ci、lint、build 通过；账号管理完整浏览器回归在最终 Windows 构建与实际 Ubuntu 构建各通过一次，涵盖 100 账号、固定高度、分页/筛选、导入/编辑、统计错误、删除冲突/取消/恢复及远程窗口。新增临时验收对两个表格在 1440px / 390px、明暗模式下分别检查水平滚动起点/中点/终点，确认操作列不移动、按钮边框存在、文字与点击区域未裁切，以及菜单和确认框取消操作有效。
+- 10 个其他后台页面的导航、首屏、控制台、弹窗与输入焦点在桌面明暗及手机检查通过；固定操作列专项和这些页面在发布后的公网静态资源再次通过。Browser plugin not available，沿用用户要求的 CLI Playwright；业务 API/VNC 为隔离模拟，未读写真实 Cookie、删除账号或生成视频，未验证其他浏览器。
+- 服务器无私有 GitHub 仓库凭证，因此通过现有 SSH 同步已提交的 admin 源码归档并校验摘要，在 `/var/tmp/dreamfactory-admin-build-20261108-admin-indigo` 以非特权 nobody 低优先级执行 npm ci / build。系统 Node 20 低于构建插件的引擎要求，最终使用现有独立 Node v24.16.0，未修改全局 Node 或云端浏览器运行时。Linux 与 Windows 构建哈希不同，发布前对实际 Linux 产物单独完成上述验收。
+- 网站 current 从 releases/20261108-admin-ui-polish 原子切换至 releases/20261108-admin-indigo，仅更新 admin 6 个静态文件；2256 项清单摘要及公网入口/JS/CSS 一致，旧哈希资产保留。静态备份 `/var/backups/dreamfactory/20261108-admin-indigo.static-before.tar.gz`（5,605,230 bytes）读回验证，health ready，切换核验 0.269 秒。入口 index-J-THlpij.js / index-DyN2kSYK.css。
+- 后端 PID 2525813 / 启动标记 3160779187、云端浏览器 PID 2525798 / 启动标记 3160779081、配置与后端二进制摘要保持；浏览器仍为 releases/20261108-accounts-management。未重启后端、浏览器或 Nginx，未执行数据库迁移。构建和发布脚本、日志及核验记录位于 `/var/tmp/dreamfactory-20261108-admin-indigo`，本机截图与日志位于 Temp/novel-admin-indigo-20261108。
