@@ -6,6 +6,7 @@ import {mkdtemp,readFile,mkdir} from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import {fileURLToPath,pathToFileURL} from 'node:url'
+import {verifyModelSettings} from './security-models.browser.mjs'
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..')
 const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE||path.join(repo,'services/doubao-host/node_modules/playwright/index.mjs')).href)
 const qa=process.env.SECURITY_QA_DIR||path.join(os.tmpdir(),'novel-security-20261108')
@@ -118,5 +119,7 @@ try{
  await auth.getByRole('button',{name:'验证并登录',exact:true}).click()
  await auth.getByRole('dialog',{name:'图形验证'}).waitFor({state:'hidden'})
  assert.equal(userAttempts,2);assert.deepEqual(authErrors,[])
- console.log(JSON.stringify({passed:true,checks:['real-cookie-admin-login-no-token','cross-origin-admin-blocked','separate-origin-readonly-view','one-use-grant-scrubbed','mutation-blocked','close-revokes-view','captcha-ui-single-submit','host-prefixed-admin-cookie','admin-password-challenge','user-password-challenge'],screenshots:[path.join(qa,'admin-view-desktop.png'),path.join(qa,'captcha-mobile.png')]}))
+ const modelChecks=await verifyModelSettings({page,context,auth,guest,adminOrigin:admin.origin,userOrigin:user.origin,qa})
+ assert.deepEqual(errors,[]);assert.deepEqual(authErrors,[])
+ console.log(JSON.stringify({passed:true,checks:['real-cookie-admin-login-no-token','cross-origin-admin-blocked','separate-origin-readonly-view','one-use-grant-scrubbed','mutation-blocked','close-revokes-view','captcha-ui-single-submit','host-prefixed-admin-cookie','admin-password-challenge','user-password-challenge',...modelChecks],screenshots:[path.join(qa,'admin-view-desktop.png'),path.join(qa,'captcha-mobile.png')]}))
 }finally{await browser?.close();child.kill();user.server.close();admin.server.close()}

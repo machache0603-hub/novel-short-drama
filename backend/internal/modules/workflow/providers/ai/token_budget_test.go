@@ -11,32 +11,47 @@ import (
 
 func TestTextAndVisionWireOutputLimits(t *testing.T) {
 	for _, anthropic := range []bool{false, true} {
-		for _, limit := range []int{0, 2048} {
-			want := DefaultMaxOutputTokens
-			if limit > 0 {
-				want = limit
+		for _, config := range []OutputTokenSettings{{}, {MaxTokens: 2048, Parameter: "max_tokens"}, {MaxTokens: 512, Parameter: "max_completion_tokens"}} {
+			if anthropic && config.Parameter == "max_completion_tokens" {
+				continue // rejected by the platform configuration before dispatch
 			}
-			if anthropic {
+			want := config.MaxTokens
+			parameter := config.Parameter
+			if anthropic && want == 0 {
 				want = AnthropicMaxOutputTokens
+				parameter = "max_tokens"
 			}
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
-				var payload struct {
-					MaxTokens int `json:"max_tokens"`
+				var payload map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Error(err)
 				}
-				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.MaxTokens != want {
-					t.Errorf("wire cap=%d want=%d err=%v", payload.MaxTokens, want, err)
+				for _, name := range []string{"max_tokens", "max_completion_tokens"} {
+					value, exists := payload[name]
+					if name == parameter && want > 0 {
+						if value != float64(want) {
+							t.Errorf("%s=%v want=%d", name, value, want)
+						}
+					} else if exists {
+						t.Errorf("unexpected output parameter %s=%v", name, value)
+					}
 				}
 				_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}],"content":[{"type":"text","text":"ok"}]}`))
 			}))
 			ctx := context.Background()
-			if limit > 0 {
-				ctx = WithMaxOutputTokens(ctx, limit)
+			if config.MaxTokens > 0 {
+				ctx = WithOutputTokenSettings(ctx, config)
 			}
 			var p Provider = NewOpenAIProvider(server.URL, "test", "fixture")
 			if anthropic {
 				p = NewAnthropicProvider(server.URL, "test", "fixture")
+			} else if config.MaxTokens == 0 {
+				p = NewUserHTTPProvider(server.URL, "test", "user-fixture")
+				// Only replace the transport to exercise serialization against a local
+				// fixture; SSRF dialing restrictions have separate regression tests.
+				p.(*OpenAIProvider).client = server.Client()
 			}
 			if _, _, err := p.Generate(ctx, "system", "input"); err != nil {
 				t.Error(err)
@@ -62,7 +77,7 @@ func TestInputBudgetIncludesUTF8InstructionsAndImageLabels(t *testing.T) {
 		t.Fatal(got)
 	}
 	ctx := WithMaxOutputTokens(context.Background(), 2048)
-	if MaxOutputTokens(ctx, "https://api.anthropic.com/v1") != 16000 || MaxOutputTokens(ctx, "https://api.deepseek.com/v1") != 2048 {
+	if MaxOutputTokens(context.Background(), "https://api.anthropic.com/v1") != 16000 || MaxOutputTokens(ctx, "https://api.deepseek.com/v1") != 2048 || MaxOutputTokens(ctx, "https://api.anthropic.com/v1") != 2048 {
 		t.Fatal("protocol budget mismatch")
 	}
 }

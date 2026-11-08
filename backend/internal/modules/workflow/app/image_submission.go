@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -26,8 +25,7 @@ func (s *service) newImageSubmission(ctx context.Context, source contract.ImageT
 		source.Body = slices.Clone(source.Body)
 		r := domain.ImageSubmission{Delivery: delivery, Submission: source, ProviderID: p.ID, ProviderName: p.Name}
 		if p.Price != nil {
-			price := domain.ImageSubmissionPrice(*p.Price)
-			price.ResolutionPrices = maps.Clone(price.ResolutionPrices)
+			price := imagePriceSnapshot(*p.Price)
 			r.Price = &price
 		}
 		if err := s.imageSubmissions.Save(ctx, r); err != nil {
@@ -165,7 +163,7 @@ func (s *service) runImageSubmission(ctx context.Context, r domain.ImageSubmissi
 				if info.Resolution == "" {
 					info.Resolution = imageSubmissionResolution(r)
 				}
-				info = modelPrice(*r.Price).Receipt(info)
+				info = modelPriceFromImageSnapshot(*r.Price).Receipt(info)
 			}
 			return s.observeImageSubmission(s.deliveryContext(ctx), &r, trace, info)
 		})

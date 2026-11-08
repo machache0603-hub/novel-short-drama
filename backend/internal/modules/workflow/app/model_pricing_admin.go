@@ -3,6 +3,7 @@ package app
 import (
 	"backend/internal/modules/workflow/internal/task/contract"
 	imagegen "backend/internal/modules/workflow/internal/task/image"
+	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/response"
 	"context"
@@ -62,6 +63,7 @@ func (s *service) pricingAccount(kind, id string) (pricingAccount, error) {
 }
 
 type modelPricingRow struct {
+	TextOutput        *textOutputDefaults     `json:"textOutput,omitempty"`
 	BillingModes      []string                `json:"billingModes,omitempty"`
 	UpstreamReference *upstreamPriceReference `json:"upstreamReference"`
 	Resolutions       []string                `json:"resolutions,omitempty"`
@@ -70,6 +72,15 @@ type modelPricingRow struct {
 	Upstream          *upstreamModelPricing   `json:"upstream,omitempty"`
 	Price             *modelPrice             `json:"price,omitempty"`
 	Notice            string                  `json:"notice,omitempty"`
+}
+
+type textOutputDefaults struct {
+	DefaultMaxTokens int      `json:"defaultMaxTokens"`
+	Parameters       []string `json:"parameters"`
+}
+
+func textModelOutputDefaults(base string, fallback int) *textOutputDefaults {
+	return &textOutputDefaults{DefaultMaxTokens: ai.DefaultOutputTokenSettings(base, fallback).MaxTokens, Parameters: ai.OutputTokenParameters(base)}
 }
 
 func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string, prices map[string]modelPrice) error {
@@ -178,7 +189,13 @@ func (m *Module) registerModelPricingUsing(mux *http.ServeMux, fetchReferences p
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		if r.Method == "GET" {
-			response.OK(w, map[string]any{"models": accountPricingRows(ctx, p), "revision": p.revision()})
+			rows := accountPricingRows(ctx, p)
+			if kind == "text" {
+				for i := range rows {
+					rows[i].TextOutput = textModelOutputDefaults(p.Base, m.svc.textMaxOutputTokens)
+				}
+			}
+			response.OK(w, map[string]any{"models": rows, "revision": p.revision()})
 			return
 		}
 		var req struct {
@@ -249,6 +266,14 @@ func removeUnchangedObsoleteResolutionPrices(price, saved modelPrice, resolution
 }
 
 func validateModelPricingRow(price modelPrice, row modelPricingRow) error {
+	if price.MaxOutputTokens != 0 || price.OutputTokenParameter != "" {
+		if row.TextOutput == nil {
+			return fmt.Errorf("输出 Token 设置仅适用于文本模型")
+		}
+		if price.OutputTokenParameter != "" && !slices.Contains(row.TextOutput.Parameters, price.OutputTokenParameter) {
+			return fmt.Errorf("该文本协议不支持所配置的输出上限参数")
+		}
+	}
 	if len(row.BillingModes) > 0 {
 		if !slices.Contains(row.BillingModes, price.Mode) {
 			return fmt.Errorf("请选择该模型支持的本站计费方式")

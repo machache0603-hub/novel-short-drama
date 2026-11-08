@@ -1,5 +1,5 @@
 import { request } from './http'
-export interface ModelPrice { mode: string; unitPrice?: string; inputPrice?: string; outputPrice?: string; resolutionPrices?: Record<string,string> }
+export interface ModelPrice { mode: string; unitPrice?: string; inputPrice?: string; outputPrice?: string; resolutionPrices?: Record<string,string>; maxOutputTokens?: number; outputTokenParameter?: string }
 export interface UpstreamPriceReference {
  status: 'available' | 'unavailable' | 'removed'
  upstreamModel?: string
@@ -16,7 +16,7 @@ export interface UpstreamPriceReference {
  group?: string
  note?: string
 }
-export interface ModelPriceRow { model: string; mode: string; billingModes?: string[]; resolutions?: string[]; price?: ModelPrice; notice?: string; upstreamReference?: UpstreamPriceReference; upstream?: { mode: string; basePrice?: string; modelRatio?: string; completionRatio?: string } }
+export interface ModelPriceRow { model: string; mode: string; billingModes?: string[]; resolutions?: string[]; price?: ModelPrice; textOutput?: { defaultMaxTokens: number; parameters: string[] }; notice?: string; upstreamReference?: UpstreamPriceReference; upstream?: { mode: string; basePrice?: string; modelRatio?: string; completionRatio?: string } }
 export interface ModelPrices { models: ModelPriceRow[]; revision: string }
 export interface ModelPriceReferences { references: Record<string, UpstreamPriceReference>; fetchedAt: string }
 export interface UpstreamCatalogOffer { label: string; group?: string; reference: UpstreamPriceReference; unit?: string; extras?: { label: string; amount: string; unit: string }[] }

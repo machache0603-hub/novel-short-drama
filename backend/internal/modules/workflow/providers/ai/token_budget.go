@@ -7,23 +7,64 @@ const AnthropicMaxOutputTokens = 16000
 
 type outputLimitKey struct{}
 
-// WithMaxOutputTokens is supplied by the composition root, never by task input.
-func WithMaxOutputTokens(ctx context.Context, limit int) context.Context {
-	if limit < 1 || limit > 65536 {
-		limit = DefaultMaxOutputTokens
+type OutputTokenSettings struct {
+	MaxTokens int
+	Parameter string
+}
+
+// DefaultOutputTokenSettings follows the same protocol selection as NewHTTPProvider.
+func DefaultOutputTokenSettings(base string, fallback int) OutputTokenSettings {
+	if fallback < 1 || fallback > 65536 {
+		fallback = DefaultMaxOutputTokens
 	}
-	return context.WithValue(ctx, outputLimitKey{}, limit)
+	if isAnthropicBase(base) {
+		fallback = AnthropicMaxOutputTokens
+	}
+	return OutputTokenSettings{MaxTokens: fallback, Parameter: "max_tokens"}
+}
+
+func OutputTokenParameters(base string) []string {
+	if isAnthropicBase(base) {
+		return []string{"max_tokens"}
+	}
+	return []string{"max_tokens", "max_completion_tokens"}
+}
+
+// WithMaxOutputTokens is supplied by platform billing, never by task input.
+func WithMaxOutputTokens(ctx context.Context, limit int) context.Context {
+	return WithOutputTokenSettings(ctx, DefaultOutputTokenSettings("", limit))
+}
+
+// WithOutputTokenSettings carries an already-validated administrator snapshot.
+// A context without these settings must not change a user's OpenAI-compatible request.
+func WithOutputTokenSettings(ctx context.Context, settings OutputTokenSettings) context.Context {
+	return context.WithValue(ctx, outputLimitKey{}, settings)
 }
 
 // MaxOutputTokens must be used by both the quote and the actual wire request.
 func MaxOutputTokens(ctx context.Context, base string) int {
-	if isAnthropicBase(base) {
-		return AnthropicMaxOutputTokens
+	if settings, ok := ctx.Value(outputLimitKey{}).(OutputTokenSettings); ok {
+		return settings.MaxTokens
 	}
-	if limit, ok := ctx.Value(outputLimitKey{}).(int); ok {
-		return limit
+	return DefaultOutputTokenSettings(base, 0).MaxTokens
+}
+
+func openAIOutputTokens(ctx context.Context) (maxTokens, maxCompletionTokens int) {
+	settings, ok := ctx.Value(outputLimitKey{}).(OutputTokenSettings)
+	if !ok {
+		return 0, 0
 	}
-	return DefaultMaxOutputTokens
+	if settings.Parameter == "max_completion_tokens" {
+		return 0, settings.MaxTokens
+	}
+	return settings.MaxTokens, 0
+}
+
+func anthropicOutputTokens(ctx context.Context) int {
+	if settings, ok := ctx.Value(outputLimitKey{}).(OutputTokenSettings); ok {
+		return settings.MaxTokens
+	}
+	return AnthropicMaxOutputTokens
 }
 
 // InputTokenBudget uses UTF-8 bytes (not runes / guessed average ratios), adds

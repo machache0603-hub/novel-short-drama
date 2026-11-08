@@ -169,9 +169,10 @@ type OpenAIProvider struct {
 func (p *OpenAIProvider) Name() string { return p.model }
 
 type chatReq struct {
-	Model     string    `json:"model"`
-	MaxTokens int       `json:"max_tokens"`
-	Messages  []chatMsg `json:"messages"`
+	Model               string    `json:"model"`
+	MaxTokens           int       `json:"max_tokens,omitempty"`
+	MaxCompletionTokens int       `json:"max_completion_tokens,omitempty"`
+	Messages            []chatMsg `json:"messages"`
 }
 
 type chatMsg struct {
@@ -247,7 +248,7 @@ func (p *AnthropicProvider) Generate(ctx context.Context, instruction, input str
 	}
 	body, err := json.Marshal(anthropicReq{
 		Model:     p.model,
-		MaxTokens: AnthropicMaxOutputTokens,
+		MaxTokens: anthropicOutputTokens(ctx),
 		System:    instruction,
 		Messages:  []anthropicMsg{{Role: "user", Content: input}},
 	})
@@ -279,7 +280,7 @@ func (p *AnthropicProvider) GenerateWithImages(ctx context.Context, instruction,
 	content = append(content, map[string]any{"type": "text", "text": input})
 	body, err := json.Marshal(map[string]any{
 		"model":      p.model,
-		"max_tokens": AnthropicMaxOutputTokens,
+		"max_tokens": anthropicOutputTokens(ctx),
 		"system":     instruction,
 		"messages":   []any{map[string]any{"role": "user", "content": content}},
 	})
@@ -343,9 +344,11 @@ func (p *AnthropicProvider) doMessages(ctx context.Context, body []byte) (string
 }
 
 func (p *OpenAIProvider) Generate(ctx context.Context, instruction, input string) (string, int, error) {
+	maxTokens, maxCompletionTokens := openAIOutputTokens(ctx)
 	body, err := json.Marshal(chatReq{
-		Model:     p.model,
-		MaxTokens: MaxOutputTokens(ctx, p.base),
+		Model:               p.model,
+		MaxTokens:           maxTokens,
+		MaxCompletionTokens: maxCompletionTokens,
 		Messages: []chatMsg{
 			{Role: "system", Content: instruction},
 			{Role: "user", Content: input},
@@ -371,14 +374,21 @@ func (p *OpenAIProvider) GenerateWithImages(ctx context.Context, instruction, in
 			},
 		})
 	}
-	body, err := json.Marshal(map[string]any{
-		"model":      p.model,
-		"max_tokens": MaxOutputTokens(ctx, p.base),
+	payload := map[string]any{
+		"model": p.model,
 		"messages": []any{
 			map[string]any{"role": "system", "content": instruction},
 			map[string]any{"role": "user", "content": content},
 		},
-	})
+	}
+	maxTokens, maxCompletionTokens := openAIOutputTokens(ctx)
+	if maxTokens > 0 {
+		payload["max_tokens"] = maxTokens
+	}
+	if maxCompletionTokens > 0 {
+		payload["max_completion_tokens"] = maxCompletionTokens
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", 0, fmt.Errorf("marshal chat request: %w", err)
 	}

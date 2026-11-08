@@ -3,6 +3,7 @@ import { useModelPricing } from './logic/useModelPricing'
 import styles from './styles/modelPricing.module.css'
 import UpstreamCatalog from './components/UpstreamCatalog'
 import UpstreamPriceTable from './components/UpstreamPriceTable'
+import TextOutputSettings from './components/TextOutputSettings'
 
 interface Props { kind: 'text' | 'image' | 'video'; id: string; name: string; onConfigureModels?: () => void }
 
@@ -40,6 +41,7 @@ export default function ModelPricing({ kind, id, name, onConfigureModels }: Prop
          <label><span>{field.label}</span><input inputMode="decimal" value={field.value} placeholder={field.property === 'resolutionPrice' ? '请填写此分辨率的本站售价' : '未设置，保留现有规则'} onChange={e => ui.changeField(row.model, field, e.target.value)}/></label>
         </div>)}</div>
         {!row.fields.length&&<p className={styles.referenceNote}>{row.modeLabel}</p>}
+        {row.textOutputView && <TextOutputSettings model={row.model} value={row.textOutputView} onTokens={ui.changeOutputTokens} onParameter={ui.changeOutputParameter}/>}
         </section>
         <UpstreamPriceTable model={row.model} quotes={row.quotes} loading={ui.referencesLoading} message={row.upstreamMessage} modeMismatch={row.modeMismatch} rule={row.upstreamRule}/>
         </div>

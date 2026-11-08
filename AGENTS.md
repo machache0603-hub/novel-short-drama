@@ -157,7 +157,7 @@ go test ./...      # 测试
 | `AI_PROVIDER_<名字>` | backend | 平台 AI 多服务商写法,每行一家:`接口地址\|密钥\|模型1,模型2`(密钥留空拒绝执行) | 无 |
 | `AI_API_BASE` | backend | 平台 AI 单服务商写法:OpenAI 兼容接口地址 | `https://api.deepseek.com/v1` |
 | `AI_API_KEY` | backend | 单服务商的 API Key;留空时拒绝执行 | 空 |
-| `AI_MAX_OUTPUT_TOKENS` | backend | 平台 OpenAI 兼容文本请求最大输出 Token，范围 1–65536；与封顶报价使用同一值，Anthropic 固定 16000；不是售价 | `8192` |
+| `AI_MAX_OUTPUT_TOKENS` | backend | 平台 OpenAI 兼容文本请求默认最大输出 Token，范围 1–65536，可在模型价格按服务商/型号覆盖；与封顶报价使用同一值，原生 Anthropic 未覆盖时为 16000；不是售价 | `8192` |
 | `AI_MODELS` | backend | 单服务商的模型 id 列表,逗号分隔(兼容旧的 `AI_MODEL`);用户自配置的模型存 `WORKFLOW_DATA/models.json` | `deepseek-chat` |
 | `VIDEO_PROVIDER_<名字>` | backend | 平台视频生成服务商,每行一家:`协议\|接口地址\|密钥\|模型1,模型2`(支持 `autodl-minimax-h3`;缺密钥时拒绝生成，`mock` 不再对用户开放);用户自配置的视频模型存 `WORKFLOW_DATA/video-models.json` | 无 |
 | `VIDEO_DNS_OVER_HTTPS` | backend | 视频 API/轮询/下载的 DNS JSON HTTPS 解析端点;代理 Fake-IP 环境可用 `https://1.1.1.1/dns-query`，必须使用公网 IP 且保留 TLS/公网校验;只发送待解析域名，不发送 Token 或提示词 | 空(系统 DNS) |
@@ -766,13 +766,16 @@ PostgreSQL 的 `0005c_add_user_referral` 在管理员初始化前执行；JSON �
 ## 安全修复（2026-11-08）
 
 - 用户自配置文本模型必须由 `ai.NewUserHTTPProvider` 执行：每次连接解析并校验公网 IP，按已验证 IP 拨号，不使用环境代理，不允许跨主机、跨端口、携带用户信息或 HTTPS 降级跳转。公开响应与运行快照隐藏上游状态码、地址及内部诊断。
-- 平台/管理分组文本节点、AI 助手和文本辅助调用统一在 provider 边界开钱包账单，调用前校验余额及本站售价，按真实输入/输出 Token 结算；用户 `user:` 模型不收费。没有售价拒绝外呼，不默认免费。文本按 UTF-8 字节输入预算（含指令、1024 Token 消息余量、每图32768及标签）与明确输出上限计算封顶报价，向上取整到微元。OpenAI 兼容请求使用 AI_MAX_OUTPUT_TOKENS（默认8192），Anthropic 为16000；报价与实际请求共用上限。BeginText 仅允许确定报价，复用 BeginQuoted 事务并持久保存 KeepOnInterrupt；路由切换每次重新预留候选价格。成功按实际用量结算；无用量、超时、取消或回执超过封顶价只保留本笔金额待核对，不阻止剩余余额足够的新文本或媒体任务。明确未提交/未计费才释放，不自动重试不明提交或免单。显式零售价可免费，旧记录不追溯扣款。文本账单在同一预留事务持久化 KeepOnInterrupt，重启仅转待核对或保留已结算金额，不套用媒体任务的中断退款规则。
+- 平台/管理分组文本节点、AI 助手和文本辅助调用统一在 provider 边界开钱包账单，调用前校验余额及本站售价，按真实输入/输出 Token 结算；用户 `user:` 模型不收费。没有售价拒绝外呼，不默认免费。文本按 UTF-8 字节输入预算（含指令、1024 Token 消息余量、每图32768及标签）与明确输出上限计算封顶报价，向上取整到微元。仅平台计费上下文附加输出上限；用户自建 OpenAI 兼容请求不发送 max_tokens/max_completion_tokens，原生 Anthropic 自建请求保留原先16000。管理员模型价格可按服务商/型号配置 maxOutputTokens（1–65536，留空继承）及 outputTokenParameter（max_tokens / max_completion_tokens）。OpenAI 兼容默认继承 AI_MAX_OUTPUT_TOKENS（8192），原生 Anthropic 默认16000且仅支持 max_tokens；原生协议也可覆盖数值。报价与请求使用同一配置快照，路由候选切换同时更新上限和参数名，绝不同时发送两字段。沿用价格 JSON 文件/PG config 持久化，无新表或环境变量；图片价格历史快照显式排除文本请求设置。BeginText 仅允许确定报价，复用 BeginQuoted 事务并持久保存 KeepOnInterrupt；路由切换每次重新预留候选价格。成功按实际用量结算；无用量、超时、取消或回执超过封顶价只保留本笔金额待核对，不阻止剩余余额足够的新文本或媒体任务。明确未提交/未计费才释放，不自动重试不明提交或免单。显式零售价可免费，旧记录不追溯扣款。文本账单在同一预留事务持久化 KeepOnInterrupt，重启仅转待核对或保留已结算金额，不套用媒体任务的中断退款规则。
 - 生产后台使用独立 HTTPS 主机 `ADMIN_ORIGIN`，用户站 `PUBLIC_ORIGIN`；启用 Secure Cookie 时启动校验不同主机名。后台 API 仅接收后台 HttpOnly Cookie，拒绝 Bearer 及其他网页来源。豆包托管客户端的 ControlOrigin 独立使用后台域名，BROWSER_HOST_ORIGIN 仍为用户站任务来源，不改变已保存的账号配对。浏览器登录响应不含 token。管理员查看用户内容通过用户站上的 30 分钟只读会话，单次交换码只存哈希、交换前清理 URL fragment，每次请求复核原管理员会话；关闭窗口撤销，不向用户站发送后台令牌，不开放长连接事件流或变更接口。
 - Nginx 含 Cache-Control 的 location 显式 include 安全头，后台 DENY/frame-ancestors none，用户站仅允许后台嵌入；统一 nosniff、no-referrer、HSTS、CSP。宿主机和 Docker 模板同步；生产宿主机后端绑定回环。`TRUSTED_PROXY_CIDRS` 仅填写真实代理网段，默认仅回环，Docker 固定信任网关容器单个 IP；代理必须覆盖 X-Real-IP，不信任客户端自报值。
 - 验证码按 IP 10 次/分钟、100 次/24 小时，目标 1 次/分钟、10 次/24 小时，未验证与已完成图形验证的请求分别使用全站100次/分钟、2000次/24小时的独立额度，目标与IP硬限额仍跨场景共用。未验证额度耗尽后要求图形验证，已验证额度保留；超限按额度键每分钟最多告警一次，不记录账号或验证码。IP 10 分钟内第三次后要求单次、2 分钟有效且绑定 IP/场景/目标的图形验证。注册/找回返回统一提示。限流和验证状态在单实例内存，重启重置，多实例前需共享存储；图形验证不替代硬限额。
 - 密码账号不存在/无密码也执行固定假哈希 PBKDF2；登录锁定保留账号+IP及IP计数；同一账号15分钟跨IP累计失败10次后，密码登录须提供绑定IP/账号/password场景、2分钟有效且单次消费的图形证明，成功清除账号累计失败。不做全账号硬锁定；用户与管理员页均支持验证/重试，未实现两步验证。每用户 SSH 活动加握手中连接最多 3 个，连接失败释放名额，握手限时。
 - 本地文件模式使用按用户锁；大文件落盘和计算摘要不占全局元数据锁，原件通过稳定文件句柄流式读取，SHA256 写入元数据并在内容变化时更新，Range 不重复全量读取。OSS 行为不变。Windows 更新使用允许共享删除的文件句柄与原子替换，Linux 使用打开句柄+rename。
 - Markdown 生成链接前统一过滤协议，管理员代看不加载外域图片；视频签名素材按 MIME 白名单并设置 sandbox CSP，禁止 SVG；代看路径显式拒绝多层编码点路径和反斜线并规范化。完整复核说明见 `docs/security-review-2026-11-08.md`。
+
+
+2026-11-08 第三轮兼容修复：用户端文本/视频模型接口对平台、管理分组和托管来源省略 base，用户自建仅保留本人填写的地址，管理员配置不受影响。上游内容拦截 unsafe/nsfw/flagged 等统一映射为本站内容检查提示，审核优先于403等状态码；401/403/429仅匹配独立数字，任务ID里的数字不误判。具体复核与发布记录见 docs/security-review-2026-11-08.md；deepseek-chat/deepseek-reasoner 须管理员定价，后者先由管理员以测试账号核对实际费用与封顶金额，不由开发验收触发真实生成。
 
 ## 管理员与用户端会话隔离
 

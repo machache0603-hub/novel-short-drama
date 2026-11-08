@@ -13,7 +13,7 @@ export function selectedModelPricingRow(row: ModelPriceRow, candidate?: ModelPri
 export function currentModelPrice(row: ModelPriceRow, candidate: ModelPrice | undefined = row.price): ModelPrice {
  row = selectedModelPricingRow(row, candidate)
  const price = candidate?.mode === row.mode ? candidate : undefined
- if (row.mode === 'per_token') return { mode: row.mode, inputPrice: price?.inputPrice ?? '', outputPrice: price?.outputPrice ?? '' }
+ if (row.mode === 'per_token') return { mode: row.mode, inputPrice: price?.inputPrice ?? '', outputPrice: price?.outputPrice ?? '', ...(row.textOutput ? { maxOutputTokens: price?.maxOutputTokens, outputTokenParameter: price?.outputTokenParameter } : {}) }
  if (row.mode === 'per_request' || row.mode === 'per_second') {
   if (row.resolutions?.length) return {
    mode: row.mode,
@@ -26,6 +26,10 @@ export function currentModelPrice(row: ModelPriceRow, candidate: ModelPrice | un
 
 function priceError(row: ModelPriceRow, price: ModelPrice) {
  const prefix = `模型「${row.model}」`
+ if (row.textOutput) {
+  if (price.maxOutputTokens !== undefined && (!Number.isInteger(price.maxOutputTokens) || price.maxOutputTokens < 1 || price.maxOutputTokens > 65536)) return `${prefix}最大输出 Token 须为 1–65536 的整数，留空沿用默认值。`
+  if (price.outputTokenParameter && !row.textOutput.parameters.includes(price.outputTokenParameter)) return `${prefix}不支持所选的输出上限参数。`
+ }
  if (!['per_request', 'per_second', 'per_token'].includes(row.mode)) return `${prefix}请先选择本站计费方式。`
  if (row.resolutions?.length && row.mode !== 'per_token') {
   const missing = row.resolutions.filter(resolution => !price.resolutionPrices?.[resolution]?.trim())

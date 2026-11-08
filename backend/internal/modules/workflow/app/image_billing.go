@@ -110,7 +110,7 @@ func (s *service) restoreImageQuote(ctx context.Context, r *domain.ImageSubmissi
 	if r.TerminalError != "" || r.Price == nil || r.Delivery.Usage != nil && (r.Delivery.Usage.Settled || r.Delivery.Usage.EstimatedCost != "") {
 		return nil
 	}
-	price := modelPrice(*r.Price)
+	price := modelPriceFromImageSnapshot(*r.Price)
 	quote := imagePriceQuote(&price, imageSubmissionResolution(*r))
 	if quote.EstimatedCost == "" {
 		return nil // Unknown token fees retain the conservative reservation.

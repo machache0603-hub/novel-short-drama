@@ -15,6 +15,7 @@ import (
 
 func TestTextPricingAdminPersistenceCatalogAndSettlement(t *testing.T) {
 	s := newTestService(t)
+	s.textMaxOutputTokens = 4096
 	s.textProviders = &textProviderRegistry{models: s.models, managedStore: &textProviderStore{Path: filepath.Join(t.TempDir(), "text.json")}}
 	p := managedTextProvider{Name: "文本", Base: "https://api.example.com/v1", Key: "sk-private-test", Models: []string{"text-model"}, Prices: map[string]modelPrice{"text-model": {Mode: "per_request", UnitPrice: "99"}}}
 	view, err := s.textProviders.saveManaged(context.Background(), "", p)
@@ -64,6 +65,9 @@ func TestTextPricingAdminPersistenceCatalogAndSettlement(t *testing.T) {
 	if get.Code != 200 || strings.Contains(get.Body.String(), p.Key) {
 		t.Fatal("invalid admin read", get.Code)
 	}
+	if !strings.Contains(get.Body.String(), `"defaultMaxTokens":4096`) || !strings.Contains(get.Body.String(), `"max_completion_tokens"`) {
+		t.Fatal("missing live output defaults", get.Body.String())
+	}
 	put := func(prices map[string]modelPrice) *httptest.ResponseRecorder {
 		b, _ := json.Marshal(map[string]any{"revision": account.revision(), "prices": prices})
 		return call("PUT", string(b), true)
@@ -73,12 +77,15 @@ func TestTextPricingAdminPersistenceCatalogAndSettlement(t *testing.T) {
 		{"text-model": {Mode: "per_token", InputPrice: "1"}},
 		{"text-model": {Mode: "per_token", InputPrice: "-1", OutputPrice: "5"}},
 		{"other": {Mode: "per_token", InputPrice: "1", OutputPrice: "5"}},
+		{"text-model": {Mode: "per_token", InputPrice: "1", OutputPrice: "5", MaxOutputTokens: -1}},
+		{"text-model": {Mode: "per_token", InputPrice: "1", OutputPrice: "5", MaxOutputTokens: 65537}},
+		{"text-model": {Mode: "per_token", InputPrice: "1", OutputPrice: "5", OutputTokenParameter: "arbitrary_field"}},
 	} {
 		if w := put(invalid); w.Code == 200 {
 			t.Fatal("invalid tariff accepted", w.Body.String())
 		}
 	}
-	prices := map[string]modelPrice{"text-model": {Mode: "per_token", InputPrice: "1", OutputPrice: "5"}}
+	prices := map[string]modelPrice{"text-model": {Mode: "per_token", InputPrice: "1", OutputPrice: "5", MaxOutputTokens: 2048, OutputTokenParameter: "max_completion_tokens"}}
 	if w := put(prices); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}

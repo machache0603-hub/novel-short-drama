@@ -37,6 +37,12 @@ export function modelPricingView(row: ModelPriceRow, value: ModelPrice, referenc
   billingModes,
   billingModeValue: billingModes.some(mode => mode.value === row.mode) ? row.mode : '',
   fields,
+  textOutputView: row.textOutput ? {
+   tokenValue: value.maxOutputTokens ?? '',
+   parameterValue: value.outputTokenParameter ?? '',
+   placeholder: `沿用默认值 ${row.textOutput.defaultMaxTokens}`,
+   parameters: row.textOutput.parameters,
+  } : undefined,
   sourceLabel:reference?.sourceLabel || '未提供',
   sourceUrl:referenceSourceLink(reference?.sourceUrl),
   updatedLabel:referenceTimeLabel(fetchedAt || reference?.updatedAt),

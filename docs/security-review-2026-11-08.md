@@ -1,5 +1,34 @@
 # 2026-11-08 安全修复复核说明
 
+## 第三轮：输出上限兼容与用户端信息隐藏（基于 ee867c9）
+
+本节覆盖第二轮“所有OpenAI兼容请求默认附加8192”的行为。工作区已有六个文件的修复已单独提交为 `f88b325`（用户端隐藏上游接口地址，上游内容拦截映射为本站提示）。本轮不改数据库表、根 `.env`、Nginx 或豆包托管服务，不发起真实生成。
+
+| 问题 | 当前实现 | 核验入口 |
+|---|---|---|
+| 用户自建模型被强加上限 | OpenAI兼容的普通文本及带图请求仅在有平台计费上下文时发送输出上限；没有上下文时两个字段均省略。原生Anthropic用户模型仍按原逻辑发送必需的16000。 | `providers/ai/token_budget.go`、`service.go`；NewUserHTTPProvider文本/带图请求体回归 |
+| 不同型号/渠道能力不同 | 管理员“账号设置 → 文本服务商 → 模型价格 → 生成与预留上限”可设置每个服务商、每个型号的 `maxOutputTokens`（1–65536）和 `outputTokenParameter`。OpenAI兼容可选max_tokens/max_completion_tokens，默认前者；原生Anthropic仅允许max_tokens。留空分别继承AI_MAX_OUTPUT_TOKENS和原生16000默认值。 | `model_pricing_admin.go`、`text_pricing_test.go`、后台ModelPricing组件；保存/重开/清空覆盖值 |
+| 报价和请求不一致风险 | 同一份经校验的设置同时产生封顶报价与实际请求。路由切换时原子替换该候选的报价、输出数及参数名，两个输出上限字段不同时发送。成功按真实用量结算；不明/超额保留确定预留，沿用第二轮规则。 | `text_output_settings_test.go`：直接调用、路由、不同上限/参数名切换时的真实HTTP请求与钱包Held金额 |
+| 隐藏平台上游地址 | /api/workflows/models、/api/workflows/video-models 对非user来源省略base，源对象不变；本人自建模型保留地址。管理员配置仍可见。 | `workflow/http/publicresponse/response_test.go`；隔离普通账号API/画布验证 |
+| 内容检查误判为余额/权限错误 | unsafe、nsfw、flagged等统一显示“本次生成未通过内容检查，请调整提示词或参考素材后重试。”；内容检查优先于403；401/403/429须为独立数字，任务ID中的片段不误判。 | publicerr共享用例与fronted/scripts/site-errors.test.mjs；模拟旧任务原始错误的画布呈现 |
+
+### 存储、兼容与边界
+
+- 两项设置存在原服务商的价格JSON内，文件及PG `platform_text_providers.config`沿用同一序列化实现；没有新表/新环境变量。旧记录缺字段时按默认值运行。设置与价格共同参与revision校验，普通服务商编辑仍保留价格和输出设置。
+- 后端拒绝负数、超65536、非整数和未知参数名；媒体定价不得写文本设置，原生Anthropic不得选max_completion_tokens。图片任务历史价格快照改为显式复制既有字段，避免共享价格结构新增文本设置影响图片恢复，不改变已有快照格式。
+- 默认值和1–65536范围是本站规则，不是上游统一能力。管理员须按具体模型的输出上限和剩余上下文设置；未新增自动截断输入或查询上下文容量。用户自建模型仍由其服务商控制默认输出，不收费也不借平台凭证。
+- 使用OpenAI Docs核对：官方Chat Completions将max_completion_tokens定义为包括可见输出及推理Token的总上限，max_tokens不兼容o系列。[OpenAI官方参数说明](https://developers.openai.com/api/reference/python/resources/chat/subresources/completions/methods/create)
+- 本次获取的DeepSeek当前官方Chat Completions文档描述max_tokens及completion_tokens/reasoning_tokens明细，但页面列出的型号已不同于本站保存的deepseek-reasoner；不能用当前目录推断实际转接渠道对旧型号的行为。[DeepSeek官方请求与用量](https://api-docs.deepseek.com/api/create-chat-completion/)
+- **管理员上线后待办：** 为deepseek-chat、deepseek-reasoner设置输入/输出售价；在测试账号先对实际reasoner渠道做一次短请求，核对使用记录实际费用不超过封顶金额，再开放使用。没有自动填价、改型号或执行此付费验收。G项本地首读摘要等待仍不改动。
+
+### 第三轮测试及发布
+
+- Windows：go vet/build通过，全量go test除原有mailsettings Unix0600权限断言外通过。Ubuntu Go1.26.3：全量vet/test/build通过；ai及app的输出上限、文本计费/路由/价格/图片快照相关race回归通过。
+- 两端lint/build、站内错误提示测试、admin/scripts/browser-pool.browser.mjs通过；原有用户端::highlight及大分块构建提示保留。无真实生成、无生产账号配置写入。
+- 浏览器增强回归覆盖真实隔离后端的价格与上限保存/重开/清空、默认值、非法上限、用户端接口地址脱敏。内容失败样式使用模拟历史响应，不创建真实失败任务。最终画布交互与部署结果待补充。
+
+---
+
 ## 第二轮复核修复（基于 aca429a，2026-11-08）
 
 本节为最新行为；下方 `51367a3` 的验收记录保留作历史。Claude 的更正已确认：AuthResp.Token 原本已有 json:"-"，此前不存在浏览器响应体泄露令牌问题。

@@ -22,6 +22,7 @@ func accountPricingRows(_ context.Context, p pricingAccount) []modelPricingRow {
 		switch p.Protocol {
 		case "text":
 			row.Mode = "per_token"
+			row.TextOutput = textModelOutputDefaults(p.Base, 0)
 		case imagegen.ProtocolTasks:
 			if model == "gpt-image-2" || model == "gpt-image-2.5-flare" || model == "gpt-image-2.5-sunburst" {
 				row.Mode = "per_request"

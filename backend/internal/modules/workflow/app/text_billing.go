@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http/httptrace"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -41,7 +42,6 @@ func (p billedText) GenerateWithImages(ctx context.Context, instruction, input s
 }
 
 func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(context.Context) (string, int, error)) (out string, tokens int, err error) {
-	ctx = ai.WithMaxOutputTokens(ctx, p.s.textMaxOutputTokens)
 	user, err := workflowUser(ctx)
 	if err != nil {
 		return "", 0, err
@@ -54,6 +54,10 @@ func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(c
 		trace.mu.Unlock()
 	}
 	target := p.initialTarget(ctx)
+	ctx, err = p.s.textTargetContext(ctx, target)
+	if err != nil {
+		return "", 0, err
+	}
 	price := target.Price
 	quote, err := textPriceQuote(price, inputTokens, ai.MaxOutputTokens(ctx, target.Base))
 	if err != nil {
@@ -174,20 +178,41 @@ func (s *service) directTextPrice(provider AIProvider) *modelPrice {
 	return nil
 }
 
-func (s *service) reserveTextTarget(ctx context.Context, target routeTarget) error {
+func (s *service) textTargetContext(ctx context.Context, target routeTarget) (context.Context, error) {
+	if target.Price == nil || target.Price.Validate("per_token") != nil {
+		return ctx, fmt.Errorf("请管理员配置该文本模型的本站售价及输出上限")
+	}
+	settings := ai.DefaultOutputTokenSettings(target.Base, s.textMaxOutputTokens)
+	if target.Price.MaxOutputTokens > 0 {
+		settings.MaxTokens = target.Price.MaxOutputTokens
+	}
+	if target.Price.OutputTokenParameter != "" {
+		settings.Parameter = target.Price.OutputTokenParameter
+	}
+	if !slices.Contains(ai.OutputTokenParameters(target.Base), settings.Parameter) {
+		return ctx, fmt.Errorf("该文本协议不支持所配置的输出上限参数")
+	}
+	return ai.WithOutputTokenSettings(ctx, settings), nil
+}
+
+func (s *service) reserveTextTarget(ctx context.Context, target routeTarget) (context.Context, error) {
 	reservation, billed := ctx.Value(textBillingKey{}).(*textBillingReservation)
 	if !billed {
-		return nil
+		return ctx, nil
 	}
-	quote, err := textPriceQuote(target.Price, reservation.inputTokens, ai.MaxOutputTokens(ctx, target.Base))
+	configured, err := s.textTargetContext(ctx, target)
+	if err != nil {
+		return ctx, routeNotSubmitted(ctx, err)
+	}
+	quote, err := textPriceQuote(target.Price, reservation.inputTokens, ai.MaxOutputTokens(configured, target.Base))
 	if err == nil {
 		err = s.reserveImageBilling(ctx, reservation.owner, reservation.id, quote)
 	}
 	if err != nil {
-		return routeNotSubmitted(ctx, err)
+		return ctx, routeNotSubmitted(ctx, err)
 	}
 	reservation.quote = quote
-	return nil
+	return configured, nil
 }
 
 // A site quote is separate from measured usage. Round upwards to one micro-yuan
