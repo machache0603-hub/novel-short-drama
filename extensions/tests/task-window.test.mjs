@@ -114,6 +114,17 @@ test('slow control-page loading does not create another window', async () => {
   assert.equal(h.windowCount(), 1)
 })
 
+test('closing a new execution window before its first provider tab pauses the same job', async () => {
+  const h = harness()
+  await preparationTabs({ id: 'one' }, {}, null)
+  const record = h.values.executionWindow
+  h.tabs.delete(record.anchorTabId); h.windows.delete(record.windowId)
+  await assert.rejects(preparationTabs({ id: 'one' }, {}, null), /execution_window/)
+  assert.equal(h.windowCount(), 1, 'automatic checks cannot reopen a deliberately closed window')
+  await preparationTabs({ id: 'two' }, {}, null)
+  assert.equal(h.windowCount(), 2, 'a distinct new job can open its own execution window')
+})
+
 test('frozen page replies have a bounded wait and do not dispatch again', async () => {
   let sends = 0
   const operation = () => { sends++; return new Promise(() => {}) }

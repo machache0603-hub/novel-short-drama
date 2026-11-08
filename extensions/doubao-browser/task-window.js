@@ -19,13 +19,17 @@ async function findWindow(record) {
   return { ...record, windowId: window.id, anchorTabId: anchor.id }
 }
 
-export async function ensureExecutionWindow() {
+export async function ensureExecutionWindow(jobId) {
   const record = await read()
   const found = await findWindow(record)
-  if (found) { await save({ ...found, creating: false }); return found }
+  if (found) {
+    const ready = { ...found, creating: false, ...(jobId ? { jobId } : {}) }
+    await save(ready); return ready
+  }
   // 创建回执丢失时先找同一个标识，不能每次轮询都再开一个窗口。
-  if (record?.creating) throw missingWindow()
-  const next = { marker: chrome.runtime.getURL('popup.html') + '#execution-' + crypto.randomUUID(), creating: true, tabIds: [] }
+  // 也覆盖刚创建控制页、尚未登记豆包标签时被关闭的窗口。
+  if (record?.creating || jobId && record?.jobId === jobId) throw missingWindow()
+  const next = { marker: chrome.runtime.getURL('popup.html') + '#execution-' + crypto.randomUUID(), creating: true, tabIds: [], ...(jobId ? { jobId } : {}) }
   await save(next)
   try {
     const window = await chrome.windows.create({ url: next.marker, type: 'normal', incognito: false, focused: false, width: 1280, height: 900 })
@@ -38,7 +42,7 @@ export async function ensureExecutionWindow() {
 // 仅显式打开/继续允许再次核对一次未确认的窗口创建，不触碰生成检查点。
 export async function retryExecutionWindow() {
   const record = await read()
-  if (record?.creating && !await findWindow(record)) await save({ ...record, creating: false })
+  if (record?.creating && !await findWindow(record)) await save({ ...record, creating: false, jobId: null })
 }
 
 async function registeredTabs(record) {
@@ -92,7 +96,7 @@ export async function preparationTabs(job, state, local) {
       navigateProbe: (id, url) => chrome.tabs.update(id, { url }),
     }
   }
-  await ensureExecutionWindow()
+  await ensureExecutionWindow(job.id)
   return { getTab, listTabs: executionTabs, createTab: createExecutionTab, navigateProbe: (id, url) => chrome.tabs.update(id, { url }) }
 }
 
