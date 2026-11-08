@@ -11,6 +11,11 @@
   padding: 24px;
 }
 
+/* 账号页自己分配表格的剩余高度，避免 flex 项被数据撑大。 */
+.fixedMain {
+  min-height: 0;
+}
+
 /* 轻提示:右下角,自动消失 */
 .toast {
   position: fixed;

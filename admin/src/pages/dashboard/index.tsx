@@ -29,7 +29,7 @@ export default function DashboardPage({ user, onLogout }: DashboardPageProps) {
         user={user}
         onLogout={onLogout}
       />
-      <main className={styles.main}>
+      <main className={`${styles.main} ${dashboard.tab === 'doubao-accounts' ? styles.fixedMain : ''}`}>
         {dashboard.tab === 'overview' && <OverviewPanel dashboard={dashboard} />}
         {dashboard.tab === 'usage-records' && <UsageRecordsPage />}
         {dashboard.tab === 'users' && <UsersPanel dashboard={dashboard} currentUserID={user.id} />}

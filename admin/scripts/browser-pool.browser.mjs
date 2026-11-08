@@ -278,6 +278,64 @@ try {
   await page.getByRole('button', { name: '导入 Cookie', exact: true }).click()
   await form.getByRole('button', { name: '取消', exact: true }).click()
   await page.locator('main').evaluate(el => { el.scrollTop = 0 })
+  // 数据量只改变表格内容，不改变外层页面、卡片、筛选及分页的位置。
+  const savedAccounts = [...pool.accounts]
+  pool.accounts.push(...Array.from({ length: 70 }, (_, i) => ({ ...fixtures[i % fixtures.length], id: `boundary-${i}`, name: `边界账号 ${String(i).padStart(3, '0')}` })))
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await page.getByText('100 个服务器账号，按账号名称排序', { exact: true }).waitFor({ state: 'attached' })
+  const fixedLayout = async () => Promise.all([
+    page.getByRole('region', { name: '豆包账号管理', exact: true }),
+    page.getByRole('region', { name: '网站号池账号管理', exact: true }),
+    page.getByRole('search', { name: '筛选豆包账号', exact: true }),
+    scrollArea,
+    page.getByRole('navigation', { name: '账号列表分页' }).locator('..'),
+  ].map(locator => locator.boundingBox()))
+  const sameLayout = (before, after, label) => before.forEach((box, i) => {
+    assert.ok(box && after[i], `${label}: missing element ${i}`)
+    for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(box[key] - after[i][key]) < 1, `${label}: element ${i} ${key} moved from ${box[key]} to ${after[i][key]}`)
+  })
+  for (const viewport of [{ width: 1440, height: 1100 }, { width: 1440, height: 760 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    await page.getByLabel('每页条数', { exact: true }).selectOption('10')
+    const before = await fixedLayout()
+    for (const size of ['20', '50']) {
+      await page.getByLabel('每页条数', { exact: true }).selectOption(size)
+      assert.equal(await rows.count(), Number(size))
+      sameLayout(before, await fixedLayout(), `${viewport.width}x${viewport.height}, ${size} rows`)
+    }
+    assert.equal(await page.getByRole('main').evaluate(el => el.scrollHeight <= el.clientHeight + 1), true, '数据不能撑长右侧外层')
+    assert.ok(await scrollArea.evaluate(el => el.scrollHeight > el.clientHeight), '50 条记录在表格内部滚动')
+    const stickyBefore = await table.locator('thead').boundingBox()
+    await scrollArea.evaluate(el => { el.scrollTop = el.scrollHeight })
+    sameLayout(before, await fixedLayout(), '滚动表格后分页保持原位')
+    const stickyAfter = await table.locator('thead th').first().boundingBox()
+    assert.ok(stickyAfter.y >= before[3].y - 1 && stickyAfter.y <= before[3].y + 1, '滚动时表头固定')
+    assert.ok(stickyBefore)
+    await scrollArea.evaluate(el => { el.scrollTop = 0 })
+    await page.screenshot({ path: path.join(out, `admin-cookie-fixed-${viewport.width}x${viewport.height}.png`), fullPage: false })
+    await page.getByLabel('搜索账号', { exact: true }).fill('没有这个账号的固定区域测试')
+    assert.equal(await rows.count(), 0)
+    // 移动端需要在内部操作区滚动到搜索框，外层及分页仍然固定。
+    const empty = await fixedLayout()
+    for (const i of [0, 1, 3, 4]) sameLayout([before[i]], [empty[i]], '空结果保持外层尺寸')
+    await page.getByRole('button', { name: '清空筛选', exact: true }).click()
+    const controls = page.getByRole('region', { name: '账号操作与筛选', exact: true })
+    await controls.evaluate(el => { el.scrollTop = 0 })
+    const writesBefore = cookieWrites
+    await page.getByRole('button', { name: '导入 Cookie', exact: true }).click()
+    const boundedEditor = page.getByRole('region', { name: 'Cookie 导入编辑', exact: true })
+    await boundedEditor.getByLabel('账号名称', { exact: true }).fill('固定区域表单验证')
+    await boundedEditor.locator('textarea').fill(JSON.stringify(fakeCookie))
+    assert.equal(await page.getByRole('main').evaluate(el => el.scrollHeight <= el.clientHeight + 1 && el.scrollTop === 0), true, '表单聚焦只在内部滚动，不带动外层页面')
+    await boundedEditor.getByRole('button', { name: '取消', exact: true }).click()
+    assert.equal(cookieWrites, writesBefore, '取消内部表单不保存测试数据')
+    await controls.evaluate(el => { el.scrollTop = 0 })
+  }
+  pool.accounts = savedAccounts
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await page.getByText('30 个服务器账号，按账号名称排序', { exact: true }).waitFor({ state: 'attached' })
+  await page.getByLabel('每页条数', { exact: true }).selectOption('10')
   assert.deepEqual(await table.locator('thead th').allTextContents(), ['账号名称', '登录状态', '账号来源', '启停状态', '最近检查', 'Cookie 到期参考', '操作'])
   await page.mouse.move(10, 10)
   await page.screenshot({ path: path.join(out, 'admin-cookie-desktop.png'), fullPage: false })
@@ -305,7 +363,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '窄屏不溢出')
   assert.equal(await page.locator('vite-error-overlay').count(), 0)
   assert.deepEqual(errors, [])
-  console.log('PASS: account table, 30 accounts pagination, combined filters, empty/reset, page-size, refresh preservation, shrinking list, all-accounts check, popover/Escape, no Cookie prefetch, light/dark/mobile; existing sidebar/routing, pricing separation, draft preservation, single/batch import, partial failure, edit/check, remote login handshake and close. No browser errors or real generation.')
+  console.log('PASS: fixed viewport with 0/10/20/50 rows, 100 accounts, internal scrolling, sticky header and stable pagination; account table, 30 accounts pagination, combined filters, empty/reset, page-size, refresh preservation, shrinking list, all-accounts check, popover/Escape, no Cookie prefetch, light/dark/mobile; existing sidebar/routing, pricing separation, draft preservation, single/batch import, partial failure, edit/check, remote login handshake and close. No browser errors or real generation.')
 } catch (error) {
   console.error(JSON.stringify({ errors, remoteTrace, dialogs: await page.getByRole('dialog').allTextContents() }))
   throw error

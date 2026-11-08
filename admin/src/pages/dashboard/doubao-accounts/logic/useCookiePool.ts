@@ -93,6 +93,6 @@ export function useCookiePool(onChanged: () => void) {
     } catch (e) { if (alive.current) setError(explain(e)) }
     finally { pending.current = false; if (alive.current) setBusy(false) }
   }
-  const setEditorEl = useCallback((el: HTMLElement | null) => { el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }) }, [])
+  const setEditorEl = useCallback((el: HTMLElement | null) => { el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); el?.focus({ preventScroll: true }) }, [])
   return { editor, busy, error, message, results, begin, cancel, change, edit, readFiles, submit, check, setEditorEl }
 }
