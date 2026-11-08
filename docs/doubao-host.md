@@ -70,6 +70,8 @@ BROWSER_HOST_DATA=/var/lib/dreamfactory-browser
 
 更新服务前先确认没有在途云端任务，停止专用服务后更新源代码并启动；不删除 `/var/lib/dreamfactory-browser`。该目录包含登录凭证，备份按私密数据处理，不上传公开资产存储。服务器重启会启动服务并按原任务恢复浏览器，扩展按已有提交记录续查；不会因窗口恢复而创建第二次生成。
 
+使用版本目录和 `current` 软链接发布时，必须同时保留配置 `extensionDir` 指向的扩展源目录。例如配置为 `/opt/dreamfactory-browser/current/extensions/doubao-browser`，新版本也必须包含该路径；仅打包 `services/doubao-host` 会在初始化扩展时启动失败。未修改扩展时复制旧版本原文件并校验摘要；切换前确认服务用户可读、依赖锁 JSON 一致、全部配置引用路径齐全。静态后台先发布哈希资源，再原子替换 HTML，保留旧哈希文件；托管服务失败回滚专用软链接并重新启动，不重启网站 API。
+
 ## 验证范围
 
 `npm test` 在 Linux 上增加真实 Xvfb/x11vnc 验证：授权文件/目录/socket 权限、无 Cookie 和错误 Cookie 拒绝、IPv4/IPv6 无监听、关闭后进程及 socket 消失、浏览器屏幕仍可用、再次打开与最终清理。Windows 跳过此 Linux 专属测试，其余测试仍执行。Supervisor 回归覆盖无请求时租约自动过期、打开失败清理、旧租约不能关闭新窗口、关闭后登录检查及保留资料。请求体按 Buffer 累计最多 300KiB，最后一次 UTF-8 解码；测试覆盖中文/emoji 在每个字节边界切块、恰好达到上限和超限。
