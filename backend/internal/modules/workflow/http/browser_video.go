@@ -98,6 +98,9 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 			return
 		}
 		ctx := r.Context()
+		if r.Header.Get("X-Browser-Native-References-Version") == "1" {
+			ctx = domain.WithBrowserNativeReferences(ctx)
+		}
 		if r.Header.Get("X-Browser-Review-Retry-Version") == "1" {
 			ctx = domain.WithBrowserRetryCapability(ctx)
 		}

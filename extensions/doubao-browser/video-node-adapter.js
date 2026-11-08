@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.23'
+  const version = '0.1.26'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()
@@ -60,7 +60,7 @@
       const point = hitPoint(el)
       return point ? { el, point } : null
     })
-    beforeDispatch()
+    await beforeDispatch()
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
       const init = { bubbles: true, cancelable: true, button: 0, buttons: type.endsWith('down') ? 1 : 0, clientX: point.x, clientY: point.y }
       el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, { ...init, pointerType: 'mouse', pointerId: 1, isPrimary: true }) : new MouseEvent(type, init))
@@ -427,11 +427,26 @@
     await waitFor(() => readEditor(c) === normalized(job.prompt))
     return verify(payload)
   }
+  async function prepareNative(payload) {
+    if (payload.job?.referenceMode !== 'canvas-v1') throw new Error('uncertain')
+    const c = await select(payload)
+    if (!editable(payload)) throw new Error('uncertain')
+    await verifyParams(c, payload.job)
+    return { ok: true }
+  }
+  async function verifyNative(payload) {
+    const result = await chrome.runtime.sendMessage({ type: 'verify-native-references', jobId: payload.job.id, nodeId: payload.nodeId, canvasURL: payload.canvasURL })
+    if (!result?.ok) throw new Error(result?.code || 'page_changed')
+  }
   async function verify(payload) {
     const c = await select(payload)
     if (!editable(payload) || committed.has(jobKey(payload.job))) throw new Error('uncertain')
-    await verifyParams(c, payload.job); verifyReferences(c, payload.job, payload.job.references.length)
-    if (readEditor(c) !== normalized(payload.job.prompt)) throw new Error('page_changed')
+    await verifyParams(c, payload.job)
+    if (payload.job.referenceMode === 'canvas-v1') await verifyNative(payload)
+    else {
+      verifyReferences(c, payload.job, payload.job.references.length)
+      if (readEditor(c) !== normalized(payload.job.prompt)) throw new Error('page_changed')
+    }
     const send = c.querySelector('[data-testid="chat_input_send_button"]')
     // 只在本节点发送控件明确禁用时检查编辑器内的语义提示，不扫描正文或其他任务。
     if (send && (send.disabled || send.getAttribute('aria-disabled') === 'true' || send.getAttribute('data-disabled') === 'true')) {
@@ -529,10 +544,14 @@
     await verify(payload)
     const c = composer(payload.nodeId)
     // One and only one click, with no Enter fallback or auto retry.
-    await click(c.querySelector('[data-testid="chat_input_send_button"]'), () => committed.add(jobKey(payload.job)))
+    await click(c.querySelector('[data-testid="chat_input_send_button"]'), async () => {
+      if (payload.job.referenceMode === 'canvas-v1') await verifyNative(payload)
+      committed.add(jobKey(payload.job))
+    })
     return { ok: true, accepted: false }
   }
   const handlers = { 'retry-node': retryNode, 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe, 'watch-progress': watchProgress, 'unwatch-progress': unwatchProgress }
+  handlers['prepare-native'] = prepareNative
   const listener = (message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command

@@ -74,6 +74,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   globalThis.fetch = async (raw, init) => {
     const path = new URL(raw).pathname; let data
     assert.equal(init.headers['X-Browser-Pool-Version'], '1')
+    assert.equal(init.headers['X-Browser-Native-References-Version'], '1')
     if (job?.pool && !path.endsWith('/claim')) assert.equal(init.headers['X-Browser-Job-Attempt'], String(job.attempt))
     if (path.endsWith('/pair')) data = { token: 'test-token', deviceId: 'one' }
     else if (path.endsWith('/claim')) { if (job?.phase === 'queued') job.phase = 'preparing'; data = job ? { ...job, canvasCache: cache } : null }

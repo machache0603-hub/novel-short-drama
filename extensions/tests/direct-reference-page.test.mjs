@@ -27,8 +27,36 @@ function fixture(host, uri = 'service/reference.png') {
   }
   const run = vm.runInNewContext(`(${directReferencePage.toString()})`, sandbox)
   const payload = { canvasURL: sandbox.location.href, nodeId: 'node', index: 0, job: { id: 'job' }, meta: { sha256: 'same-image', mime: 'image/png', size: 1024 } }
-  return { run, payload, sandbox, get requests() { return requests } }
+  return { run, payload, sandbox, modules, runtime, get requests() { return requests } }
 }
+
+test('native registration commits the existing upload without adding an attachment or returning credentials', async () => {
+  const f = fixture('tos-d-x-lf.snssdk.com')
+  f.payload.job.referenceMode = 'canvas-v1'
+  f.modules.ev = { a: { Image: 1 } }
+  f.runtime.actions.addAttachmentDirectly = () => assert.fail('native mode must not add an ordinary attachment')
+  let registrations = 0
+  f.modules.MMT.H.ResourceRegister = async request => {
+    registrations++
+    assert.equal(request.resource_list[0].uri, 'service/reference.png')
+    return { code: 0, data: { 'service/reference.png': { resource_id: 'registered' } } }
+  }
+  const prepared = await f.run('prepare', f.payload)
+  assert.equal(prepared.ok, true)
+  const payload = { ...f.payload, ticketId: prepared.ticket.id }
+  assert.equal((await f.run('register', payload)).ok, false, 'cannot register before successful commit')
+  f.sandbox.fetch = async raw => {
+    assert.equal(new URL(raw, f.sandbox.location.href).searchParams.get('Action'), 'CommitImageUpload')
+    return { ok: true, json: async () => ({ Result: { Results: [{ Uri: 'service/reference.png', UriStatus: 2000 }] } }) }
+  }
+  assert.equal((await f.run('commit', payload)).ok, true)
+  const result = await f.run('register', payload)
+  assert.equal(result.ok, true)
+  assert.deepEqual(Object.keys(result.resource).sort(), ['ownerHash', 'resourceId', 'sha256', 'uri'])
+  assert.equal(result.resource.uri, 'service/reference.png')
+  assert.equal((await f.run('register', payload)).ok, true)
+  assert.equal(registrations, 1)
+})
 
 for (const host of ['tos-hl-x.snssdk.com', 'tos-lf-x.snssdk.com', 'tos-d-x-lf.snssdk.com', 'tos-lq-x.bytedancevod.com', 'tos-d-cm-hl.snssdk.com', 'tos-d-ct-lf.snssdk.com', 'tos-d-cu-lq.bytedancevod.com', 'tos-nc2-slb1.bytecdn.cn', 'tos-nc2-slb2.bytecdn.cn', 'tos-lf-x-tob.bytecdn.cn', 'tos-lq-x-tob.bytecdn.cn', 'tos-hl-x-tob.bytecdn.cn']) {
   test(`网页分配 ${host} 时准备成功，页面重载后恢复同一上传授权`, async () => {

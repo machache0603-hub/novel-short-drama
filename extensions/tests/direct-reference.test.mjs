@@ -59,3 +59,43 @@ test('停止后不会绑定；旧上传意图只检查，未上传的新任务�
   await advanceVideoPreparation(f.job, { ...f.local, uploadIntent: 0 }, io)
   assert.equal(direct, 1); assert.equal(reads, 0); assert.equal(checked, 1)
 })
+
+test('native binding persists before verification; lost response reconciles without a second upload or image', async () => {
+  const f = fixture()
+  f.job.referenceMode = 'canvas-v1'; f.job.references[0].sha256 = 'sha'
+  let binding, creates = 0, lost = true
+  f.io.native = async command => {
+    f.calls.push(command)
+    if (command === 'find-image') return { ok: true, binding }
+    if (command === 'plan-image') return { ok: true, plan: { id: 'one-plan' } }
+    if (command === 'bind-image') {
+      creates++; binding = { itemId: 'canvas-image', assetId: 'image', sha256: 'sha' }
+      if (lost) { lost = false; throw new Error('lost response') }
+      return { ok: true, binding }
+    }
+  }
+  f.io.checkReference = async (_, local) => { assert.equal(local.nativeReferences[0].itemId, 'canvas-image') }
+  await advanceDirectReference(f.job, f.local, f.io)
+  f.complete()
+  await assert.rejects(advanceDirectReference(f.job, f.local, f.io))
+  assert.ok(f.local.directReference.nativePlan)
+  await advanceDirectReference(f.job, f.local, f.io)
+  assert.equal(f.local.referenceIndex, 1)
+  assert.equal(f.local.nativeReferences[0].itemId, 'canvas-image')
+  assert.equal(creates, 1)
+  assert.equal(f.calls.filter(c => c.startsWith('PUT ')).length, 1)
+  assert.equal(f.calls.includes('bind'), false, 'native jobs never fall back to attachment binding')
+})
+
+test('failed durable plan save cannot create a native image', async () => {
+  const f = fixture()
+  f.job.referenceMode = 'canvas-v1'; f.job.references[0].sha256 = 'sha'
+  let creates = 0
+  f.io.native = async command => { if (command === 'bind-image') creates++; return { ok: true, plan: { id: 'plan' } } }
+  await advanceDirectReference(f.job, f.local, f.io)
+  f.complete()
+  const save = f.io.save
+  f.io.save = async local => { if (local.directReference?.nativePlan) throw Error('full'); await save(local) }
+  await assert.rejects(advanceDirectReference(f.job, f.local, f.io), /preparation_storage/)
+  assert.equal(creates, 0)
+})

@@ -5,6 +5,7 @@ import (
 	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/pkg/ctxutil"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
@@ -25,6 +26,9 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	selected := -1
 	for i, j := range state.Jobs {
 		if j.DeviceID == device && !browserTerminal(j) && j.Phase != "queued" {
+			if j.ReferenceMode == "canvas-v1" && !domain.BrowserNativeReferencesCapable(ctx) && !j.SubmissionStarted {
+				return nil, browserError("当前任务使用画布原生图片引用，请将豆包扩展更新至 0.1.26 或更新版本")
+			}
 			if j.RetryOf != "" && !domain.BrowserRetryCapable(ctx) {
 				return nil, nil
 			}
@@ -48,6 +52,9 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 					j.Attempt++
 				}
 				j.Phase = "preparing"
+				if domain.BrowserNativeReferencesCapable(ctx) && len(j.PromptParts) > 0 && len(j.References) > 0 {
+					j.ReferenceMode = "canvas-v1"
+				}
 				j.Revision++
 				st := j.Run.States[j.NodeID]
 				st.Status = "running"
@@ -126,10 +133,11 @@ func (s *service) BrowserReference(ctx context.Context, token, id, assetID strin
 	if i < 0 || browserTerminal(state.Jobs[i]) || !validPoolAttempt(ctx, state.Jobs[i]) {
 		return "", "", nil, ErrRunNotFound
 	}
-	found := false
+	found, expectedHash := false, ""
 	for _, ref := range state.Jobs[i].References {
 		if ref.AssetID == assetID {
 			found = true
+			expectedHash = ref.SHA256
 		}
 	}
 	if !found || s.assets == nil {
@@ -138,6 +146,9 @@ func (s *service) BrowserReference(ctx context.Context, token, id, assetID strin
 	file, err := s.assets.ReadAsset(ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: browserJobOwner(owner, state.Jobs[i])}), assetID)
 	if err == nil && (len(file.Data) == 0 || len(file.Data) > browserReferenceImageBytes) {
 		return "", "", nil, browserError("参考图已变更或超过本站单张 30MB 上限，请检查原任务素材")
+	}
+	if err == nil && expectedHash != "" && fmt.Sprintf("%x", sha256.Sum256(file.Data)) != expectedHash {
+		return "", "", nil, browserError("参考图内容已变更，请结束原任务后重新发送")
 	}
 	return file.Name, file.Mime, file.Data, err
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -176,6 +177,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			// The browser later fetches authorized assets one at a time. Retain
 			// only their identifiers here, not nine large image buffers.
 			item.Data = nil
+			item.SHA256 = fmt.Sprintf("%x", sha256.Sum256(file.Data))
 		}
 		if uploadedMedia {
 			totalMediaBytes += len(file.Data)
@@ -261,11 +263,22 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 		}
 	}
 	// 使用资产 ID 的引用不受文件重名、重排或改名影响，发送前再映射为对应槽位名称。
+	markers, markerLabels := map[string]string{}, map[string]string{}
+	markerPrefix := "\ue000" + randHex(16) + ":"
+	renderReference := func(assetID string) string {
+		label := "【" + imageLabels[assetID] + "】"
+		if !browser {
+			return label
+		}
+		marker := markerPrefix + assetID + "\ue001"
+		markers[marker], markerLabels[marker] = assetID, label
+		return marker
+	}
 	for _, field := range textFields {
 		*field = referenceRE.ReplaceAllStringFunc(*field, func(token string) string {
 			id := referenceRE.FindStringSubmatch(token)[1]
 			if label := imageLabels[id]; label != "" {
-				return "【" + label + "】"
+				return renderReference(id)
 			}
 			refErr = fmt.Errorf("提示词引用了未选中的参考图，请重新插入引用")
 			return token
@@ -279,7 +292,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			match := imgNodeRefRe.FindStringSubmatch(token)
 			for _, att := range nodes[strings.TrimSpace(match[1])].Attachments {
 				if (nodes[strings.TrimSpace(match[1])].Role == roleImage || att.Name == strings.TrimSpace(match[2])) && imageLabels[att.AssetID] != "" {
-					return "【" + imageLabels[att.AssetID] + "】"
+					return renderReference(att.AssetID)
 				}
 			}
 			refErr = fmt.Errorf("提示词中的图片未被选为首尾帧，请调整引用或参数")
@@ -299,7 +312,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			}
 			for _, att := range refs {
 				if att.Name == name && imageLabels[att.AssetID] != "" {
-					return "【" + imageLabels[att.AssetID] + "】"
+					return renderReference(att.AssetID)
 				}
 			}
 			refErr = fmt.Errorf("提示词中的附件引用已失效，请重新选择")
@@ -316,5 +329,13 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 		}
 	}
 	req.ReferenceText = strings.Join(briefs, "\n\n")
+	if browser {
+		req.BrowserPrompt = &contract.BrowserPromptDTO{Instructions: req.Instructions, Prompt: req.Prompt, Input: req.Input, Assets: markers}
+		for _, field := range textFields {
+			for marker, label := range markerLabels {
+				*field = strings.ReplaceAll(*field, marker, label)
+			}
+		}
+	}
 	return nil
 }

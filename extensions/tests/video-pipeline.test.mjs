@@ -19,6 +19,23 @@ function fixture() {
   return { job, io, calls, events, get local() { return saved } }
 }
 
+test('native draft is reconciled before durable submit intent, never after an unknown click', async () => {
+  const f = fixture()
+  f.job.referenceMode = 'canvas-v1'
+  f.io.call = async (command, payload) => {
+    f.calls.push({ command, payload, saved: structuredClone(f.local) })
+    if (command === 'commit') throw Error('lost reply')
+    return { ok: true }
+  }
+  await f.io.save({ ...f.local, canvasNodeId: 'owned-node', targetReported: true, referenceIndex: 2, videoStep: 'submit' })
+  await assert.rejects(advanceVideoPreparation(f.job, f.local, f.io))
+  assert.deepEqual(f.calls.map(c => c.command), ['prepare-prompt', 'verify', 'commit'])
+  assert.ok(!f.calls[0].saved.intent)
+  assert.equal(f.calls[2].saved.intent, true)
+  await advanceVideoPreparation(f.job, f.local, f.io)
+  assert.equal(f.calls.length, 3)
+})
+
 test('pins one video node and orders references, durable intent and one submit', async () => {
   const f = fixture()
   for (let i = 0; i < 10; i++) await advanceVideoPreparation(f.job, f.local, f.io)

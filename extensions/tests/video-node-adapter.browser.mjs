@@ -164,6 +164,27 @@ try {
   assert.equal(await page.evaluate(() => submits), 2, 'one additional click only after explicit retry')
   assert.equal(await page.evaluate(() => chatSubmits), 0)
   await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
+  payload = { canvasURL: payload.canvasURL, job: { ...job, id: 'native', referenceMode: 'canvas-v1' } }
+  payload.nodeId = (await call('create-node')).nodeId
+  assert.equal((await call('configure')).ok, true)
+  assert.equal((await call('prepare-native')).ok, true)
+  await page.evaluate(() => {
+    window.nativeChecks = 0
+    chrome.runtime.sendMessage = async message => {
+      if (message.type !== 'verify-native-references') throw Error('unexpected request')
+      nativeChecks++
+      return { ok: nativeChecks < 2, code: 'uncertain' }
+    }
+  })
+  assert.equal((await call('commit')).code, 'uncertain', 'changed native references block the final click')
+  assert.equal(await page.evaluate(() => submits), 0)
+  await page.evaluate(() => { chrome.runtime.sendMessage = async () => { nativeChecks++; return { ok: true } } })
+  assert.equal((await call('commit')).ok, true)
+  assert.equal((await call('commit')).ok, false)
+  assert.equal(await page.evaluate(() => nativeChecks), 4, 'native references checked before and immediately at dispatch')
+  assert.equal(await page.evaluate(() => submits), 1)
+  assert.equal(await page.evaluate(() => uploads + chatSubmits), 0)
+  await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
   payload = { canvasURL: payload.canvasURL, job: { ...job, model: 'seedance-2.0' } }
   payload.nodeId = (await call('create-node')).nodeId
   const blocked = await call('configure'); assert.equal(blocked.code, 'model_access'); assert.equal(blocked.step, 'model-access')

@@ -12,6 +12,7 @@ import { inspectTransfer, startTransfer, transferRequest } from './video-transfe
 import { sameTransfer, transferDelivery, transferFailure, TRANSFER_TARGET } from './video-transfer-state.js'
 import { advanceDirectReference } from './direct-reference.js'
 import { directReferencePage } from './direct-reference-page.js'
+import { nativeReferencePage } from './native-reference-page.js'
 import { canWatchProgress, validProgressSignal } from './progress-watch.js'
 import { videoRetryPage } from './retry-node-page.js'
 import { nextRecovery, recoveryDelay } from './automatic-recovery.js'
@@ -24,7 +25,7 @@ const storage = chrome.storage.local
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
 const api = async (config, path, body = {}, method = 'POST', job) => {
-  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
+  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', 'X-Browser-Native-References-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
   const envelope = await response.json()
   if (!response.ok || envelope.code !== 0) { const error = new Error(envelope.message || '网站连接失败'); error.code = envelope.code; throw error }
   return envelope.data
@@ -93,7 +94,27 @@ async function nodeCall(tabId, command, payload) {
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
   if (!['observe', 'watch-progress', 'unwatch-progress', 'recover-node', 'stage-reference', 'append-reference', 'check-reference'].includes(command)) await prepareTaskTab(tab, payload.job)
   await pageReply(chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] }))
+  if (payload.job?.referenceMode === 'canvas-v1' && ['prepare-prompt', 'check-reference'].includes(command)) {
+    if (command === 'prepare-prompt') {
+      const ready = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command: 'prepare-native', payload }))
+      if (!ready?.ok) return ready
+    }
+    const { local } = await storage.get('local')
+    if (local?.jobId !== payload.job.id || local.canvasNodeId !== payload.nodeId || local.canvasSessionURL !== payload.canvasURL || (local.attempt || 0) !== (payload.job.attempt || 0)) throw preparationError('uncertain', command)
+    return nativeReferenceCall(tabId, command === 'check-reference' ? 'verify-reference' : command, { ...payload, bindings: local.nativeReferences || [] })
+  }
   return pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command, payload }), command === 'upload-reference' ? 120000 : 45000)
+}
+async function nativeReferenceCall(tabId, command, payload) {
+  const tab = await chrome.tabs.get(tabId)
+  if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', 'direct-bind')
+  const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: nativeReferencePage, args: [command, payload] }), 45000)
+  return result?.[0]?.result
+}
+async function verifyNativeReferences(message, sender) {
+  const { local, currentJob: job } = await storage.get(['local', 'currentJob'])
+  if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.tab.id !== local?.tabId || sender.url !== local.canvasSessionURL || job?.referenceMode !== 'canvas-v1' || job.id !== local.jobId || message.jobId !== job.id || message.nodeId !== local.canvasNodeId || message.canvasURL !== local.canvasSessionURL || (job.attempt || 0) !== (local.attempt || 0) || !['preparing', 'submitting'].includes(job.phase)) return { ok: false, code: 'uncertain' }
+  return nativeReferenceCall(sender.tab.id, 'verify-prompt', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, bindings: local.nativeReferences || [] })
 }
 async function directReferenceCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
@@ -301,6 +322,7 @@ async function tick() {
             save: savePreparation, progress, confirmActive,
             api: (path, body, method) => api(config, path, body, method, job),
             page: (command, payload) => directReferenceCall(next.tabId, command, payload),
+            native: (command, payload) => nativeReferenceCall(next.tabId, command, payload),
             checkReference: index => nodeCall(next.tabId, 'check-reference', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL, index }).then(result => { if (!result?.ok) throw preparationError(result?.code || 'reference_upload', 'check-reference', index + 1) }),
             release: payload => directReferenceCall(next.tabId, 'release', payload).catch(() => {}),
           }),
@@ -428,6 +450,11 @@ chrome.tabs.onUpdated?.addListener((tabId, change, tab) => {
   })
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message.type === 'verify-native-references') {
+    if (sender.id !== chrome.runtime.id) return false
+    void verifyNativeReferences(message, sender).then(reply).catch(() => reply({ ok: false, code: 'page_connection' }))
+    return true
+  }
   if (message.type === 'video-node-changed') {
     if (sender.id !== chrome.runtime.id) return false
     void progressSignal(message, sender).then(reply).catch(() => reply({ accepted: false }))

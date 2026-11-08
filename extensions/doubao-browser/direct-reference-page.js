@@ -133,6 +133,17 @@ export async function directReferencePage(command, payload) {
       }
       return { ok: true }
     }
+    if (command === 'register') {
+      if (payload.job.referenceMode !== 'canvas-v1' || !record.result) throw new Error('direct_reference_upload')
+      context()
+      if (!record.resourceId) {
+        const result = await api.ResourceRegister({ tenant_id: '5', scene_id: '148', resource_list: [{ uri: record.uri, resource_type: require('ev').a.Image, meta: { image_meta: { data: { md5: payload.meta.md5, identifier: record.id }, parse_extra: {}, image_info: { width: payload.meta.width, height: payload.meta.height, format: payload.meta.mime.slice(6), size: payload.meta.size, md5: payload.meta.md5, file_name: name } } } }] })
+        if (Number(result.code) !== 0 || !result.data?.[record.uri]?.resource_id) throw new Error('direct_reference_upload')
+        record.resourceId = result.data[record.uri].resource_id
+      }
+      context()
+      return { ok: true, resource: { uri: record.uri, resourceId: record.resourceId, ownerHash: record.ownerHash, sha256: payload.meta.sha256 } }
+    }
     if (command === 'bind') {
       if (!record.result) throw new Error('direct_reference_upload')
       const { runtime, params, attachments } = context()

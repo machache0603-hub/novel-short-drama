@@ -97,6 +97,9 @@ export async function advanceVideoPreparation(job, initial, io) {
     return local
   }
   if (local.videoStep !== 'submit') throw new Error('page_changed')
+  // A page refresh can discard the provider's input draft after our prompt
+  // checkpoint. Rebuild only an empty or identical draft before recording intent.
+  if (job.referenceMode === 'canvas-v1') await call('prepare-prompt')
   await call('verify')
   await io.confirmActive()
   if (job.retryOf) {

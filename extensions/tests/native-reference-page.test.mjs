@@ -1,0 +1,122 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import { webcrypto, createHash } from 'node:crypto'
+import { nativeReferencePage } from '../doubao-browser/native-reference-page.js'
+
+const sha = text => createHash('sha256').update(text).digest('hex')
+function fixture(count = 1) {
+  let account = 'account-one', created = 0, urlReads = 0, persisted = 0
+  let document = { type: 'doc', content: [{ type: 'paragraph', content: [] }] }
+  let draft = { prompt: '', references: [], attachments: [], actionValues: { 'video-model': 'seedance' } }
+  const key = { canvasId: 'canvas', generation: 1 }
+  const projection = { key, status: { phase: 'ready', readonly: false }, viewport: { zoom: 1 }, document: { itemsById: { video: { id: 'video', transform: { x: 0, y: 0 } } } } }
+  const editor = { getJSON: () => structuredClone(document), schema: { nodes: { canvasReferenceChip: {} }, nodeFromJSON: value => value }, view: { dispatch(tr) { document = { type: 'doc', content: structuredClone(tr.content) } } },
+    getText: () => document.content.map(p => (p.content || []).map(n => n.type === 'text' ? n.text : `{{canvas_ref:${encodeURIComponent(n.attrs.targetId)}}}`).join('')).join('\n') }
+  Object.defineProperty(editor, 'state', { get: () => ({ doc: { content: { size: 1 } }, tr: { replaceWith(_a, _b, content) { this.content = content; return this }, setMeta() { return this } } }) })
+  const service = { canvasId: 'canvas', ensureItemPersisted: async () => { persisted++ }, drafts: { get: () => draft, save: (_id, value) => { draft = value } } }
+  const controller = { phase: 'idle', submitInFlight: false }
+  const runtime = { key, itemCreation: { create(request) {
+    const old = Object.values(projection.document.itemsById).find(n => n.ext?.mojian_reference_v1 === request.draft.ext.mojian_reference_v1)
+    if (old) return { status: 'created', ref: { entityId: old.id } }
+    created++; const id = 'image-' + created
+    projection.document.itemsById[id] = { ...structuredClone(request.draft), id }
+    return { status: 'created', ref: { entityId: id } }
+  } } }
+  const env = { runtime, binding: { getProjectionState: () => projection } }
+  const composer = { dataset: { canvasGenerationItemId: 'video' }, getClientRects: () => [1], querySelector: selector => selector === '[contenteditable="true"]' ? { editor } : null,
+    __reactFiber$test: { memoizedProps: { itemId: 'video', service, services: service, controller } } }
+  const resource = { dataset: { canvasOpenResourceId: 'video:video', canvasGenerationState: 'pending' } }
+  const node = { dataset: { id: 'video' }, querySelector: s => s === '[data-canvas-open-resource-id]' ? resource : null }
+  const surface = { getClientRects: () => [1], querySelectorAll: s => s.startsWith('[data-canvas-generation-composer') ? [composer] : [node], __reactFiber$test: { dependencies: { firstContext: { memoizedValue: env } } } }
+  const modules = { NE: { a: () => account }, MMT: { H: { GetFileURL: async () => { urlReads++; return { data: { file_urls: [{ main_url: 'https://image.example/original.png' }] } } } } } }
+  const chunks = []; chunks.push = entry => entry[2](id => modules[id])
+  const sandbox = { document: { querySelectorAll: () => [surface] }, location: { href: 'https://www.doubao.com/chat/123' }, __LOADABLE_LOADED_CHUNKS__: chunks, crypto: webcrypto, TextEncoder, setTimeout }
+  const run = vm.runInNewContext(`(${nativeReferencePage.toString()})`, sandbox)
+  const job = { id: 'job', referenceMode: 'canvas-v1', references: Array.from({ length: count }, (_, i) => ({ assetId: 'asset-' + i, name: '同名.png', mime: 'image/png', sha256: sha('image-' + i) })), promptParts: [{ text: '😀引用：' }, { assetId: 'asset-0' }, { text: '\n重复：' }, { assetId: 'asset-0' }, { text: '，手写【图片1】 & <tag>。' }] }
+  const payload = i => ({ job, nodeId: 'video', canvasURL: sandbox.location.href, index: i, meta: { sha256: job.references[i].sha256, width: 640, height: 480, mime: 'image/png', preview: 'data:image/jpeg;base64,dGVzdA==' }, resource: { resourceId: 'resource-' + i, uri: 'service/image-' + i, ownerHash: sha(account), sha256: job.references[i].sha256 } })
+  const bind = async i => {
+    const p = payload(i), planned = await run('plan-image', p)
+    assert.equal(planned.ok, true, JSON.stringify(planned))
+    const result = await run('bind-image', { ...p, plan: planned.plan })
+    assert.equal(result.ok, true, JSON.stringify(result))
+    return { binding: result.binding, plan: planned.plan }
+  }
+  return { run, job, payload, bind, sandbox, projection, resource, controller, resetRuntime: () => { env.binding = { getProjectionState: () => projection } }, get document() { return document }, set document(v) { document = v }, get draft() { return draft }, set draft(v) { draft = v }, get created() { return created }, get urlReads() { return urlReads }, get persisted() { return persisted }, changeAccount: () => { account = 'other' } }
+}
+
+test('native references preserve repeated positions, names and literal text; unmentioned selections become chips', async () => {
+  const f = fixture(2), a = await f.bind(0), b = await f.bind(1)
+  const p = { ...f.payload(0), bindings: [a.binding, b.binding] }
+  assert.equal((await f.run('prepare-prompt', p)).ok, true)
+  assert.equal((await f.run('verify-prompt', p)).ok, true)
+  assert.equal(f.draft.references.length, 2)
+  assert.equal(f.draft.attachments.length, 0)
+  assert.equal(f.draft.actionValues['video-model'], 'seedance')
+  const chips = f.document.content.flatMap(p => p.content).filter(n => n.type === 'canvasReferenceChip')
+  assert.deepEqual(chips.map(n => n.attrs.targetId), ['image-2', 'image-1', 'image-1'])
+  assert.match(f.draft.prompt, /手写【图片1】 & <tag>/)
+  assert.equal(f.urlReads, 2, 'only URL metadata is read; no original media fetch')
+  assert.equal(f.created, 2)
+  assert.equal((await f.run('prepare-prompt', p)).ok, true, 'identical prepare is idempotent')
+  assert.equal(f.created, 2)
+})
+
+test('lost creation replies and fresh page state recover original item; missing item across runtime is not recreated', async () => {
+  const f = fixture(), a = await f.bind(0), p = f.payload(0)
+  assert.equal((await f.run('bind-image', { ...p, plan: a.plan })).binding.itemId, a.binding.itemId)
+  delete f.sandbox.__mojianNativeReferencesV1
+  f.resetRuntime()
+  assert.equal((await f.run('find-image', p)).binding.itemId, a.binding.itemId)
+  delete f.projection.document.itemsById[a.binding.itemId]
+  assert.equal((await f.run('bind-image', { ...p, plan: a.plan })).code, 'uncertain')
+  assert.equal(f.created, 1)
+})
+
+test('draft loss is rebuilt without changing parameter selection or uploading again', async () => {
+  const f = fixture(), a = await f.bind(0), p = { ...f.payload(0), bindings: [a.binding] }
+  assert.equal((await f.run('prepare-prompt', p)).ok, true)
+  f.document = { type: 'doc', content: [{ type: 'paragraph' }] }
+  f.draft = { prompt: '', attachments: [], references: [], actionValues: { 'video-model': 'changed-model' } }
+  assert.equal((await f.run('prepare-prompt', p)).ok, true)
+  assert.equal(f.draft.actionValues['video-model'], 'changed-model')
+  assert.equal(f.created, 1)
+})
+
+test('native verification tolerates ProseMirror merging adjacent text while retaining reference identity', async () => {
+  const f = fixture(), a = await f.bind(0)
+  f.job.promptParts = [{ text: '文字' }, { text: '合并' }, { assetId: 'asset-0' }]
+  const p = { ...f.payload(0), bindings: [a.binding] }
+  assert.equal((await f.run('prepare-prompt', p)).ok, true)
+  const content = f.document.content[0].content
+  content[0].text += content[1].text
+  content.splice(1, 1)
+  assert.equal((await f.run('verify-prompt', p)).ok, true)
+})
+
+test('manual prompt edits, foreign references and ordinary attachments cannot be silently overwritten', async () => {
+  for (const mutate of [
+    f => { f.document.content[0].content.push({ type: 'text', text: '用户修改' }) },
+    f => { f.draft.references[0].uri = 'service/other' },
+    f => { f.draft.attachments.push({ fileKey: 'unexpected' }) },
+  ]) {
+    const f = fixture(), a = await f.bind(0), p = { ...f.payload(0), bindings: [a.binding] }
+    assert.equal((await f.run('prepare-prompt', p)).ok, true)
+    mutate(f)
+    assert.equal((await f.run('verify-prompt', p)).ok, false)
+    assert.equal((await f.run('prepare-prompt', p)).ok, false)
+  }
+})
+
+test('changed image is rejected even after local receipts are lost; version, owner and node are checked', async () => {
+  const f = fixture(), a = await f.bind(0), p = f.payload(0)
+  f.projection.document.itemsById[a.binding.itemId].asset.uri = 'service/replaced'
+  assert.equal((await f.run('find-image', p)).code, 'uncertain')
+  f.projection.document.itemsById[a.binding.itemId].asset.uri = a.binding.uri
+  assert.equal((await f.run('find-image', { ...p, meta: { ...p.meta, sha256: sha('other') } })).code, 'uncertain')
+  f.changeAccount()
+  assert.equal((await f.run('find-image', p)).code, 'uncertain')
+  f.resource.dataset.canvasGenerationState = 'generating'
+  assert.equal((await f.run('prepare-prompt', { ...p, bindings: [a.binding] })).code, 'uncertain')
+  assert.equal(f.created, 1)
+})

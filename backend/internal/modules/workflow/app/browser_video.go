@@ -356,11 +356,12 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	refs := []domain.BrowserVideoReference{}
 	names := []string{}
 	for _, im := range req.Images {
-		refs = append(refs, domain.BrowserVideoReference{AssetID: im.AssetID, Name: im.Name, Mime: im.Mime})
+		refs = append(refs, domain.BrowserVideoReference{AssetID: im.AssetID, Name: im.Name, Mime: im.Mime, SHA256: im.SHA256})
 		names = append(names, im.Name)
 	}
 	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: browserVideoProgress("queued", nil), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
 	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
+	j.PromptParts = browserPromptParts(req)
 	if storeOwner == 0 {
 		j.Pool, j.OwnerID, j.DeviceID = true, u.ID, ""
 		j.Billing = &domain.BrowserPoolBilling{Price: state.Pool.Prices[model]}

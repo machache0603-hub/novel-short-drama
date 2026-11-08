@@ -8,6 +8,15 @@ import (
 
 type browserAttemptKey struct{}
 type browserRetryCapabilityKey struct{}
+type browserNativeReferencesKey struct{}
+
+func WithBrowserNativeReferences(ctx context.Context) context.Context {
+	return context.WithValue(ctx, browserNativeReferencesKey{}, true)
+}
+func BrowserNativeReferencesCapable(ctx context.Context) bool {
+	v, _ := ctx.Value(browserNativeReferencesKey{}).(bool)
+	return v
+}
 
 func WithBrowserRetryCapability(ctx context.Context) context.Context {
 	return context.WithValue(ctx, browserRetryCapabilityKey{}, true)
@@ -63,6 +72,12 @@ type BrowserVideoReference struct {
 	AssetID string `json:"assetId"`
 	Name    string `json:"name"`
 	Mime    string `json:"mime"`
+	SHA256  string `json:"sha256,omitempty"`
+}
+
+type BrowserPromptPart struct {
+	Text    string `json:"text,omitempty"`
+	AssetID string `json:"assetId,omitempty"`
 }
 
 // Private browser receipt. It is never exposed in public workflow responses.
@@ -74,6 +89,10 @@ type BrowserVideoTarget struct {
 }
 
 type BrowserVideoJob struct {
+	// Negotiated once at first claim. Existing/partially prepared jobs keep
+	// their original attachment path, even after an extension upgrade.
+	ReferenceMode      string                   `json:"referenceMode,omitempty"`
+	PromptParts        []BrowserPromptPart      `json:"promptParts,omitempty"`
 	Target             *BrowserVideoTarget      `json:"target,omitempty"`
 	RetryOf            string                   `json:"retryOf,omitempty"`
 	RetryGenerationKey string                   `json:"retryGenerationKey,omitempty"`

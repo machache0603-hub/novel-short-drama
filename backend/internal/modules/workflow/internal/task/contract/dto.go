@@ -10,6 +10,7 @@ type AttachmentDTO struct{ Name, Kind string }
 type MediaInputDTO struct {
 	URL        string
 	AssetID    string
+	SHA256     string // Browser jobs pin the bytes authorized at submission time.
 	Name, Mime string
 	Data       []byte
 }
@@ -118,6 +119,14 @@ type RequestDTO struct {
 	Attachments                 []AttachmentDTO
 	Images, Audios, Videos      []MediaInputDTO
 	Video                       VideoParamsDTO
+	BrowserPrompt               *BrowserPromptDTO
+}
+
+// BrowserPromptDTO retains authenticated reference positions before the legacy
+// provider text is flattened. Opaque markers exist only inside request assembly.
+type BrowserPromptDTO struct {
+	Instructions, Prompt, Input string
+	Assets                      map[string]string
 }
 
 type LogDTO struct{ Level, Message string }
