@@ -2,8 +2,8 @@
 .panel > header, .card > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .panel h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .panel > header p { margin: 5px 0 0; font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
-.panel button { flex: none; min-height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 500; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s; }
-.panel button:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-weak); }
+.panel button { flex: none; min-height: 30px; padding: 0 12px; border: 1px solid var(--btn-line); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--btn-ink); font-size: 12px; font-weight: 500; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s; }
+.panel button:hover:not(:disabled) { color: var(--btn-hover-ink); border-color: var(--btn-hover-line); background: var(--btn-hover-bg); }
 .panel button:disabled { color: var(--ink-3); background: var(--surface-2); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
 .help, .meta, .note, .empty, .error { margin: 0; font-size: 11px; line-height: 1.8; color: var(--ink-2); overflow-wrap: anywhere; }
 .empty, .error { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--paper); }

@@ -58,7 +58,7 @@
 .primary {
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 2px 6px rgb(22 119 255 / 22%);
+  box-shadow: var(--primary-shadow);
 }
 .primary:hover:not(:disabled) {
   background: var(--accent-hover);
@@ -67,7 +67,7 @@
 .danger {
   background: var(--red);
   color: #fff;
-  box-shadow: 0 2px 6px rgb(229 84 74 / 25%);
+  box-shadow: var(--danger-shadow);
 }
 .danger:hover:not(:disabled) {
   background: var(--red-ink);

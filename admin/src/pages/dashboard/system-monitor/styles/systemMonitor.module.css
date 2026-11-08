@@ -1,11 +1,11 @@
 .page { display: flex; flex-direction: column; gap: 16px; max-width: 1440px; margin: 0 auto; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .head small { color: var(--accent-ink); font-size: 11px; font-weight: 600; letter-spacing: .14em; }
-.head h1 { font-size: 22px; font-weight: 650; line-height: 1.3; margin: 4px 0; }
+.head h1 { font-size: 24px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; margin: 4px 0; }
 .head p, .note, .footer { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.7; }
 .actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
 .actions label { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
-.actions button { display: inline-flex; align-items: center; min-height: 34px; padding: 0 16px; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-weight: 500; box-shadow: 0 2px 6px rgb(22 119 255 / 22%); transition: background-color .15s, border-color .15s; }
+.actions button { display: inline-flex; align-items: center; min-height: 34px; padding: 0 16px; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-weight: 500; box-shadow: var(--primary-shadow); transition: background-color .15s, border-color .15s; }
 .actions button:hover:not(:disabled) { border-color: var(--accent-hover); background: var(--accent-hover); }
 .actions button:active:not(:disabled) { border-color: var(--accent-active); background: var(--accent-active); }
 .actions button:disabled { opacity: .5; box-shadow: none; cursor: wait; }
@@ -43,7 +43,7 @@
 .panel dd { margin: 0; font-variant-numeric: tabular-nums; }
 .tableWrap { overflow-x: auto; scrollbar-width: thin; }
 .tableWrap table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; white-space: nowrap; }
-.tableWrap th { font-weight: 550; color: var(--ink); background: var(--surface-2); padding: 10px 16px; }
+.tableWrap th { font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); padding: 10px 16px; }
 .tableWrap th:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .tableWrap th:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .tableWrap td { padding: 14px 16px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }

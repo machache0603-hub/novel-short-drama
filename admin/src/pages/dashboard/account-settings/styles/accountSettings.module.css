@@ -1,5 +1,5 @@
 .page { max-width: 1440px; margin: 0 auto; color: var(--ink); }
-.header h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; line-height: 1.3; }
+.header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; }
 .header p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.7; max-width: 850px; }
 /* 分段标签：浅底容器 + 选中白底浮起 */
 .tabs { display: flex; gap: 2px; flex-wrap: wrap; margin: 20px 0; padding: 4px; width: fit-content; border-radius: var(--radius); background: var(--surface-2); }

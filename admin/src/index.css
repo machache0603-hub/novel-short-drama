@@ -1,41 +1,59 @@
-/* 企业管理界面：统一中性底色、无衬线字体与蓝色交互色（沿用豆包账号管理页），保留自动明暗。 */
+/* 管理后台设计系统：深色侧栏 + 浅灰工作区 + 靛紫主色；颜色、圆角、阴影、按钮皮肤集中定义，自动明暗。 */
 :root {
-  --paper: #f4f6f9;
+  --paper: #f4f5f9;
   --surface: #ffffff;
-  --surface-2: #f0f3f7;
-  --ink: #1f2329;
-  --ink-2: #5f6773;
-  --ink-3: #8f97a4;
-  --line: #e3e7ed;
-  --line-strong: #d0d6df;
-  --accent: #1677ff;
-  --accent-ink: #1366d9;
-  --accent-hover: #4090ff;
-  --accent-active: #0b5ad6;
-  --accent-weak: #edf5ff;
-  --accent-soft: #cfe2ff;
+  --surface-2: #f2f4f8;
+  --row-hover: #f7f8fc;
+  --ink: #1b1f2e;
+  --ink-2: #565e72;
+  --ink-3: #8b92a5;
+  --line: #e7e9f0;
+  --line-strong: #d6dae5;
+  --accent: #4f46e5;
+  --accent-ink: #4338ca;
+  --accent-hover: #6159ee;
+  --accent-active: #4036c9;
+  --accent-weak: #eef0ff;
+  --accent-soft: #d4d8fd;
   --on-accent: #ffffff;
-  --amber: #e89a0c;
-  --amber-ink: #a86500;
-  --amber-weak: #fff5e1;
-  --green: #27b443;
-  --green-ink: #238235;
-  --green-weak: #e6f6e9;
-  --red: #e5544a;
-  --red-ink: #c8382f;
-  --red-weak: #fdeeec;
-  /* 图表专用色阶:蓝 / 橙双色已过色觉校验 */
-  --ch1: #1677ff;
-  --ch2: #e0821f;
-  --radius-sm: 6px;
-  --radius: 8px;
-  --radius-lg: 12px;
+  --amber: #f59e0b;
+  --amber-ink: #b45309;
+  --amber-weak: #fff6e6;
+  --green: #16a34a;
+  --green-ink: #15803d;
+  --green-weak: #e8f7ee;
+  --red: #e5484d;
+  --red-ink: #c62a2f;
+  --red-weak: #fdeeee;
+  /* 图表专用色阶:靛紫 / 琥珀双色已过色觉校验 */
+  --ch1: #4f46e5;
+  --ch2: #e08a1e;
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 14px;
   --shadow-xs: 0 1px 2px rgb(16 24 40 / 5%);
-  --shadow-sm: 0 1px 3px rgb(16 24 40 / 6%), 0 1px 2px rgb(16 24 40 / 4%);
-  --shadow: 0 10px 30px rgb(16 24 40 / 14%);
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 4%), 0 4px 12px rgb(16 24 40 / 5%);
+  --shadow: 0 12px 32px rgb(16 24 40 / 14%);
   --shadow-lg: 0 24px 64px rgb(16 24 40 / 22%);
-  --ring: 0 0 0 3px rgb(22 119 255 / 16%);
-  --backdrop: rgb(15 23 34 / 45%);
+  --ring: 0 0 0 3px rgb(79 70 229 / 18%);
+  --backdrop: rgb(15 18 32 / 48%);
+  /* 按钮皮肤：次按钮中性描边，主按钮靛紫实心 */
+  --btn-bg: var(--surface);
+  --btn-line: var(--line-strong);
+  --btn-ink: var(--ink);
+  --btn-hover-bg: var(--surface-2);
+  --btn-hover-line: #c3c8d6;
+  --btn-hover-ink: var(--ink);
+  --primary-shadow: 0 1px 2px rgb(79 70 229 / 20%), 0 4px 12px -2px rgb(79 70 229 / 40%);
+  --danger-shadow: 0 1px 2px rgb(229 72 77 / 20%), 0 4px 12px -2px rgb(229 72 77 / 40%);
+  /* 侧栏固定深色，不随主题变浅 */
+  --side-bg: #141a2e;
+  --side-line: #232a42;
+  --side-ink: #e8eaf3;
+  --side-ink-2: #9aa2bb;
+  --side-ink-3: #6b7390;
+  --side-hover: #1d2440;
+  --side-active: rgb(99 102 241 / 22%);
   --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC',
     'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
   --serif: var(--sans);
@@ -45,38 +63,45 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #151b24;
-    --surface: #1e2632;
-    --surface-2: #283240;
-    --ink: #e5e8ed;
-    --ink-2: #a9b1be;
-    --ink-3: #8a95a6;
-    --line: #313b49;
-    --line-strong: #3d4858;
-    --accent: #5b9eff;
-    --accent-ink: #79afff;
-    --accent-hover: #79afff;
-    --accent-active: #3f86f0;
-    --accent-weak: #22344d;
-    --accent-soft: #2f4a70;
-    --on-accent: #0d1522;
-    --amber: #e6b351;
-    --amber-ink: #f0c56f;
-    --amber-weak: #3a3020;
-    --green: #65cf7b;
-    --green-ink: #86d997;
-    --green-weak: #213a2b;
-    --red: #f08478;
-    --red-ink: #f59a90;
-    --red-weak: #3d2626;
-    --ch1: #5b9eff;
-    --ch2: #e39a4a;
-    --shadow-xs: 0 1px 2px rgb(0 0 0 / 25%);
-    --shadow-sm: 0 1px 3px rgb(0 0 0 / 30%);
+    --paper: #0e1120;
+    --surface: #161a2b;
+    --surface-2: #1e2337;
+    --row-hover: #1b2033;
+    --ink: #e6e8f1;
+    --ink-2: #a2a9bf;
+    --ink-3: #7c849c;
+    --line: #262c43;
+    --line-strong: #343b57;
+    --accent: #6366f1;
+    --accent-ink: #a5b4fc;
+    --accent-hover: #7a7df5;
+    --accent-active: #5254e0;
+    --accent-weak: #22264a;
+    --accent-soft: #3a3f7c;
+    --on-accent: #ffffff;
+    --amber: #f2b03d;
+    --amber-ink: #f6c56d;
+    --amber-weak: #35290f;
+    --green: #3fc274;
+    --green-ink: #6fd897;
+    --green-weak: #15301f;
+    --red: #f06a6e;
+    --red-ink: #f79396;
+    --red-weak: #3a1d22;
+    --ch1: #818cf8;
+    --ch2: #e9a04a;
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 30%);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px rgb(0 0 0 / 25%);
     --shadow: 0 12px 32px rgb(0 0 0 / 45%);
     --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%);
-    --ring: 0 0 0 3px rgb(91 158 255 / 24%);
+    --ring: 0 0 0 3px rgb(99 102 241 / 30%);
     --backdrop: rgb(0 0 0 / 60%);
+    --btn-hover-line: #465074;
+    --primary-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -2px rgb(99 102 241 / 45%);
+    --danger-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -2px rgb(240 106 110 / 40%);
+    --side-bg: #0b0e1a;
+    --side-line: #1c2135;
+    --side-hover: #161b2e;
   }
 }
 
@@ -121,10 +146,11 @@ input {
   background-color: var(--surface);
   color: var(--ink);
   font: inherit;
+  box-shadow: var(--shadow-xs);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 :where(main, dialog, [role='dialog']) :where(input, select, textarea):hover:not(:disabled, :focus) {
-  border-color: var(--accent-hover);
+  border-color: var(--btn-hover-line);
 }
 :where(main, dialog, [role='dialog']) :where(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']), select, textarea):focus {
   outline: none;
@@ -134,6 +160,7 @@ input {
 :where(main, dialog, [role='dialog']) :where(input, select, textarea):disabled {
   color: var(--ink-3);
   background-color: var(--surface-2);
+  box-shadow: none;
   cursor: not-allowed;
 }
 :where(main, dialog, [role='dialog']) :where(input, textarea)::placeholder {
@@ -142,7 +169,7 @@ input {
 :where(main, dialog, [role='dialog']) :where(select:not([multiple])) {
   appearance: none;
   padding-right: 30px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%238f97a4' stroke-width='1.4'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%238b92a5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
 }
@@ -161,7 +188,7 @@ input {
 }
 
 * {
-  scrollbar-color: color-mix(in srgb, var(--ink-3) 45%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--ink-3) 40%, transparent) transparent;
 }
 
 /* 启动时的会话校验引导页 */

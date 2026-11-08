@@ -13,8 +13,8 @@
   color: var(--accent-ink);
 }
 .head h1 {
-  font-size: 22px;
-  font-weight: 650;
+  font-size: 24px;
+  font-weight: 700;
   line-height: 1.3;
   margin: 4px 0;
 }
@@ -33,8 +33,8 @@
   flex-wrap: wrap;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-xs);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 .search {
   width: 280px;
@@ -93,13 +93,12 @@
   transition: color 0.15s, background-color 0.15s, border-color 0.15s;
 }
 .btn:hover:not(:disabled) {
-  color: var(--accent-ink);
-  border-color: var(--accent);
-  background: var(--accent-weak);
+  color: var(--btn-hover-ink);
+  border-color: var(--btn-hover-line);
+  background: var(--btn-hover-bg);
 }
 .btn:active:not(:disabled) {
-  color: var(--accent-active);
-  border-color: var(--accent-active);
+  border-color: var(--ink-3);
 }
 .btn:disabled {
   color: var(--ink-3);
@@ -108,24 +107,26 @@
   box-shadow: none;
   cursor: not-allowed;
 }
-/* 表格行内操作:紧凑文字按钮,悬停浅底 */
+/* 表格行内操作:每个操作都是带边框的小按钮 */
 .ops .btn {
-  min-height: 26px;
-  padding: 0 8px;
+  min-height: 28px;
+  padding: 0 10px;
   font-size: 12px;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--accent-ink);
+  border-radius: 7px;
 }
 .ops .btn:hover:not(:disabled) {
-  border-color: transparent;
+  color: var(--accent-ink);
+  border-color: var(--accent-soft);
   background: var(--accent-weak);
 }
-.ops .btn:disabled {
-  color: var(--ink-3);
-  background: transparent;
-  border-color: transparent;
+/* 末尾两个为权限 / 启停变更,用警示色区分 */
+.ops .btn:nth-last-child(-n + 2):not(:disabled) {
+  color: var(--amber-ink);
+  border-color: color-mix(in srgb, var(--amber) 35%, var(--btn-line));
+}
+.ops .btn:nth-last-child(-n + 2):hover:not(:disabled) {
+  border-color: var(--amber);
+  background: var(--amber-weak);
 }
 
 /* 刷新保持:旧渲染减淡 */
@@ -137,8 +138,8 @@
 .tableWrap {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-xs);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
   overflow: auto;
   transition: opacity 0.15s;
   scrollbar-width: thin;
@@ -151,22 +152,22 @@
 .tableWrap th,
 .tableWrap td {
   text-align: left;
-  padding: 11px 16px;
+  padding: 12px 16px;
   border-top: 1px solid var(--line);
   white-space: nowrap;
 }
 .tableWrap thead th {
   border-top: none;
   background: var(--surface-2);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 550;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
 }
 .tableWrap tbody tr {
   transition: background-color 0.12s;
 }
 .tableWrap tbody tr:hover {
-  background: var(--accent-weak);
+  background: var(--row-hover);
 }
 
 .user {
@@ -218,9 +219,10 @@
 .pillUser {
   display: inline-block;
   font-size: 12px;
+  font-weight: 500;
   line-height: 1.5;
-  border-radius: 4px;
-  padding: 1px 8px;
+  border-radius: 999px;
+  padding: 2px 10px;
   white-space: nowrap;
 }
 .pillAdmin {
@@ -251,10 +253,8 @@
 
 .ops {
   display: flex;
-  min-width: 250px;
-  gap: 2px 4px;
-  flex-wrap: wrap;
-  margin-left: -8px;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .empty {
@@ -322,4 +322,24 @@
 @media (max-width: 640px) {
   .toolbar { padding: 12px; }
   .search { width: 100%; }
+}
+/* 操作列固定在右侧，横向滚动时始终可见 */
+.tableWrap thead th:last-child,
+.tableWrap tbody td:last-child {
+  position: sticky;
+  right: 0;
+  box-shadow: -1px 0 var(--line), -10px 0 12px -10px rgb(16 24 40 / 18%);
+}
+.tableWrap tbody td:last-child {
+  background: var(--surface);
+  transition: background-color 0.12s;
+}
+.tableWrap tbody tr:hover td:last-child {
+  background: var(--row-hover);
+}
+
+@media (max-width: 640px) {
+  .ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 174px; }
+  .ops .btn { padding-inline: 6px; }
+  .tableWrap th:last-child, .tableWrap td:last-child { padding-inline: 8px; }
 }

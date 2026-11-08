@@ -23,7 +23,7 @@
 .dialog footer { display: flex; align-items: center; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
 .dialog footer span { flex: 1; }
 .dialog button { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 16px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s; }
-.dialog button:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-weak); }
-.dialog button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: 0 2px 6px rgb(22 119 255 / 22%); }
+.dialog button:hover:not(:disabled) { color: var(--btn-hover-ink); border-color: var(--btn-hover-line); background: var(--btn-hover-bg); }
+.dialog button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: var(--primary-shadow); }
 .dialog button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
 .dialog button:disabled { opacity: .5; cursor: not-allowed; }
