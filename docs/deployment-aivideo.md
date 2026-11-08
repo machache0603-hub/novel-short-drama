@@ -1687,3 +1687,11 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - Go vet/build 通过，工作流应用/仓库/HTTP/browserhost 测试通过。Windows 全量测试仍只有已有 mailsettings 私有文件权限与 user 临时目录两项失败；Ubuntu 非特权复核通过这两项，以及账号池/云端/使用记录、仓库与 Unix socket 删除恢复测试。Node supervisor 7 项在 Windows 和 Ubuntu 均通过，涵盖活动窗口禁止删除、停止浏览器、清理私有目录和重复删除。当前生产使用文件持久化；PostgreSQL 分支未连接真实数据库验证。未发起真实视频生成。
 - 网站与云端浏览器统一切换至 releases/20261108-accounts-management，网站发布 7 文件（管理端与后端），云端发布 2 文件；旧静态哈希继续保留。发布前临时阻止新写入并确认无在途任务，恢复 6.8 秒，后端 PID 2525813 / SHA256 30b4c3585b901e9e81c3655fe9e3f58cbc125a2e967946ed519b283ccab8675e。health 与浏览器 ready，1 个个人连接、2 个服务器账号及 4 个暂停图片检查点保持，配置/凭证摘要未改变。
 - 网站备份 /var/backups/dreamfactory/20261108-accounts-management.before.tar.gz（6,451,351 bytes）；云端源码备份同目录 .host-before.tar.gz（2,773 bytes），均读回校验。发布脚本和回滚/验证结果位于 /var/tmp/dreamfactory-20261108-accounts-management；私有元数据备份为 .metadata 目录。入口资源 index-Cg5wsPIY.js / index-BbQCjOqa.css。
+
+### 2026-11-08：管理后台统一主题与样式（20261108-admin-ui-polish）
+
+- 发布交接的 30 个文件：后台全局蓝色主题、圆角/阴影/焦点/状态色、共享组件及各管理页面 CSS，豆包账号页两个 TSX 文件仅增加装饰 SVG；AGENTS.md 与 CLAUDE.md 保持一致。额外补充本次部署记录。后端、用户端、数据库迁移、环境配置、浏览器服务和业务操作逻辑均未修改。
+- admin 重新执行 npm ci、lint、build 通过，依赖锁文件未变。账号池浏览器回归在本地构建及线上静态资源各通过一次，覆盖 100 个模拟账号、固定区域、筛选/分页、导入/编辑、统计异常、删除取消/冲突/待清理/重试、远程窗口及明暗/手机布局。交接中曾出现但未记录的断言失败本轮未复现，因缺少原始日志不能认定为偶发。
+- 另以隔离 CLI Playwright 抽查概览、用户、系统设置、监控、文本/图片/视频服务商、管理分组、使用记录与开放 API 共 10 个页面；本地与线上静态构建均通过桌面明暗、390px 手机、导航、确认/编辑弹窗、输入焦点及控制台检查。豆包账号暗色截图补充等待主题切换稳定后的只读核验，固定账号列与按钮使用正确暗色背景。业务 API/VNC 均为模拟，未修改真实账号、Cookie 或发起视频生成。
+- 网站 current 从 releases/20261108-accounts-management 原子切换到 releases/20261108-admin-ui-polish，仅发布 admin 的 6 个静态文件；保留旧哈希资产，2254 项文件摘要及公网入口/JS/CSS 校验通过。静态备份 /var/backups/dreamfactory/20261108-admin-ui-polish.static-before.tar.gz（5,431,969 bytes）已读回验证，health ready，切换核验 0.270 秒。
+- 后端 PID 2525813 / 启动标记 3160779187，云端浏览器 PID 2525798 / 启动标记 3160779081 保持；浏览器仍使用 releases/20261108-accounts-management。二进制、配置摘要一致，后端/浏览器/Nginx 均未重启，未执行迁移或修改业务数据。入口 index-D1p22751.js / index-CSiqeKQV.css；脚本、日志与截图位于本机 Temp/novel-admin-ui-polish-20261108，服务器发布记录位于 /var/tmp/dreamfactory-20261108-admin-ui-polish。

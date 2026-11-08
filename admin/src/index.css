@@ -1,26 +1,43 @@
-/* 企业管理界面：统一中性底色、无衬线字体与黛青交互色，保留自动明暗。 */
+/* 企业管理界面：统一中性底色、无衬线字体与蓝色交互色（沿用豆包账号管理页），保留自动明暗。 */
 :root {
-  --paper: #f5f7fa;
+  --paper: #f4f6f9;
   --surface: #ffffff;
-  --surface-2: #eef1f5;
-  --ink: #1f2937;
-  --ink-2: #586576;
-  --ink-3: #7b8796;
-  --line: #e2e7ee;
-  --accent: #2e6e85;
-  --accent-ink: #245a6e;
-  --accent-weak: #e4eef2;
+  --surface-2: #f0f3f7;
+  --ink: #1f2329;
+  --ink-2: #5f6773;
+  --ink-3: #8f97a4;
+  --line: #e3e7ed;
+  --line-strong: #d0d6df;
+  --accent: #1677ff;
+  --accent-ink: #1366d9;
+  --accent-hover: #4090ff;
+  --accent-active: #0b5ad6;
+  --accent-weak: #edf5ff;
+  --accent-soft: #cfe2ff;
   --on-accent: #ffffff;
-  --amber: #b5722a;
-  --green: #3a7d5d;
-  --red: #c4553d;
-  --red-weak: #f7e9e6;
-  /* 图表专用色阶:品牌黛青饱和度低于图表可辨阈值,按同色相加深取阶(已过色觉校验) */
-  --ch1: #0f83ae;
-  --ch2: #b5722a;
-  --shadow: 0 8px 28px rgba(30, 42, 46, 0.14);
-  --sans: 'PingFang SC', 'HarmonyOS Sans SC', 'Source Han Sans SC', 'Noto Sans CJK SC',
-    'Microsoft YaHei', system-ui, sans-serif;
+  --amber: #e89a0c;
+  --amber-ink: #a86500;
+  --amber-weak: #fff5e1;
+  --green: #27b443;
+  --green-ink: #238235;
+  --green-weak: #e6f6e9;
+  --red: #e5544a;
+  --red-ink: #c8382f;
+  --red-weak: #fdeeec;
+  /* 图表专用色阶:蓝 / 橙双色已过色觉校验 */
+  --ch1: #1677ff;
+  --ch2: #e0821f;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 5%);
+  --shadow-sm: 0 1px 3px rgb(16 24 40 / 6%), 0 1px 2px rgb(16 24 40 / 4%);
+  --shadow: 0 10px 30px rgb(16 24 40 / 14%);
+  --shadow-lg: 0 24px 64px rgb(16 24 40 / 22%);
+  --ring: 0 0 0 3px rgb(22 119 255 / 16%);
+  --backdrop: rgb(15 23 34 / 45%);
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC',
+    'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
   --serif: var(--sans);
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: light dark;
@@ -28,24 +45,38 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #131719;
-    --surface: #1b2124;
-    --surface-2: #242d31;
-    --ink: #e3e9ea;
-    --ink-2: #9daeb3;
-    --ink-3: #8e9da5;
-    --line: #2b3539;
-    --accent: #7cb9ce;
-    --accent-ink: #9cccdd;
-    --accent-weak: #1e3138;
-    --on-accent: #10181b;
-    --amber: #d19a57;
-    --green: #6fae8f;
-    --red: #d97a64;
-    --red-weak: #3a2723;
-    --ch1: #2a94b8;
-    --ch2: #c07f33;
-    --shadow: 0 10px 32px rgba(0, 0, 0, 0.5);
+    --paper: #151b24;
+    --surface: #1e2632;
+    --surface-2: #283240;
+    --ink: #e5e8ed;
+    --ink-2: #a9b1be;
+    --ink-3: #8a95a6;
+    --line: #313b49;
+    --line-strong: #3d4858;
+    --accent: #5b9eff;
+    --accent-ink: #79afff;
+    --accent-hover: #79afff;
+    --accent-active: #3f86f0;
+    --accent-weak: #22344d;
+    --accent-soft: #2f4a70;
+    --on-accent: #0d1522;
+    --amber: #e6b351;
+    --amber-ink: #f0c56f;
+    --amber-weak: #3a3020;
+    --green: #65cf7b;
+    --green-ink: #86d997;
+    --green-weak: #213a2b;
+    --red: #f08478;
+    --red-ink: #f59a90;
+    --red-weak: #3d2626;
+    --ch1: #5b9eff;
+    --ch2: #e39a4a;
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 25%);
+    --shadow-sm: 0 1px 3px rgb(0 0 0 / 30%);
+    --shadow: 0 12px 32px rgb(0 0 0 / 45%);
+    --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%);
+    --ring: 0 0 0 3px rgb(91 158 255 / 24%);
+    --backdrop: rgb(0 0 0 / 60%);
   }
 }
 
@@ -66,6 +97,7 @@ body {
   line-height: 1.5;
   color: var(--ink);
   background: var(--paper);
+  -webkit-font-smoothing: antialiased;
 }
 
 button {
@@ -82,15 +114,54 @@ input {
   color: inherit;
 }
 
-:is(button, a, input, select, [tabindex]):focus-visible {
+/* 后台内容区与弹窗中的表单控件统一外观；零优先级，页面模块可按需覆盖尺寸。 */
+:where(main, dialog, [role='dialog']) :where(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']), select, textarea) {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+:where(main, dialog, [role='dialog']) :where(input, select, textarea):hover:not(:disabled, :focus) {
+  border-color: var(--accent-hover);
+}
+:where(main, dialog, [role='dialog']) :where(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']), select, textarea):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+:where(main, dialog, [role='dialog']) :where(input, select, textarea):disabled {
+  color: var(--ink-3);
+  background-color: var(--surface-2);
+  cursor: not-allowed;
+}
+:where(main, dialog, [role='dialog']) :where(input, textarea)::placeholder {
+  color: var(--ink-3);
+}
+:where(main, dialog, [role='dialog']) :where(select:not([multiple])) {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%238f97a4' stroke-width='1.4'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+:where(main, dialog, [role='dialog']) :where(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--accent);
+}
+
+:is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 
 ::selection {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+* {
+  scrollbar-color: color-mix(in srgb, var(--ink-3) 45%, transparent) transparent;
 }
 
 /* 启动时的会话校验引导页 */

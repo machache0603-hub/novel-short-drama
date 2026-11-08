@@ -1,73 +1,79 @@
-.page { max-width: 1420px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.page { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .header, .panelHeader, .dialogHeader { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.header small, .eyebrow { color: var(--ink-3); font-size: 10px; letter-spacing: .16em; }
-.header h1 { margin: 5px 0 8px; font: 600 26px var(--serif); }
-.header p, .panelHeader p, .intro p, .help, .guide p { color: var(--ink-2); font-size: 12px; line-height: 1.8; margin: 0; }
-.page button, .dialog button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px; white-space: nowrap; }
-.page button:hover:not(:disabled), .dialog button:hover:not(:disabled) { background: var(--surface-2); }
-.page button:disabled, .dialog button:disabled { opacity: .5; cursor: default; }
-.page .primary, .dialog .primary { color: var(--on-accent); border-color: var(--accent); background: var(--accent); }
-.page .primary:hover:not(:disabled), .dialog .primary:hover:not(:disabled) { background: var(--accent); filter: brightness(.93); }
-.page .danger { color: var(--red); }
-.intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 32px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.intro > div > code { display: block; margin: 8px 0 14px; font: 500 17px var(--mono); color: var(--accent-ink); overflow-wrap: anywhere; }
-.endpointList { display: flex; flex-direction: column; gap: 9px; justify-content: center; }
-.endpointList span { display: flex; align-items: center; gap: 12px; }
-.endpointList b { width: 34px; color: var(--accent-ink); font-size: 10px; }
+.header small, .eyebrow { color: var(--accent-ink); font-size: 11px; font-weight: 600; letter-spacing: .14em; }
+.header h1 { margin: 4px 0; font-size: 22px; font-weight: 650; line-height: 1.3; }
+.header p, .panelHeader p, .intro p, .help, .guide p { color: var(--ink-2); font-size: 13px; line-height: 1.7; margin: 0; }
+.page button, .dialog button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s; }
+.page button:hover:not(:disabled), .dialog button:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-weak); }
+.page button:active:not(:disabled), .dialog button:active:not(:disabled) { color: var(--accent-active); border-color: var(--accent-active); }
+.page button:disabled, .dialog button:disabled { color: var(--ink-3); background: var(--surface-2); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
+.page .primary, .dialog .primary { color: var(--on-accent); border-color: var(--accent); background: var(--accent); box-shadow: 0 2px 6px rgb(22 119 255 / 22%); }
+.page .primary:hover:not(:disabled), .dialog .primary:hover:not(:disabled) { color: var(--on-accent); border-color: var(--accent-hover); background: var(--accent-hover); }
+.page .primary:active:not(:disabled), .dialog .primary:active:not(:disabled) { color: var(--on-accent); border-color: var(--accent-active); background: var(--accent-active); }
+.page .primary:disabled, .dialog .primary:disabled { color: var(--on-accent); border-color: var(--accent); background: var(--accent); opacity: .45; }
+.page .danger { color: var(--red-ink); border-color: color-mix(in srgb, var(--red) 40%, var(--line-strong)); }
+.page .danger:hover:not(:disabled) { color: var(--red-ink); border-color: var(--red); background: var(--red-weak); }
+.intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 32px; padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(120deg, var(--accent-weak), var(--surface) 55%); box-shadow: var(--shadow-xs); }
+.intro > div > code { display: inline-block; margin: 8px 0 14px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--accent-soft); font: 500 16px var(--mono); color: var(--accent-ink); overflow-wrap: anywhere; }
+.endpointList { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.endpointList span { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); }
+.endpointList b { flex: none; width: 46px; padding: 1px 0; border-radius: 4px; background: var(--accent-weak); color: var(--accent-ink); font-size: 11px; text-align: center; }
 .endpointList code { font: 12px var(--mono); overflow-wrap: anywhere; }
-.endpointList small { margin-left: auto; color: var(--ink-3); font-size: 11px; white-space: nowrap; }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-.panelHeader { padding: 20px; border-bottom: 1px solid var(--line); }
-.panelHeader h2 { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
-.panelHeader h2 span { margin-left: 6px; padding: 2px 7px; font-size: 11px; font-weight: 400; background: var(--surface-2); color: var(--ink-2); border-radius: 12px; }
+.endpointList small { margin-left: auto; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-xs); overflow: hidden; }
+.panelHeader { padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.panelHeader h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.panelHeader h2 span { margin-left: 6px; padding: 1px 8px; font-size: 12px; font-weight: 500; background: var(--accent-weak); color: var(--accent-ink); border-radius: 4px; }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.docLink { color: var(--accent-ink); font-size: 12px; text-decoration: none; padding: 8px 4px; white-space: nowrap; }
+.docLink { color: var(--accent-ink); font-size: 13px; text-decoration: none; padding: 6px 4px; white-space: nowrap; }
 .docLink:hover { text-decoration: underline; }
-.tableScroll { overflow-x: auto; }
-.tableScroll table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
-.tableScroll th { padding: 12px 20px; background: var(--paper); color: var(--ink-3); font-size: 11px; font-weight: 500; white-space: nowrap; }
-.tableScroll td { padding: 18px 20px; border-top: 1px solid var(--line); vertical-align: top; }
+.tableScroll { overflow-x: auto; scrollbar-width: thin; }
+.tableScroll table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.tableScroll th { padding: 11px 20px; background: var(--surface-2); color: var(--ink); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.tableScroll td { padding: 14px 20px; border-top: 1px solid var(--line); vertical-align: top; }
 .tableScroll strong { display: block; font-weight: 500; min-width: 130px; }
-.tableScroll code, .tableScroll small { display: block; color: var(--ink-2); font-size: 11px; margin-top: 5px; overflow-wrap: anywhere; min-width: 140px; }
+.tableScroll code, .tableScroll small { display: block; color: var(--ink-2); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; min-width: 140px; }
 .tableScroll code { font-family: var(--mono); }
-.tableScroll time { color: var(--ink-2); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tableScroll tr:hover td { background: var(--paper); }
-.page .upstreamButton { margin-top: 10px; padding: 5px 8px; font-size: 10px; color: var(--accent-ink); }
-.status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 5px; font-size: 11px; white-space: nowrap; color: var(--ink-2); background: var(--surface-2); }
-.status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.status[data-state='active'] { color: var(--green); background: color-mix(in srgb, var(--green) 10%, var(--surface)); }
-.status[data-state='unavailable'], .tableScroll .unavailable { color: var(--red); }
-.panelNote { border-top: 1px solid var(--line); padding: 12px 20px; color: var(--ink-3); font-size: 11px; line-height: 1.8; }
-.empty { padding: 42px 24px; color: var(--ink-3); text-align: center; font-size: 12px; line-height: 1.8; margin: 0; }
-.error, .success, .warning, .selection { margin: 0; padding: 11px 14px; border-radius: 8px; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
-.error { color: var(--red); background: var(--red-weak); }
-.success { color: var(--green); background: color-mix(in srgb, var(--green) 10%, var(--surface)); }
-.warning { color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, var(--surface)); }
+.tableScroll time { color: var(--ink-2); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tableScroll tr { transition: background-color .12s; }
+.tableScroll tbody tr:hover td { background: var(--accent-weak); }
+.page .upstreamButton { min-height: 26px; margin-top: 8px; padding: 0 10px; font-size: 12px; color: var(--accent-ink); border-color: var(--accent-soft); box-shadow: none; }
+.status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; font-size: 12px; line-height: 1.5; white-space: nowrap; color: var(--ink-2); background: var(--surface-2); }
+.status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status[data-state='active'] { color: var(--green-ink); background: var(--green-weak); }
+.status[data-state='unavailable'], .tableScroll .unavailable { color: var(--red-ink); }
+.status[data-state='unavailable'] { background: var(--red-weak); }
+.panelNote { border-top: 1px solid var(--line); padding: 12px 20px; color: var(--ink-3); font-size: 12px; line-height: 1.8; }
+.empty { padding: 42px 24px; color: var(--ink-3); text-align: center; font-size: 13px; line-height: 1.8; margin: 0; }
+.error, .success, .warning, .selection { margin: 0; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.error { color: var(--red-ink); background: var(--red-weak); }
+.success { color: var(--green-ink); background: var(--green-weak); }
+.warning { color: var(--amber-ink); background: var(--amber-weak); }
 .selection { color: var(--accent-ink); background: var(--accent-weak); }
-.guide { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
-.guide summary { cursor: pointer; font-weight: 500; }
-.guide[open] summary { margin-bottom: 16px; }
-.guide pre { padding: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.8 var(--mono); overflow-x: auto; }
-.dialog { padding: 0; width: min(650px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
-.dialog::backdrop { background: rgb(14 21 26 / 48%); }
-.dialogHeader { padding: 18px 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; background: var(--surface); }
-.dialogHeader h2 { margin: 0; font: 600 19px var(--serif); }
-.dialog .close { font-size: 22px; line-height: 1; width: 32px; height: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--ink-2); }
-.formBody { display: flex; flex-direction: column; gap: 18px; padding: 24px; margin: 0; border: 0; min-width: 0; }
-.formBody label { display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--ink-2); min-width: 0; }
-.formBody small { font-size: 11px; line-height: 1.7; color: var(--ink-3); }
-.formBody input:not([type='checkbox']), .formBody select { width: 100%; min-width: 0; height: 39px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; }
-.formBody input:disabled { color: var(--ink-3); }
-.formBody .checkbox { flex-direction: row; align-items: center; }
-.checkbox input { accent-color: var(--accent); }
+.guide { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-xs); padding: 16px 20px; }
+.guide summary { cursor: pointer; font-weight: 600; }
+.guide summary:hover { color: var(--accent-ink); }
+.guide[open] summary { margin-bottom: 14px; }
+.guide pre { padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); font: 12px/1.8 var(--mono); overflow-x: auto; }
+.dialog { padding: 0; width: min(650px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+.dialog::backdrop { background: var(--backdrop); }
+.dialogHeader { padding: 16px 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.dialogHeader h2 { margin: 0; font-size: 18px; font-weight: 650; }
+.dialog .close { font-size: 20px; line-height: 1; width: 32px; min-height: 32px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--ink-2); }
+.dialog .close:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); color: var(--ink); }
+.formBody { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px; margin: 0; border: 0; min-width: 0; }
+.formBody label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); min-width: 0; }
+.formBody small { font-size: 12px; line-height: 1.7; color: var(--ink-3); }
+.formBody input:not([type='checkbox']), .formBody select { width: 100%; min-width: 0; height: 36px; padding: 0 11px; }
+.formBody .checkbox { flex-direction: row; align-items: center; color: var(--ink); }
 .searchRow { display: flex; gap: 8px; }
 .searchRow input { flex: 1; }
-.capabilities { border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-.capabilities h3 { margin: 0 0 10px; font-size: 12px; }
+.capabilities { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; background: var(--paper); }
+.capabilities h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
 .capabilities article + article { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
-.capabilities strong { font-size: 12px; font-weight: 500; }
-.capabilities p { margin: 4px 0 0; font-size: 11px; color: var(--ink-2); line-height: 1.8; }
-.dialogFooter { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--surface); }
+.capabilities strong { font-size: 13px; font-weight: 500; }
+.capabilities p { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.8; }
+.dialogFooter { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--surface); }
 .formBody input.secret { font-family: var(--mono); font-size: 12px; }
 @media (max-width: 1100px) { .panelHeader { align-items: flex-start; flex-direction: column; } .intro { grid-template-columns: 1fr; gap: 24px; } }
-@media (max-width: 640px) { .page { gap: 16px; } .header { align-items: flex-start; } .intro, .panelHeader, .guide { padding: 16px; } .intro > div > code { font-size: 14px; } .endpointList { gap: 12px; } .endpointList span { gap: 8px; } .endpointList small { font-size: 10px; } .dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); } .dialogHeader, .formBody { padding: 18px; } .dialogFooter { padding: 14px 18px; } .panelNote { padding: 12px 16px; } }
+@media (max-width: 640px) { .page { gap: 14px; } .header { align-items: flex-start; } .intro, .panelHeader, .guide { padding: 16px; } .intro > div > code { font-size: 14px; } .endpointList { gap: 8px; } .endpointList span { gap: 8px; } .endpointList small { font-size: 11px; } .dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); } .dialogHeader, .formBody { padding: 18px; } .dialogFooter { padding: 14px 18px; } .panelNote { padding: 12px 16px; } }

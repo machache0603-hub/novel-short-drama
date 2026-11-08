@@ -5,23 +5,25 @@
   overflow: auto;
   padding: 24px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 20px 60px #0003;
+  box-shadow: var(--shadow-lg);
 }
-.dialog::backdrop { background: #0006; }
-.dialog h2 { margin: 0 0 8px; font-size: 20px; }
-.dialog header p { margin: 0 0 20px; overflow-wrap: anywhere; color: var(--ink-2); }
-.dialog fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-.dialog legend { margin-bottom: 16px; font-size: 13px; color: var(--ink-2); }
+.dialog::backdrop { background: var(--backdrop); }
+.dialog h2 { margin: 0 0 6px; font-size: 18px; font-weight: 650; }
+.dialog header p { margin: 0 0 18px; overflow-wrap: anywhere; color: var(--ink-2); }
+.dialog fieldset { border: 0; padding: 14px 16px 4px; margin: 0; min-width: 0; border-radius: var(--radius); background: var(--paper); }
+.dialog legend { float: left; width: 100%; margin-bottom: 12px; font-size: 13px; color: var(--ink-2); }
 .choice { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .number { display: flex; align-items: center; gap: 10px; margin: 12px 0 0 24px; }
-.number input { width: 80px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
-.help { font-size: 12px; color: var(--ink-2); line-height: 1.7; margin: 8px 0 18px; }
-.error { font-size: 13px; color: #c23a30; overflow-wrap: anywhere; }
-.dialog footer { display: flex; align-items: center; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+.number input { width: 88px; height: 32px; padding: 0 10px; }
+.help { font-size: 12px; color: var(--ink-2); line-height: 1.7; margin: 8px 0 14px; }
+.error { padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--red-ink); background: var(--red-weak); overflow-wrap: anywhere; }
+.dialog footer { display: flex; align-items: center; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
 .dialog footer span { flex: 1; }
-.dialog button { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
-.dialog button.primary { background: var(--accent); color: white; border-color: var(--accent); }
-.dialog button:disabled, .dialog input:disabled { opacity: .5; cursor: not-allowed; }
+.dialog button { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 16px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s; }
+.dialog button:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-weak); }
+.dialog button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: 0 2px 6px rgb(22 119 255 / 22%); }
+.dialog button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
+.dialog button:disabled { opacity: .5; cursor: not-allowed; }

@@ -1,16 +1,16 @@
 .control { position: relative; flex: 1; min-width: 0; }
-.control .trigger, .control .option { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 38px; text-align: left; font-size: 13px; }
-.control .trigger { border-radius: 6px; padding: 8px 10px; }
+.control .trigger, .control .option { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 38px; text-align: left; font-size: 13px; font-weight: 400; box-shadow: none; }
+.control .trigger { padding: 7px 10px; border-radius: var(--radius-sm); }
+.control .trigger[aria-expanded=true] { border-color: var(--accent); box-shadow: var(--ring); }
 .control .trigger:disabled { opacity: 1; color: var(--ink-2); cursor: default; }
 .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .price { flex: 0 1 auto; white-space: pre-line; text-align: right; font-size: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.arrow { flex: 0 0 12px; text-align: center; color: var(--ink-2); }
-.menu { position: absolute; left: 0; right: 0; top: calc(100% + 5px); z-index: 2; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px #0002; }
-.control .option { border: 0; padding: 10px 8px; border-radius: 6px; }
-.control .option:hover, .control .option[data-active=true] { background: color-mix(in srgb, var(--ink) 7%, var(--surface)); }
-.control .option[aria-selected=true] { background: color-mix(in srgb, var(--ink) 10%, var(--surface)); }
-.trigger:focus-visible, .option:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
-.check { flex: 0 0 12px; text-align: center; }
+.arrow { flex: 0 0 12px; text-align: center; color: var(--ink-3); }
+.menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 2; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); scrollbar-width: thin; }
+.control .option { border: 0; padding: 9px 10px; border-radius: var(--radius-sm); background: transparent; color: var(--ink); }
+.control .option:hover, .control .option[data-active=true] { color: var(--ink); background: var(--surface-2); }
+.control .option[aria-selected=true] { color: var(--accent-ink); background: var(--accent-weak); font-weight: 600; }
+.check { flex: 0 0 12px; text-align: center; color: var(--accent); }
 @media (max-width: 600px) {
   .control { width: 100%; }
   .control .trigger, .control .option { gap: 8px; }
