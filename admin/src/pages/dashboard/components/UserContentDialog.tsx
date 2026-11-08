@@ -7,7 +7,6 @@ interface Props {
 
 export default function UserContentDialog({ view }: Props) {
   if (!view.user) return null
-  const previewURL = `${window.location.origin}/?adminView=${encodeURIComponent(view.user.id)}#/workbench`
   return (
     <div className={styles.overlay} role="presentation">
       <section className={styles.dialog} role="dialog" aria-modal="true" aria-label={`查看${view.user.nickname}的用户端内容`}>
@@ -20,7 +19,9 @@ export default function UserContentDialog({ view }: Props) {
           <button className={styles.close} onClick={view.close} aria-label="关闭内容查看">×</button>
         </header>
         <div className={styles.frameWrap}>
-          <iframe className={styles.frame} src={previewURL} title={`${view.user.nickname}的用户端内容`} />
+          {view.loading && <p role="status">正在打开只读查看页面…</p>}
+          {view.error && <p role="alert">{view.error}</p>}
+          {view.previewURL && <iframe className={styles.frame} src={view.previewURL} referrerPolicy="no-referrer" title={`${view.user.nickname}的用户端内容`} />}
         </div>
       </section>
     </div>

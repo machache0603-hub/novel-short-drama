@@ -1,0 +1,81 @@
+// Isolated CLI browser regression: no production credentials or paid generation.
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import {spawn,execFileSync} from 'node:child_process'
+import {mkdtemp,readFile,mkdir} from 'node:fs/promises'
+import path from 'node:path'
+import os from 'node:os'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..')
+const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE||path.join(repo,'services/doubao-host/node_modules/playwright/index.mjs')).href)
+const qa=process.env.SECURITY_QA_DIR||path.join(os.tmpdir(),'novel-security-20261108')
+await mkdir(qa,{recursive:true})
+execFileSync('go',['build','-o',path.join(qa,'server.exe'),'.'],{cwd:path.join(repo,'backend'),windowsHide:true,stdio:'pipe'})
+const data=await mkdtemp(path.join(qa,'isolated-'))
+let backendOrigin
+const mime=file=>file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.ico')?'image/x-icon':file.endsWith('.png')?'image/png':'text/html'
+async function host(admin){
+ const server=http.createServer(async(req,res)=>{
+  const u=new URL(req.url,'http://local')
+  if(u.pathname.startsWith('/api/')){
+   const proxy=http.request(backendOrigin+req.url,{method:req.method,headers:{...req.headers,host:req.headers.host,'x-real-ip':'127.0.0.1'}},response=>{res.writeHead(response.statusCode,response.headers);response.pipe(res)})
+   proxy.on('error',()=>{res.writeHead(502);res.end()});req.pipe(proxy);return
+  }
+  const dist=path.join(repo,admin?'admin/dist':'fronted/dist')
+  const relative=admin?u.pathname.replace(/^\/admin\/?/,''):u.pathname.slice(1)
+  const file=relative.startsWith('assets/')?path.join(dist,relative):path.join(dist,'index.html')
+  try{res.setHeader('Content-Type',mime(file));res.end(await readFile(file))}catch{res.writeHead(404);res.end()}
+ })
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));return {server,origin:`http://127.0.0.1:${server.address().port}`}
+}
+const user=await host(false),admin=await host(true)
+const portServer=http.createServer();await new Promise(r=>portServer.listen(0,'127.0.0.1',r));const port=portServer.address().port;await new Promise(r=>portServer.close(r))
+backendOrigin=`http://127.0.0.1:${port}`
+const child=spawn(path.join(qa,'server.exe'),[],{cwd:data,windowsHide:true,env:{...process.env,BIND_HOST:'127.0.0.1',PORT:String(port),PUBLIC_ORIGIN:user.origin,ADMIN_ORIGIN:admin.origin,CORS_ORIGINS:`${user.origin},${admin.origin}`,SESSION_COOKIE_SECURE:'false',ALLOW_DEV_CODE:'true',ADMIN_INIT_EMAIL:'admin@fixture.test',ADMIN_INIT_PASSWORD:'FixtureAdmin123',DATABASE_URL:'',ASSET_STORAGE:'local',USER_DATA:path.join(data,'users'),WORKFLOW_DATA:path.join(data,'workflow'),WORKSPACE_ROOT:path.join(data,'workspace'),ASSET_DATA:path.join(data,'assets'),PRESET_DATA:path.join(data,'presets'),BROWSER_HOST_SOCKET:'',BROWSER_HOST_ORIGIN:'',SMTP_HOST:'',SMTP_USER:'',SMTP_PASS:'',AI_API_KEY:''},stdio:['ignore','pipe','pipe']})
+let logs='';child.stdout.on('data',c=>logs+=c);child.stderr.on('data',c=>logs+=c)
+let browser
+try{
+ for(let i=0;i<100;i++){try{if((await fetch(backendOrigin+'/api/health')).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
+ const body=async(url,data)=>{const r=await fetch(user.origin+url,{method:'POST',headers:{'Content-Type':'application/json',Origin:user.origin},body:JSON.stringify(data)});const j=await r.json();assert.equal(j.code,0,j.message);return j.data}
+ const code=await body('/api/users/code',{target:'viewer@fixture.test',scene:'register'})
+ const created=await body('/api/users/register',{account:'viewer@fixture.test',code:code.devCode,password:'FixtureUser123'})
+ assert.equal(created.token,undefined)
+ browser=await chromium.launch({channel:'chrome',headless:true})
+ const context=await browser.newContext({viewport:{width:1440,height:1000}})
+ const login=await context.request.post(admin.origin+'/api/admin/login',{headers:{Origin:admin.origin},data:{mode:'password',account:'admin@fixture.test',password:'FixtureAdmin123'}})
+ assert.equal(login.status(),200);assert.equal((await login.json()).data.token,undefined)
+ const cross=await context.request.get(admin.origin+'/api/admin/me',{headers:{Origin:user.origin,'Sec-Fetch-Site':'same-site'}});assert.equal(cross.status(),403)
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ page.on('console',m=>{if(m.type()==='error'&&!/401|403|429/.test(m.text()))errors.push(m.text())})
+ await page.goto(admin.origin+'/admin/#/users')
+ await page.getByRole('button',{name:'查看内容',exact:true}).first().waitFor()
+ const rows=page.getByRole('row').filter({has:page.getByText(created.user.nickname,{exact:true})})
+ await rows.getByRole('button',{name:'查看内容',exact:true}).click()
+ const iframe=page.locator('iframe');await iframe.waitFor()
+ const frame=await iframe.elementHandle().then(el=>el.contentFrame())
+ await frame.waitForURL(u=>u.hash==='#/workbench')
+ await frame.waitForFunction(()=>document.body.innerText.length>60)
+ assert.ok(frame.url().startsWith(user.origin));assert.ok(!frame.url().includes('viewGrant='))
+ const text=await frame.locator('body').innerText();assert.ok(text.length>60)
+ const apiResult=await frame.evaluate(async()=>{
+  const id=new URLSearchParams(location.search).get('viewSession');const base=`/api/user-view/${id}/data/`;
+  const me=await fetch(base+'users/me').then(r=>r.json());const mutate=await fetch(base+'workflows/foo/run',{method:'POST'});return {id,me:me.data.id,mutate:mutate.status}
+ })
+ assert.equal(apiResult.me,created.user.id);assert.equal(apiResult.mutate,403)
+ await page.screenshot({path:path.join(qa,'admin-view-desktop.png')})
+ await Promise.all([page.waitForResponse(r=>r.url().includes('/api/admin/view-sessions/')&&r.request().method()==='DELETE'),page.getByRole('button',{name:'关闭内容查看'}).click()])
+ const denied=await context.request.get(`${user.origin}/api/user-view/${apiResult.id}/data/users/me`);assert.equal(denied.status(),401)
+ assert.deepEqual(errors,[])
+ const guest=await browser.newContext({viewport:{width:390,height:844}});const auth=await guest.newPage();const authErrors=[];auth.on('pageerror',e=>authErrors.push(e.message))
+ let sends=0
+ const challenge=await body('/api/users/code-challenge',{target:'captcha@fixture.test',scene:'login'})
+ await auth.route('**/api/users/code',async route=>{sends++;if(sends===1)return route.fulfill({status:429,json:{code:20023,message:'请完成图形验证后再发送验证码'}});assert.equal(route.request().postDataJSON().captchaAnswer,'123456');await route.fulfill({json:{code:0,data:{message:'如账号有效且符合条件，将收到验证码，请稍后查收'}}})})
+ await auth.route('**/api/users/code-challenge',route=>route.fulfill({json:{code:0,data:{id:'fixture-proof',image:challenge.image}}}))
+ await auth.goto(user.origin+'/#/auth');await auth.getByRole('button',{name:'验证码登录',exact:true}).click()
+ await auth.getByPlaceholder('请输入手机号或邮箱').fill('captcha@fixture.test');await auth.getByRole('button',{name:'获取验证码',exact:true}).click()
+ await auth.getByRole('dialog',{name:'图形验证'}).waitFor();await auth.screenshot({path:path.join(qa,'captcha-mobile.png')})
+ await auth.getByLabel('图片中的数字').fill('123456');await auth.getByRole('button',{name:'验证并发送'}).click()
+ await auth.getByRole('dialog',{name:'图形验证'}).waitFor({state:'hidden'})
+ await auth.getByRole('status').filter({hasText:'如账号有效'}).waitFor();assert.equal(sends,2);assert.deepEqual(authErrors,[])
+ console.log(JSON.stringify({passed:true,checks:['real-cookie-admin-login-no-token','cross-origin-admin-blocked','separate-origin-readonly-view','one-use-grant-scrubbed','mutation-blocked','close-revokes-view','captcha-ui-single-submit'],screenshots:[path.join(qa,'admin-view-desktop.png'),path.join(qa,'captcha-mobile.png')]}))
+}finally{await browser?.close();child.kill();user.server.close();admin.server.close()}

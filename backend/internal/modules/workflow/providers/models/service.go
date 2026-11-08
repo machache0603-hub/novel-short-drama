@@ -344,7 +344,7 @@ func (r *Registry) Resolve(ref string, ownerIDs ...int64) ai.Provider {
 				if u.Key == "" {
 					return UnavailableModelProvider{}
 				}
-				return ai.NewHTTPProvider(u.Base, u.Key, u.Model)
+				return ai.NewUserHTTPProvider(u.Base, u.Key, u.Model)
 			}
 		}
 		return UnavailableModelProvider{}

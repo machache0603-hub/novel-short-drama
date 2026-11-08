@@ -29,7 +29,7 @@ func TestLoginLimiterSuccessClearsAccountFailures(t *testing.T) {
 	for range accountFailLimit - 1 {
 		limiter.failure("user@example.com", "127.0.0.1")
 	}
-	limiter.success("user@example.com")
+	limiter.success("user@example.com", "127.0.0.1")
 	if !limiter.allow("user@example.com", "127.0.0.1") {
 		t.Fatal("成功登录应清除账号维度的失败记录")
 	}

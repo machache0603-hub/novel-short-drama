@@ -63,6 +63,10 @@ func NewUserHTTPProvider(apiBase, apiKey, model string) Provider {
 }
 
 func publicOnlyHTTPClient(timeout time.Duration) *http.Client {
+	return publicOnlyClientWithLookup(timeout, net.DefaultResolver.LookupIPAddr)
+}
+
+func publicOnlyClientWithLookup(timeout time.Duration, lookup func(context.Context, string) ([]net.IPAddr, error)) *http.Client {
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -70,7 +74,7 @@ func publicOnlyHTTPClient(timeout time.Duration) *http.Client {
 			if err != nil {
 				return nil, fmt.Errorf("invalid ai endpoint: %w", err)
 			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			ips, err := lookup(ctx, host)
 			if err != nil {
 				return nil, fmt.Errorf("resolve ai endpoint: %w", err)
 			}
@@ -88,7 +92,7 @@ func publicOnlyHTTPClient(timeout time.Duration) *http.Client {
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || req.URL.Scheme != "https" || len(via) == 0 ||
-				!strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) {
+				req.URL.User != nil || !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
 				return fmt.Errorf("blocked ai endpoint redirect")
 			}
 			return nil
@@ -297,6 +301,9 @@ func (p *AnthropicProvider) doMessages(ctx context.Context, body []byte) (string
 		return "", 0, fmt.Errorf("call anthropic api: %w", err)
 	}
 	defer resp.Body.Close()
+	if err := textHTTPStatus(ctx, resp.StatusCode); err != nil {
+		return "", 0, err
+	}
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
@@ -387,6 +394,9 @@ func (p *OpenAIProvider) doChat(ctx context.Context, body []byte) (string, int, 
 		return "", 0, fmt.Errorf("call ai api: %w", err)
 	}
 	defer resp.Body.Close()
+	if err := textHTTPStatus(ctx, resp.StatusCode); err != nil {
+		return "", 0, err
+	}
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -417,6 +427,20 @@ func (p *OpenAIProvider) doChat(ctx context.Context, body []byte) (string, int, 
 
 // IsPublicIP reports whether an address is safe for an outbound model endpoint.
 func IsPublicIP(ip net.IP) bool { return isPublicAIIP(ip) }
+
+func textHTTPStatus(ctx context.Context, status int) error {
+	if status >= 200 && status < 300 {
+		return nil
+	}
+	switch status {
+	case 400, 401, 403, 404, 405, 413, 415, 422, 429:
+		if err := meter.Report(ctx, "", "failed", meter.Billing{Status: "not_billed"}, meter.TokenUsage{}); err != nil {
+			return err
+		}
+	}
+	// Kept only in private diagnostics; public responses use site-owned errors.
+	return fmt.Errorf("text provider rejected request (http %d)", status)
+}
 
 // BaseURL exposes the normalized provider origin for concurrency grouping.
 func (p *OpenAIProvider) BaseURL() string    { return p.base }

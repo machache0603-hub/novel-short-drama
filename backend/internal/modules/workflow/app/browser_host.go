@@ -13,8 +13,8 @@ import (
 
 var hostRequestPattern = regexp.MustCompile(`^[a-zA-Z0-9-]{20,64}$`)
 
-func (m *Module) ConfigureBrowserHost(socket, origin string) error {
-	c, err := browserhost.New(socket, origin)
+func (m *Module) ConfigureBrowserHost(socket, origin string, controlOrigin ...string) error {
+	c, err := browserhost.New(socket, origin, controlOrigin...)
 	if err == nil {
 		m.svc.browserHost = c
 	}

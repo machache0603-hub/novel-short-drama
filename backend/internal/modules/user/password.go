@@ -14,6 +14,9 @@ import (
 // pbkdf2Iters 迭代次数取 OWASP 对 PBKDF2-HMAC-SHA256 的当前建议值。
 const pbkdf2Iters = 600_000
 
+// Never accepted as a credential; missing accounts perform the same KDF work.
+const dummyPasswordHash = "pbkdf2-sha256$600000$MDEyMzQ1Njc4OWFiY2RlZg$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 // hashPassword 生成自描述格式的密码哈希:pbkdf2-sha256$迭代$盐$哈希(base64)。
 func hashPassword(pw string) (string, error) {
 	salt := make([]byte, 16)

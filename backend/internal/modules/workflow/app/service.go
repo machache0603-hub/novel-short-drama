@@ -213,6 +213,18 @@ func workflowUser(ctx context.Context) (ctxutil.User, error) {
 }
 
 func (s *service) providerFor(ctx context.Context, ref string) AIProvider {
+	p := s.rawProviderFor(ctx, ref)
+	if s.billing == nil || strings.HasPrefix(ref, "user:") {
+		return p
+	}
+	switch p.(type) {
+	case unavailableModelProvider, mockProvider:
+		return p
+	}
+	return billedText{s: s, provider: p}
+}
+
+func (s *service) rawProviderFor(ctx context.Context, ref string) AIProvider {
 	if s.resolve != nil {
 		return s.resolve(ref)
 	}

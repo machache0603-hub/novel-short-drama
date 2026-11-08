@@ -1,6 +1,7 @@
 package asset
 
 import (
+	"backend/internal/pkg/keylock"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -11,7 +12,6 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"backend/internal/pkg/ctxutil"
@@ -68,11 +68,11 @@ type orderPair struct {
 }
 
 type service struct {
-	uploadMu sync.Mutex // serialize collision detection and file creation across generated/uploaded media
-	repo     Repository
-	previews *previewCache
-	derived  *derivativeStore
-	media    *mediaProcessor
+	uploadLocks keylock.Locks // collision detection and updates are serialized per owner
+	repo        Repository
+	previews    *previewCache
+	derived     *derivativeStore
+	media       *mediaProcessor
 }
 
 func newService(repo Repository) *service {
@@ -301,8 +301,9 @@ func (s *service) Upload(ctx context.Context, dir string, files []UploadFile, co
 			}
 		}
 	}()
-	s.uploadMu.Lock()
-	defer s.uploadMu.Unlock()
+	owner, _ := ctxutil.CurrentUser(ctx)
+	unlock := s.uploadLocks.Lock(owner.ID)
+	defer unlock()
 	if err := requireAssetOwner(ctx); err != nil {
 		return nil, err
 	}
@@ -444,8 +445,9 @@ func (s *service) File(ctx context.Context, id string) (AssetDTO, []byte, error)
 	}
 	// Keep the response's content revision paired with the bytes across uploads.
 	// The lock is released before HTTP streaming begins.
-	s.uploadMu.Lock()
-	defer s.uploadMu.Unlock()
+	owner, _ := ctxutil.CurrentUser(ctx)
+	unlock := s.uploadLocks.Lock(owner.ID)
+	defer unlock()
 	if err := requireAssetOwner(ctx); err != nil {
 		return AssetDTO{}, nil, err
 	}

@@ -11,6 +11,19 @@ import (
 // price. There is no intermediate unknown hold that would occupy the user's
 // entire balance and reject other affordable concurrent requests.
 func (m *Module) BeginQuoted(ctx context.Context, userID int64, id, label string, quote meter.Usage) error {
+	return m.beginQuoted(ctx, userID, id, label, quote, false)
+}
+
+// BeginText persists the conservative restart policy in the same transaction
+// as the hold. A crash cannot prove that a synchronous remote call was unused.
+func (m *Module) BeginText(ctx context.Context, userID int64, id, label string, quote meter.Usage) error {
+	if quote.EstimatedCost == "" {
+		return m.begin(ctx, userID, id, label, true)
+	}
+	return m.beginQuoted(ctx, userID, id, label, quote, true)
+}
+
+func (m *Module) beginQuoted(ctx context.Context, userID int64, id, label string, quote meter.Usage, keepOnInterrupt bool) error {
 	amount, err := providerAmount(quote.EstimatedCost)
 	if err != nil || quote.Settled || quote.ActualCost != "" {
 		return errAmount
@@ -32,7 +45,7 @@ func (m *Module) BeginQuoted(ctx context.Context, userID int64, id, label string
 			usage.Status = quote.Status
 		}
 		a.Charges[id] = charge{
-			Active: true, ID: id, Label: label, Usage: usage,
+			KeepOnInterrupt: keepOnInterrupt, Active: true, ID: id, Label: label, Usage: usage,
 			CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		}
 		data[userID] = a

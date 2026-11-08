@@ -251,7 +251,7 @@ func (t *usageTrace) finish(status string, err error, u *meter.Usage, wallet boo
 		return
 	}
 	t.r.Status = status
-	t.r.WalletTracked = wallet
+	t.r.WalletTracked = t.r.WalletTracked || wallet
 	t.r.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	start, _ := time.Parse(time.RFC3339Nano, t.r.CreatedAt)
 	t.r.DurationMs = time.Since(start).Milliseconds()

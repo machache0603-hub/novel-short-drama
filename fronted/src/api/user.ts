@@ -29,10 +29,16 @@ export function registerWithInvite(phone: string, password: string, inviteCode: 
 }
 
 // 发送验证码;未接入短信/邮件服务商时后端返回 devCode 供联调
-export function sendCode(target: string, scene: CodeScene) {
-  return request<{ devCode?: string }>('/api/users/code', {
+export function sendCode(target: string, scene: CodeScene, proof?: { captchaId: string; captchaAnswer: string }) {
+  return request<{ devCode?: string; message?: string }>('/api/users/code', {
     method: 'POST',
-    body: JSON.stringify({ target, scene }),
+    body: JSON.stringify({ target, scene, ...proof }),
+  })
+}
+
+export function fetchCodeChallenge(target: string, scene: CodeScene) {
+  return request<{ id: string; image: string }>('/api/users/code-challenge', {
+    method: 'POST', body: JSON.stringify({ target, scene }),
   })
 }
 

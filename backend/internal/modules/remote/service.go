@@ -71,6 +71,7 @@ type service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	pending  map[int64]int
 	stopOnce sync.Once
 	stopCh   chan struct{}
 	doneCh   chan struct{}
@@ -89,7 +90,7 @@ func newService(logger *slog.Logger, configs ...Config) *service {
 		cfg = configs[0]
 	}
 	return &service{
-		logger: logger, cfg: cfg, sessions: map[string]*session{},
+		logger: logger, cfg: cfg, sessions: map[string]*session{}, pending: map[int64]int{},
 		stopCh: make(chan struct{}), doneCh: make(chan struct{}),
 	}
 }
@@ -146,6 +147,10 @@ func (s *service) Connect(ctx context.Context, req ConnectReq) (SessionDTO, erro
 	if ownerID == 0 {
 		return SessionDTO{}, ErrSession
 	}
+	if !s.reserveConnection(ownerID) {
+		return SessionDTO{}, ErrSessionLimit
+	}
+	defer s.releaseConnection(ownerID)
 
 	auth := []ssh.AuthMethod{}
 	if key := strings.TrimSpace(req.PrivateKey); key != "" {
@@ -183,6 +188,9 @@ func (s *service) Connect(ctx context.Context, req ConnectReq) (SessionDTO, erro
 			slog.String("server", addr), slog.String("user", user), slog.Any("err", err))
 		return SessionDTO{}, connectErr(explainDial(addr, err))
 	}
+	_ = rawConn.SetDeadline(time.Now().Add(connTimeout))
+	stopCancel := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+	defer stopCancel()
 	sshConn, chans, reqs, err := ssh.NewClientConn(rawConn, addr, cfg)
 	if err != nil {
 		_ = rawConn.Close()
@@ -199,6 +207,12 @@ func (s *service) Connect(ctx context.Context, req ConnectReq) (SessionDTO, erro
 	if err != nil || root == "" {
 		root = "/"
 	}
+	if ctx.Err() != nil || !stopCancel() {
+		_ = ftp.Close()
+		_ = client.Close()
+		return SessionDTO{}, ctx.Err()
+	}
+	_ = rawConn.SetDeadline(time.Time{})
 
 	sess := &session{
 		dto: SessionDTO{
@@ -207,11 +221,53 @@ func (s *service) Connect(ctx context.Context, req ConnectReq) (SessionDTO, erro
 		ownerID: ownerID, ssh: client, sftp: ftp, lastUsed: time.Now(),
 	}
 	s.mu.Lock()
+	select {
+	case <-s.stopCh:
+		s.mu.Unlock()
+		closeSession(sess)
+		return SessionDTO{}, ErrSession
+	default:
+	}
 	s.sweepLocked(time.Now())
 	s.sessions[sess.dto.ID] = sess
 	s.mu.Unlock()
 	s.logger.Info("远程服务器已连接", slog.String("server", addr), slog.String("user", user))
 	return sess.dto, nil
+}
+
+// Count both live sessions and concurrent handshakes before opening sockets.
+func (s *service) reserveConnection(ownerID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.stopCh:
+		return false
+	default:
+	}
+	s.sweepLocked(time.Now())
+	count := s.pending[ownerID]
+	for _, sess := range s.sessions {
+		if sess.ownerID == ownerID {
+			count++
+		}
+	}
+	if count >= 3 {
+		return false
+	}
+	if s.pending == nil {
+		s.pending = make(map[int64]int)
+	}
+	s.pending[ownerID]++
+	return true
+}
+
+func (s *service) releaseConnection(ownerID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending[ownerID]--
+	if s.pending[ownerID] <= 0 {
+		delete(s.pending, ownerID)
+	}
 }
 
 func remoteOwnerID(ctx context.Context) int64 {

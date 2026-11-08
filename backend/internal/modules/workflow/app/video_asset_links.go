@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -85,12 +86,24 @@ func (s *videoAssetLinks) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !strings.HasPrefix(file.Mime, "image/") && !strings.HasPrefix(file.Mime, "audio/") && !strings.HasPrefix(file.Mime, "video/") {
+	mediaType, _, parseErr := mime.ParseMediaType(file.Mime)
+	if parseErr != nil || !safeReferenceMIME(mediaType) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", file.Mime)
+	w.Header().Set("Content-Type", mediaType)
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; media-src 'self'; img-src 'self'")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "reference", time.Time{}, bytes.NewReader(file.Data))
+}
+
+func safeReferenceMIME(value string) bool {
+	switch value {
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/bmp",
+		"audio/mpeg", "audio/mp3", "audio/mp4", "audio/aac", "audio/wav", "audio/x-wav", "audio/flac", "audio/ogg", "audio/webm",
+		"video/mp4", "video/webm", "video/quicktime":
+		return true
+	}
+	return false
 }

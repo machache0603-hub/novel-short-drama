@@ -11,12 +11,13 @@ import (
 )
 
 type charge struct {
-	Active    bool        `json:"active,omitempty"`
-	Refunded  bool        `json:"refunded,omitempty"`
-	ID        string      `json:"id"`
-	Label     string      `json:"label"`
-	Usage     meter.Usage `json:"usage"`
-	CreatedAt string      `json:"createdAt"`
+	KeepOnInterrupt bool        `json:"keepOnInterrupt,omitempty"`
+	Active          bool        `json:"active,omitempty"`
+	Refunded        bool        `json:"refunded,omitempty"`
+	ID              string      `json:"id"`
+	Label           string      `json:"label"`
+	Usage           meter.Usage `json:"usage"`
+	CreatedAt       string      `json:"createdAt"`
 }
 type ChargeDTO struct {
 	ID        string      `json:"id"`
@@ -48,6 +49,10 @@ func providerAmount(raw string) (int64, error) {
 	return q.Int64(), nil
 }
 func (m *Module) Begin(ctx context.Context, userID int64, id, label string) error {
+	return m.begin(ctx, userID, id, label, false)
+}
+
+func (m *Module) begin(ctx context.Context, userID int64, id, label string, keepOnInterrupt bool) error {
 	return m.svc.repo.transact(ctx, []int64{userID}, func(data map[int64]account) error {
 		a := data[userID]
 		if _, ok := a.Charges[id]; ok {
@@ -62,7 +67,7 @@ func (m *Module) Begin(ctx context.Context, userID int64, id, label string) erro
 		if a.Charges == nil {
 			a.Charges = map[string]charge{}
 		}
-		a.Charges[id] = charge{Active: true, ID: id, Label: label, CreatedAt: time.Now().UTC().Format(time.RFC3339), Usage: meter.Usage{Status: "pending"}}
+		a.Charges[id] = charge{KeepOnInterrupt: keepOnInterrupt, Active: true, ID: id, Label: label, CreatedAt: time.Now().UTC().Format(time.RFC3339), Usage: meter.Usage{Status: "pending"}}
 		data[userID] = a
 		return nil
 	})

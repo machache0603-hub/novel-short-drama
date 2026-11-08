@@ -13,13 +13,22 @@ type UserDTO struct {
 
 // SendCodeReq 发送验证码:target 为手机号或邮箱,scene 为使用场景。
 type SendCodeReq struct {
-	Target string `json:"target"`
-	Scene  string `json:"scene"` // register | login | reset
+	ClientIP      string `json:"-"`
+	CaptchaID     string `json:"captchaId,omitempty"`
+	CaptchaAnswer string `json:"captchaAnswer,omitempty"`
+	Target        string `json:"target"`
+	Scene         string `json:"scene"` // register | login | reset
 }
 
 // SendCodeResp 发送结果;未接入短信/邮件服务商时返回 devCode 供联调。
 type SendCodeResp struct {
+	Message string `json:"message,omitempty"`
 	DevCode string `json:"devCode,omitempty"`
+}
+
+type CodeChallengeDTO struct {
+	ID    string `json:"id"`
+	Image string `json:"image"`
 }
 
 // RegisterReq 注册:账号类型由 account 格式自动判别。

@@ -8,6 +8,8 @@ import (
 
 // 业务错误,错误码分段 2xxxx(已在 errs 包登记)。
 var (
+	ErrCodeChallenge      = errs.TooManyRequests(20023, "请完成图形验证后再发送验证码")
+	ErrCodeSendLimited    = errs.TooManyRequests(20024, "验证码请求已达到限额，请稍后再试")
 	ErrBadAccount         = errs.InvalidParam(20001, "手机号或邮箱格式不正确")
 	ErrWeakPassword       = errs.InvalidParam(20002, "密码需 8–32 位,且同时包含字母和数字")
 	ErrBadScene           = errs.InvalidParam(20003, "验证码场景无效")

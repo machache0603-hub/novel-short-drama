@@ -48,10 +48,17 @@ func New(dataDir string, pool *pgxpool.Pool, sender CodeSender, logger *slog.Log
 // Service 暴露给其他模块与鉴权中间件的能力入口。
 func (m *Module) Service() Service { return m.svc }
 
+// ValidateSessionHash lets short-lived read-only grants follow parent logout,
+// expiry, suspension and role changes without retaining the session secret.
+func (m *Module) ValidateSessionHash(ctx context.Context, hash string) (ctxutil.User, error) {
+	return m.svc.validateSessionHash(ctx, hash)
+}
+
 // RegisterRoutes 注册本模块全部路由。
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/users/registration-options", m.h.registrationOptions)
 	mux.HandleFunc("POST /api/users/code", m.h.sendCode)
+	mux.HandleFunc("POST /api/users/code-challenge", m.h.codeChallenge)
 	mux.HandleFunc("POST /api/users/register", m.h.register)
 	mux.HandleFunc("POST /api/users/login", m.h.login)
 	mux.HandleFunc("POST /api/admin/login", m.h.login)

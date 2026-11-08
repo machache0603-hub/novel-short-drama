@@ -14,6 +14,8 @@ export function isAdminView(): boolean {
 export function adminViewAPIPath(input: string): string {
   const id = adminViewUserID()
   if (!id || !input.startsWith('/api/')) return input
+  const session = new URLSearchParams(window.location.search).get('viewSession') ?? ''
+  if (/^[a-f0-9]{64}$/.test(session)) return `/api/user-view/${session}/data/${input.slice('/api/'.length)}`
   return `/api/admin/users/${id}/view/${input.slice('/api/'.length)}`
 }
 

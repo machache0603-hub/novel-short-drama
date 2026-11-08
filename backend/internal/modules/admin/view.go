@@ -3,6 +3,8 @@ package admin
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,8 +27,8 @@ var viewOutputPath = regexp.MustCompile(`^/api/workflows/[^/]+/runs/[^/]+/output
 // available merely because it was added to the shared mux.
 func RegisterUserViewRoutes(mux *http.ServeMux, downstream http.Handler, resolve UserViewResolver) {
 	mux.HandleFunc("/api/admin/users/{id}/view/{rest...}", func(w http.ResponseWriter, r *http.Request) {
-		targetPath := "/api/" + strings.TrimPrefix(r.PathValue("rest"), "/")
-		if !allowedViewRequest(r.Method, targetPath) {
+		targetPath, valid := cleanViewPath(r.PathValue("rest"))
+		if !valid || !allowedViewRequest(r.Method, targetPath) {
 			response.Error(w, errs.Forbidden(10003, "管理员查看模式为只读"))
 			return
 		}
@@ -35,15 +37,56 @@ func RegisterUserViewRoutes(mux *http.ServeMux, downstream http.Handler, resolve
 			response.Error(w, errs.NotFound(10004, "用户不存在"))
 			return
 		}
-		ctx := ctxutil.WithReadOnly(ctxutil.WithCurrentUser(r.Context(), ctxutil.User{ID: id, Role: "user"}), true)
+		ctx := ctxutil.WithAuthToken(ctxutil.WithReadOnly(ctxutil.WithCurrentUser(r.Context(), ctxutil.User{ID: id, Role: "user"}), true), "")
 		req := r.Clone(ctx)
 		req.URL.Path = targetPath
+		req.URL.RawPath = ""
 		req.RequestURI = ""
 		downstream.ServeHTTP(w, req)
 	})
 }
 
+func cleanViewPath(rest string) (string, bool) {
+	// Reject encoded traversal too; do not depend on ServeMux's redirects.
+	decoded := rest
+	for i := 0; i < 3; i++ {
+		if strings.ContainsAny(decoded, "\\\x00") {
+			return "", false
+		}
+		for _, part := range strings.Split(decoded, "/") {
+			if part == ".." || part == "." {
+				return "", false
+			}
+		}
+		next, err := url.PathUnescape(decoded)
+		if err != nil {
+			return "", false
+		}
+		if next == decoded {
+			break
+		}
+		decoded = next
+	}
+	if strings.Contains(decoded, "%") {
+		return "", false
+	}
+	if strings.ContainsAny(decoded, "\\\x00") {
+		return "", false
+	}
+	for _, part := range strings.Split(decoded, "/") {
+		if part == ".." || part == "." {
+			return "", false
+		}
+	}
+	return path.Clean("/api/" + strings.TrimPrefix(rest, "/")), true
+}
+
 func allowedViewRequest(method, path string) bool {
+	// Read-only viewers refresh snapshots. Do not keep a stream alive past
+	// revocation of the parent administrator session.
+	if strings.HasSuffix(path, "/events") {
+		return false
+	}
 	if method == http.MethodPost {
 		return viewOutputPath.MatchString(path)
 	}

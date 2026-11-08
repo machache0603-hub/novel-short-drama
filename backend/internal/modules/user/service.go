@@ -46,6 +46,7 @@ type Repository interface {
 
 // Service 用户模块对外能力。ValidateToken 同时满足 middleware.SessionValidator。
 type Service interface {
+	CodeChallenge(context.Context, SendCodeReq) (CodeChallengeDTO, error)
 	RegistrationOptions(ctx context.Context) (RegistrationOptionsDTO, error)
 	RegisterWithInvite(ctx context.Context, req InviteRegisterReq) (AuthResp, error)
 	AdminRegistrationSettings(ctx context.Context) (RegistrationSettingsDTO, error)
@@ -79,13 +80,14 @@ type service struct {
 	repo         Repository
 	sender       CodeSender // nil 表示未配置真实发送通道
 	codes        *codeStore
+	codeLimits   *codeLimits
 	logger       *slog.Logger
 	allowDevCode bool
 }
 
 func newService(repo Repository, sender CodeSender, logger *slog.Logger, allowDevCodes ...bool) *service {
 	allowDevCode := len(allowDevCodes) > 0 && allowDevCodes[0]
-	return &service{repo: repo, sender: sender, codes: newCodeStore(), logger: logger, allowDevCode: allowDevCode}
+	return &service{repo: repo, sender: sender, codes: newCodeStore(), codeLimits: newCodeLimits(), logger: logger, allowDevCode: allowDevCode}
 }
 
 /* ---------- 验证码 ---------- */
@@ -96,19 +98,27 @@ func (s *service) SendCode(ctx context.Context, req SendCodeReq) (SendCodeResp, 
 	if err != nil {
 		return SendCodeResp{}, err
 	}
+	if req.Scene != "register" && req.Scene != "reset" && req.Scene != "login" {
+		return SendCodeResp{}, ErrBadScene
+	}
+	if err := s.codeLimits.allow(req, target); err != nil {
+		return SendCodeResp{}, err
+	}
+	eligible := true
 	switch req.Scene {
 	case "register":
 		if _, err := s.repo.UserByAccount(ctx, kind, target); err == nil {
-			return SendCodeResp{}, ErrAccountExists
+			eligible = false
 		} else if !errors.Is(err, errRepoNotFound) {
 			return SendCodeResp{}, fmt.Errorf("check account %s: %w", kind, err)
 		}
 	case "reset":
 		if _, err := s.repo.UserByAccount(ctx, kind, target); err != nil {
 			if errors.Is(err, errRepoNotFound) {
-				return SendCodeResp{}, ErrUserNotFound
+				eligible = false
+			} else {
+				return SendCodeResp{}, fmt.Errorf("check account %s: %w", kind, err)
 			}
-			return SendCodeResp{}, fmt.Errorf("check account %s: %w", kind, err)
 		}
 	case "login":
 		// 验证码登录允许未注册账号(验证后自动建号),无需存在性检查
@@ -120,28 +130,38 @@ func (s *service) SendCode(ctx context.Context, req SendCodeReq) (SendCodeResp, 
 	if err != nil {
 		return SendCodeResp{}, err
 	}
+	generic := SendCodeResp{Message: codeGenericMessage}
+	if !eligible {
+		return generic, nil
+	}
 	if s.sender != nil {
 		err := s.sender.Send(ctx, req.Scene, kind, target, code)
 		if err == nil {
-			return SendCodeResp{}, nil
+			return generic, nil
 		}
 		if !errors.Is(err, ErrChannelUnsupported) {
-			// 发送失败:撤销刚签发的验证码与限频记录,用户可立即重试
+			// Invalidate the code, but keep anti-abuse quotas after delivery failures.
 			s.codes.forget(req.Scene, target)
 			s.logger.Error("验证码发送失败",
 				slog.String("scene", req.Scene), slog.String("kind", kind), slog.Any("err", err))
+			if req.Scene == "register" || req.Scene == "reset" {
+				return generic, nil
+			}
 			return SendCodeResp{}, errs.Internal(20011, "验证码发送失败,请稍后再试")
 		}
 		// 该通道未接入服务商:仅开发模式允许回落模拟验证码
 	}
 	if !s.allowDevCode {
 		s.codes.forget(req.Scene, target)
+		if req.Scene == "register" || req.Scene == "reset" {
+			return generic, nil
+		}
 		return SendCodeResp{}, ErrChannelUnavailable
 	}
 	// 显式开发模式:验证码进日志并随响应返回
 	s.logger.Info("验证码(模拟发送)",
 		slog.String("scene", req.Scene), slog.String("kind", kind), slog.String("code", code))
-	return SendCodeResp{DevCode: code}, nil
+	return SendCodeResp{DevCode: code, Message: codeGenericMessage}, nil
 }
 
 /* ---------- 注册 / 登录 / 重置 ---------- */
@@ -188,11 +208,16 @@ func (s *service) Login(ctx context.Context, req LoginReq) (AuthResp, error) {
 		u, err := s.repo.UserByAccount(ctx, kind, account)
 		if err != nil {
 			if errors.Is(err, errRepoNotFound) {
+				verifyPassword(dummyPasswordHash, req.Password)
 				return AuthResp{}, ErrBadCredentials
 			}
 			return AuthResp{}, fmt.Errorf("login lookup: %w", err)
 		}
-		if !verifyPassword(u.PasswordHash, req.Password) {
+		stored := u.PasswordHash
+		if stored == "" {
+			stored = dummyPasswordHash
+		}
+		if !verifyPassword(stored, req.Password) || u.PasswordHash == "" {
 			return AuthResp{}, ErrBadCredentials
 		}
 		return s.issueSession(ctx, u, req.Remember)
@@ -284,7 +309,11 @@ func (s *service) Logout(ctx context.Context) error {
 }
 
 func (s *service) ValidateToken(ctx context.Context, token string) (ctxutil.User, error) {
-	sess, u, err := s.repo.SessionUser(ctx, hashToken(token))
+	return s.validateSessionHash(ctx, hashToken(token))
+}
+
+func (s *service) validateSessionHash(ctx context.Context, hash string) (ctxutil.User, error) {
+	sess, u, err := s.repo.SessionUser(ctx, hash)
 	if err != nil {
 		if errors.Is(err, errRepoNotFound) {
 			return ctxutil.User{}, ErrUnauthorized

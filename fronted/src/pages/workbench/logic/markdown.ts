@@ -1,3 +1,5 @@
+import { safeResourceUrl } from './resourceUrl'
+
 // Markdown 与编辑器 HTML 的双向转换。
 //
 // 这里有意不引入 Markdown 框架：编辑器只需要稳定支持自身可编辑的结构，
@@ -89,11 +91,13 @@ function renderLink(
   image: boolean,
   context: MarkdownContext,
 ): string {
+  const url = safeResourceUrl(target.url, image)
+  if (!url) return image ? escapeHtml(label) : parseInline(label, context)
   const title = target.title ? ` title="${escapeAttribute(target.title)}"` : ''
   if (image) {
-    return `<img src="${escapeAttribute(target.url)}" alt="${escapeAttribute(label)}"${title} contenteditable="false">`
+    return `<img src="${escapeAttribute(url)}" alt="${escapeAttribute(label)}"${title} contenteditable="false">`
   }
-  return `<a href="${escapeAttribute(target.url)}"${title}>${parseInline(label, context)}</a>`
+  return `<a href="${escapeAttribute(url)}"${title}>${parseInline(label, context)}</a>`
 }
 
 function parseBracketLink(value: string, start: number, context: MarkdownContext): { html: string; end: number } | null {

@@ -1,0 +1,2 @@
+# Linux/container entrypoints must remain executable shell source on Windows checkouts.
+*.sh text eol=lf

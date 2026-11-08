@@ -109,7 +109,13 @@ func (m *Module) MarkInterrupted(ctx context.Context, resumable ...func(int64, s
 				if keep {
 					continue
 				}
-				if c.Active {
+				if c.Active && c.KeepOnInterrupt {
+					c.Active = false
+					if !c.Usage.Settled {
+						c.Usage.Status = "待核对"
+					}
+					a.Charges[k] = c
+				} else if c.Active {
 					if err := refundCharge(&a, &c); err != nil {
 						return err
 					}

@@ -3,6 +3,7 @@ WORKDIR /src
 COPY fronted/package.json fronted/package-lock.json ./fronted/
 RUN npm ci --prefix fronted
 COPY fronted ./fronted
+COPY extensions ./extensions
 COPY .env.example ./.env.example
 RUN npm run build --prefix fronted
 
@@ -15,7 +16,10 @@ COPY .env.example ./.env.example
 RUN npm run build --prefix admin
 
 FROM nginx:1.29-alpine
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY deploy/nginx.conf /etc/nginx/site-template.conf
+COPY deploy/security-templates /etc/nginx/security-templates
+COPY deploy/start-web.sh /start-web.sh
 COPY --from=fronted-builder /src/fronted/dist /usr/share/nginx/html
 COPY --from=admin-builder /src/admin/dist /usr/share/nginx/html/admin
 EXPOSE 80
+ENTRYPOINT ["sh", "/start-web.sh"]

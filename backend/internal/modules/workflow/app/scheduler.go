@@ -18,7 +18,7 @@ func providerOrigin(base string) string {
 // 同一服务商的不同模型共用额度，不把模型名误当服务商。
 func (s *service) providerKeys(ctx context.Context, owner int64) map[string]string {
 	keys := map[string]string{}
-	switch p := s.providerFor(ctx, "").(type) {
+	switch p := s.rawProviderFor(ctx, "").(type) {
 	case *openAIProvider:
 		keys["text:"] = providerOrigin(p.BaseURL())
 	case *anthropicProvider:

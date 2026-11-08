@@ -3,6 +3,7 @@ import ForgotForm from './components/ForgotForm'
 import LoginForm from './components/LoginForm'
 import RegisterForm from './components/RegisterForm'
 import StarDome from './components/StarDome'
+import CodeChallenge from './components/CodeChallenge'
 import { useAuth } from './logic/useAuth'
 import styles from './styles/auth.module.css'
 
@@ -14,6 +15,7 @@ export default function AuthPage({ onAuthed }: AuthPageProps) {
   const auth = useAuth(onAuthed)
   return (
     <div className={styles.portal}>
+      <CodeChallenge auth={auth} />
       <StarDome />
       <div className={styles.gridFloor} aria-hidden="true" />
 

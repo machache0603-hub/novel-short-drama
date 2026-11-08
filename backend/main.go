@@ -29,6 +29,7 @@ import (
 	"backend/internal/modules/wallet"
 	"backend/internal/modules/workflow"
 	"backend/internal/modules/workspace"
+	"backend/internal/pkg/clientip"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
 	"backend/internal/pkg/mailer"
@@ -349,6 +350,9 @@ func (a adminUserManager) RegTrend(ctx context.Context, days int) ([]admin.Trend
 
 func main() {
 	cfg := config.Load()
+	if err := cfg.ValidateBrowserOrigins(); err != nil {
+		log.Fatal(err)
+	}
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
 	// 数据库:先迁移到用户表；所有权迁移要等初始管理员存在后再执行。
@@ -439,7 +443,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := workflowMod.ConfigureBrowserHost(cfg.BrowserHostSocket, cfg.BrowserHostOrigin); err != nil {
+	if err := workflowMod.ConfigureBrowserHost(cfg.BrowserHostSocket, cfg.BrowserHostOrigin, cfg.AdminOrigin); err != nil {
 		log.Fatal(err)
 	}
 	remoteMod := remote.New(logger, remote.Config{
@@ -521,6 +525,7 @@ func main() {
 	presetMod.RegisterRoutes(viewData)
 	walletMod.RegisterRoutes(viewData)
 	admin.RegisterUserViewRoutes(protected, viewData, userMod.RequireExistingUser)
+	admin.RegisterViewSessions(mux, protected, viewData, userMod.RequireExistingUser, userMod.ValidateSessionHash, cfg.PublicOrigin, cfg.CookieSecure)
 	protectedHandler := middleware.RequireAuth(protected)
 	adminHandler := middleware.RequireAdmin(protected)
 	mux.Handle("/api/wallet", protectedHandler)
@@ -535,10 +540,16 @@ func main() {
 	mux.Handle("/api/video-api/", protectedHandler)
 	mux.Handle("/api/admin/", adminHandler)
 
+	trustedProxies, err := clientip.ParseTrusted(cfg.TrustedProxyCIDRs)
+	if err != nil {
+		log.Fatal(err)
+	}
 	handler := middleware.Chain(mux,
+		clientip.Middleware(trustedProxies),
 		middleware.RequestLog(logger),
 		middleware.Recover(logger),
 		middleware.SecurityHeaders,
+		middleware.AdminBoundary(cfg.AdminOrigin),
 		middleware.CORS(cfg.CORSOrigins),
 		middleware.Auth(userMod.Service()), // 解析会话 Cookie / Bearer 令牌,把当前用户写入 ctx
 	)

@@ -57,12 +57,13 @@ type Connection struct {
 	Scope    string `json:"scope"`
 }
 type Client struct {
-	Socket    string
-	Origin    string
-	transport *http.Transport
+	Socket        string
+	Origin        string
+	ControlOrigin string
+	transport     *http.Transport
 }
 
-func New(socket, origin string) (*Client, error) {
+func New(socket, origin string, controlOrigin ...string) (*Client, error) {
 	if socket == "" {
 		return nil, nil
 	}
@@ -70,10 +71,18 @@ func New(socket, origin string) (*Client, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || !filepath.IsAbs(socket) {
 		return nil, errors.New("browser host requires an absolute Unix socket path and an HTTPS site origin")
 	}
+	control := origin
+	if len(controlOrigin) > 0 && controlOrigin[0] != "" {
+		control = controlOrigin[0]
+		u, err = url.Parse(control)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			return nil, errors.New("browser host requires an HTTPS administrator control origin")
+		}
+	}
 	t := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socket)
 	}, ResponseHeaderTimeout: 75 * time.Second, MaxIdleConnsPerHost: 4}
-	return &Client{Socket: socket, Origin: origin, transport: t}, nil
+	return &Client{Socket: socket, Origin: origin, ControlOrigin: control, transport: t}, nil
 }
 
 func (c *Client) Call(ctx context.Context, method, path string, in, out any) error {

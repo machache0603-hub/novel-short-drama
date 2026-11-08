@@ -45,7 +45,7 @@ func (h *handler) registerWithInvite(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	h.inviteLimits.success(phone)
+	h.inviteLimits.success(phone, ip)
 	h.setSessionCookie(w, r, resp.Token, 30*24*60*60)
 	response.OK(w, resp)
 }
@@ -55,7 +55,23 @@ func (h *handler) sendCode(w http.ResponseWriter, r *http.Request) {
 	if !h.decode(w, r, &req) {
 		return
 	}
+	req.ClientIP = requestIP(r)
 	resp, err := h.svc.SendCode(r.Context(), req)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, resp)
+}
+
+func (h *handler) codeChallenge(w http.ResponseWriter, r *http.Request) {
+	var req SendCodeReq
+	if !h.decode(w, r, &req) {
+		return
+	}
+	req.ClientIP = requestIP(r)
+	resp, err := h.svc.CodeChallenge(r.Context(), req)
+	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -103,7 +119,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, ErrForbidden)
 		return
 	}
-	h.loginLimits.success(account)
+	h.loginLimits.success(account, ip)
 	maxAge := 24 * 60 * 60
 	if req.Remember {
 		maxAge = 30 * 24 * 60 * 60

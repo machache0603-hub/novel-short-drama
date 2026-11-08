@@ -1,6 +1,13 @@
 // admin 模块接口封装:统计、注册趋势、用户列表(分页 + 筛选)与用户治理。
 import { request } from './http'
 
+export function createUserView(userId: number) {
+  return request<{ id: string; url: string }>(`/api/admin/users/${userId}/view-session`, { method: 'POST' })
+}
+export function revokeUserView(id: string) {
+  return request(`/api/admin/view-sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export interface RegistrationSettings {
   inviteEnabled: boolean
   hasInviteCode: boolean

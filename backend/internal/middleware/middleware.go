@@ -149,7 +149,12 @@ type SessionValidator interface {
 func Auth(v SessionValidator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			token := ""
+			if !strings.HasPrefix(r.URL.Path, "/api/admin/") {
+				if value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+					token = value
+				}
+			}
 			if token == "" {
 				name := ctxutil.SessionCookieName
 				if strings.HasPrefix(r.URL.Path, "/api/admin/") {

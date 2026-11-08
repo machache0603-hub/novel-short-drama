@@ -124,6 +124,8 @@ go test ./...      # 测试
 | `BROWSER_HOST_ORIGIN` | backend / browser host | 网站 HTTPS 来源，管理 WebSocket 严格同源 | 空 |
 | `BROWSER_HOST_DATA` | browser host | 私密浏览器配置与登录状态目录 | `./browser-host-data` |
 | `BIND_HOST` | backend | HTTP 监听地址；生产宿主机反向代理部署设为 `127.0.0.1` | 空（所有网卡） |
+| `ADMIN_ORIGIN` | backend / docker-compose | 独立后台 HTTPS 来源（例如 https://admin.aivideo.qiongzt.com），启用 Secure Cookie 后必填且不能与用户站同主机 | 空（仅本地开发） |
+| `TRUSTED_PROXY_CIDRS` | backend | 允许提供 X-Real-IP 的额外代理 CIDR，逗号分隔，禁止全网；Docker 模板固定为网关 IP | 空（默认仅信任回环） |
 | `PORT` | backend | HTTP 监听端口 | `8080` |
 | `CORS_ORIGINS` | backend | 允许携带 Cookie 跨域访问 API 的来源白名单,逗号分隔,禁止 `*` | `http://localhost:5173,http://localhost:5174` |
 | `SESSION_COOKIE_SECURE` | backend | 会话 Cookie 是否仅通过 HTTPS 传输;生产必须开启 | `false` |
@@ -162,7 +164,7 @@ go test ./...      # 测试
 | `VITE_DEV_PORT` | fronted | 用户端开发服务器端口 | `5173` |
 | `VITE_ADMIN_DEV_PORT` | admin | 管理后台开发服务器端口 | `5174` |
 | `VITE_API_PROXY_TARGET` | fronted / admin | 开发代理:`/api` 转发目标 | `http://localhost:8080` |
-| `PUBLIC_ORIGIN` | docker-compose | 生产外部 HTTPS 来源,同时用作 CORS 白名单 | 无(部署必填) |
+| `PUBLIC_ORIGIN` | backend / docker-compose | 用户站外部来源及只读代看跳转来源，生产为 HTTPS 且与后台不同主机 | `http://localhost:5173`（部署必填） |
 | `HTTP_BIND` / `HTTP_PORT` | docker-compose | 宿主机网关监听地址与端口 | `127.0.0.1` / `8088` |
 | `POSTGRES_USER` / `POSTGRES_DB` / `POSTGRES_PASSWORD` | docker-compose | 生产 PostgreSQL 账号、库名与密码 | 密码必填 |
 
@@ -760,6 +762,17 @@ PostgreSQL 使用迁移 0030 的 `workflow_concurrency_settings` 单行表；文
 PostgreSQL 的 `0005c_add_user_referral` 在管理员初始化前执行；JSON 文件持久化兼容新增字段。
 
 
+## 安全修复（2026-11-08）
+
+- 用户自配置文本模型必须由 `ai.NewUserHTTPProvider` 执行：每次连接解析并校验公网 IP，按已验证 IP 拨号，不使用环境代理，不允许跨主机、跨端口、携带用户信息或 HTTPS 降级跳转。公开响应与运行快照隐藏上游状态码、地址及内部诊断。
+- 平台/管理分组文本节点、AI 助手和文本辅助调用统一在 provider 边界开钱包账单，调用前校验余额及本站售价，按真实输入/输出 Token 结算；用户 `user:` 模型不收费。没有售价拒绝外呼，不默认免费。未知 Token 费用预留当前可用余额；明确未提交/未计费才释放，已发出但超时、取消或无用量时保留待核对账单，不自动重试或免单。显式零售价可免费，旧记录不追溯扣款。文本账单在同一预留事务持久化 KeepOnInterrupt，重启仅转待核对或保留已结算金额，不套用媒体任务的中断退款规则。
+- 生产后台使用独立 HTTPS 主机 `ADMIN_ORIGIN`，用户站 `PUBLIC_ORIGIN`；启用 Secure Cookie 时启动校验不同主机名。后台 API 仅接收后台 HttpOnly Cookie，拒绝 Bearer 及其他网页来源。豆包托管客户端的 ControlOrigin 独立使用后台域名，BROWSER_HOST_ORIGIN 仍为用户站任务来源，不改变已保存的账号配对。浏览器登录响应不含 token。管理员查看用户内容通过用户站上的 30 分钟只读会话，单次交换码只存哈希、交换前清理 URL fragment，每次请求复核原管理员会话；关闭窗口撤销，不向用户站发送后台令牌，不开放长连接事件流或变更接口。
+- Nginx 含 Cache-Control 的 location 显式 include 安全头，后台 DENY/frame-ancestors none，用户站仅允许后台嵌入；统一 nosniff、no-referrer、HSTS、CSP。宿主机和 Docker 模板同步；生产宿主机后端绑定回环。`TRUSTED_PROXY_CIDRS` 仅填写真实代理网段，默认仅回环，Docker 固定信任网关容器单个 IP；代理必须覆盖 X-Real-IP，不信任客户端自报值。
+- 验证码按 IP 10 次/分钟、100 次/24 小时，目标 1 次/分钟、10 次/24 小时，全站 100 次/分钟、2000 次/24 小时原子限额，跨场景共用；IP 10 分钟内第三次后要求单次、2 分钟有效且绑定 IP/场景/目标的图形验证。注册/找回返回统一提示。限流和验证状态在单实例内存，重启重置，多实例前需共享存储；图形验证不替代硬限额。
+- 密码账号不存在/无密码也执行固定假哈希 PBKDF2；登录锁定按账号+IP及IP计数，不允许远端锁死所有来源。每用户 SSH 活动加握手中连接最多 3 个，连接失败释放名额，握手限时。
+- 本地文件模式使用按用户锁；大文件落盘和计算摘要不占全局元数据锁，原件通过稳定文件句柄流式读取，SHA256 写入元数据并在内容变化时更新，Range 不重复全量读取。OSS 行为不变。Windows 更新使用允许共享删除的文件句柄与原子替换，Linux 使用打开句柄+rename。
+- Markdown 生成链接前统一过滤协议，管理员代看不加载外域图片；视频签名素材按 MIME 白名单并设置 sandbox CSP，禁止 SVG；代看路径显式拒绝多层编码点路径和反斜线并规范化。完整复核说明见 `docs/security-review-2026-11-08.md`。
+
 ## 管理员与用户端会话隔离
 
 后台登录/校验/退出使用 `/api/admin/login`、`/api/admin/me`、`/api/admin/logout`；
@@ -786,7 +799,7 @@ HttpOnly Cookie `qzt_admin_session` 仅用于 `/api/admin/`，用户端继续使
 - 兑换码完整值仅创建时返回，不落盘，后续仅显示尾号；每码一次核销，可设置有效期或停用。管理员请求带幂等 ID；用户兑换同一个已归属自己的码返回现有余额，不重复充值。
 - 生产组装通过 `workflow.SetBilling` 注入钱包接口。图片和视频提交前要求可用余额大于 0；接口返回 `billing.status=settled` 与 `customer_cost` 后扣减。视频任务生成、下载、入库失败，以及尚未取得上游图片结果的生成失败、超时或停止时，通过 `Billing.Refund` 退回该任务实际已扣金额，未扣费时仅释放余额占用，不按预估金额退款；原消费流水保留并新增「生成失败退款」流水，`usage.actualCost` 为净消费 0、`refundedCost` 记录退还金额，状态为 `refunded` / `not_billed`。退款与余额原子提交，重复回调、重试和迟到结算不重复退款或重新扣费，各任务独立处理。
 - 新计费记录保存 `active` 执行标记，任务成功收尾时通过 `Billing.Finish` 清除；服务重启会为仍在执行的任务自动退费（包括已收到扣费回执的任务）。退款使用脱离生成取消信号的限时上下文，写入失败短暂重试，仍失败时显示「退款待处理」，保留执行标记供重启恢复。成功产物缺少费用、以及缺少执行标记的旧版未结算记录仍为「待核对」，由管理员核对补录；不批量改写历史已完成消费。
-- 此接口提交前没有报价接口，因此不保证余额能覆盖已提交任务的最终费用，返回预估费用后占用相应余额；预估尚未返回时占用当前可用余额。成功且已有预估费用的待核对任务继续预留该金额；仅 inactive + 待核对 + 无预估的账单不再占住全部余额，但仍保留未结算债务，允许报价明确且余额足够的任务继续提交。存在此类账单时，Begin 与 ReserveUnknown 均拒绝新增未知费用请求（140013），防止未知债务不断累积；运行中未知费用和异常预估仍保守占用全部可用余额。失败任务释放占用。实际结算允许余额变负；余额不足阻止后续媒体生成，需充值补足。并行任务各自结算。文本接口未提供价格时仅显示实际 token，不自行换算人民币。
+- 此接口提交前没有报价接口，因此不保证余额能覆盖已提交任务的最终费用，返回预估费用后占用相应余额；预估尚未返回时占用当前可用余额。成功且已有预估费用的待核对任务继续预留该金额；仅 inactive + 待核对 + 无预估的账单不再占住全部余额，但仍保留未结算债务，允许报价明确且余额足够的任务继续提交。存在此类账单时，Begin 与 ReserveUnknown 均拒绝新增未知费用请求（140013），防止未知债务不断累积；运行中未知费用和异常预估仍保守占用全部可用余额。失败任务释放占用。实际结算允许余额变负；余额不足阻止后续媒体生成，需充值补足。并行任务各自结算。文本模型以本文件 2026-11-08 安全修复规则为准：未配置本站售价拒绝执行，已提交但缺少实际 Token 时保留待核对。
 - 画布图片已有确定本站按次/分辨率售价时，提交前按规范化请求计算报价并通过 `BeginQuoted` 原子预留；路由每次外呼前重新预留当前候选价格，已知价格不能沿用到未知 Token 渠道。持久化图片任务恢复时只用原售价快照补齐未结算预估，暂停任务仍保持暂停，不改余额或流水、不重新生成；未知费用继续保留保守占用，暂停本身不退款。
 - 钱包接口返回 `available`、`held` 与 `unpricedReviewCount`，统计覆盖全部账单而非最近 100 条。画布顶部及余额面板主金额统一显示可用余额，面板分别展示账户余额、预留金额和待核账单说明。解除未知账单的全额占用只改变可用余额计算，不改历史金额、状态或流水；迟到费用回执和管理员核账继续幂等补结算，允许记录完整负债。暂停图片仍按原报价预留，不自动退款或重发。
 - 任务编辑器的原 `details` 更多菜单移除，生成按钮左侧使用 `TaskUsage` 展示实际/预估费用与真实 token。未知用量不填 0，视频 `result.token` 是下载签名，绝不能作为用量。旧任务没有消费记录，不追溯扣款。

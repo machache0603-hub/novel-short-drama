@@ -1,11 +1,10 @@
 package user
 
 import (
+	"backend/internal/pkg/clientip"
 	"crypto/sha256"
 	"encoding/hex"
-	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
@@ -43,21 +42,23 @@ func (l *loginLimiter) allow(account, ip string) bool {
 	if len(l.entries) >= loginSweepEntries {
 		l.sweep(now)
 	}
-	return l.allowedKey(limitKey("account", account), now) && l.allowedKey(limitKey("ip", ip), now)
+	return l.allowedKey(limitKey("account-ip", account+"\x00"+ip), now) && l.allowedKey(limitKey("ip", ip), now)
 }
 
 func (l *loginLimiter) failure(account, ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	l.addFailure(limitKey("account", account), accountFailLimit, now)
+	l.addFailure(limitKey("account-ip", account+"\x00"+ip), accountFailLimit, now)
 	l.addFailure(limitKey("ip", ip), ipFailLimit, now)
 }
 
-func (l *loginLimiter) success(account string) {
+func (l *loginLimiter) success(account string, ips ...string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.entries, limitKey("account", account))
+	for _, ip := range ips {
+		delete(l.entries, limitKey("account-ip", account+"\x00"+ip))
+	}
 }
 
 func (l *loginLimiter) allowedKey(key string, now time.Time) bool {
@@ -100,14 +101,5 @@ func limitKey(scope, value string) string {
 	return scope + ":" + hex.EncodeToString(sum[:])
 }
 
-// requestIP 优先读取同源网关覆盖写入的 X-Real-IP，直连开发环境退回 RemoteAddr。
-func requestIP(r *http.Request) string {
-	if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); ip != nil {
-		return ip.String()
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
-	}
-	return r.RemoteAddr
-}
+// Shared resolver accepts forwarded IPs only from configured trusted peers.
+func requestIP(r *http.Request) string { return clientip.Address(r) }

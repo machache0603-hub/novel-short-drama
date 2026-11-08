@@ -2,6 +2,7 @@ package asset
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/keylock"
 )
 
 // fsRepository 未配置数据库时的本地文件系统回落:文件按目录结构存放在 root 下,
@@ -19,12 +21,16 @@ import (
 type fsRepository struct {
 	root          string
 	legacyOwnerID int64
+	contentLocks  keylock.Locks
 
 	mu   sync.Mutex
 	meta map[string]*fsMeta // path → meta
 }
 
 type fsMeta struct {
+	SHA256          string            `json:"sha256,omitempty"`
+	HashSize        int64             `json:"hashSize,omitempty"`
+	HashModTime     int64             `json:"hashModTime,omitempty"`
 	ContentRevision int64             `json:"contentRevision,omitempty"`
 	Download        *DownloadStateDTO `json:"download,omitempty"`
 	ID              string            `json:"id"`
@@ -234,24 +240,47 @@ func (r *fsRepository) EnsureDir(ctx context.Context, dirPath string) error {
 
 func (r *fsRepository) InsertFile(ctx context.Context, e assetEntity, content []byte) error {
 	ownerID := r.ownerID(ctx)
+	unlock := r.contentLocks.Lock(ownerID)
+	defer unlock()
 	abs := r.abs(ownerID, e.Path)
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return fmt.Errorf("mkdir parent of %s: %w", e.Path, err)
+	staged, err := stageAssetFile(abs, content)
+	if err != nil {
+		return err
 	}
-	if err := os.WriteFile(abs, content, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", e.Path, err)
-	}
+	defer os.Remove(staged)
+	digest := fmt.Sprintf("%x", sha256.Sum256(content))
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.meta[r.metaKey(ownerID, e.Path)] = &fsMeta{ID: e.ID, OwnerID: ownerID, Tags: e.Tags}
+	if err := replaceAssetFile(staged, abs); err != nil {
+		return err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return err
+	}
+	r.meta[r.metaKey(ownerID, e.Path)] = &fsMeta{ID: e.ID, OwnerID: ownerID, Tags: e.Tags, SHA256: digest, HashSize: info.Size(), HashModTime: info.ModTime().UnixNano()}
 	return r.persistLocked()
 }
 
 func (r *fsRepository) UpdateContent(ctx context.Context, id string, content []byte) error {
 	ownerID := r.ownerID(ctx)
+	unlock := r.contentLocks.Lock(ownerID)
+	defer unlock()
+	r.mu.Lock()
+	p, ok := r.pathByIDLocked(ownerID, id)
+	r.mu.Unlock()
+	if !ok {
+		return ErrNotFound
+	}
+	staged, err := stageAssetFile(r.abs(ownerID, p), content)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staged)
+	digest := fmt.Sprintf("%x", sha256.Sum256(content))
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	p, ok := r.pathByIDLocked(ownerID, id)
+	p, ok = r.pathByIDLocked(ownerID, id)
 	if !ok {
 		return ErrNotFound
 	}
@@ -260,16 +289,22 @@ func (r *fsRepository) UpdateContent(ctx context.Context, id string, content []b
 	next := before
 	next.ContentRevision++
 	next.Download = nil
+	next.SHA256 = ""
+	next.HashModTime = 0
 	r.meta[key] = &next
-	// Invalidate the old revision durably before changing its bytes.
 	if err := r.persistLocked(); err != nil {
 		r.meta[key] = &before
 		return err
 	}
-	if err := os.WriteFile(r.abs(ownerID, p), content, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", p, err)
+	if err := replaceAssetFile(staged, r.abs(ownerID, p)); err != nil {
+		return err
 	}
-	return nil
+	info, err := os.Stat(r.abs(ownerID, p))
+	if err != nil {
+		return err
+	}
+	next.SHA256, next.HashSize, next.HashModTime = digest, info.Size(), info.ModTime().UnixNano()
+	return r.persistLocked()
 }
 
 func (r *fsRepository) CopyFile(ctx context.Context, id, newID, newPath string) error {

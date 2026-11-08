@@ -292,6 +292,9 @@ func (g routedText) Name() string { return g.model }
 
 func (g routedText) Generate(ctx context.Context, instruction, input string) (output string, tokens int, err error) {
 	err = g.s.executeRoute(ctx, "text", g.model, func(c context.Context, p routeTarget) error {
+		if e := g.s.reserveTextTarget(c, p); e != nil {
+			return e
+		}
 		provider := newHTTPProvider(p.Base, p.Key, g.model)
 		output, tokens, err = provider.Generate(c, instruction, input)
 		return err
@@ -301,6 +304,9 @@ func (g routedText) Generate(ctx context.Context, instruction, input string) (ou
 
 func (g routedText) GenerateWithImages(ctx context.Context, instruction, input string, images []imageInput) (output string, tokens int, err error) {
 	err = g.s.executeRoute(ctx, "text", g.model, func(c context.Context, p routeTarget) error {
+		if e := g.s.reserveTextTarget(c, p); e != nil {
+			return e
+		}
 		provider := newHTTPProvider(p.Base, p.Key, g.model)
 		vision, ok := provider.(visionCapable)
 		if !ok {

@@ -84,7 +84,11 @@ func (h *Handler) RegisterBrowserHostAdminRoutes(mux *http.ServeMux) {
 			reply(w, nil, err)
 			return
 		}
-		if r.Header.Get("Origin") != c.Origin {
+		controlOrigin := c.ControlOrigin
+		if controlOrigin == "" {
+			controlOrigin = c.Origin
+		}
+		if r.Header.Get("Origin") != controlOrigin {
 			http.Error(w, "来源不受信任", http.StatusForbidden)
 			return
 		}

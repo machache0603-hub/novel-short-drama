@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -50,7 +51,7 @@ func TestOptionalReferralRequiresVerificationAndPersists(t *testing.T) {
 		t.Fatal("inviter not saved with user")
 	}
 	fs := svc.repo.(*fsRepository)
-	reopened, err := newFSRepository(strings.TrimSuffix(fs.path, "/users.json"))
+	reopened, err := newFSRepository(filepath.Dir(fs.path))
 	if err != nil {
 		t.Fatal(err)
 	}

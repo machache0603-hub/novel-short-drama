@@ -6,8 +6,10 @@ import {
   registerUser,
   resetPassword,
   sendCode,
+  fetchCodeChallenge,
   type ApiAuthResp,
 } from '../../../api/user'
+import { ApiError } from '../../../api/http'
 import type {
   AccountKind,
   AuthPanel,
@@ -43,6 +45,12 @@ const MSG_BAD_CODE = '请输入 6 位数字验证码'
 const MSG_WEAK_PWD = '密码需 8–32 位,且同时包含字母和数字'
 
 export interface AuthController {
+  challenge: { id: string; image: string; scene: CodeScene } | null
+  challengeAnswer: string
+  setChallengeAnswer: (value: string) => void
+  submitChallenge: () => void
+  closeChallenge: () => void
+  codeBusy: boolean
   panel: AuthPanel
   goPanel: (p: AuthPanel) => void
   loginMode: LoginMode
@@ -88,6 +96,10 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
   const [cd, setCd] = useState<Record<CodeScene, number>>({ login: 0, register: 0, reset: 0 })
   const [busy, setBusy] = useState(false)
   const [toastMsg, setToastMsg] = useState('')
+  const [challenge, setChallenge] = useState<AuthController['challenge']>(null)
+  const [challengeAnswer, setChallengeAnswer] = useState('')
+  const [codeBusy, setCodeBusy] = useState(false)
+  const codePending = useRef(false)
 
   const cdTimers = useRef<Record<CodeScene, number>>({ login: 0, register: 0, reset: 0 })
   const toastTimer = useRef(0)
@@ -113,6 +125,7 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
   }
 
   function goPanel(p: AuthPanel) {
+    setChallenge(null)
     setPanel(p)
     setErrors({})
     if (p === 'forgot') setFpStep(1)
@@ -163,26 +176,47 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
     return { key: 'fpAcc', codeKey: 'fpCode', error: validAccountOfKind(v, fpKind) ? undefined : bad }
   }
 
-  async function sendCodeFor(scene: CodeScene) {
+  async function sendCodeFor(scene: CodeScene, proof?: { captchaId: string; captchaAnswer: string }) {
+    if (codePending.current || cd[scene] > 0) return
     const { key, codeKey, error } = sceneAccount(scene)
     if (error) {
       setErrors((e) => ({ ...e, [key]: error }))
       return
     }
+    codePending.current = true
+    setCodeBusy(true)
     try {
-      const resp = await sendCode(fields[key].trim(), scene)
+      const resp = await sendCode(fields[key].trim(), scene, proof)
+      setChallenge(null)
       startCountdown(scene)
       if (resp.devCode) {
         // 未接入短信/邮件服务商:验证码直接回填,便于体验完整流程
         setFields((f) => ({ ...f, [codeKey]: resp.devCode ?? '' }))
         toast(`验证码已发送并自动填入(测试模式:${resp.devCode})`)
       } else {
-        toast('验证码已发送,请查收')
+        toast(resp.message || '如账号有效且符合条件，将收到验证码，请稍后查收')
       }
     } catch (e) {
+      if (e instanceof ApiError && e.code === 20023) {
+        try {
+          const next = await fetchCodeChallenge(fields[key].trim(), scene)
+          setChallenge({ ...next, scene })
+          setChallengeAnswer('')
+        } catch (error) { toast(error instanceof Error ? error.message : '图形验证加载失败') }
+        return
+      }
       toast(e instanceof Error ? e.message : '验证码发送失败')
+    } finally {
+      codePending.current = false
+      setCodeBusy(false)
     }
   }
+
+  function submitChallenge() {
+    if (challenge && /^\d{6}$/.test(challengeAnswer)) void sendCodeFor(challenge.scene, { captchaId: challenge.id, captchaAnswer: challengeAnswer })
+  }
+
+  function closeChallenge() { if (!codePending.current) setChallenge(null) }
 
   async function submitLogin() {
     const acc = fields.loginAcc.trim()
@@ -269,6 +303,7 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
   }
 
   return {
+    challenge, challengeAnswer, setChallengeAnswer, submitChallenge, closeChallenge, codeBusy,
     panel,
     goPanel,
     loginMode,

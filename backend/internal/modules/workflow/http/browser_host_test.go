@@ -15,7 +15,8 @@ import (
 
 type hostHTTPFixture struct {
 	Service
-	err error
+	err           error
+	controlOrigin string
 }
 
 func (s hostHTTPFixture) BrowserHostStatus(context.Context) (browserhost.Status, error) {
@@ -28,7 +29,24 @@ func (s hostHTTPFixture) HostedAccountAction(context.Context, string, string, do
 	return domain.HostedControl{}, s.err
 }
 func (s hostHTTPFixture) BrowserHostDesktop(context.Context, string) (*browserhost.Client, int64, error) {
-	return &browserhost.Client{Origin: "https://canvas.example.com"}, 1, s.err
+	return &browserhost.Client{Origin: "https://canvas.example.com", ControlOrigin: s.controlOrigin}, 1, s.err
+}
+
+func TestHostedDesktopUsesAdminOriginWhileWorkersKeepUserOrigin(t *testing.T) {
+	mux := http.NewServeMux()
+	(&Handler{svc: hostHTTPFixture{controlOrigin: "https://admin.example.com"}}).RegisterBrowserHostAdminRoutes(mux)
+	for _, tc := range []struct {
+		origin string
+		want   int
+	}{{"https://admin.example.com", 426}, {"https://canvas.example.com", 403}, {"", 403}} {
+		r := httptest.NewRequest("GET", "/api/admin/browser-video-pool/host/accounts/aaaaaaaaaaaaaaaaaaaaaaaa/desktop", nil)
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatalf("%s: %d", tc.origin, w.Code)
+		}
+	}
 }
 func (s hostHTTPFixture) ImportHostedCookies(context.Context, domain.HostedCookieImports) ([]domain.HostedCookieResult, error) {
 	return []domain.HostedCookieResult{}, s.err

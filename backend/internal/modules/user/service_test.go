@@ -88,7 +88,8 @@ func TestRegisterValidation(t *testing.T) {
 
 	// 已注册账号再次发送注册验证码
 	register(t, svc, "13800001234", "abc12345")
-	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "13800001234", Scene: "register"}); !errors.Is(err, ErrAccountExists) {
+	svc.codeLimits.now = func() time.Time { return time.Now().Add(time.Minute) }
+	if resp, err := svc.SendCode(ctx, SendCodeReq{Target: "13800001234", Scene: "register"}); err != nil || resp.Message != codeGenericMessage || resp.DevCode != "" {
 		t.Errorf("重复注册: %v", err)
 	}
 }
@@ -98,14 +99,16 @@ func TestSendCodeRateLimit(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
 	svc.codes.now = func() time.Time { return base }
+	svc.codeLimits.now = func() time.Time { return base }
 
 	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "13800001234", Scene: "login"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "13800001234", Scene: "login"}); !errors.Is(err, ErrCodeTooOften) {
+	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "13800001234", Scene: "login"}); !errors.Is(err, ErrCodeSendLimited) {
 		t.Fatalf("60s 内重发应被限频: %v", err)
 	}
 	svc.codes.now = func() time.Time { return base.Add(codeResendGap) }
+	svc.codeLimits.now = svc.codes.now
 	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "13800001234", Scene: "login"}); err != nil {
 		t.Fatalf("间隔后重发: %v", err)
 	}
@@ -141,6 +144,7 @@ func TestResetPasswordRevokesSessions(t *testing.T) {
 	ctx := context.Background()
 
 	reg := register(t, svc, "13800001234", "abc12345")
+	svc.codeLimits.now = func() time.Time { return time.Now().Add(time.Minute) }
 
 	code, err := svc.SendCode(ctx, SendCodeReq{Target: "13800001234", Scene: "reset"})
 	if err != nil {
@@ -160,8 +164,8 @@ func TestResetPasswordRevokesSessions(t *testing.T) {
 	if _, err := svc.Login(ctx, LoginReq{Mode: "password", Account: "13800001234", Password: "new12345"}); err != nil {
 		t.Fatalf("新密码登录: %v", err)
 	}
-	// 未注册账号的 reset 验证码直接拒绝
-	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "13999998888", Scene: "reset"}); !errors.Is(err, ErrUserNotFound) {
+	// Unknown accounts receive the same response, without sending a code.
+	if resp, err := svc.SendCode(ctx, SendCodeReq{Target: "13999998888", Scene: "reset"}); err != nil || resp.Message != codeGenericMessage || resp.DevCode != "" {
 		t.Fatalf("未注册账号找回: %v", err)
 	}
 }
@@ -234,14 +238,14 @@ func TestSendCodeChannels(t *testing.T) {
 		t.Fatal("手机号应回落模拟模式并返回 devCode")
 	}
 
-	// 发送失败:返回错误,且限频记录被撤销,可立即重试
+	// Failed deliveries still consume anti-abuse quota.
 	sender.fail = errors.New("smtp down")
 	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "retry@example.com", Scene: "login"}); err == nil {
 		t.Fatal("发送失败应报错")
 	}
 	sender.fail = nil
-	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "retry@example.com", Scene: "login"}); err != nil {
-		t.Fatalf("发送失败后应可立即重试: %v", err)
+	if _, err := svc.SendCode(ctx, SendCodeReq{Target: "retry@example.com", Scene: "login"}); !errors.Is(err, ErrCodeChallenge) {
+		t.Fatalf("失败后不应无限重试: %v", err)
 	}
 }
 
@@ -340,12 +344,12 @@ func TestAdminListUsersFilters(t *testing.T) {
 	}
 
 	cases := []struct {
-		name       string
-		role       string
-		status     string
-		wantTotal  int
-		wantFirst  int64
-		wantErr    error
+		name      string
+		role      string
+		status    string
+		wantTotal int
+		wantFirst int64
+		wantErr   error
 	}{
 		{"按角色筛选管理员", "admin", "", 1, adminUser.ID, nil},
 		{"按状态筛选停用", "", "disabled", 1, writer.User.ID, nil},
