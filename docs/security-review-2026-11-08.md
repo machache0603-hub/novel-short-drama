@@ -34,9 +34,34 @@
 - `fronted/scripts/security.browser.mjs`：CLI Chrome隔离临时后端、假账号，真实HttpOnly登录/代看回归继续通过；新增__Host Cookie属性核验、两端密码图形验证与登录交互通过。图形证明的前端交互使用固定模拟挑战，后端另测真实绑定和单次消费；不声称该模拟验证了人工识别难度。
 - 页面身份、非空内容、无框架错误、脚本错误、截图及交互检查通过。桌面1280×900管理页、手机390×844用户页已检查；截图保存于本机临时目录 novel-security-20261108，文件 admin-password-challenge.png 与 user-password-challenge-mobile.png。
 - `admin/scripts/browser-pool.browser.mjs` 通过，原账号池分页/筛选/管理与明暗手机回归未受影响。Browser插件未提供，按用户CLI偏好使用现有Playwright，不安装新依赖。
-- Ubuntu Go1.26.3全量vet/test/build通过（含Windows不适用的权限测试），user/middleware/wallet/ai全包race通过，workflow/app文本相关race通过（实际执行测试，无空匹配）。最终发布核验待补充。本次不发起真实付费生成、不创建或消耗生产兑换码。新增取消测试初版的模拟HTTP处理器等待连接关闭导致teardown超时，改为显式释放测试处理器后本地及Linux race通过；浏览器初次等待了错误的“退出登录”按钮名称，改为真实title定位后通过。
+- Ubuntu Go1.26.3全量vet/test/build通过（含Windows不适用的权限测试），user/middleware/wallet/ai全包race通过，workflow/app文本相关race通过（实际执行测试，无空匹配）。本次不发起真实付费生成、不创建或消耗生产兑换码。新增取消测试初版的模拟HTTP处理器等待连接关闭导致teardown超时，改为显式释放测试处理器后本地及Linux race通过；浏览器初次等待了错误的“退出登录”按钮名称，改为真实title定位后通过。
 
+### 第二轮发布与验收
 
+- 修复提交 `35bb217` 已推送 main，于 **2026-11-08 13:19:52 UTC（北京时间21:19:52）** 上线。`current` 指向 `/var/www/DreamFactoryOfAnimation/releases/20261108-security2-35bb217`；旧版 `20261108-security-51367a3` 保留。
+- 新后端 SHA256：`74247b7f38f83331ee1ffe3fc99a46fd46c6b74e4c74bd1846ea4b87aca5e699`；本次验收 PID 2547103。后端、Nginx、豆包托管服务均 active，托管 PID 2525798 未变。两端静态资源已更新；没有数据库迁移、Nginx改动或豆包托管重启。
+- 生产根 `.env` 增加 `AI_MAX_OUTPUT_TOKENS=8192`，没有写入模型售价。备份位于 `/var/backups/dreamfactory/security2-20261108-35bb217`，包含原环境文件、用户数据、530个工作流JSON元数据文件及原发布路径。发布前后的3个图片任务 `paused` 标志一致，没有恢复原暂停任务。
+- 最终在线检查：健康接口200，未登录后台接口401，用户域名后台接口404，携带用户站Origin访问后台接口403；用户端与后台HTML及各自7/2个入口JS/CSS均200。HTML含CSP、HSTS、nosniff，后台仍为X-Frame-Options DENY。
+- CLI Chrome线上访客检查通过：旧 `/admin/` 跳转新后台，两个登录页均正常呈现，无脚本/CSP错误。线上未使用管理员凭证；登录、验证码、只读代看的完整交互在隔离后端验证。生产收费仍需管理员自行设置 deepseek-chat / deepseek-reasoner 的输入和输出售价。
+
+**发布异常及恢复：** 第一次替换根 `.env` 时未保留服务账号读取权限，文件变为root:root 0600，新后端启动失败，首次回滚也受同一权限问题影响。随后恢复为root:dreamfactory 0640，启动旧版并确认健康200，再验证服务账号能读取配置、执行新二进制后重新发布成功。此过程发生了短时服务不可用，不能视为无中断发布。最终配置权限及服务健康已再次核验；备份和业务数据保留。今后原子替换环境文件必须同时保留原uid/gid/mode，回滚也必须恢复服务账号读取权限。
+
+### 浏览器验收摘要
+
+测试流程：登录页触发密码图形验证 → 错误/刷新/正确证明 → 登录成功；用户验证码流程、后台只读代看及撤销、账号池原有交互同时回归。Browser插件未提供，遵循用户CLI偏好使用现有Playwright/Chrome。
+
+| 检查 | 结果与证据 |
+|---|---|
+| 页面身份 | 通过；隔离环境两端登录路由与线上双域名路由符合预期 |
+| 页面非空 | 通过；账号/密码输入框、登录按钮和验证组件可见 |
+| 框架错误层 | 未发现；桌面和手机截图已查看 |
+| 控制台 | 无页面脚本/CSP错误；未登录接口的预期401单独识别 |
+| 截图 | 隔离环境1280×900后台、390×844用户端；线上1440×1000两端登录页 |
+| 交互 | 隔离环境密码验证后实际登录、验证码发送交互、只读代看/撤销及账号池回归通过；线上仅访客路由和资源检查 |
+
+截图保存在本机临时目录 `novel-security-20261108`：`admin-password-challenge.png`、`user-password-challenge-mobile.png`、`live-admin-login.png`、`live-user-login.png`，不包含生产登录凭证。完整浏览器命令为 `node fronted/scripts/security.browser.mjs`、`node admin/scripts/browser-pool.browser.mjs`；线上仅使用临时只读检查脚本。未测真实付费生成、第三方短信实际扣费、其他浏览器；图形验证识别强度及G项边界见上文。
+
+---
 
 供 Claude 按原审查清单复核。基线提交 `fa24fa3`。本次修改后端、两端少量交互和 Nginx/Compose 部署配置，不改数据库 schema，不追溯扣费，不触发真实付费生成。管理后台现有样式保留。
 
