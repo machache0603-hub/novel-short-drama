@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchBrowserPool, removePoolAccount, resumePoolAccount, saveBrowserPool, savePoolAccount } from '../../../../../api/browserPool'
-import { checkedLabel, sessionLabel } from './cookieImport'
+import { checkedLabel, sessionLabel } from '../../../../../utils/browserSession'
 import type { BrowserPool, PoolAccount, PoolModel } from '../../../../../api/browserPool'
 
 const models: { id: PoolModel; label: string }[] = [{ id: 'seedance-2.0', label: 'Seedance 2.0' }, { id: 'seedance-2.0-fast', label: 'Seedance 2.0 Fast' }]

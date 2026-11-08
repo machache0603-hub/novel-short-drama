@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { createHostedAccount, fetchBrowserHost, hostedAccountAction } from '../../../../../api/browserHost'
-import type { BrowserHostStatus, HostAction } from '../../../../../api/browserHost'
+import { createHostedAccount, fetchBrowserHost, hostedAccountAction } from '../../../../api/browserHost'
+import type { BrowserHostStatus, HostAction } from '../../../../api/browserHost'
 
 const explain = (e: unknown) => e instanceof Error ? e.message : '云端账号操作失败，请重试'
 export function useHostedPool(onChanged: () => void) {

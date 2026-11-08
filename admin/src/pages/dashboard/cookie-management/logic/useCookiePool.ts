@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { hostedAccountAction, importHostedCookies, readHostedCookies } from '../../../../../api/browserHost'
-import type { CookieImport, CookieImportResult } from '../../../../../api/browserHost'
-import type { PoolAccount } from '../../../../../api/browserPool'
+import { hostedAccountAction, importHostedCookies, readHostedCookies } from '../../../../api/browserHost'
+import type { CookieImport, CookieImportResult } from '../../../../api/browserHost'
+import type { PoolAccount } from '../../../../api/browserPool'
 import { cookieRequests, parseCookieDrafts, validateDrafts } from './cookieImport'
 import type { CookieDraft } from './cookieImport'
 

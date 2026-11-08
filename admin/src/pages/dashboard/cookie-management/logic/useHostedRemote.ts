@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type RFB from '@novnc/novnc'
-import { hostedAccountAction, hostedDesktopURL } from '../../../../../api/browserHost'
+import { hostedAccountAction, hostedDesktopURL } from '../../../../api/browserHost'
 
 export function useHostedRemote(id: string, sessionId: string, onClose: () => void) {
   const [message, setMessage] = useState('正在连接云端浏览器…')

@@ -1619,3 +1619,10 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 网站从 releases/20261108-doubao-host 切换到 releases/20261108-doubao-cookies，浏览器服务从 releases/20261108-host 切换到 releases/20261108-cookies；复用锁定依赖，未修改环境配置、系统 Node、数据库迁移或 OSS。更新 45 个文件，保留旧哈希静态资源；代码备份 /var/backups/dreamfactory/20261108-doubao-cookies.before.tar.gz（12,213,963 bytes）完整校验，配置与连接状态私有备份在同名 .metadata 目录。
 - 写请求临时封锁并排空旧 Nginx worker 后确认无活动任务，切换及恢复 6.8 秒。新后端 PID 2521044，SHA256 6bb6b46813e50db30efa4ea6a57c751de92964bbf08ea39943c8a1daeec4e6b6；网站和浏览器服务 ready，7 个公开入口及资源摘要匹配，未登录访问 Cookie 管理接口被拒绝。1 个个人连接、1 个云端账号及 4 个暂停图片检查点完整保留，账号设置和次数未改。
 - 发布脚本、测试日志与报告保存在本机 Temp/novel-doubao-cookies-20261108 及服务器 /var/tmp/dreamfactory-20261108-doubao-cookies；隔离 Ubuntu 浏览器 QA 目录仅有无效测试凭证，服务已自动退出。操作与存储说明见 [云端账号托管](doubao-host.md)。
+
+
+### 2026-11-08：Cookie 管理独立侧栏入口（20261108-cookie-sidebar）
+
+- 管理员主侧栏新增「Cookie 管理」，独立路由 #/cookie-management，集中单个/批量导入、编辑、登录状态检查及远程登录。原「账号设置 → 豆包账号池」保留价格、每日额度、型号、优先级及启停，两页提供互相跳转链接。敏感编辑内容随页面卸载清除，刷新与浏览器前进后退恢复对应页面。账号设置子页使用父级统一路由状态，避免离开时短暂加载默认图片服务商。
+- 管理端 lint/build 通过。沿用 CLI Playwright 隔离 API 夹具验证侧栏选中、直达与刷新、前进后退、Cookie 草稿清除、原定价与额度保存、单个/批量导入、编辑、部分失败、登录检查、远程窗口关闭；1440×1100 与 390×844 均无横向溢出或非预期脚本/控制台错误。截图位于 Temp/novel-cookie-sidebar-20261108，未操作真实账号或发起生成。
+- 仅发布管理端 6 个静态文件，从 releases/20261108-doubao-cookies 切换到 releases/20261108-cookie-sidebar；2226 项合并文件摘要核验通过，旧哈希资源保留。管理端备份 /var/backups/dreamfactory/20261108-cookie-sidebar.static-before.tar.gz（4,126,860 bytes）读回验证；后端 PID 2521044、启动标记 3159460964、二进制与环境/服务配置保持，无服务重启。health ready，公开管理员入口和 JS/CSS 摘要一致。部署脚本与报告位于本机 Temp/novel-cookie-sidebar-20261108 和服务器 /var/tmp/dreamfactory-20261108-cookie-sidebar。

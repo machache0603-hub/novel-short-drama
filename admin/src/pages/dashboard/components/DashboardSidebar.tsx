@@ -71,6 +71,10 @@ export default function DashboardSidebar({ tab, onSelect, user, onLogout }: Prop
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="1" y="2" width="12" height="10" rx="2" /><circle cx="5" cy="5.5" r="1.5" /><path d="M2.8 10c.3-1.5 1-2 2.2-2s1.9.5 2.2 2M9 5h2M9 8h2" /></svg>
         账号设置
       </button>
+      <button className={styles.item} aria-current={tab === 'cookie-management'} onClick={() => onSelect('cookie-management')}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4"><circle cx="4.5" cy="4.5" r="3" /><path d="m6.6 6.6 5.9 5.9m-3.9-3.9 1.8-1.8m.1 3.7 1.8-1.8" /></svg>
+        Cookie 管理
+      </button>
       <div className={styles.spacer} />
       <div className={styles.account}>
         <i>{avatarChar(user.nickname)}</i>

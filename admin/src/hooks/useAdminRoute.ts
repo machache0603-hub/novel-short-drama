@@ -4,7 +4,7 @@ import type { DashboardTab } from '../pages/dashboard/logic/types'
 export type AccountSettingsTab = 'text' | 'image' | 'video' | 'doubao-pool'
 
 const dashboardTabs: readonly DashboardTab[] = [
-  'overview', 'users', 'settings', 'account-settings', 'model-routes', 'system-monitor', 'usage-records', 'video-api',
+  'overview', 'users', 'settings', 'account-settings', 'model-routes', 'system-monitor', 'usage-records', 'video-api', 'cookie-management',
 ]
 
 function subscribe(onChange: () => void) {

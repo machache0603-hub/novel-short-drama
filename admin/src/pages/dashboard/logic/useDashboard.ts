@@ -29,7 +29,7 @@ function chipParams(chip: UserChip): Pick<UserListParams, 'role' | 'status'> {
 export type DashboardController = ReturnType<typeof useDashboard>
 
 export function useDashboard(currentUser: ApiUser) {
-  const { tab, navigate: setTab } = useAdminRoute()
+  const { tab, accountTab, navigate: setTab, navigateAccount } = useAdminRoute()
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [trend, setTrend] = useState<TrendPoint[]>([])
   const [recent, setRecent] = useState<AdminUser[]>([])
@@ -194,6 +194,8 @@ export function useDashboard(currentUser: ApiUser) {
 
   return {
     tab,
+    accountTab,
+    navigateAccount,
     setTab,
     stats,
     trend,

@@ -1,0 +1,31 @@
+.page { display: grid; gap: 24px; padding: 32px; color: var(--ink); }
+.header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+.header h1, .header h2, .header h3 { margin: 0 0 8px; }
+.page h1 { font-size: 25px; }.page h2 { font-size: 17px; margin: 0 0 10px; }.page h3 { font-size: 15px; overflow-wrap: anywhere; }
+.header p, .hint { margin: 6px 0; color: var(--ink-2); font-size: 13px; line-height: 1.75; }
+.page button, .linkButton { padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; text-decoration: none; }
+.page button:hover:not(:disabled), .linkButton:hover { background: var(--surface-2); }.page button:disabled { opacity: .5; cursor: not-allowed; }
+.page button:focus-visible, .page input:focus-visible, .page textarea:focus-visible, .linkButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.page .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.page .primary:hover:not(:disabled) { background: var(--accent); filter: brightness(.92); }
+.summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 32px; padding: 16px 20px; background: var(--surface-2); border-radius: 12px; font-size: 13px; }
+.summary strong { margin-left: 8px; font-size: 20px; font-variant-numeric: tabular-nums; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; min-width: 0; }
+.addActions, .actions { display: flex; flex-wrap: wrap; gap: 8px; }.actions { margin-top: 18px; }
+.pairing { display: grid; gap: 12px; margin: 18px 0; padding: 18px; border-radius: 10px; background: var(--surface-2); }
+.pairing fieldset { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }.pairing fieldset:disabled { opacity: .65; }
+.pairing label { display: grid; gap: 8px; font-size: 13px; min-width: 0; }
+.pairing input, .pairing textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); color: var(--ink); font: inherit; }
+.pairing textarea { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; resize: vertical; }
+.importResults { display: grid; gap: 8px; margin: 14px 0; }
+.help { margin: 14px 0; color: var(--ink-2); font-size: 13px; line-height: 1.9; }.help summary { cursor: pointer; }
+.accounts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr)); gap: 16px; margin-top: 20px; }
+.account { border: 1px solid var(--line); border-radius: 12px; padding: 20px; min-width: 0; }
+.status { font-size: 12px; padding: 3px 7px; background: var(--surface-2); border-radius: 5px; display: inline-block; }
+.sessionStatus { display: grid; gap: 5px; color: var(--ink-2); font-size: 13px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
+.sessionStatus small { color: var(--ink-3); font-size: 11px; }
+.sessionStatus[data-status="valid"] { color: var(--green); }
+.sessionStatus[data-status="expired"], .sessionStatus[data-status="verification"] { color: var(--red); }
+.error, .message { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.7; margin: 0; overflow-wrap: anywhere; }
+.error { color: var(--red); }.message { color: var(--green); }.empty { padding: 32px 16px; text-align: center; color: var(--ink-3); font-size: 13px; }
+@media(max-width:760px) { .page { padding: 20px 16px; }.card { padding: 18px; }.header { flex-wrap: wrap; }.summary { gap: 12px 22px; } }
