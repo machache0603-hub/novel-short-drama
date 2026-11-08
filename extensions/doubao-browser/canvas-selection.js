@@ -1,5 +1,6 @@
 import { VIDEO_PAGE, entryURL, sessionURL } from './core.js'
 import { advanceCanvasCreation, canvasPending } from './canvas-creation.js'
+import { preparationCodes } from './preparation-errors.js'
 
 // A task owns its preparation, not the remote canvas. Completed canvases can be
 // reused by later tasks after checking access in the currently logged-in page.
@@ -95,7 +96,7 @@ export async function advanceCanvasPreparation(initial, io) {
     if (!found.ready) return timedOut() ? attention() : state
     const urls = [...new Set((found.urls || []).map(canvasURL).filter(Boolean))].filter(url => !state.checkedURLs.includes(url))
     return save({ phase: 'checking', candidates: urls, historyChecked: true, probeStartedAt: io.now(), probeOpened: false })
-  } catch {
-    return attention()
+  } catch (error) {
+    return attention(preparationCodes.has(error?.message) ? error.message : 'page_changed')
   }
 }

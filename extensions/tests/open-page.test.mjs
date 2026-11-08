@@ -10,10 +10,14 @@ test('open page repairs an unsubmitted legacy entry and preserves submitted conv
     } },
     alarms: { onAlarm: { addListener() {} } },
     runtime: { id: 'fixture', getURL: path => `chrome-extension://fixture/${path}`, onStartup: { addListener() {} }, onInstalled: { addListener() {} }, onMessage: { addListener: fn => { listener = fn } } },
+    windows: {
+      create: async options => { assert.equal(options.focused, false); tabs.set(8000, { id: 8000, url: options.url, windowId: 20 }); return { id: 20, tabs: [tabs.get(8000)] } },
+      get: async () => ({ id: 20, type: 'normal', focused: false, state: 'normal' }), update: async () => {},
+    },
     tabs: {
       get: async id => { if (!tabs.has(id)) throw new Error('closed'); return { ...tabs.get(id) } },
-      query: async () => [...tabs.values()],
-      create: async options => { const tab = { id: sequence++, ...options }; tabs.set(tab.id, tab); created.push(options); return tab },
+      query: async options => [...tabs.values()].filter(tab => !options.url || tab.url.startsWith('https://www.doubao.com/')),
+      create: async options => { const tab = { id: sequence++, windowId: 20, ...options }; tabs.set(tab.id, tab); created.push(options); return tab },
       update: async (id, options) => { assert.ok(tabs.has(id)); const tab = { ...tabs.get(id), ...options }; tabs.set(id, tab); updated.push(options); return tab },
     },
   }

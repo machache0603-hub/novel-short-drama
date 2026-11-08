@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.20'
+  const version = '0.1.22'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()
@@ -27,7 +27,7 @@
       const finish = (err, value) => { observer?.disconnect(); clearTimeout(timer); clearInterval(interval); err ? reject(err) : resolve(value) }
       const check = () => { try { const value = read(); if (value) finish(null, value) } catch { /* hydration */ } }
       observer = new MutationObserver(check); observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true })
-      timer = setTimeout(() => finish(new Error('page_changed')), timeout)
+      timer = setTimeout(() => finish(new Error('controls_not_ready')), timeout)
       interval = setInterval(check, 500); check()
     })
   }
@@ -418,9 +418,8 @@
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command
     const uploadEvidence = { dispatched: false }
-    // The worker activates the task tab. Windows can still report an occluded
-    // document as hidden; use actual control readiness, not visibilityState.
-    Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence })).then(reply).catch(error => reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), code: ['quota_exhausted', 'model_access', 'login', 'verification', 'parameters', 'uncertain', 'editor_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' }))
+    // 个人执行窗口不抢焦点；按实际控件是否就绪判断，不能用页面隐藏判失败。
+    Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence })).then(reply).catch(error => reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), code: ['quota_exhausted', 'model_access', 'login', 'verification', 'parameters', 'uncertain', 'editor_not_ready', 'controls_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' }))
     return true
   }
   globalThis.mojianVideoNodeAdapter = { version, listener, created, committed, staged, stopWatching }

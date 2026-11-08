@@ -29,6 +29,17 @@ const logic = name => load(resolve(root, 'src/pages/storyboard-flow/logic', name
 const { taskStatePreviewDefinition, taskStatePreviewViews, taskStateSections } = logic('taskStatePreview')
 const { buildNodeViews } = logic('nodeViews')
 const { taskCardStatus } = logic('taskCardFeedback')
+const { videoTaskPaused, videoGenerationProgress, videoPauseReason } = logic('videoGenerationProgress')
+
+test('background browser pauses hide progress and retain the server recovery instructions', () => {
+  for (const reason of ['execution_window', 'window_minimized', 'editor_not_ready', 'controls_not_ready']) {
+    const label = '请在扩展打开执行窗口后继续检查，原任务已保留'
+    const state = { status: 'running', videoProgress: { phase: `browser_${reason}`, kind: 'stage', progress: 10, label } }
+    assert.equal(videoTaskPaused(state, 'running'), true)
+    assert.equal(videoGenerationProgress(state, 'running'), undefined)
+    assert.equal(videoPauseReason(state.videoProgress.phase, label), label)
+  }
+})
 function fixture() {
   const workflow = taskStatePreviewDefinition()
   const options = { nodes: workflow.nodes, nodeById: new Map(workflow.nodes.map(n => [n.id, n])), upstreamIdsByNode: new Map(), runStates: {}, runStatus: 'idle', selected: null, multiSelected: new Set(), settingsOpen: false, instrNodeId: null, inputNodeId: null, renamingNodeId: null, modelNames: new Map(), videoModelNames: new Map() }

@@ -6,7 +6,8 @@ import (
 )
 
 var browserPreparationSteps = map[string]string{
-	"retry-node": "核对原视频节点", "reset-retry-references": "更新原节点参考图",
+	"execution-window": "检查执行窗口",
+	"retry-node":       "核对原视频节点", "reset-retry-references": "更新原节点参考图",
 	"direct-metadata": "服务器检查素材", "direct-prepare": "准备素材上传", "direct-upload": "服务器直传素材", "direct-commit": "确认素材上传", "direct-bind": "关联任务参考图", "direct-release": "清理上传授权",
 	"read-reference": "读取参考图", "decode-reference": "检查参考图文件", "transfer-reference": "传输参考图",
 	"stage-reference": "准备参考图传输", "append-reference": "传输参考图", "upload-reference": "上传参考图", "check-reference": "确认参考图上传", "open-reference-upload": "打开参考图上传入口",

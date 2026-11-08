@@ -3,7 +3,10 @@ const notices = {
   reference_download: '参考图读取失败，请检查网络后继续', reference_timeout: '参考图读取超时，请检查网络后继续',
   reference_size: '参考图超过本站单张 30MiB 限额', reference_decode: '参考图无法解码，请检查图片文件',
   reference_transfer: '参考图传输未完成，可继续检查原节点', reference_upload: '参考图上传尚未确认，请在原节点核对后继续检查',
-  editor_not_ready: '视频输入框尚未就绪，继续检查会重新激活原页面', page_connection: '扩展与任务页面通信中断，请打开原页面后继续检查',
+  editor_not_ready: '豆包画布输入框尚未就绪，请点击“打开执行窗口”，待输入框加载后再点击“继续检查”', page_connection: '扩展与任务页面通信中断，请打开执行窗口后继续检查',
+  execution_window: '执行窗口已关闭或无法确认，请点击“打开执行窗口”后继续检查，原任务已保留',
+  window_minimized: '执行窗口已最小化，当前步骤需要打开新页面，请点击“打开执行窗口”后继续检查',
+  controls_not_ready: '豆包画布控件尚未就绪，请打开执行窗口核对后继续检查，原任务已保留',
   preparation_storage: '浏览器未能保存准备进度，请检查存储空间', connection: '网站连接暂时中断，请检查网络后继续',
 }
 const stages = { 'read-reference': '读取参考图', 'decode-reference': '检查参考图文件', 'transfer-reference': '传输参考图', 'upload-reference': '上传参考图', 'check-reference': '确认参考图上传', 'direct-metadata': '服务器检查素材', 'direct-prepare': '准备素材上传', 'direct-upload': '服务器直传素材', 'direct-commit': '确认素材上传', 'direct-bind': '关联任务参考图' }

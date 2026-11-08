@@ -59,7 +59,8 @@ export async function advanceCanvasCreation(initial, io) {
     if (result.needsSubmit && state.phase === 'selecting' && !state.submitIntent) return save({ phase: 'prepare-submit' })
     if (result.needsSubmit || result.needsSelection) return attention('canvas_uncertain')
     return save({ phase: 'waiting' })
-  } catch {
+  } catch (error) {
+    if (error?.message === 'page_connection') return attention('page_connection', 'check-canvas')
     // A service worker/page/navigation interruption cannot erase a click intent.
     // Leave the operation in its persisted phase for read-only reconciliation.
     return state

@@ -8,6 +8,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false
   const phases = []
   let tabActive = false, activations = 0
+  let executionAnchor, windowCreates = 0
   let canvasPaneOpen = true, canvasReopens = 0
   let generationPercent, loseProgressResponse = false, generationKey = 'a'.repeat(64), nodeCreates = 0
   let eventGate
@@ -31,10 +32,12 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     permissions: { contains: async () => downloadAllowed },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async ({ func }) => func?.name === 'videoRetryPage' ? [{ result: { ok: true, rejected: nodeFailure, generationKey, generationVersion: '5' } }] : [] },
-    windows: { get: async () => ({ focused: true, state: 'normal' }), update: async () => {} },
-    tabs: { query: async () => openedTabs ? [{ id: 1, status: 'complete', url: tabURL }] : [], update: async (_, { url, active }) => { if (url) tabURL = url; if (active !== undefined) { tabActive = active; if (active) activations++ } return { id: 1, windowId: 2, url: tabURL, status: 'complete', active: tabActive } }, create: async ({ url }) => { openedTabs++; tabURL = url; tabActive = false; return { id: 1 } }, get: async () => ({ id: 1, windowId: 2, status: 'complete', url: tabURL, active: tabActive }), sendMessage: async (_, message) => {
+    windows: { get: async () => ({ id: 2, type: 'normal', focused: false, state: 'normal' }), update: async () => { assert.equal(job?.pool, true, 'personal automatic work never focuses a window') },
+      create: async options => { assert.equal(options.focused, false); windowCreates++; executionAnchor = { id: 8000, windowId: 2, url: options.url }; return { id: 2, tabs: [executionAnchor] } },
+    },
+    tabs: { query: async options => [...(!options.url && executionAnchor ? [executionAnchor] : []), ...(openedTabs ? [{ id: 1, windowId: 2, status: 'complete', url: tabURL }] : [])], update: async (_, { url, active }) => { if (url) tabURL = url; if (active !== undefined) { tabActive = active; if (active) activations++ } return { id: 1, windowId: 2, url: tabURL, status: 'complete', active: tabActive } }, create: async ({ url, active = false }) => { openedTabs++; tabURL = url; tabActive = active; return { id: 1, windowId: 2, url, active, status: 'complete' } }, get: async () => ({ id: 1, windowId: 2, status: 'complete', url: tabURL, active: tabActive }), sendMessage: async (_, message) => {
       if (message.channel === 'mojian-canvas') {
-        if (!message.payload?.inspectOnly) assert.equal(tabActive, true, 'canvas preparation must activate its page before interacting')
+        if (job?.pool && !message.payload?.inspectOnly) assert.equal(tabActive, true, 'hosted preparation retains its existing activation')
         if (message.command === 'discover-canvases') return { ok: true, ready: true, urls: [] }
         if (message.command === 'probe-canvas') return canvasSubmitted && !canvasPaneOpen ? { ok: true, ...(message.payload.inspectOnly ? { needsReveal: true } : { openCanvas: true }) } : { ok: true, ready: canvasSubmitted, sessionURL: tabURL, notCanvas: !canvasSubmitted }
         if (message.command === 'open-existing-canvas') { canvasPaneOpen = true; canvasReopens++; return { ok: true } }
@@ -45,7 +48,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
         return canvasSubmitted ? { ok: true, ready: true, sessionURL: tabURL } : { ok: true, needsSubmit: true }
       }
       if (message.channel === 'mojian-video-node-v1') {
-        if (!['observe', 'watch-progress', 'unwatch-progress', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'input engine must be visible before preparing a video')
+        if (job?.pool && !['observe', 'watch-progress', 'unwatch-progress', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'hosted preparation retains its existing activation')
         if (message.command === 'create-node') { nodeCreates++; return { ok: true, nodeId: message.payload.job.id + '-node' } }
         if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
         if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, generationPercent, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
@@ -154,7 +157,8 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(values.local.canvasNodeId, 'br_canvas-node')
   assert.equal(values.local.sessionURL, cache.url, 'receipt is recorded only after the video submit')
   assert.equal(submits, 1, 'one submit to the bound video node')
-  assert.ok(activations > 0, 'preparation activates the exact task tab')
+  assert.equal(activations, 0, 'personal preparation never activates the user tab')
+  assert.equal(windowCreates, 1, 'new personal tasks share one isolated execution window')
   tabActive = false
   const beforeObserve = activations
   await tick()

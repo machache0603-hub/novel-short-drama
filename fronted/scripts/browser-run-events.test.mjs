@@ -26,10 +26,11 @@ function fixture(t, supported = true) {
     close() { this.closed=true }
   } : undefined
   function load(path) {
+    if (path.endsWith('.json')) return { __esModule: true, default: JSON.parse(readFileSync(path, 'utf8')) }
     if (cache.has(path)) return cache.get(path).exports
     const m={exports:{}}; cache.set(path,m)
     const js=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
-    new Function('require','module','exports',js)(name=>{
+    new Function('require','module','exports',js+'\n//# sourceURL='+path.replaceAll('\\', '/'))(name=>{
       if(name.endsWith('/api/workflow'))return {fetchRunUpdates:(...args)=>{gets.push(args);return fetching?.(...args) ?? Promise.resolve(update(1))}}
       if(name.endsWith('/api/http'))return {ApiError}
       const base=resolve(dirname(path),name)

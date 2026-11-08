@@ -58,3 +58,32 @@ func TestBrowserPreparationPersistedAndSafe(t *testing.T) {
 		t.Fatal("late transfer revived stopped task")
 	}
 }
+
+func TestBrowserExecutionWindowFailuresPauseOriginalTask(t *testing.T) {
+	for _, code := range []string{"execution_window", "window_minimized", "editor_not_ready", "controls_not_ready"} {
+		t.Run(code, func(t *testing.T) {
+			s, ctx, token, device := browserFixture(t)
+			enableUsage(t, s)
+			wf, id := browserWorkflow(t, s, ctx, device)
+			if _, err := s.ClaimBrowserVideo(ctx, token); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.UpdateBrowserVideo(ctx, token, id, domain.BrowserVideoEvent{Phase: "attention", ErrorCode: code, Preparation: &domain.BrowserVideoPreparation{Step: "execution-window"}}); err != nil {
+				t.Fatal(err)
+			}
+			run, err := s.RunStatus(ctx, wf, id)
+			if err != nil || run.States["video"].VideoProgress.Phase != "browser_"+code || !strings.Contains(run.States["video"].VideoProgress.Label, "执行窗口") {
+				t.Fatal(run, err)
+			}
+			job, err := s.ClaimBrowserVideo(ctx, token)
+			if err != nil || job.ID != id || job.Phase != "attention" || job.SubmissionStarted {
+				t.Fatal("轮询不能恢复暂停或重新提交", err)
+			}
+			u, _ := workflowUser(ctx)
+			record, err := s.usage.Get(ctx, browserUsageID(u.ID, id))
+			if err != nil || record.Status != "paused" || record.Progress.Percent != nil {
+				t.Fatal(record, err)
+			}
+		})
+	}
+}
