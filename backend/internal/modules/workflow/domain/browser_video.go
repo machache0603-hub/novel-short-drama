@@ -28,13 +28,18 @@ func BrowserAttempt(ctx context.Context) uint64 {
 // Browser credentials authorize only the paired account's browser-video queue.
 // No browser cookies, passwords or provider credentials are stored here.
 type BrowserVideoDevice struct {
-	ID          string                  `json:"id"`
-	Name        string                  `json:"name"`
-	TokenHash   string                  `json:"tokenHash,omitempty"`
-	LastSeen    time.Time               `json:"lastSeen"`
-	Revoked     bool                    `json:"revoked,omitempty"`
-	CanvasCache BrowserVideoCanvasCache `json:"canvasCache"`
-	Pool        *BrowserPoolAccount     `json:"pool,omitempty"`
+	Hosted           bool                    `json:"hosted,omitempty"`
+	HostProvisioned  bool                    `json:"hostProvisioned,omitempty"`
+	HostRequestID    string                  `json:"hostRequestId,omitempty"`
+	HostControlUntil time.Time               `json:"hostControlUntil,omitempty"`
+	HostSwitchUntil  time.Time               `json:"hostSwitchUntil,omitempty"`
+	ID               string                  `json:"id"`
+	Name             string                  `json:"name"`
+	TokenHash        string                  `json:"tokenHash,omitempty"`
+	LastSeen         time.Time               `json:"lastSeen"`
+	Revoked          bool                    `json:"revoked,omitempty"`
+	CanvasCache      BrowserVideoCanvasCache `json:"canvasCache"`
+	Pool             *BrowserPoolAccount     `json:"pool,omitempty"`
 }
 
 // A reusable canvas belongs to one saved connection. It is not a video
@@ -148,14 +153,16 @@ type BrowserPoolAccountUpdate struct {
 }
 
 type BrowserPoolAccountDTO struct {
-	ID          string                  `json:"id"`
-	Name        string                  `json:"name"`
-	LastSeen    time.Time               `json:"lastSeen"`
-	Online      bool                    `json:"online"`
-	Status      string                  `json:"status"`
-	Reserved    int                     `json:"reserved"`
-	Remaining   int                     `json:"remaining"`
-	CanvasCache BrowserVideoCanvasCache `json:"canvasCache"`
+	Hosted          bool                    `json:"hosted"`
+	HostProvisioned bool                    `json:"hostProvisioned"`
+	ID              string                  `json:"id"`
+	Name            string                  `json:"name"`
+	LastSeen        time.Time               `json:"lastSeen"`
+	Online          bool                    `json:"online"`
+	Status          string                  `json:"status"`
+	Reserved        int                     `json:"reserved"`
+	Remaining       int                     `json:"remaining"`
+	CanvasCache     BrowserVideoCanvasCache `json:"canvasCache"`
 	BrowserPoolAccount
 }
 

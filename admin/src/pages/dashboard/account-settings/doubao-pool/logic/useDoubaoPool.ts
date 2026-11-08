@@ -95,6 +95,7 @@ export function useDoubaoPool() {
     accounts: (data?.accounts ?? []).map(account => ({ ...account, reason: reasons[account.blockedReason ?? ''] ?? '', lastSeenLabel: localTime(account.lastSeen), modelLabel: account.models.map(model => models.find(item => item.id === model)?.label ?? model).join(' / ') })),
     changeSettings, edit, changeAccount, toggleModel, saveSettings, saveAccount, pair, copyPairing, setAccountEditorEl,
     closeEdit: () => setEditing(null), reload: () => mutate(signal => fetchBrowserPool(signal), '已重新加载。', true),
+    refresh: () => { void mutate(signal => fetchBrowserPool(signal), '') },
     resume: (id: string) => mutate(signal => resumePoolAccount(id, signal), '已恢复调度；每日已提交次数保持不变。'),
     remove: (id: string) => mutate(signal => removePoolAccount(id, signal), '已移除账号连接。'),
   }

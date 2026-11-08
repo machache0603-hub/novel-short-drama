@@ -1,0 +1,40 @@
+[Unit]
+Description=Mojian hosted Doubao browsers
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dreamfactory-browser
+Group=dreamfactory-browser
+WorkingDirectory=/opt/dreamfactory-browser/current/services/doubao-host
+Environment=HOME=/var/lib/dreamfactory-browser
+Environment=LANG=C.UTF-8
+ExecStart=/usr/bin/flock --nonblock --no-fork /var/lib/dreamfactory-browser/service.lock /opt/dreamfactory-browser/node/bin/node server.mjs /etc/dreamfactory-browser.json
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=25
+KillMode=mixed
+UMask=0077
+StateDirectory=dreamfactory-browser
+StateDirectoryMode=0700
+RuntimeDirectory=dreamfactory-browser
+RuntimeDirectoryMode=0750
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+IPAddressDeny=169.254.0.0/16 100.100.100.200/32
+MemoryHigh=1300M
+MemoryMax=1600M
+CPUQuota=125%
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

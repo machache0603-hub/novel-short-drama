@@ -16,6 +16,7 @@ import (
 	imagegen "backend/internal/modules/workflow/internal/task/image"
 	doubaoweb "backend/internal/modules/workflow/internal/task/video/doubao_web"
 	"backend/internal/modules/workflow/repository"
+	"backend/internal/pkg/browserhost"
 	"backend/internal/pkg/ctxutil"
 )
 
@@ -107,6 +108,8 @@ type Service interface {
 }
 
 type service struct {
+	browserHostMu          sync.Mutex
+	browserHost            *browserhost.Client
 	browserMu              sync.Mutex
 	browserEvents          browserRunEvents
 	browserVideos          *repository.BrowserVideoStore

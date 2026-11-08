@@ -99,7 +99,7 @@ func poolCandidate(state domain.BrowserVideoState, model string, now time.Time) 
 	})
 	for _, d := range devices {
 		a := d.Pool
-		if a == nil || !a.Enabled || d.Revoked || !poolOnline(d, now) || poolBlocked(*a, now) || !slices.Contains(a.Models, model) || poolDeviceBusy(state, d.ID) {
+		if a == nil || !a.Enabled || d.Revoked || d.Hosted && !d.HostProvisioned || now.Before(d.HostControlUntil) || now.Before(d.HostSwitchUntil) || !poolOnline(d, now) || poolBlocked(*a, now) || !slices.Contains(a.Models, model) || poolDeviceBusy(state, d.ID) {
 			continue
 		}
 		if poolSubmitted(*a, now)+poolReserved(state, d.ID) < a.DailyLimit {
@@ -145,7 +145,14 @@ func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDT
 		case a.BlockedReason == "quota_exhausted":
 			status = "等待重新核验额度"
 		}
-		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
+		if d.Hosted && !d.HostProvisioned {
+			status = "待初始化"
+		} else if now.Before(d.HostControlUntil) {
+			status = "管理员正在登录 / 检查"
+		} else if d.Hosted && !poolOnline(d, now) && a.Enabled && !poolBlocked(a, now) && a.Submitted+reserved < a.DailyLimit {
+			status = "按需启动"
+		}
+		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{Hosted: d.Hosted, HostProvisioned: d.HostProvisioned, ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
 	}
 	for _, j := range state.Jobs {
 		if j.Phase == "queued" {
@@ -229,6 +236,8 @@ func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req dom
 	if err := browserPoolAdmin(ctx); err != nil {
 		return domain.BrowserPoolDTO{}, err
 	}
+	s.browserHostMu.Lock()
+	defer s.browserHostMu.Unlock()
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" || len([]rune(req.Name)) > 40 || req.DailyLimit < 1 || req.DailyLimit > 100 || req.Priority < 0 || req.Priority > 999 || len(req.Models) < 1 || len(req.Models) > 2 {
 		return domain.BrowserPoolDTO{}, browserError("请填写账号名称、1–100 的每日上限、0–999 的优先级及可用型号")
@@ -252,6 +261,9 @@ func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req dom
 		return domain.BrowserPoolDTO{}, browserError("账号连接不存在")
 	}
 	d := &state.Devices[i]
+	if req.Enabled && d.Hosted && !d.HostProvisioned {
+		return domain.BrowserPoolDTO{}, browserError("请先完成云端账号初始化和登录，再启用账号")
+	}
 	d.Name = req.Name
 	d.Pool.Enabled, d.Pool.DailyLimit, d.Pool.Priority, d.Pool.Models = req.Enabled, req.DailyLimit, req.Priority, slices.Compact(slices.Sorted(slices.Values(req.Models)))
 	state.Pool.Revision++
@@ -265,6 +277,8 @@ func (s *service) BrowserPoolAccountAction(ctx context.Context, id, action strin
 	if err := browserPoolAdmin(ctx); err != nil {
 		return domain.BrowserPoolDTO{}, err
 	}
+	s.browserHostMu.Lock()
+	defer s.browserHostMu.Unlock()
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
 	state, err := s.browserVideos.Load(ctx, 0)
@@ -345,7 +359,7 @@ func (s *service) poolModels(ctx context.Context) ([]VideoModelDTO, error) {
 		}
 		dto := browserVideoModel(browserPoolDevice, model, "网站豆包账号池", "platform")
 		dto.Ready = slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
-			return d.Pool != nil && d.Pool.Enabled && !d.Revoked && slices.Contains(d.Pool.Models, model)
+			return d.Pool != nil && d.Pool.Enabled && !d.Revoked && (!d.Hosted || d.HostProvisioned) && slices.Contains(d.Pool.Models, model)
 		})
 		if !dto.Ready {
 			dto.ConfigError = "网站账号池暂未配置该型号的可用账号"

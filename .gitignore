@@ -9,6 +9,8 @@ backend/workspace/
 backend/workflow-data/
 backend/asset-data/
 backend/user-data/
+browser-host-data/
+backend/browser-host-data/
 backend/content-data/
 backend/community-data/
 *.log

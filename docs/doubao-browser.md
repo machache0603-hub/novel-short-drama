@@ -92,3 +92,7 @@ node extensions/tests/reference-transfer.browser.mjs
 调研参考：[Chrome 扩展跨域请求](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)、[扩展后台生命周期](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle)、[codex-doubao-bridge](https://github.com/xinyu68/codex-doubao-bridge)、[doubao-studio](https://github.com/dorakoo/doubao-studio)。采用控件复核、分步骤恢复与独立传输思路，代码独立实现，无第三方本地服务。0.1.11 的直传桥接使用当前网页实际的原生上传、素材登记与附件状态接口，属于非公开稳定协议，网页内部模块变化时会暂停，需要重新适配；没有绕过登录、账号额度或网页审核。
 
 0.1.15 验证：`npm run test:browser-events`（前端）、`node --test extensions/tests/*.test.mjs`、`node extensions/tests/video-node-adapter.browser.mjs`（需 Playwright），以及后端 BrowserEvents / BrowserCursor / RunEvents 测试覆盖通知鉴权、去重、节点重挂载、真实 SSE 流式传输、断线恢复、旧响应隔离和终态释放。浏览器测试使用隔离模拟页面，不提交真实视频生成。
+
+## 服务器托管账号池
+
+管理员可在「豆包账号池」选择「添加云端账号」，在服务器浏览器内完成登录。原个人电脑连接与「添加电脑账号」继续保留，配对及扩展安装方式不变。云端配置、账号切换和故障处理见 [云端豆包账号托管](doubao-host.md)。

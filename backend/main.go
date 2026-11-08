@@ -439,6 +439,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := workflowMod.ConfigureBrowserHost(cfg.BrowserHostSocket, cfg.BrowserHostOrigin); err != nil {
+		log.Fatal(err)
+	}
 	remoteMod := remote.New(logger, remote.Config{
 		KnownHosts: cfg.Remote.KnownHosts, AllowPrivate: cfg.Remote.AllowPrivate,
 		InsecureHostKey: cfg.Remote.InsecureHostKey,
@@ -543,6 +546,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	workflowMod.StartCatalogSync(ctx)
+	workflowMod.StartBrowserHost(ctx)
 	assetMod.StartObjectMaintenance(ctx, logger)
 	videoAPIMod.Start(ctx)
 

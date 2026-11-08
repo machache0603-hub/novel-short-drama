@@ -186,6 +186,7 @@ func (r *videoModelRegistry) enableManaged(ctx context.Context, id string, enabl
 }
 func (m *Module) RegisterAdminRoutes(mux *http.ServeMux) {
 	workflowhttp.NewHandler(m.svc).RegisterBrowserPoolAdminRoutes(mux)
+	workflowhttp.NewHandler(m.svc).RegisterBrowserHostAdminRoutes(mux)
 	m.registerUsageAdminRoutes(mux)
 	m.registerConcurrencyAdminRoutes(mux)
 	m.registerExampleAdminRoutes(mux)

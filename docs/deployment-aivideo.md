@@ -1601,3 +1601,10 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 真实 ECS→OSS 小型探针上传、完整读取、Range、删除通过，未生成图片或视频。生产 9 份账号索引共 406 个文件、4,490,680,661 bytes 全部迁移，无剩余项；逐文件核验 406 个原文件仍存在且 SHA256 与上传校验值完全一致，原始资产 ID/内容版本及标签保持。浏览器和管理端构建产物检查无 OSS 凭证。
 - 从 `releases/20261108-model-labels` 发布后端及两份迁移文件，前后端静态资源与扩展保持；代码备份 `/var/backups/dreamfactory/20261108-oss-storage.before.tar.gz`（11,825,775 bytes）读回验证，配置与资产元数据备份 `/var/backups/dreamfactory/20261108-oss-storage.metadata`，旧正文保留。更新前后无在途生成/排队，4 条原暂停图片检查点及节点状态保持。新 PID 2512711，后端 SHA256 `e21077d6bb2de0dcf6f4e020bca5783ef3edab05029e5de9fed048c4f6f24eaf`，health ready，7 个公开入口与资源摘要通过。
 - 发布记录及校验报告位于本机 Temp/dreamfactory-20261108-oss-storage 和服务器同名暂存目录；服务器临时凭证副本已删除，本机副本因工具阻止删除而改为清空内容。测试数据库目录保留为停止状态，不含生产数据。OSS 索引初始化后不自动回滚旧二进制，发生问题应保留索引向前修复；迁回旧存储需先导出当前全部资源。部署与权限配置详见 docs/oss-storage.md。
+
+## 云端豆包账号池（2026-11-08）
+
+- 从 `releases/20261108-oss-storage` 发布为 `releases/20261108-doubao-host`，更新后端和管理员端共 8 个文件，用户端及原扩展 0.1.20 保持；代码备份 `/var/backups/dreamfactory/20261108-doubao-host.before.tar.gz`（12,116,041 bytes）完整读回，环境、Nginx 和浏览器连接状态备份在同名 `.metadata` 目录。暂停写入并排空旧 Nginx worker 后再次确认无活动生成；切换和健康验证 5.0 秒，7 个公开入口/资源摘要匹配。新后端 PID 2518760，SHA256 `9a76106528c90d90cb4f5ea47039b960fb8c79676130f711ad817827c6c4a62e`。
+- 新增 `dreamfactory-browser` 非特权服务及专用私密目录 `/var/lib/dreamfactory-browser`，代码 `/opt/dreamfactory-browser/current` 指向 `releases/20261108-host`；独立 Node 24.16.0，不修改其他站点的系统 Node。Playwright Chromium、有沙箱的 Xvfb/Openbox 桌面与仅环回 VNC，Ubuntu userns 仅通过专用 AppArmor profile 放行；限制一个活动浏览器、CPU 125%、MemoryMax 1600M。网站通过受限 Unix socket 调用，远程窗口通过管理员会话、同源和短期管理会话校验。
+- 根 `.env` 仅新增三项 `BROWSER_HOST_*`，浏览器服务读取非敏感导出配置，不读取网站密钥。原个人连接的 ID/凭证摘要、4 条暂停图片检查点和节点状态保持；原 OSS 配置和其他环境值保持。其他两站仍分别 200/410，未改它们的反代。当前尚未添加真实云端豆包账号，管理员按 [操作说明](doubao-host.md) 登录后启用。
+- 验证：前后端构建、lint/vet；65 项原扩展回归；云端 supervisor 单元测试；管理员端桌面/窄屏及真实 WebSocket 握手；Linux 下 workflow、HTTP、Unix socket 双向升级/凭据剥离测试通过。Windows 全量后端检查的两个既有平台差异测试（mailsettings 文件权限、user 文件路径）在 Ubuntu 非特权运行通过。使用与生产相同 systemd 限制打开豆包公共登录页、加载扩展、接收 VNC 握手、关闭重启保留本地状态均通过；没有登录真实豆包账号或发起付费生成。

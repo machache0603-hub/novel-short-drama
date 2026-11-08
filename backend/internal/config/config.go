@@ -33,6 +33,9 @@ type PlatformVideo struct {
 
 // Config 全部运行时配置。
 type Config struct {
+	BrowserHostSocket           string
+	BrowserHostOrigin           string
+	BrowserHostData             string
 	BindHost                    string // HTTP 监听地址；空值监听所有网卡
 	WorkflowUserConcurrency     int
 	WorkflowProviderConcurrency int
@@ -81,6 +84,9 @@ func Load() Config {
 	// 从 backend/ 启动时根目录是 ../;从仓库根启动时是 ./
 	loadDotEnv(".env", "../.env")
 	return Config{
+		BrowserHostSocket:           strings.TrimSpace(getenv("BROWSER_HOST_SOCKET", "")),
+		BrowserHostOrigin:           strings.TrimRight(strings.TrimSpace(getenv("BROWSER_HOST_ORIGIN", "")), "/"),
+		BrowserHostData:             getenv("BROWSER_HOST_DATA", "./browser-host-data"),
 		BindHost:                    getenv("BIND_HOST", ""),
 		WorkflowUserConcurrency:     boundedInt("WORKFLOW_USER_CONCURRENCY", 8, 1, 64),
 		WorkflowProviderConcurrency: boundedInt("WORKFLOW_PROVIDER_CONCURRENCY", 4, 1, 64),

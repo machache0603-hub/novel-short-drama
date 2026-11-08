@@ -1,18 +1,38 @@
 // Browser 插件未提供，使用隔离 Playwright 页面与模拟 API；不连接真实账号或发起生成。
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
+import http from 'node:http'
+import { fileURLToPath } from 'node:url'
+const { WebSocketServer } = await import('../../services/doubao-host/node_modules/ws/wrapper.mjs')
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist')
+const fixture = http.createServer(async (req, res) => {
+  const route = new URL(req.url, 'http://localhost').pathname
+  const relative = route.startsWith('/admin/assets/') ? route.slice('/admin/'.length) : 'index.html'
+  const file = path.resolve(dist, relative)
+  try {
+    assert.ok(file.startsWith(dist + path.sep))
+    res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html')
+    res.end(await readFile(file))
+  } catch { res.writeHead(404); res.end() }
+})
+const websocket = new WebSocketServer({ server: fixture })
+await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve))
+const testURL = `http://127.0.0.1:${fixture.address().port}/admin/`
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
-page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text()) })
 const pool = { enabled: false, concurrency: 1, revision: 1, prices: {}, timezone: 'Asia/Shanghai', nextReset: '2026-11-08T00:00:00+08:00', queued: 3, active: 1, accounts: [
   { id: 'a', name: '账号一', enabled: true, dailyLimit: 3, priority: 1, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '可用', submitted: 1, reserved: 0, remaining: 2, canvasCache: { url: 'https://www.doubao.com/chat/123', revision: 1 } },
   { id: 'b', name: '账号二', enabled: false, dailyLimit: 2, priority: 2, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '已停用', submitted: 2, reserved: 0, remaining: 0, canvasCache: { url: '', revision: 0 } },
 ] }
 let settingsWrites = 0, accountWrites = 0
+const cloudID = 'a'.repeat(24)
+let cloudCreates = 0, remoteCloses = 0
+const remoteTrace = []
 await page.route('**/api/**', async route => {
   const request = route.request(), url = new URL(request.url()), method = request.method()
   if (!url.pathname.startsWith('/api/')) return route.continue()
@@ -21,6 +41,12 @@ await page.route('**/api/**', async route => {
   else if (url.pathname === '/api/admin/stats') data = { users: { total: 1, active: 1, disabled: 0, admins: 1 } }
   else if (url.pathname === '/api/admin/stats/trend') data = { list: [] }
   else if (url.pathname === '/api/admin/users') data = { list: [], total: 0, page: 1, pageSize: 20 }
+  else if (url.pathname === '/api/admin/browser-video-pool/host') data = { enabled: true, ready: true, maxActive: 1, profiles: cloudCreates ? [{ id: cloudID, state: 'running' }] : [] }
+  else if (url.pathname === '/api/admin/browser-video-pool/host/accounts') {
+    const value = request.postDataJSON(); assert.ok(value.requestId); assert.equal(value.name, '云端测试账号'); cloudCreates++
+    pool.accounts.push({ id: cloudID, name: value.name, hosted: true, hostProvisioned: true, enabled: false, dailyLimit: 2, priority: 0, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '已停用', submitted: 0, reserved: 0, remaining: 2, canvasCache: { url: '', revision: 0 } })
+    pool.revision++; data = { id: cloudID }
+  } else if (url.pathname.startsWith(`/api/admin/browser-video-pool/host/accounts/${cloudID}/`)) { if (url.pathname.endsWith('/close')) remoteCloses++; data = url.pathname.endsWith('/open') ? { sessionId: 'abcdefab-abcd-abcd-abcd-abcdefabcdef' } : {} }
   else if (url.pathname === '/api/admin/browser-video-pool') {
     if (method === 'PUT') { const value = request.postDataJSON(); assert.equal(value.revision, pool.revision); Object.assign(pool, value, { revision: pool.revision + 1 }); settingsWrites++ }
     data = pool
@@ -32,7 +58,7 @@ await page.route('**/api/**', async route => {
   await route.fulfill({ json: { code: 0, data } })
 })
 try {
-  await page.goto(`${process.env.ADMIN_TEST_URL || 'http://127.0.0.1:5174'}/#/account-settings/doubao-pool`)
+  await page.goto(`${testURL}#/account-settings/doubao-pool`)
   await page.getByRole('heading', { name: '网站豆包账号池', exact: true }).waitFor()
   await page.getByLabel('Seedance 2.0 · 元 / 次', { exact: true }).fill('2.5')
   await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).fill('1.2')
@@ -50,16 +76,51 @@ try {
   await page.getByRole('button', { name: '保存设置', exact: true }).click()
   await page.getByRole('status').filter({ hasText: '新任务使用新价格' }).waitFor()
   assert.equal(settingsWrites, 2); assert.equal(pool.prices['seedance-2.0-fast'], '1.3')
-  await page.getByRole('button', { name: '添加账号', exact: true }).click()
+  await page.getByRole('button', { name: '添加电脑账号', exact: true }).click()
   await page.getByLabel('账号池连接信息 · 5 分钟有效').waitFor()
   assert.match(await page.getByLabel('账号池连接信息 · 5 分钟有效').inputValue(), /pool.fixture/)
   const out = path.resolve(process.env.QA_SCREENSHOTS || 'tmp/browser-pool-qa')
   await mkdir(out, { recursive: true })
+  await page.getByRole('button', { name: '添加云端账号', exact: true }).click()
+  await page.getByLabel('云端账号名称', { exact: true }).fill('云端测试账号')
+  websocket.on('connection', ws => {
+    let step = 0
+    ws.send(Buffer.from('RFB 003.008\n'))
+    ws.on('message', message => {
+      remoteTrace.push({ step, length: message.length, prefix: Buffer.from(message).subarray(0, 16).toString('hex') })
+      if (step === 0) ws.send(Buffer.from([1, 1]))
+      else if (step === 1) ws.send(Buffer.alloc(4))
+      else if (step === 2) {
+        const init = Buffer.alloc(24 + 7)
+        init.writeUInt16BE(1366, 0); init.writeUInt16BE(900, 2)
+        init[4] = 32; init[5] = 24; init[7] = 1
+        init.writeUInt16BE(255, 8); init.writeUInt16BE(255, 10); init.writeUInt16BE(255, 12)
+        init[14] = 16; init[15] = 8; init[16] = 0; init.writeUInt32BE(7, 20); init.write('Fixture', 24)
+        ws.send(init)
+      }
+      step++
+    })
+  })
+  await page.getByRole('button', { name: '创建并登录', exact: true }).click()
+  await page.getByRole('dialog', { name: '云端账号：云端测试账号' }).waitFor()
+  await page.getByText('已连接。请在下方豆包网页完成登录', { exact: false }).waitFor()
+  assert.equal(cloudCreates, 1)
+  await page.screenshot({ path: path.join(out, 'admin-host-login-desktop.png'), fullPage: false })
+  await page.getByRole('button', { name: '连接检查 / 继续任务' }).click()
+  await page.getByRole('button', { name: '关闭登录窗口' }).click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await page.getByRole('article').filter({ hasText: '云端测试账号' }).waitFor()
+  await page.waitForFunction(() => document.querySelectorAll('article').length >= 3)
+  assert.ok(remoteCloses >= 1)
+  assert.equal(await page.getByRole('button', { name: '添加电脑账号', exact: true }).isEnabled(), true)
   await page.screenshot({ path: path.join(out, 'admin-pool-desktop.png'), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: path.join(out, 'admin-pool-mobile.png'), fullPage: true })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '窄屏不溢出')
   assert.equal(await page.locator('vite-error-overlay').count(), 0)
   assert.deepEqual(errors, [])
-  console.log('PASS: admin pool pricing, repeated saves, account quota, draft preservation, pairing, desktop/mobile, no browser errors')
-} finally { await browser.close() }
+  console.log('PASS: admin pool pricing, repeated saves, account quota, draft preservation, computer pairing, hosted creation, authenticated desktop handshake, closing preserves account, desktop/mobile, no browser errors')
+} catch (error) {
+  console.error(JSON.stringify({ errors, remoteTrace, dialogs: await page.getByRole('dialog').allTextContents() }))
+  throw error
+} finally { await browser.close(); for (const ws of websocket.clients) ws.terminate(); websocket.close(); await new Promise(resolve => fixture.close(resolve)) }

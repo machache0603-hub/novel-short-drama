@@ -1,4 +1,5 @@
 .page { display: grid; gap: 20px; padding: 24px; color: var(--ink); }
+.addActions { display: flex; flex-wrap: wrap; gap: 8px; }.pairing input { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); color: var(--ink); font: inherit; }
 .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
 .header h2, .header h3, .header h4 { margin: 0 0 8px; }
 .header p, .hint { margin: 6px 0; color: var(--ink-2); font-size: 13px; line-height: 1.75; }

@@ -18,6 +18,10 @@
 
 `ASSET_STORAGE=oss` 使用官方 Go SDK V2 的同地域 HTTPS 内网端点，不走公网或系统代理，凭证只在根 `.env` / Config 中。原始资产按用户、资产 ID 和随机版本存储到私有对象；原 HTTP 鉴权、预览、下载命名和视频 Range 保持，HEAD/身份校验不读取 OSS 正文。独立权威元数据索引存 PostgreSQL 0040 `asset_object_catalogs`，文件回落 `ASSET_DATA/.oss-assets-v1`，必须备份；新文件不写旧仓库。旧资源串行迁移并回读 SHA256 核验后切换指针，保留资产 ID、内容版本及下载状态；旧文件/BYTEA 暂不删除。对象写入意图和延迟至少 24 小时的垃圾清理均持久化，失败不覆盖旧版本；删除不从旧仓库复活。索引存在时禁止改回 local 或更换 Bucket/Region/Prefix，回滚需导出当前资源。派生预览继续使用本机有界缓存；当前单实例，OSS 网络调用不持有元数据锁。`go run ./cmd/oss-check` 在同地域服务器验证小型探针上传、读取、Range、删除，不生成素材。配置、迁移与恢复见 `docs/oss-storage.md`。
 
+## 云端豆包浏览器（2026-11-08）
+
+账号池新增服务器托管，原个人电脑扩展与电脑号池保留。Ubuntu 专用非特权服务 `services/doubao-host/` 使用有沙箱 Chromium、Xvfb、Openbox 和环回 VNC；网站仅通过 Unix socket 调用。管理员后台创建账号并在同源鉴权的远程窗口完成登录；短期管理会话绑定管理员、90 秒失效，普通用户不能打开远程画面。每账号独立持久目录，云端扩展副本保持固定 ID、预授 HTTPS 权限，原个人扩展包权限不变。新账号默认停用，登录后配置型号/额度并启用。当前最多一个活动浏览器，任务固定原账号，暂停/结果不明也不切走；仅空闲时按配额轮换，切换屏障及旧心跳失效防重复派发。视频仍通过原队列/回传入 OSS。浏览器账号信息在私密磁盘，网站池只存摘要和托管标识，沿用 JSONB/文件持久化。配置与部署见 `docs/doubao-host.md`；无真实生成验收。
+
 ## 项目结构
 
 ### 生成结果预览（2026-11-08）
@@ -98,6 +102,9 @@ go test ./...      # 测试
 
 | 变量 | 使用方 | 用途 | 默认值 |
 |------|--------|------|--------|
+| `BROWSER_HOST_SOCKET` | backend | 云端浏览器 Unix socket；留空禁用托管，电脑扩展保持可用 | 空 |
+| `BROWSER_HOST_ORIGIN` | backend / browser host | 网站 HTTPS 来源，管理 WebSocket 严格同源 | 空 |
+| `BROWSER_HOST_DATA` | browser host | 私密浏览器配置与登录状态目录 | `./browser-host-data` |
 | `BIND_HOST` | backend | HTTP 监听地址；生产宿主机反向代理部署设为 `127.0.0.1` | 空（所有网卡） |
 | `PORT` | backend | HTTP 监听端口 | `8080` |
 | `CORS_ORIGINS` | backend | 允许携带 Cookie 跨域访问 API 的来源白名单,逗号分隔,禁止 `*` | `http://localhost:5173,http://localhost:5174` |
