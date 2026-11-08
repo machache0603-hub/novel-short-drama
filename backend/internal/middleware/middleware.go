@@ -150,22 +150,24 @@ func Auth(v SessionValidator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := ""
+			legacyAdmin := false
 			if !strings.HasPrefix(r.URL.Path, "/api/admin/") {
 				if value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 					token = value
 				}
 			}
 			if token == "" {
-				name := ctxutil.SessionCookieName
 				if strings.HasPrefix(r.URL.Path, "/api/admin/") {
-					name = ctxutil.AdminSessionCookieName
-				}
-				if cookie, err := r.Cookie(name); err == nil {
+					token, legacyAdmin = adminCookieToken(r)
+				} else if cookie, err := r.Cookie(ctxutil.SessionCookieName); err == nil {
 					token = cookie.Value
 				}
 			}
 			if token != "" {
 				if u, err := v.ValidateToken(r.Context(), token); err == nil {
+					if legacyAdmin && u.Role == "admin" && !strings.HasSuffix(r.URL.Path, "/logout") {
+						migrateAdminCookie(w, token)
+					}
 					ctx := ctxutil.WithCurrentUser(r.Context(), u)
 					ctx = ctxutil.WithAuthToken(ctx, token)
 					r = r.WithContext(ctx)

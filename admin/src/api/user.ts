@@ -14,10 +14,16 @@ export interface ApiAuthResp {
   user: ApiUser
 }
 
-export function loginUser(account: string, password: string, remember: boolean) {
+export function loginUser(account: string, password: string, remember: boolean, proof?: { captchaId: string; captchaAnswer: string }) {
   return request<ApiAuthResp>('/api/admin/login', {
     method: 'POST',
-    body: JSON.stringify({ mode: 'password', account, password, remember }),
+    body: JSON.stringify({ mode: 'password', account, password, remember, ...proof }),
+  })
+}
+
+export function fetchLoginChallenge(target: string) {
+  return request<{ id: string; image: string }>('/api/admin/login-challenge', {
+    method: 'POST', body: JSON.stringify({ target }),
   })
 }
 

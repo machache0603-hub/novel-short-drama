@@ -42,6 +42,12 @@ export function fetchCodeChallenge(target: string, scene: CodeScene) {
   })
 }
 
+export function fetchLoginChallenge(target: string) {
+  return request<{ id: string; image: string }>('/api/users/login-challenge', {
+    method: 'POST', body: JSON.stringify({ target }),
+  })
+}
+
 export function registerUser(account: string, code: string, password: string, inviteCode?: string) {
   return request<ApiAuthResp>('/api/users/register', {
     method: 'POST',
@@ -50,6 +56,8 @@ export function registerUser(account: string, code: string, password: string, in
 }
 
 export function loginUser(body: {
+  captchaId?: string
+  captchaAnswer?: string
   mode: 'password' | 'code'
   account: string
   password?: string

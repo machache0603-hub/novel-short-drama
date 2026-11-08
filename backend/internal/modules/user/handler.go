@@ -70,6 +70,9 @@ func (h *handler) codeChallenge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.ClientIP = requestIP(r)
+	if strings.HasSuffix(r.URL.Path, "/login-challenge") {
+		req.Scene = "password"
+	}
 	resp, err := h.svc.CodeChallenge(r.Context(), req)
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
@@ -107,6 +110,12 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	if !h.loginLimits.allow(account, ip) {
 		response.Error(w, ErrLoginTooOften)
 		return
+	}
+	if req.Mode == "password" && h.loginLimits.needsChallenge(account) {
+		if err := h.svc.VerifyLoginChallenge(r.Context(), SendCodeReq{ClientIP: ip, Target: account, Scene: "password", CaptchaID: req.CaptchaID, CaptchaAnswer: req.CaptchaAnswer}); err != nil {
+			response.Error(w, err)
+			return
+		}
 	}
 	resp, err := h.svc.Login(r.Context(), req)
 	if err != nil {
@@ -161,15 +170,27 @@ func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
 func (h *handler) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookieName(r), Value: token, Path: sessionCookiePath(r),
-		MaxAge: maxAge, HttpOnly: true, Secure: h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+		MaxAge: maxAge, HttpOnly: true, Secure: sessionCookieName(r) == ctxutil.AdminSessionCookieName || h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
 	})
+	if sessionCookieName(r) == ctxutil.AdminSessionCookieName {
+		clearLegacyAdminCookies(w)
+	}
 }
 
 func (h *handler) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookieName(r), Value: "", Path: sessionCookiePath(r),
-		MaxAge: -1, HttpOnly: true, Secure: h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+		MaxAge: -1, HttpOnly: true, Secure: sessionCookieName(r) == ctxutil.AdminSessionCookieName || h.cookieSecure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
 	})
+	if sessionCookieName(r) == ctxutil.AdminSessionCookieName {
+		clearLegacyAdminCookies(w)
+	}
+}
+
+func clearLegacyAdminCookies(w http.ResponseWriter) {
+	for _, path := range []string{"/api/admin/", "/"} {
+		http.SetCookie(w, &http.Cookie{Name: ctxutil.LegacyAdminSessionCookieName, Path: path, MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	}
 }
 
 func (h *handler) decode(w http.ResponseWriter, r *http.Request, dst any) bool {
@@ -189,7 +210,7 @@ func sessionCookieName(r *http.Request) string {
 }
 func sessionCookiePath(r *http.Request) string {
 	if strings.HasPrefix(r.URL.Path, "/api/admin/") {
-		return "/api/admin/"
+		return "/"
 	}
 	return "/api/"
 }

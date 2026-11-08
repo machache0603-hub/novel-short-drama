@@ -282,6 +282,9 @@ func (m *Module) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 	m.h.RegisterBrowserWorkerRoutes(mux)
 }
 
+// SetTextMaxOutputTokens configures the OpenAI-compatible request budget before serving.
+func (m *Module) SetTextMaxOutputTokens(limit int) { m.svc.textMaxOutputTokens = limit }
+
 // SetBilling injects the wallet-facing billing sink at composition time.
 func (m *Module) SetBilling(b Billing) {
 	m.svc.billing = b

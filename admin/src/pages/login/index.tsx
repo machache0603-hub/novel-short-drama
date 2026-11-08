@@ -60,6 +60,11 @@ export default function LoginPage({ onAuthed }: LoginPageProps) {
           {lg.errPassword && <p className={styles.hint}>{lg.errPassword}</p>}
         </div>
 
+        {lg.challenge && <div className={styles.challenge}>
+          <p>请完成图形验证后继续登录。</p>
+          <div><img src={lg.challenge.image} alt="图形验证码" width="180" height="54" /><button disabled={lg.busy} onClick={lg.refreshChallenge}>换一张</button></div>
+          <label>图片中的数字<input className={styles.input} inputMode="numeric" autoComplete="off" maxLength={6} value={lg.challengeAnswer} onChange={(e) => lg.setChallengeAnswer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lg.submit()} /></label>
+        </div>}
         <div className={styles.rowBetween}>
           <label className={styles.check}>
             <input

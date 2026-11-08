@@ -7,6 +7,7 @@ import {
   resetPassword,
   sendCode,
   fetchCodeChallenge,
+  fetchLoginChallenge,
   type ApiAuthResp,
 } from '../../../api/user'
 import { ApiError } from '../../../api/http'
@@ -45,7 +46,7 @@ const MSG_BAD_CODE = '请输入 6 位数字验证码'
 const MSG_WEAK_PWD = '密码需 8–32 位,且同时包含字母和数字'
 
 export interface AuthController {
-  challenge: { id: string; image: string; scene: CodeScene } | null
+  challenge: { id: string; image: string; scene: CodeScene | 'password' } | null
   challengeAnswer: string
   setChallengeAnswer: (value: string) => void
   submitChallenge: () => void
@@ -120,6 +121,7 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
   }
 
   function setField(key: FieldKey, value: string) {
+    if (key === 'loginAcc') { setChallenge(null); setChallengeAnswer('') }
     setFields((f) => ({ ...f, [key]: value }))
     setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e))
   }
@@ -213,12 +215,16 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
   }
 
   function submitChallenge() {
-    if (challenge && /^\d{6}$/.test(challengeAnswer)) void sendCodeFor(challenge.scene, { captchaId: challenge.id, captchaAnswer: challengeAnswer })
+    if (!challenge || !/^\d{6}$/.test(challengeAnswer)) return
+    const proof = { captchaId: challenge.id, captchaAnswer: challengeAnswer }
+    if (challenge.scene === 'password') void submitLogin(proof)
+    else void sendCodeFor(challenge.scene, proof)
   }
 
-  function closeChallenge() { if (!codePending.current) setChallenge(null) }
+  function closeChallenge() { if (!codePending.current && !busy) setChallenge(null) }
 
-  async function submitLogin() {
+  async function submitLogin(proof?: { captchaId: string; captchaAnswer: string }) {
+    if (codePending.current || busy) return
     const acc = fields.loginAcc.trim()
     const errs: ErrorMap = {}
     if (!accountKind(acc)) errs.loginAcc = MSG_BAD_ACCOUNT
@@ -226,6 +232,7 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
     if (loginMode === 'code' && !reCode.test(fields.loginCode.trim())) errs.loginCode = MSG_BAD_CODE
     setErrors(errs)
     if (Object.values(errs).some(Boolean)) return
+    codePending.current = true
     setBusy(true)
     try {
       const resp = await loginUser({
@@ -234,12 +241,21 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
         password: fields.loginPwd,
         code: fields.loginCode.trim(),
         remember,
+        ...proof,
       })
       toast('登录成功,正在进入工作台')
       onAuthed(resp)
     } catch (e) {
       toast(e instanceof Error ? e.message : '登录失败')
+      if (e instanceof ApiError && (e.code === 20025 || proof && e.code === 20006)) {
+        try {
+          const next = await fetchLoginChallenge(acc)
+          setChallenge({ ...next, scene: 'password' })
+          setChallengeAnswer('')
+        } catch (error) { toast(error instanceof Error ? error.message : '图形验证加载失败') }
+      }
     } finally {
+      codePending.current = false
       setBusy(false)
     }
   }

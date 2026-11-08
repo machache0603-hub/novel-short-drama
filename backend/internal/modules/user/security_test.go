@@ -89,7 +89,7 @@ func TestCodeLimitsAtomicAcrossScenesAndIPs(t *testing.T) {
 			t.Fatal(i, err)
 		}
 	}
-	if err := l.allow(SendCodeReq{ClientIP: "extra", Scene: "login"}, "extra@example.com"); !errors.Is(err, ErrCodeSendLimited) {
+	if err := l.allow(SendCodeReq{ClientIP: "extra", Scene: "login"}, "extra@example.com"); !errors.Is(err, ErrCodeChallenge) {
 		t.Fatal("global fuse", err)
 	}
 }

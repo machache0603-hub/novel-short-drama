@@ -61,3 +61,16 @@ func TestVideoDNSConfig(t *testing.T) {
 		t.Fatal("系统环境变量未优先")
 	}
 }
+
+func TestAIMaxOutputTokensConfiguration(t *testing.T) {
+	writeEnvFile(t, "")
+	for _, tc := range []struct {
+		value string
+		want  int
+	}{{"", 8192}, {"2048", 2048}, {"0", 8192}, {"65537", 8192}, {"bad", 8192}} {
+		t.Setenv("AI_MAX_OUTPUT_TOKENS", tc.value)
+		if got := Load().AIMaxOutputTokens; got != tc.want {
+			t.Errorf("%q: %d want %d", tc.value, got, tc.want)
+		}
+	}
+}

@@ -33,6 +33,7 @@ type PlatformVideo struct {
 
 // Config 全部运行时配置。
 type Config struct {
+	AIMaxOutputTokens           int
 	TrustedProxyCIDRs           []string
 	AdminOrigin                 string
 	PublicOrigin                string
@@ -87,6 +88,7 @@ func Load() Config {
 	// 从 backend/ 启动时根目录是 ../;从仓库根启动时是 ./
 	loadDotEnv(".env", "../.env")
 	return Config{
+		AIMaxOutputTokens:           boundedInt("AI_MAX_OUTPUT_TOKENS", 8192, 1, 65536),
 		TrustedProxyCIDRs:           strings.Split(getenv("TRUSTED_PROXY_CIDRS", ""), ","),
 		AdminOrigin:                 strings.TrimRight(strings.TrimSpace(getenv("ADMIN_ORIGIN", "")), "/"),
 		PublicOrigin:                strings.TrimRight(strings.TrimSpace(getenv("PUBLIC_ORIGIN", "http://localhost:5173")), "/"),

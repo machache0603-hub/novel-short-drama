@@ -10,11 +10,12 @@ import (
 )
 
 const (
-	loginWindow       = 15 * time.Minute
-	loginBlock        = 10 * time.Minute
-	accountFailLimit  = 5
-	ipFailLimit       = 20
-	loginSweepEntries = 1024
+	loginWindow           = 15 * time.Minute
+	loginBlock            = 10 * time.Minute
+	accountFailLimit      = 5
+	accountChallengeLimit = 10
+	ipFailLimit           = 20
+	loginSweepEntries     = 1024
 )
 
 type loginAttempt struct {
@@ -51,11 +52,21 @@ func (l *loginLimiter) failure(account, ip string) {
 	now := l.now()
 	l.addFailure(limitKey("account-ip", account+"\x00"+ip), accountFailLimit, now)
 	l.addFailure(limitKey("ip", ip), ipFailLimit, now)
+	l.addFailure(limitKey("account", account), 0, now)
+}
+
+// Distributed failures require a one-use proof, never a global account lock.
+func (l *loginLimiter) needsChallenge(account string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.entries[limitKey("account", account)]
+	return l.now().Sub(e.started) < loginWindow && e.failures >= accountChallengeLimit
 }
 
 func (l *loginLimiter) success(account string, ips ...string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	delete(l.entries, limitKey("account", account))
 	for _, ip := range ips {
 		delete(l.entries, limitKey("account-ip", account+"\x00"+ip))
 	}
@@ -82,7 +93,7 @@ func (l *loginLimiter) addFailure(key string, limit int, now time.Time) {
 	}
 	e.lastSeen = now
 	e.failures++
-	if e.failures >= limit {
+	if limit > 0 && e.failures >= limit {
 		e.blockedUntil = now.Add(loginBlock)
 	}
 	l.entries[key] = e

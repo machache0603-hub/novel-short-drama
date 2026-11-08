@@ -59,6 +59,8 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/users/registration-options", m.h.registrationOptions)
 	mux.HandleFunc("POST /api/users/code", m.h.sendCode)
 	mux.HandleFunc("POST /api/users/code-challenge", m.h.codeChallenge)
+	mux.HandleFunc("POST /api/users/login-challenge", m.h.codeChallenge)
+	mux.HandleFunc("POST /api/admin/login-challenge", m.h.codeChallenge)
 	mux.HandleFunc("POST /api/users/register", m.h.register)
 	mux.HandleFunc("POST /api/users/login", m.h.login)
 	mux.HandleFunc("POST /api/admin/login", m.h.login)

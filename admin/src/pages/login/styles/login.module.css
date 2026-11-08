@@ -177,3 +177,9 @@
   font-size: 11px;
   color: var(--ink-3);
 }
+
+.challenge { margin: 0 0 16px; font-size: 13px; color: var(--ink-2); }
+.challenge > div { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.challenge button { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--accent-ink); }
+.challenge label { display: grid; gap: 6px; }
+.challenge input { border: 1px solid var(--line); border-radius: 6px; width: 100%; }

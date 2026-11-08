@@ -457,6 +457,7 @@ func main() {
 		log.Fatal(err)
 	}
 	workflowMod.SetBilling(walletMod)
+	workflowMod.SetTextMaxOutputTokens(cfg.AIMaxOutputTokens)
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

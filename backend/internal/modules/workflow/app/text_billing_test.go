@@ -1,16 +1,20 @@
 package app
 
 import (
+	"backend/internal/pkg/meter"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"backend/internal/modules/wallet"
+	imagegen "backend/internal/modules/workflow/internal/task/image"
 	"backend/internal/pkg/ctxutil"
 )
 
@@ -54,7 +58,7 @@ func TestTextNodeAndAssistDebitWalletAndRejectZeroBalance(t *testing.T) {
 				var calls atomic.Int32
 				s, g := admissionRunFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); admissionTextResponse(w) })
 				enableUsage(t, s)
-				s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "100000", OutputPrice: "100000"}}
+				s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "100", OutputPrice: "100"}}
 				balance := "0"
 				if funded {
 					balance = "10"
@@ -78,7 +82,7 @@ func TestTextNodeAndAssistDebitWalletAndRejectZeroBalance(t *testing.T) {
 				}
 				state := textWalletState(t, mux)
 				if funded {
-					if err != nil || calls.Load() != 1 || state.Balance != "9.500000" || len(state.Charges) != 1 || !state.Charges[0].Usage.Settled {
+					if err != nil || calls.Load() != 1 || state.Balance != "9.999500" || len(state.Charges) != 1 || !state.Charges[0].Usage.Settled {
 						t.Fatalf("%v calls=%d wallet=%+v", err, calls.Load(), state)
 					}
 					if records := usageList(t, s); len(records) != 1 || !records[0].WalletTracked {
@@ -92,23 +96,31 @@ func TestTextNodeAndAssistDebitWalletAndRejectZeroBalance(t *testing.T) {
 	}
 }
 
-func TestTextAmbiguousFailureKeepsReviewAndCannotSpendAgain(t *testing.T) {
+func TestTextAmbiguousFailureKeepsKnownReviewAndAllowsNextCall(t *testing.T) {
 	var calls atomic.Int32
 	s, g := admissionRunFixture(t, func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(502)
-		_, _ = w.Write([]byte("unknown processing result"))
+		if calls.Add(1) == 1 {
+			w.WriteHeader(502)
+			return
+		}
+		admissionTextResponse(w)
 	})
 	s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "1", OutputPrice: "2"}}
 	_, mux := textWallet(t, s, "10")
-	for range 2 {
-		if _, err := s.Assist(testWorkflowContext(), AssistReq{Mode: "polish", Model: "route-text:" + g.Model, Instr: "test"}); err == nil {
-			t.Fatal("expected failure")
-		}
+	req := AssistReq{Mode: "polish", Model: "route-text:" + g.Model, Instr: "test"}
+	if _, err := s.Assist(testWorkflowContext(), req); err == nil {
+		t.Fatal("expected ambiguous failure")
 	}
 	state := textWalletState(t, mux)
-	if calls.Load() != 1 || state.UnpricedReviewCount != 1 || state.Balance != "10.000000" {
-		t.Fatalf("ambiguous cost lost: calls=%d %+v", calls.Load(), state)
+	if state.UnpricedReviewCount != 0 || state.Held == "0.000000" || state.Available == "0.000000" || state.Balance != "10.000000" || state.Charges[0].Usage.Status != "待核对" {
+		t.Fatalf("lost bounded hold: %+v", state)
+	}
+	if _, err := s.Assist(testWorkflowContext(), req); err != nil {
+		t.Fatal("review blocked known quote", err)
+	}
+	state = textWalletState(t, mux)
+	if calls.Load() != 2 || state.Balance != "9.999992" || len(state.Charges) != 2 {
+		t.Fatalf("calls=%d %+v", calls.Load(), state)
 	}
 }
 
@@ -165,29 +177,208 @@ func TestTextMissingPriceIsBlockedAndExplicitFreePriceIsAllowed(t *testing.T) {
 	}
 }
 
-func TestConcurrentUnpricedTextCannotSpendReservedBalance(t *testing.T) {
-	started, release := make(chan struct{}), make(chan struct{})
+func TestConcurrentQuotedTextAndMediaCanReserveAvailableBalance(t *testing.T) {
+	started, release := make(chan struct{}, 2), make(chan struct{})
 	var calls atomic.Int32
-	s, g := admissionRunFixture(t, func(w http.ResponseWriter, _ *http.Request) {
-		if calls.Add(1) == 1 {
-			close(started)
+	s, g := admissionRunFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
 		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.MaxTokens != 8192 {
+			t.Errorf("wire limit: %d", body.MaxTokens)
+		}
+		calls.Add(1)
+		started <- struct{}{}
 		<-release
 		admissionTextResponse(w)
 	})
-	s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "100000", OutputPrice: "100000"}}
-	_, mux := textWallet(t, s, "10")
+	s.slots = newExecutionSlots(RunLimitsDTO{PerUser: 8, PerProvider: 4})
+	s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "100", OutputPrice: "100"}}
+	w, mux := textWallet(t, s, "10")
 	request := AssistReq{Mode: "polish", Model: "route-text:" + g.Model, Instr: "test"}
-	done := make(chan error, 1)
-	go func() { _, err := s.Assist(testWorkflowContext(), request); done <- err }()
-	<-started
-	_, secondErr := s.Assist(testWorkflowContext(), request)
-	close(release)
-	firstErr := <-done
-	if firstErr != nil || secondErr == nil || calls.Load() != 1 {
-		t.Fatalf("first=%v second=%v calls=%d", firstErr, secondErr, calls.Load())
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := s.Assist(testWorkflowContext(), request); done <- err }()
 	}
-	if state := textWalletState(t, mux); state.Balance != "9.500000" {
+	for range 2 {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			close(release)
+			t.Fatal("affordable requests could not run concurrently")
+		}
+	}
+	state := textWalletState(t, mux)
+	if state.Available == "0.000000" || len(state.Charges) != 2 {
+		close(release)
+		t.Fatalf("whole balance locked: %+v", state)
+	}
+	// Exercise the same application quote admission used by image submissions.
+	mediaErr := s.beginImageBilling(testWorkflowContext(), 1, "parallel-image", "image", meter.Usage{EstimatedCost: "1", Status: "pending"})
+	overBudget := w.BeginQuoted(testWorkflowContext(), 1, "overspend", "video", meter.Usage{EstimatedCost: "9", Status: "pending"})
+	close(release)
+	if mediaErr != nil || overBudget == nil {
+		t.Fatalf("media=%v overspend=%v", mediaErr, overBudget)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal(calls.Load())
+	}
+	if state = textWalletState(t, mux); state.Balance != "9.999000" || state.Held != "1.000000" {
 		t.Fatalf("%+v", state)
+	}
+}
+
+func TestTextMissingOrExcessUsageKeepsBoundedQuote(t *testing.T) {
+	for _, usage := range []string{"", `,"usage":{"prompt_tokens":99999999,"completion_tokens":3}`} {
+		s, g := admissionRunFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]` + usage + `}`))
+		})
+		s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "1", OutputPrice: "2"}}
+		_, mux := textWallet(t, s, "10")
+		for range 2 {
+			if _, err := s.Assist(testWorkflowContext(), AssistReq{Mode: "polish", Model: "route-text:" + g.Model, Instr: "test"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		state := textWalletState(t, mux)
+		if state.Balance != "10.000000" || state.Available == "0.000000" || state.Held == "0.000000" || state.UnpricedReviewCount != 0 || len(state.Charges) != 2 {
+			t.Fatalf("%+v", state)
+		}
+		for _, c := range state.Charges {
+			if c.Usage.EstimatedCost == "" || c.Usage.Settled || c.Usage.Status != "待核对" {
+				t.Fatal(c)
+			}
+		}
+	}
+}
+
+func TestTextQuoteRoundsUpAndDoesNotPretendToBeUsage(t *testing.T) {
+	q, err := textPriceQuote(&modelPrice{Mode: "per_token", InputPrice: "0.000001", OutputPrice: "0.000001"}, 1, 1)
+	if err != nil || q.EstimatedCost != "0.000001" || q.InputTokens != nil || q.OutputTokens != nil || q.Settled {
+		t.Fatal(q, err)
+	}
+}
+
+func TestTextRunningDoesNotBlockImageGeneration(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	finish := func() { once.Do(func() { close(release) }) }
+	defer finish()
+	s, g := admissionRunFixture(t, func(w http.ResponseWriter, _ *http.Request) { close(started); <-release; admissionTextResponse(w) })
+	s.slots = newExecutionSlots(RunLimitsDTO{PerUser: 8, PerProvider: 4})
+	s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "1", OutputPrice: "2"}}
+	im, _ := parameterImageService(t, imagegen.ProtocolTasks, "gpt-image-2")
+	s.imageModels, s.imageFactory, s.assets, s.assetSink = im.imageModels, im.imageFactory, im.assets, im.assetSink
+	if _, err := s.routes.Save(context.Background(), im.routes.Groups[0]); err != nil {
+		t.Fatal(err)
+	}
+	_, mux := textWallet(t, s, "10")
+	wf, node := makeSubmissionNode(t, s)
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Assist(testWorkflowContext(), AssistReq{Mode: "polish", Model: "route-text:" + g.Model, Instr: "test"})
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("text did not start")
+	}
+	if err := s.GenerateImage(testWorkflowContext(), wf, node); err != nil {
+		t.Fatal("text blocks image submission", err)
+	}
+	result := waitDelivered(t, s, wf, node)
+	if result.ImageGeneration.Usage.ActualCost != "0.123456" {
+		t.Fatal(result.ImageGeneration)
+	}
+	finish()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	state := textWalletState(t, mux)
+	if len(state.Charges) != 2 || state.Balance != "9.876536" || state.Held != "0.000000" {
+		t.Fatal(state)
+	}
+}
+
+func TestTextFailoverRequotesBeforeCallingNextProvider(t *testing.T) {
+	for _, affordable := range []bool{true, false} {
+		s, g := admissionRunFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(429) })
+		s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "1", OutputPrice: "1"}}
+		var calls atomic.Int32
+		second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); admissionTextResponse(w) }))
+		defer second.Close()
+		rate := "2"
+		if !affordable {
+			rate = "100"
+		}
+		s.textProviders.managed = append(s.textProviders.managed, managedTextProvider{ID: "second", Name: "second", Enabled: true, Base: second.URL + "/v1", Key: "fixture", Models: []string{g.Model}, Prices: map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: rate, OutputPrice: rate}}})
+		s.textProviders.syncModelsLocked()
+		g.Members = append(g.Members, routeMember{Provider: "second", Priority: 20})
+		if _, err := s.routes.Save(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+		_, mux := textWallet(t, s, "0.1")
+		_, err := s.Assist(testWorkflowContext(), AssistReq{Mode: "polish", Model: "route-text:" + g.Model, Instr: "test"})
+		state := textWalletState(t, mux)
+		if affordable {
+			if err != nil || calls.Load() != 1 || state.Balance != "0.099990" || state.Charges[0].Usage.OutputPrice != "2" {
+				t.Fatalf("%v calls=%d %+v", err, calls.Load(), state)
+			}
+		} else if err == nil || calls.Load() != 0 || state.Available != "0.100000" {
+			t.Fatalf("overspend %v calls=%d %+v", err, calls.Load(), state)
+		}
+	}
+}
+
+func TestTextCancellationKeepsQuoteWithoutRetryOrGlobalBlock(t *testing.T) {
+	started := make(chan struct{})
+	serverRelease := make(chan struct{})
+	defer close(serverRelease)
+	var calls atomic.Int32
+	s, g := admissionRunFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-serverRelease
+			return
+		}
+		admissionTextResponse(w)
+	})
+	s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "1", OutputPrice: "2"}}
+	_, mux := textWallet(t, s, "10")
+	ctx, cancel := context.WithCancel(testWorkflowContext())
+	defer cancel()
+	done := make(chan error, 1)
+	req := AssistReq{Mode: "polish", Model: "route-text:" + g.Model, Instr: "test"}
+	go func() { _, err := s.Assist(ctx, req); done <- err }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("text did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("missing cancellation")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not finish")
+	}
+	state := textWalletState(t, mux)
+	if calls.Load() != 1 || state.Held == "0.000000" || state.UnpricedReviewCount != 0 || state.Available == "0.000000" {
+		t.Fatal(state, calls.Load())
+	}
+	if _, err := s.Assist(testWorkflowContext(), req); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatal("unexpected retry", calls.Load())
 	}
 }

@@ -6,7 +6,11 @@ import "context"
 // SessionCookieName 是浏览器会话使用的 HttpOnly Cookie 名称。
 // 放在通用 context 包中，避免 user handler 与鉴权中间件互相依赖。
 const SessionCookieName = "qzt_session"
-const AdminSessionCookieName = "qzt_admin_session"
+const AdminSessionCookieName = "__Host-qzt_admin_session"
+
+// LegacyAdminSessionCookieName is read-only compatibility for the next release
+// cycle. Remove the fallback after administrators have migrated their sessions.
+const LegacyAdminSessionCookieName = "qzt_admin_session"
 
 type ctxKey int
 

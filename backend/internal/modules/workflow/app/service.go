@@ -108,6 +108,7 @@ type Service interface {
 }
 
 type service struct {
+	textMaxOutputTokens    int
 	browserHostMu          sync.Mutex
 	browserHost            *browserhost.Client
 	browserMu              sync.Mutex

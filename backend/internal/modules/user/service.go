@@ -46,6 +46,7 @@ type Repository interface {
 
 // Service 用户模块对外能力。ValidateToken 同时满足 middleware.SessionValidator。
 type Service interface {
+	VerifyLoginChallenge(context.Context, SendCodeReq) error
 	CodeChallenge(context.Context, SendCodeReq) (CodeChallengeDTO, error)
 	RegistrationOptions(ctx context.Context) (RegistrationOptionsDTO, error)
 	RegisterWithInvite(ctx context.Context, req InviteRegisterReq) (AuthResp, error)
@@ -87,7 +88,9 @@ type service struct {
 
 func newService(repo Repository, sender CodeSender, logger *slog.Logger, allowDevCodes ...bool) *service {
 	allowDevCode := len(allowDevCodes) > 0 && allowDevCodes[0]
-	return &service{repo: repo, sender: sender, codes: newCodeStore(), codeLimits: newCodeLimits(), logger: logger, allowDevCode: allowDevCode}
+	limits := newCodeLimits()
+	limits.logger = logger
+	return &service{repo: repo, sender: sender, codes: newCodeStore(), codeLimits: limits, logger: logger, allowDevCode: allowDevCode}
 }
 
 /* ---------- 验证码 ---------- */

@@ -14,12 +14,9 @@ func (m *Module) BeginQuoted(ctx context.Context, userID int64, id, label string
 	return m.beginQuoted(ctx, userID, id, label, quote, false)
 }
 
-// BeginText persists the conservative restart policy in the same transaction
-// as the hold. A crash cannot prove that a synchronous remote call was unused.
+// BeginText uses the same known-price transaction as BeginQuoted, and persists
+// keepOnInterrupt atomically. New text calls may never create unknown holds.
 func (m *Module) BeginText(ctx context.Context, userID int64, id, label string, quote meter.Usage) error {
-	if quote.EstimatedCost == "" {
-		return m.begin(ctx, userID, id, label, true)
-	}
 	return m.beginQuoted(ctx, userID, id, label, quote, true)
 }
 

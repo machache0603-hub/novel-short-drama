@@ -18,6 +18,7 @@ import (
 
 	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/pkg/netguard"
+	"backend/internal/pkg/providerfail"
 )
 
 // Provider 第三方 AI 的最小抽象:输入指令与上游文本,返回输出与消耗 token 数。
@@ -168,8 +169,9 @@ type OpenAIProvider struct {
 func (p *OpenAIProvider) Name() string { return p.model }
 
 type chatReq struct {
-	Model    string    `json:"model"`
-	Messages []chatMsg `json:"messages"`
+	Model     string    `json:"model"`
+	MaxTokens int       `json:"max_tokens"`
+	Messages  []chatMsg `json:"messages"`
 }
 
 type chatMsg struct {
@@ -245,7 +247,7 @@ func (p *AnthropicProvider) Generate(ctx context.Context, instruction, input str
 	}
 	body, err := json.Marshal(anthropicReq{
 		Model:     p.model,
-		MaxTokens: 16000,
+		MaxTokens: AnthropicMaxOutputTokens,
 		System:    instruction,
 		Messages:  []anthropicMsg{{Role: "user", Content: input}},
 	})
@@ -277,7 +279,7 @@ func (p *AnthropicProvider) GenerateWithImages(ctx context.Context, instruction,
 	content = append(content, map[string]any{"type": "text", "text": input})
 	body, err := json.Marshal(map[string]any{
 		"model":      p.model,
-		"max_tokens": 16000,
+		"max_tokens": AnthropicMaxOutputTokens,
 		"system":     instruction,
 		"messages":   []any{map[string]any{"role": "user", "content": content}},
 	})
@@ -298,7 +300,7 @@ func (p *AnthropicProvider) doMessages(ctx context.Context, body []byte) (string
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return "", 0, fmt.Errorf("call anthropic api: %w", err)
+		return "", 0, providerfail.Network(err, true)
 	}
 	defer resp.Body.Close()
 	if err := textHTTPStatus(ctx, resp.StatusCode); err != nil {
@@ -342,7 +344,8 @@ func (p *AnthropicProvider) doMessages(ctx context.Context, body []byte) (string
 
 func (p *OpenAIProvider) Generate(ctx context.Context, instruction, input string) (string, int, error) {
 	body, err := json.Marshal(chatReq{
-		Model: p.model,
+		Model:     p.model,
+		MaxTokens: MaxOutputTokens(ctx, p.base),
 		Messages: []chatMsg{
 			{Role: "system", Content: instruction},
 			{Role: "user", Content: input},
@@ -369,7 +372,8 @@ func (p *OpenAIProvider) GenerateWithImages(ctx context.Context, instruction, in
 		})
 	}
 	body, err := json.Marshal(map[string]any{
-		"model": p.model,
+		"model":      p.model,
+		"max_tokens": MaxOutputTokens(ctx, p.base),
 		"messages": []any{
 			map[string]any{"role": "system", "content": instruction},
 			map[string]any{"role": "user", "content": content},
@@ -391,7 +395,7 @@ func (p *OpenAIProvider) doChat(ctx context.Context, body []byte) (string, int, 
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return "", 0, fmt.Errorf("call ai api: %w", err)
+		return "", 0, providerfail.Network(err, true)
 	}
 	defer resp.Body.Close()
 	if err := textHTTPStatus(ctx, resp.StatusCode); err != nil {
@@ -439,7 +443,7 @@ func textHTTPStatus(ctx context.Context, status int) error {
 		}
 	}
 	// Kept only in private diagnostics; public responses use site-owned errors.
-	return fmt.Errorf("text provider rejected request (http %d)", status)
+	return providerfail.HTTP(status, true)
 }
 
 // BaseURL exposes the normalized provider origin for concurrency grouping.

@@ -28,10 +28,11 @@ func TestAdminAndPublicSessionsAreIndependent(t *testing.T) {
 	mux := http.NewServeMux()
 	m.RegisterRoutes(mux)
 	mux.Handle("/api/admin/probe", middleware.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })))
-	server := httptest.NewServer(middleware.Auth(m.Service())(mux))
+	server := httptest.NewTLSServer(middleware.Auth(m.Service())(mux))
 	defer server.Close()
 	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := server.Client()
+	client.Jar = jar
 	call := func(method, path, body string, status int) map[string]any {
 		t.Helper()
 		req, _ := http.NewRequest(method, server.URL+path, strings.NewReader(body))

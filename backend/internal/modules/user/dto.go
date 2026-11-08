@@ -64,11 +64,13 @@ type UpdateRegistrationSettingsReq struct {
 
 // LoginReq 登录:password 模式校验密码,code 模式校验验证码(未注册自动建号)。
 type LoginReq struct {
-	Mode     string `json:"mode"` // password | code
-	Account  string `json:"account"`
-	Password string `json:"password,omitempty"`
-	Code     string `json:"code,omitempty"`
-	Remember bool   `json:"remember"` // 记住我:会话 30 天,否则 24 小时
+	CaptchaID     string `json:"captchaId,omitempty"`
+	CaptchaAnswer string `json:"captchaAnswer,omitempty"`
+	Mode          string `json:"mode"` // password | code
+	Account       string `json:"account"`
+	Password      string `json:"password,omitempty"`
+	Code          string `json:"code,omitempty"`
+	Remember      bool   `json:"remember"` // 记住我:会话 30 天,否则 24 小时
 }
 
 // ResetReq 重置密码:验证码即身份凭证,成功后该用户旧会话全部失效。

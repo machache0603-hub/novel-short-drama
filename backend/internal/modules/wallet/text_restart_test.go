@@ -14,7 +14,7 @@ func TestTextRestartNeverRefundsUnknownSubmissionOrSettledUsage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = m.BeginText(ctx, 1, "text_job", "text", meter.Usage{}); err != nil {
+		if err = m.BeginText(ctx, 1, "text_job", "text", meter.Usage{EstimatedCost: "2", Status: "pending"}); err != nil {
 			t.Fatal(err)
 		}
 		if settled {
@@ -38,12 +38,16 @@ func TestTextRestartNeverRefundsUnknownSubmissionOrSettledUsage(t *testing.T) {
 			if settled && (a.Balance != "8.000000" || !c.Usage.Settled || c.Usage.Status != "succeeded") {
 				t.Fatal(a)
 			}
-			if !settled && (a.Balance != "10.000000" || a.UnpricedReviewCount != 1 || c.Usage.Status != "待核对") {
+			if !settled && (a.Balance != "10.000000" || a.UnpricedReviewCount != 0 || a.Held != "2.000000" || a.Available != "8.000000" || c.Usage.Status != "待核对") {
 				t.Fatal(a)
 			}
-			if !settled && m.BeginText(ctx, 1, "second", "text", meter.Usage{}) == nil {
-				t.Fatal("unknown debt bypass after restart")
-			}
+
+		}
+		if err = m.BeginText(ctx, 1, "second", "text", meter.Usage{EstimatedCost: "2", Status: "pending"}); err != nil {
+			t.Fatal("known review blocked new quote", err)
+		}
+		if err = m.BeginText(ctx, 1, "unknown", "text", meter.Usage{}); err == nil {
+			t.Fatal("new unbounded text charge accepted")
 		}
 	}
 }

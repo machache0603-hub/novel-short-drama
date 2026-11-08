@@ -1,4 +1,4 @@
-// Isolated CLI browser regression: no production credentials or paid generation.
+// Browser plugin not available; isolated CLI browser regression: no production credentials or paid generation.
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import {spawn,execFileSync} from 'node:child_process'
@@ -44,6 +44,8 @@ try{
  const context=await browser.newContext({viewport:{width:1440,height:1000}})
  const login=await context.request.post(admin.origin+'/api/admin/login',{headers:{Origin:admin.origin},data:{mode:'password',account:'admin@fixture.test',password:'FixtureAdmin123'}})
  assert.equal(login.status(),200);assert.equal((await login.json()).data.token,undefined)
+ const sessionCookie=(await context.cookies()).find(c=>c.name==='__Host-qzt_admin_session')
+ assert.ok(sessionCookie);assert.equal(sessionCookie.path,'/');assert.equal(sessionCookie.secure,true);assert.equal(sessionCookie.httpOnly,true)
  const cross=await context.request.get(admin.origin+'/api/admin/me',{headers:{Origin:user.origin,'Sec-Fetch-Site':'same-site'}});assert.equal(cross.status(),403)
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
  page.on('console',m=>{if(m.type()==='error'&&!/401|403|429/.test(m.text()))errors.push(m.text())})
@@ -77,5 +79,44 @@ try{
  await auth.getByLabel('图片中的数字').fill('123456');await auth.getByRole('button',{name:'验证并发送'}).click()
  await auth.getByRole('dialog',{name:'图形验证'}).waitFor({state:'hidden'})
  await auth.getByRole('status').filter({hasText:'如账号有效'}).waitFor();assert.equal(sends,2);assert.deepEqual(authErrors,[])
- console.log(JSON.stringify({passed:true,checks:['real-cookie-admin-login-no-token','cross-origin-admin-blocked','separate-origin-readonly-view','one-use-grant-scrubbed','mutation-blocked','close-revokes-view','captcha-ui-single-submit'],screenshots:[path.join(qa,'admin-view-desktop.png'),path.join(qa,'captcha-mobile.png')]}))
+
+ // Password challenge integration on both frontends; only proof generation is
+ // mocked here, correctness/binding/single-use are covered by backend tests.
+ const ag=await browser.newContext({viewport:{width:1280,height:900}}),ap=await ag.newPage()
+ const adminErrors=[];ap.on('pageerror',e=>adminErrors.push(e.message))
+ let adminAttempts=0
+ await ap.route('**/api/admin/login-challenge',route=>route.fulfill({json:{code:0,data:{id:'admin-proof',image:challenge.image}}}))
+ await ap.route('**/api/admin/login',async route=>{
+  if(++adminAttempts===1)return route.fulfill({status:429,json:{code:20025,message:'请完成图形验证后再登录'}})
+  assert.equal(route.request().postDataJSON().captchaId,'admin-proof');assert.equal(route.request().postDataJSON().captchaAnswer,'123456')
+  return route.fulfill({response:await route.fetch()})
+ })
+ await ap.goto(admin.origin+'/admin/')
+ await ap.getByPlaceholder('手机号或邮箱',{exact:true}).fill('admin@fixture.test')
+ await ap.getByPlaceholder('请输入密码',{exact:true}).fill('FixtureAdmin123')
+ await ap.getByRole('button',{name:'进入管理工作站',exact:true}).click()
+ await ap.getByLabel('图片中的数字').waitFor()
+ await ap.screenshot({path:path.join(qa,'admin-password-challenge.png')})
+ await ap.getByLabel('图片中的数字').fill('123456')
+ await ap.getByRole('button',{name:'进入管理工作站',exact:true}).click()
+ await ap.getByTitle('退出登录',{exact:true}).waitFor()
+ assert.equal(adminAttempts,2);assert.deepEqual(adminErrors,[])
+ await auth.getByRole('button',{name:'密码登录',exact:true}).click()
+ let userAttempts=0
+ await auth.route('**/api/users/login-challenge',route=>route.fulfill({json:{code:0,data:{id:'user-proof',image:challenge.image}}}))
+ await auth.route('**/api/users/login',async route=>{
+  if(++userAttempts===1)return route.fulfill({status:429,json:{code:20025,message:'请完成图形验证后再登录'}})
+  assert.equal(route.request().postDataJSON().captchaId,'user-proof');assert.equal(route.request().postDataJSON().captchaAnswer,'123456')
+  return route.fulfill({response:await route.fetch()})
+ })
+ await auth.getByPlaceholder('请输入手机号或邮箱').fill('viewer@fixture.test')
+ await auth.getByPlaceholder('请输入密码',{exact:true}).fill('FixtureUser123')
+ await auth.getByRole('button',{name:/进入漫剧造梦场/}).click()
+ await auth.getByRole('dialog',{name:'图形验证'}).waitFor()
+ await auth.screenshot({path:path.join(qa,'user-password-challenge-mobile.png')})
+ await auth.getByLabel('图片中的数字').fill('123456')
+ await auth.getByRole('button',{name:'验证并登录',exact:true}).click()
+ await auth.getByRole('dialog',{name:'图形验证'}).waitFor({state:'hidden'})
+ assert.equal(userAttempts,2);assert.deepEqual(authErrors,[])
+ console.log(JSON.stringify({passed:true,checks:['real-cookie-admin-login-no-token','cross-origin-admin-blocked','separate-origin-readonly-view','one-use-grant-scrubbed','mutation-blocked','close-revokes-view','captcha-ui-single-submit','host-prefixed-admin-cookie','admin-password-challenge','user-password-challenge'],screenshots:[path.join(qa,'admin-view-desktop.png'),path.join(qa,'captcha-mobile.png')]}))
 }finally{await browser?.close();child.kill();user.server.close();admin.server.close()}

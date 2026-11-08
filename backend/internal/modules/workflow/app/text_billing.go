@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/pkg/meter"
 )
 
@@ -19,25 +20,28 @@ type billedText struct {
 }
 type textBillingKey struct{}
 type textBillingReservation struct {
-	owner int64
-	id    string
+	owner       int64
+	id          string
+	inputTokens int
+	quote       meter.Usage
 }
 
 func (p billedText) Name() string { return p.provider.Name() }
 func (p billedText) Generate(ctx context.Context, instruction, input string) (string, int, error) {
-	return p.generate(ctx, func(c context.Context) (string, int, error) { return p.provider.Generate(c, instruction, input) })
+	return p.generate(ctx, ai.InputTokenBudget(instruction, input, nil), func(c context.Context) (string, int, error) { return p.provider.Generate(c, instruction, input) })
 }
 func (p billedText) GenerateWithImages(ctx context.Context, instruction, input string, images []imageInput) (string, int, error) {
 	v, ok := p.provider.(visionCapable)
 	if !ok {
 		return "", 0, fmt.Errorf("文本服务商不支持图片输入")
 	}
-	return p.generate(ctx, func(c context.Context) (string, int, error) {
+	return p.generate(ctx, ai.InputTokenBudget(instruction, input, images), func(c context.Context) (string, int, error) {
 		return v.GenerateWithImages(c, instruction, input, images)
 	})
 }
 
-func (p billedText) generate(ctx context.Context, invoke func(context.Context) (string, int, error)) (out string, tokens int, err error) {
+func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(context.Context) (string, int, error)) (out string, tokens int, err error) {
+	ctx = ai.WithMaxOutputTokens(ctx, p.s.textMaxOutputTokens)
 	user, err := workflowUser(ctx)
 	if err != nil {
 		return "", 0, err
@@ -49,15 +53,11 @@ func (p billedText) generate(ctx context.Context, invoke func(context.Context) (
 		id, label = "text_"+trace.r.ID, trace.r.Title
 		trace.mu.Unlock()
 	}
-	// Token totals are unknown before execution. The wallet's unknown-price
-	// reservation occupies available funds and disallows a second unpriced call.
-	price := p.initialPrice(ctx)
-	quote := meter.Usage{Status: "pending"}
-	if price != nil && price.Validate(price.Mode) == nil {
-		quote = price.Receipt(quote)
-		if price.Mode == "per_token" && zeroTextPrice(price.InputPrice) && zeroTextPrice(price.OutputPrice) {
-			quote.EstimatedCost = "0"
-		}
+	target := p.initialTarget(ctx)
+	price := target.Price
+	quote, err := textPriceQuote(price, inputTokens, ai.MaxOutputTokens(ctx, target.Base))
+	if err != nil {
+		return "", 0, err
 	}
 	billing, ok := p.s.billing.(interface {
 		BeginText(context.Context, int64, string, string, meter.Usage) error
@@ -74,11 +74,18 @@ func (p billedText) generate(ctx context.Context, invoke func(context.Context) (
 		_ = trace.persistLocked()
 		trace.mu.Unlock()
 	}
+	reservation := &textBillingReservation{owner: user.ID, id: id, inputTokens: inputTokens, quote: quote}
 	var receipt *meter.Usage
 	var wrote atomic.Bool
 	callCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) }})
-	callCtx = context.WithValue(callCtx, textBillingKey{}, textBillingReservation{user.ID, id})
+	callCtx = context.WithValue(callCtx, textBillingKey{}, reservation)
 	callCtx = meter.WithObserver(callCtx, func(u meter.Usage) error {
+		// Keep the accepted quote even when an upstream receipt omits usage. A
+		// nonstandard tokenizer/ignored limit must not silently overdraw the wallet.
+		u.EstimatedCost = reservation.quote.EstimatedCost
+		if u.Settled && !textCostWithinQuote(u.ActualCost, u.EstimatedCost) {
+			u.Settled, u.ActualCost, u.Status = false, "", "待核对"
+		}
 		copy := u
 		receipt = &copy
 		observeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -102,6 +109,10 @@ func (p billedText) generate(ctx context.Context, invoke func(context.Context) (
 		// Refund only when no request was written or a definitive no-charge receipt
 		// exists. Timeout/cancellation after sending is not proof of non-consumption.
 		refund := err != nil && (!wrote.Load() || receipt != nil && receipt.Settled && zeroTextPrice(receipt.ActualCost))
+		if receipt == nil {
+			copy := reservation.quote
+			receipt = &copy
+		}
 		final := p.s.finishGenerationBilling(ctx, user.ID, id, receipt, refund)
 		if final != nil {
 			_ = meter.Observe(ctx, *final)
@@ -122,18 +133,22 @@ func zeroTextPrice(value string) bool {
 	n, ok := new(big.Rat).SetString(value)
 	return ok && n.Sign() == 0
 }
-func (p billedText) initialPrice(ctx context.Context) *modelPrice {
+func (p billedText) initialTarget(ctx context.Context) routeTarget {
 	if routed, ok := p.provider.(routedText); ok {
 		if a := admissionFrom(ctx, "text"); a != nil && len(a.targets) > 0 {
-			return a.targets[0].Price
+			return a.targets[0]
 		}
 		_, targets := p.s.routeCandidates("text", routed.model)
 		if len(targets) > 0 {
-			return targets[0].Price
+			return targets[0]
 		}
-		return nil
+		return routeTarget{}
 	}
-	return p.s.directTextPrice(p.provider)
+	base := ""
+	if v, ok := p.provider.(interface{ BaseURL() string }); ok {
+		base = v.BaseURL()
+	}
+	return routeTarget{Base: base, Price: p.s.directTextPrice(p.provider)}
 }
 
 func (s *service) directTextPrice(provider AIProvider) *modelPrice {
@@ -160,18 +175,47 @@ func (s *service) directTextPrice(provider AIProvider) *modelPrice {
 }
 
 func (s *service) reserveTextTarget(ctx context.Context, target routeTarget) error {
-	reservation, billed := ctx.Value(textBillingKey{}).(textBillingReservation)
+	reservation, billed := ctx.Value(textBillingKey{}).(*textBillingReservation)
 	if !billed {
 		return nil
 	}
-	if target.Price == nil || target.Price.Validate(target.Price.Mode) != nil {
-		return routeNotSubmitted(ctx, fmt.Errorf("请管理员配置该文本模型的本站售价"))
+	quote, err := textPriceQuote(target.Price, reservation.inputTokens, ai.MaxOutputTokens(ctx, target.Base))
+	if err == nil {
+		err = s.reserveImageBilling(ctx, reservation.owner, reservation.id, quote)
 	}
-	// A fixed per-request quote can narrow the unknown hold; every failover must
-	// reserve its own tariff before the next provider is contacted.
-	quote := target.Price.Receipt(meter.Usage{Status: "pending"})
-	if target.Price.Mode == "per_token" && zeroTextPrice(target.Price.InputPrice) && zeroTextPrice(target.Price.OutputPrice) {
-		quote.EstimatedCost = "0"
+	if err != nil {
+		return routeNotSubmitted(ctx, err)
 	}
-	return s.reserveImageBilling(ctx, reservation.owner, reservation.id, quote)
+	reservation.quote = quote
+	return nil
+}
+
+// A site quote is separate from measured usage. Round upwards to one micro-yuan
+// once, so a positive price never becomes a zero reservation through rounding.
+func textPriceQuote(price *modelPrice, input, output int) (meter.Usage, error) {
+	if price == nil || price.Mode != "per_token" || price.Validate("per_token") != nil || input < 0 || output <= 0 {
+		return meter.Usage{}, fmt.Errorf("请管理员配置该文本模型的本站售价")
+	}
+	quote := price.Receipt(meter.Usage{Status: "pending"})
+	sum := new(big.Rat)
+	for _, part := range []struct {
+		rate   string
+		tokens int
+	}{{price.InputPrice, input}, {price.OutputPrice, output}} {
+		rate, _ := new(big.Rat).SetString(part.rate)
+		sum.Add(sum, rate.Mul(rate, new(big.Rat).SetInt64(int64(part.tokens))))
+	}
+	micros, rest := new(big.Int), new(big.Int)
+	micros.QuoRem(sum.Num(), sum.Denom(), rest)
+	if rest.Sign() > 0 {
+		micros.Add(micros, big.NewInt(1))
+	}
+	quote.EstimatedCost = new(big.Rat).SetFrac(micros, big.NewInt(1000000)).FloatString(6)
+	return quote, nil
+}
+
+func textCostWithinQuote(actual, ceiling string) bool {
+	a, aok := new(big.Rat).SetString(actual)
+	b, bok := new(big.Rat).SetString(ceiling)
+	return aok && bok && a.Sign() >= 0 && a.Cmp(b) <= 0
 }

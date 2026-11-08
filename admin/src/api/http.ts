@@ -7,6 +7,15 @@ interface ApiEnvelope<T> {
   data: T
 }
 
+export class ApiError extends Error {
+  readonly code: number
+  constructor(code: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+  }
+}
+
 export async function request<T>(input: string, init?: RequestInit): Promise<T> {
 	let res: Response
   try {
@@ -32,7 +41,7 @@ export async function request<T>(input: string, init?: RequestInit): Promise<T> 
     window.dispatchEvent(new Event('admin-session-expired'))
   }
   if (body.code !== 0) {
-    throw new Error(body.message || `请求失败(HTTP ${res.status})`)
+    throw new ApiError(body.code, body.message || `请求失败(HTTP ${res.status})`)
   }
   return body.data
 }
