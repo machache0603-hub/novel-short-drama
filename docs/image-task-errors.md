@@ -61,3 +61,12 @@
 - 构建保留已有 CSS highlight 和大块资源提示；本次没有数据库迁移、环境变量、Nginx、后台发布或豆包托管服务改动。前端 Docker 构建显式复制唯一的共享文案 JSON，CI 增加上述三组轻量回归。
 
 官方依据：[图片审核说明](https://developers.openai.com/api/docs/guides/image-generation#content-moderation)、[API 错误](https://developers.openai.com/api/docs/guides/error-codes)、[限流说明](https://developers.openai.com/api/docs/guides/rate-limits)。2026-11-09 核对。
+
+## 上线记录
+
+- 功能提交：`9814fb0`；发布目录：`/var/www/DreamFactoryOfAnimation/releases/20261109-image-notices-9814fb0`。
+- 使用最终源码在 Ubuntu 上重新通过 vet、全量测试及编译后发布后端和用户端；后端二进制 SHA256：`802309131fd998ea0c6819bb26d5749abe2c48787ae52c5fd7f59288dc02680e`。
+- 公网健康检查 HTTP 200；公网首页、入口脚本 `index-Dzd8TWoD.js` 与包含文案及官方链接的 `http-n5hXpDPd.js` 均与本地构建产物逐字节一致。
+- 发布前核对全部 18 个工作流及持久队列，无正在执行的生成；3 笔暂停图片任务和 1 笔节点已删除的待核记录在发布后保持原状态，没有恢复或重复提交。
+- 管理端首页、浏览器扩展 ZIP、环境文件和 Nginx 配置校验值不变；豆包托管服务进程未重启。没有发起真实生成。
+- 兼容旧 `managed-image:<服务商ID>:gpt-image-*` 引用的官方链接；完成及重启中断状态保留原模型快照。相关单元测试通过。
