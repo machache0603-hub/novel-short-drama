@@ -1,7 +1,7 @@
 import type { PoolAccount } from '../../../../api/browserPool'
 
 export const statusOptions = [
-  { value: '', label: '全部状态' }, { value: 'valid', label: '登录可用' },
+  { value: '', label: '全部' }, { value: 'valid', label: '登录可用' },
   { value: 'expired', label: '登录已失效' }, { value: 'verification', label: '需要网页验证' },
   { value: 'unchecked', label: '待检查' }, { value: 'checking', label: '检查中' },
   { value: 'queued', label: '已排队检查' }, { value: 'network_error', label: '网络异常' },
@@ -44,7 +44,7 @@ export function paginateAccounts<T>(accounts: T[], requestedPage: number, reques
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 export function accountTime(value?: number) {
-  return value && Number.isFinite(value) && !Number.isNaN(new Date(value).getTime()) ? dateFormat.format(value) : '—'
+  return value && Number.isFinite(value) && !Number.isNaN(new Date(value).getTime()) ? dateFormat.format(value).replaceAll('/', '-') : '—'
 }
 
 export function accountRow(account: PoolAccount) {

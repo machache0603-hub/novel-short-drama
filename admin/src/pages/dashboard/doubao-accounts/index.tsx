@@ -11,11 +11,11 @@ export default function DoubaoAccountsPage() {
   return <section className={styles.page} aria-label="豆包账号管理">
     <header className={styles.header}>
       <div><h1>豆包账号管理</h1><p>管理网站豆包号池账号，支持 Cookie 导入、编辑和远程登录。</p></div>
-      <div className={styles.addActions}><a className={styles.linkButton} href="#/account-settings/doubao-pool">账号池设置</a><button disabled={loading || refreshing} onClick={reload}>{refreshing ? '正在刷新…' : '重新加载'}</button></div>
+      <div className={styles.addActions}><a className={styles.linkButton} href="#/account-settings/doubao-pool">账号池设置</a><button disabled={loading || refreshing} onClick={reload}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M16.8 7A7 7 0 1 0 17 12M17 3v4h-4" /></svg>{refreshing ? '正在刷新…' : '刷新'}</button></div>
     </header>
     <div className={styles.summary}>
       <span className={styles.service} data-ready={Boolean(host.status?.ready)} title={host.serviceLabel} role="status">{host.status?.ready ? '云端浏览器服务已就绪' : host.serviceLabel}</span>
-      <div className={styles.counts}><span>服务器账号 <strong>{accounts.length}</strong></span><span>登录可用 <strong>{validCount}</strong></span><span>已启用 <strong>{enabledCount}</strong></span></div>
+      <div className={styles.counts}><span>服务器账号：<strong>{accounts.length}</strong></span><span>登录可用：<strong>{validCount}</strong></span><span>已启用：<strong>{enabledCount}</strong></span></div>
     </div>
     {error && <p className={styles.error} role="alert">{error}；已显示的账号信息可能不是最新状态。</p>}
     {host.error && <p className={styles.error} role="alert">{host.error}</p>}
@@ -24,23 +24,23 @@ export default function DoubaoAccountsPage() {
     <section className={styles.card} aria-label="网站号池账号管理">
       <div className={styles.toolbar}>
         <div className={styles.addActions}>
-          <button className={styles.primary} disabled={cookies.busy || !host.status?.ready} onClick={() => cookies.begin('single')}>导入 Cookie</button>
+          <button className={styles.primary} disabled={cookies.busy || !host.status?.ready} onClick={() => cookies.begin('single')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13V2m-4 4 4-4 4 4M3 12v5h14v-5" /></svg>导入 Cookie</button>
           <button disabled={cookies.busy || !host.status?.ready} onClick={() => cookies.begin('batch')}>批量导入</button>
           <button disabled={host.busy || !host.status?.ready} onClick={host.beginAdd}>远程登录添加</button>
           <button disabled={loading || cookies.busy || !host.status?.ready || !accounts.length} onClick={() => cookies.check(accounts)}>检查全部账号</button>
         </div>
-        <button className={styles.textButton} aria-expanded={showHelp} aria-controls="doubao-import-help" onClick={toggleHelp}>导入说明<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m4 6 4 4 4-4" /></svg></button>
+        <button className={styles.textButton} aria-expanded={showHelp} aria-controls="doubao-import-help" onClick={toggleHelp}>导入说明</button>
       </div>
       {showHelp && <div id="doubao-import-help" className={styles.help}><p>单账号支持 Cookie-Editor / Playwright JSON、Cookie 文本或单个导出文件；批量支持多选文件或由 name 和 cookies 组成的账号数组，每批最多 20 个账号。文件名用作账号名称，可在账号池设置中修改。</p><p>新账号默认停用，检查通过后到账号池设置中启用。登录失效需更新 Cookie，网页验证需打开远程窗口处理；网络异常和未识别状态会在空闲时重查。检查不生成视频，也不代表账号有剩余额度或特定型号权限。“检查全部账号”覆盖全部服务器账号，不受筛选和分页影响。</p><p>网站号池只使用服务器账号，个人电脑账号继续在用户端独立连接。{host.serviceLabel}。</p></div>}
       {host.adding && <section className={styles.pairing} aria-label="添加云端账号"><h3>远程登录添加</h3><label>云端账号名称<input value={host.name} maxLength={40} disabled={host.busy} onChange={e => host.changeName(e.target.value)} /></label><p className={styles.hint}>创建后在远程窗口登录豆包，关闭窗口会自动检查。检查通过后到账号池设置中配置型号、额度并启用。</p><div className={styles.addActions}><button disabled={host.busy} onClick={host.cancelAdd}>取消添加</button><button disabled={host.busy || !host.name.trim()} className={styles.primary} onClick={host.create}>{host.busy ? '正在准备浏览器…' : '创建并登录'}</button></div></section>}
       <CookieEditor ui={cookies} setEditorEl={setEditorEl} />
       {cookies.results.length > 0 && <div className={styles.importResults} aria-label="导入结果">{cookies.results.map((r, i) => <p key={i} className={r.error ? styles.error : styles.message}>{r.name}：{r.error || '已保存，等待检查'}</p>)}</div>}
       <AccountFilters list={list} />
-      <p className={styles.resultCount} aria-live="polite">{loading ? '正在读取账号…' : list.hasFilters ? `已筛选 ${list.total} / ${accounts.length} 个账号` : `${accounts.length} 个服务器账号，按账号名称排序`}</p>
+      <p className={styles.srOnly} aria-live="polite">{loading ? '正在读取账号…' : list.hasFilters ? `已筛选 ${list.total} / ${accounts.length} 个账号` : `${accounts.length} 个服务器账号，按账号名称排序`}</p>
       <AccountTable list={list} host={host} cookies={cookies} loading={loading} error={error} setTableEl={setTableEl} />
       <AccountPagination list={list} />
+      <p className={styles.footnote}>每日额度、收费和启停调度在<a href="#/account-settings/doubao-pool">账号池设置</a>中管理。Cookie 到期时间仅供参考，实际可用性以登录检查为准。</p>
     </section>
-    <p className={styles.footnote}>每日额度、收费和启停调度在<a href="#/account-settings/doubao-pool">账号池设置</a>中管理。Cookie 到期时间仅供参考，实际可用性以登录检查为准。</p>
     {host.remote && <HostedRemote id={host.remote.id} name={host.remote.name} sessionId={host.remote.sessionId} onClose={host.closeRemote} />}
   </section>
 }

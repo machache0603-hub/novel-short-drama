@@ -6,13 +6,14 @@ type Props = Pick<ReturnType<typeof useDoubaoAccounts>, 'list' | 'host' | 'cooki
 export default function AccountTable({ list, host, cookies, loading, error, setTableEl }: Props) {
   return <div ref={setTableEl} className={styles.tableScroll} tabIndex={0} role="region" aria-label="网站号池账号列表（可横向滚动）">
     <table className={styles.table} aria-label="网站号池账号" aria-busy={loading}>
-      <thead><tr><th scope="col">账号名称</th><th scope="col">登录状态</th><th scope="col">账号来源</th><th scope="col">启停状态</th><th scope="col">最近检查</th><th scope="col">操作</th></tr></thead>
+      <thead><tr><th scope="col">账号名称</th><th scope="col">登录状态</th><th scope="col">账号来源</th><th scope="col">启停状态</th><th scope="col">最近检查</th><th scope="col" title="导入时登录 Cookie 的最早到期时间，仅供参考；能否使用以实际登录检查为准。">Cookie 到期参考</th><th scope="col">操作</th></tr></thead>
       <tbody>{list.rows.map(account => <tr key={account.id}>
-        <td className={styles.accountName}><strong title={account.name}>{account.name}</strong><small className={styles.accountID} title={account.id}>ID: {account.shortID}</small></td>
+        <td className={styles.accountName}><strong title={account.name}>{account.name}</strong><small className={styles.accountID} title={account.id}>{account.shortID}</small></td>
         <td><span className={styles.sessionStatus} data-status={account.statusKey}>{account.statusLabel}</span>{account.hostSession?.checkRequested && <small className={styles.queued}>已排队检查</small>}</td>
         <td>{account.sourceLabel}</td>
-        <td><span className={account.enabled ? styles.enabled : styles.disabled}>{account.enabled ? '已启用' : '已停用'}</span><small title={host.accountStates[account.id]}>{host.accountStates[account.id] || (account.hostProvisioned ? '等待启动' : '待初始化')}</small></td>
-        <td className={styles.timeCell}>{account.checkedLabel}<small title="导入时登录 Cookie 的最早到期时间，仅供参考；能否使用以实际登录检查为准。">到期参考：{account.expiresLabel}</small></td>
+        <td><span className={account.enabled ? styles.enabled : styles.disabled} title={host.accountStates[account.id] || (account.hostProvisioned ? '等待启动' : '待初始化')}>{account.enabled ? '已启用' : '已停用'}</span></td>
+        <td className={styles.timeCell}>{account.checkedLabel}</td>
+        <td className={styles.timeCell}>{account.expiresLabel}</td>
         <td><AccountRowActions account={account} host={host} cookies={cookies} /></td>
       </tr>)}</tbody>
     </table>

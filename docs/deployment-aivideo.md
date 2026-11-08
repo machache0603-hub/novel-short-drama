@@ -1661,3 +1661,11 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 管理员登录卡片使用可收缩网格，品牌副标在窄屏换行，修复 320px 横向溢出。前后端 lint/build、Go vet/build 通过；Windows 全量测试仍为既有 mailsettings 文件权限和 user 临时路径两项失败，在 Ubuntu 以非特权用户复核这两项通过，config、videoapi 全部测试通过。
 - CLI Playwright 检查用户端/管理端登录页 1440、390、320px，管理后台原账号池回归覆盖桌面、窄屏和明暗主题。本地构建与线上真实静态资源均通过，测试业务 API 隔离模拟，无脚本异常，无真实生成或业务写入。全文检索确认对外中文及英文旧名称已清除。
 - current 从 releases/20261108-admin-enterprise-fit 切换至 releases/20261108-brand-rename；发布 45 个文件并保留旧哈希资源，代码备份 /var/backups/dreamfactory/20261108-brand-rename.before.tar.gz（12,243,721 bytes）已读回校验，私有配置备份为同名 .metadata 目录。短暂阻止新写入并确认无活动任务后切换，恢复耗时 4.7 秒；后端 PID 2524245，SHA256 7d8b87ca792154c8aa7a9de08610e93b45272f366e15be6ae659fcf74897293c，health ready。1 个个人连接、2 个服务器账号及 4 个暂停图片检查点保持；浏览器服务继续使用 releases/20261108-cookie-timestamps，未重启。
+
+
+### 2026-11-08：豆包账号管理按参考图布局（20261108-accounts-reference）
+
+- 仅调整 `doubao-accounts` 右侧内容：蓝色操作按钮、刷新/上传图标、右对齐真实统计、同行筛选、独立 Cookie 到期参考列、状态圆点和启停标签；页码、每页数量与说明位于表格容器底部。保留原侧栏文件、全局样式和其他页面主题，日期统一为 YYYY-MM-DD HH:mm。容器宽度控制字号和留白，窄屏筛选换行、表格横向滚动，暗色使用局部主题。
+- 对照用户提供的 2048×1152 右侧参考图，检查标题与留白、状态栏、按钮/图标、筛选、七列宽度与行距、分页和说明。2264×1152 浏览器保留原 216px 侧栏，右侧原尺寸截图比对；另检查 1440×1100、1487×1058、390×844 及明暗主题。统计与账号使用真实数据，不采用参考图示例数值；额外保留排队检查状态和到期仅供参考的准确说明。
+- admin lint/build 通过。沿用 CLI Playwright（Browser plugin not available，且用户要求 CLI），本地构建与线上静态资源回归均通过：模拟 30 账号，覆盖组合筛选、空结果、重置、10/20/50 条分页、状态刷新保留页码、列表减少、翻页滚动复位、全部检查、菜单/Esc、单个/批量导入与部分失败、编辑、远程窗口及原定价草稿。七列表头、首屏分页、宽屏无横向溢出、侧栏原主题均有断言；零脚本/控制台错误。业务 API 与 VNC 隔离模拟，无真实 Cookie 修改或视频生成。
+- 从 releases/20261108-brand-rename 切换到 releases/20261108-accounts-reference，仅发布管理端 6 个静态文件，2248 项摘要核验通过，旧哈希资源保留。备份 /var/backups/dreamfactory/20261108-accounts-reference.static-before.tar.gz（4,925,599 bytes）已读回校验。后端 PID 2524245、启动标记 3160123916、二进制及配置保持，未重启生成或浏览器服务；health ready，公开 JS/CSS 摘要一致，切换核验 0.265 秒。入口资源 index-DgGSa1SC.js / index-DFm_Idv4.css，发布脚本与比对截图位于本机 Temp/novel-accounts-reference-20261108。
