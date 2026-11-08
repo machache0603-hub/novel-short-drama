@@ -1,19 +1,21 @@
 // Explicit, isolated smoke test: opens the public login page, never submits a
 // video, and uses an intentionally invalid site credential (no queue access).
 import assert from 'node:assert/strict'
-import { mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdir, writeFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import net from 'node:net'
 import { ProfileStore } from '../store.mjs'
 import { BrowserRuntime, prepareExtension } from '../runtime.mjs'
 import { Sessions } from '../sessions.mjs'
+import { createSupervisor } from '../server.mjs'
+import WebSocket from 'ws'
 
 const root = path.resolve(process.argv[2] || '')
 assert.match(path.basename(root), /^qa-[a-zA-Z0-9-]+$/)
 assert.equal(process.platform, 'linux')
 assert.notEqual(process.getuid(), 0)
 await mkdir(root, { recursive: true, mode: 0o700 })
-const cfg = { dataDir: root, origin: 'https://aivideo.qiongzt.com', extensionDir: path.resolve(process.argv[3]) }
+const cfg = { dataDir: root, origin: 'https://browser-fixture.invalid', extensionDir: path.resolve(process.argv[3]) }
 const store = new ProfileStore(root); await store.init()
 const id = 'a'.repeat(24)
 const config = { origin: cfg.origin, deviceId: id, scope: 'pool', token: `bv.pool.${id}.${'0'.repeat(64)}` }
@@ -22,27 +24,52 @@ const sessions = new Sessions(store)
 await sessions.replace(id, { cookies: 'sessionid=qa-intentionally-invalid-cookie', revision: 0, requestId: 'runtime-cookie-qa-20261108-test' }, async () => {})
 const runtime = new BrowserRuntime(cfg, store)
 runtime.extension = await prepareExtension(cfg)
+let now = Date.now()
+const supervisor = await createSupervisor(cfg, runtime, store, { now: () => now, sweepInterval: 20 })
+await new Promise(resolve => supervisor.server.listen(0, '127.0.0.1', resolve))
+const api = `http://127.0.0.1:${supervisor.server.address().port}`
+const call = async (action, body = {}) => {
+  const response = await fetch(`${api}/profiles/${id}/${action}`, { method: 'POST', body: JSON.stringify(body) })
+  const value = await response.json(); assert.equal(response.status, 200, value.code); return value
+}
 let report
 try {
   assert.equal(await runtime.ready(), true)
-  const active = await runtime.start(id, config)
+  const opened = await call('open', { owner: 1 })
+  const active = runtime.active
   assert.equal((await sessions.load(id)).applied, true)
   const cookieCheck = await runtime.checkSession(id)
   assert.equal(cookieCheck.status, 'expired')
-  await runtime.desktop()
   const greeting = await new Promise((resolve, reject) => {
-    const s = net.connect({ port: active.vncPort, host: '127.0.0.1' })
+    const s = net.connect({ path: active.vncSocket })
     s.setTimeout(5000, () => { s.destroy(); reject(new Error('VNC timeout')) })
     s.once('data', b => { s.destroy(); resolve(b.toString()) }); s.once('error', reject)
   })
   assert.match(greeting, /^RFB 003\./)
+  const ws = new WebSocket(`${api.replace('http:', 'ws:')}/profiles/${id}/desktop`, { headers: { 'X-Host-Owner': '1', 'X-Host-Session': opened.sessionId } })
+  assert.match(await new Promise((resolve, reject) => { ws.once('message', b => resolve(b.toString())); ws.once('error', reject) }), /^RFB 003\./)
+  const closed = new Promise(resolve => ws.once('close', resolve))
+  const vnc = active.screen.vnc, socket = active.vncSocket
+  await call('close', { owner: 1, sessionId: opened.sessionId }); await closed
+  assert.equal(runtime.active, active)
+  assert.equal(active.vncSocket, null)
+  assert.ok(vnc.signalCode !== null || vnc.exitCode !== null)
+  await assert.rejects(stat(socket), { code: 'ENOENT' })
+  assert.equal((await sessions.load(id)).checkRequested, true)
+  assert.equal((await call('check-now')).session.status, 'expired', 'login check still runs after VNC closes')
+  await call('open', { owner: 1 })
+  assert.notEqual(active.screen.vnc.pid, vnc.pid)
+  now += 91000
+  for (let i = 0; i < 100 && active.screen.vnc; i++) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(active.screen.vnc, null, 'lease expiry stops the real VNC child')
+  assert.equal(runtime.active, active)
   const page = active.context.pages().find(p => p.url().startsWith('https://www.doubao.com/')) || active.context.pages()[0]
   await page.waitForLoadState('domcontentloaded', { timeout: 45000 }).catch(() => {})
   await page.waitForFunction(() => /登录|手机号|验证码/.test(document.body?.innerText || ''), { timeout: 30000 })
   const visible = await page.locator('body').innerText()
   await page.screenshot({ path: path.join(root, 'doubao-login.png') })
   await page.evaluate(() => localStorage.setItem('mojian-host-smoke', 'preserved'))
-  report = { cookieCheck: cookieCheck.status, ready: true, title: await page.title(), doubaoPage: page.url().startsWith('https://www.doubao.com/'), showsLogin: /登录|手机号|验证码/.test(visible), bodyLength: visible.length, vnc: greeting.trim(), extension: Boolean(active.extensionID) }
+  report = { cookieCheck: cookieCheck.status, ready: true, title: await page.title(), doubaoPage: page.url().startsWith('https://www.doubao.com/'), showsLogin: /登录|手机号|验证码/.test(visible), bodyLength: visible.length, vnc: greeting.trim(), unixWebSocketBridge: true, closeStopsVNC: true, expiryStopsVNC: true, checkAfterClose: true, extension: Boolean(active.extensionID) }
   assert.equal(report.showsLogin, true)
   await runtime.stop()
   const restored = await runtime.start(id, config)
@@ -63,4 +90,4 @@ try {
   // Fake credentials only in this test; no real users or media are loaded.
   console.error('runtime smoke failed:', e.message)
   throw e
-} finally { await runtime.stop() }
+} finally { await supervisor.close() }

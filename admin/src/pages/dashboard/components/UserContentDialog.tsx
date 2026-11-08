@@ -14,14 +14,18 @@ export default function UserContentDialog({ view }: Props) {
           <div>
             <small>USER VIEW · READ ONLY</small>
             <h2>{view.user.nickname} 的用户端页面</h2>
-            <p>下面是用户端同一套页面和布局。管理员查看模式为只读，左侧导航可切换编辑器、画布、锦囊、角色卡和资产库。</p>
+            <p>只读查看用户内容。可切换编辑器、锦囊、角色卡和资产库；画布请使用右侧入口。</p>
           </div>
-          <button className={styles.close} onClick={view.close} aria-label="关闭内容查看">×</button>
+          <div className={styles.actions}>
+            <button className={styles.navigate} disabled={!view.frameReady} onClick={() => view.navigateView('workbench')}>查看工作台</button>
+            <button className={styles.navigate} disabled={!view.frameReady} onClick={() => view.navigateView('storyboard-flow')}>查看画布</button>
+            <button className={styles.close} onClick={view.close} aria-label="关闭内容查看">×</button>
+          </div>
         </header>
         <div className={styles.frameWrap}>
           {view.loading && <p role="status">正在打开只读查看页面…</p>}
           {view.error && <p role="alert">{view.error}</p>}
-          {view.previewURL && <iframe className={styles.frame} src={view.previewURL} referrerPolicy="no-referrer" title={`${view.user.nickname}的用户端内容`} />}
+          {view.previewURL && <iframe key={view.frameKey} className={styles.frame} src={view.previewURL} onLoad={view.frameLoaded} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerPolicy="no-referrer" title={`${view.user.nickname}的用户端内容`} />}
         </div>
       </section>
     </div>

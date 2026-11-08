@@ -12,6 +12,17 @@ import { Sessions } from './sessions.mjs'
 import { sessionSummary } from './cookies.mjs'
 
 export const invalid = code => Object.assign(new Error(code), { code })
+export async function readBody(req) {
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    bytes += buffer.length
+    if (bytes > 300 * 1024) throw invalid('cookie_size')
+    chunks.push(buffer)
+  }
+  return bytes ? JSON.parse(Buffer.concat(chunks, bytes).toString('utf8')) : {}
+}
 export class Leases {
   constructor(now = Date.now) { this.items = new Map(); this.now = now }
   get(id) { const l = this.items.get(id); return l && l.until > this.now() ? l : null }
@@ -25,18 +36,31 @@ export class Leases {
   close(id, owner, sessionId) { this.check(id, owner, sessionId); this.items.delete(id) }
 }
 
-export async function createSupervisor(cfg, runtime, store) {
-  const leases = new Leases()
+export async function createSupervisor(cfg, runtime, store, { now = Date.now, sweepInterval = 1000 } = {}) {
+  const leases = new Leases(now)
   const sessions = new Sessions(store)
   let sequence = Promise.resolve()
   const serial = fn => { const next = sequence.then(fn, fn); sequence = next.catch(() => {}); return next }
   const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)) }
-  const body = async req => {
-    let raw = ''; for await (const b of req) { raw += b; if (Buffer.byteLength(raw) > 300 * 1024) throw invalid('cookie_size') }
-    return raw ? JSON.parse(raw) : {}
+  const expireLeases = async () => {
+    for (const [id, lease] of leases.items) {
+      if (leases.get(id)) continue
+      await runtime.closeDesktop(id)
+      // 心跳丢失导致的关窗也需要重新检查登录状态。
+      await sessions.request(id)
+      if (leases.items.get(id) === lease) leases.items.delete(id)
+    }
   }
+  let closing = false, sweepQueued = false
+  const sweep = setInterval(() => {
+    if (closing || sweepQueued) return
+    sweepQueued = true
+    void serial(expireLeases).catch(() => { /* 保留过期租约，下一轮继续清理。 */ }).finally(() => { sweepQueued = false })
+  }, sweepInterval)
+  sweep.unref()
   const server = http.createServer(async (req, res) => {
     try {
+      if (closing) throw invalid('unavailable')
       const url = new URL(req.url, 'http://browser-host')
       if (url.search) throw invalid('invalid')
       if (req.method === 'GET' && url.pathname === '/status') {
@@ -45,15 +69,17 @@ export async function createSupervisor(cfg, runtime, store) {
         return json(res, 200, { enabled: true, ready: await runtime.ready(), maxActive: 1, profiles })
       }
       if (req.method === 'POST' && url.pathname === '/cookies/validate') {
-        const value = await body(req)
+        const value = await readBody(req)
         await serial(() => sessions.validate(value.cookies, value.id))
         return json(res, 200, { ok: true })
       }
       const parts = url.pathname.split('/')
       if (parts[1] !== 'profiles' || parts.length < 3 || parts.length > 4) throw invalid('invalid')
       const id = profileID(parts[2]), action = parts[3]
-      const value = await body(req)
+      const value = await readBody(req)
       const result = await serial(async () => {
+        if (closing) throw invalid('unavailable')
+        await expireLeases()
         if (action === 'cookies') {
           if (req.method === 'GET') {
             const session = await sessions.load(id)
@@ -91,8 +117,11 @@ export async function createSupervisor(cfg, runtime, store) {
         }
         if (action === 'keepalive') { leases.refresh(id, value.owner, value.sessionId); return }
         if (action === 'close') {
-          leases.close(id, value.owner, value.sessionId)
-          if (runtime.active?.id === id) for (const ws of runtime.active.clients) ws.close(1000)
+          const lease = leases.check(id, value.owner, value.sessionId)
+          lease.until = 0
+          await runtime.closeDesktop(id)
+          await sessions.request(id)
+          leases.items.delete(id)
           return
         }
         if (action === 'stop') {
@@ -106,9 +135,22 @@ export async function createSupervisor(cfg, runtime, store) {
         for (const [key] of leases.items) { const lease = leases.get(key); if (lease && (action === 'start' || key !== id || lease.owner !== value.owner)) throw invalid('busy') }
         let config
         try { config = connection(await store.load(id), id, cfg.origin) } catch { throw invalid('missing') }
-        if (action === 'open') leases.open(id, value.owner)
-        try { await runtime.start(id, config); if (action === 'open') { await runtime.desktop(); await runtime.navigate('doubao') } }
-        catch (e) { if (action === 'open') leases.items.delete(id); throw e }
+        if (action === 'open') { await runtime.closeDesktop(id); leases.open(id, value.owner) }
+        try {
+          await runtime.start(id, config)
+          if (action === 'open') {
+            await runtime.desktop(); await runtime.navigate('doubao')
+            if (!leases.get(id)) throw invalid('lease')
+          }
+        } catch (e) {
+          if (action === 'open') {
+            const lease = leases.items.get(id)
+            if (lease) lease.until = 0
+            await runtime.closeDesktop(id)
+            leases.items.delete(id)
+          }
+          throw e
+        }
         if (action === 'open') return { sessionId: leases.get(id).sessionId }
       })
       json(res, 200, { ok: true, ...result })
@@ -123,27 +165,29 @@ export async function createSupervisor(cfg, runtime, store) {
       const sessionId = req.headers['x-host-session']
       leases.check(id, owner, sessionId)
       const active = runtime.active
-      if (active?.id !== id || !active.vncPort || active.clients.size >= 2) throw invalid('busy')
+      if (closing || active?.id !== id || !active.vncSocket || active.clients.size >= 2) throw invalid('busy')
+      const vncSocket = active.vncSocket
       wss.handleUpgrade(req, socket, head, ws => {
         active.clients.add(ws)
-        const target = net.connect({ host: '127.0.0.1', port: active.vncPort })
+        const target = net.connect({ path: vncSocket })
         let closed = false
-        const close = () => { if (closed) return; closed = true; target.destroy(); ws.close(1000); active.clients.delete(ws) }
-        target.on('data', data => { if (ws.readyState === WebSocket.OPEN) { if (ws.bufferedAmount > 8 * 1024 * 1024) return close(); ws.send(data) } })
+        const valid = () => { const lease = leases.get(id); return lease?.owner === owner && lease.sessionId === sessionId && runtime.active === active && active.vncSocket === vncSocket }
+        const close = () => { if (closed) return; closed = true; target.destroy(); ws.terminate(); active.clients.delete(ws) }
+        target.on('data', data => { if (!valid()) return close(); if (ws.readyState === WebSocket.OPEN) { if (ws.bufferedAmount > 8 * 1024 * 1024) return close(); ws.send(data) } })
         ws.on('message', (data, binary) => {
-          if (!binary || !leases.get(id) || leases.get(id).owner !== owner || leases.get(id).sessionId !== sessionId) return close()
+          if (!binary || !valid()) return close()
           if (!target.write(data)) ws.pause()
         })
         target.on('drain', () => ws.resume())
         target.on('error', close); target.on('close', close); ws.on('error', close); ws.on('close', close)
-        const timer = setInterval(() => { if (!leases.get(id) || leases.get(id).sessionId !== sessionId || runtime.active !== active) close() }, 2000)
+        const timer = setInterval(() => { if (!valid()) close() }, 1000)
         ws.once('close', () => clearInterval(timer))
       })
     } catch { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n') }
   })
   server.requestTimeout = 60000
   server.headersTimeout = 10000
-  return { server, leases, close: async () => { for (const ws of wss.clients) ws.terminate(); await runtime.stop(); await new Promise(resolve => server.close(resolve)) } }
+  return { server, leases, close: async () => { closing = true; clearInterval(sweep); for (const ws of wss.clients) ws.terminate(); await sequence; await runtime.stop(); await new Promise(resolve => server.close(resolve)) } }
 }
 
 async function main() {

@@ -32,7 +32,7 @@
 
 「豆包账号管理」独立提供导入、编辑、登录状态和远程登录；「豆包账号池」保留定价、额度及调度设置，两页互有跳转入口。切换页面会卸载编辑内容，不缓存 Cookie 草稿。可手动检查单个或全部账号。正常状态在空闲时每 30 分钟复查，网络异常 5 分钟、未知状态 15 分钟后重查，明确失效或验证状态 6 小时后再查；导入/编辑和关闭登录窗口会立即排队。超过 35 分钟未确认的状态不能用于新派发。检查网页状态，不调用生成按钮；开始生成后的登录异常仍由原任务状态机处理，已提交/不确定任务不换号重复发送。
 
-需要扫码或人工验证时仍可「远程登录添加」。远程窗口显示服务器浏览器；关闭仅结束管理连接，不登出。停止浏览器保留目录，排队任务可再次唤起；停止调度请停用账号。「连接检查 / 继续任务」打开原扩展并沿用恢复规则。个人电脑扩展 ZIP、个人配对和个人模型不变。
+需要扫码或人工验证时仍可「远程登录添加」。远程窗口显示服务器浏览器；关闭会断开管理连接、停止 VNC 并排队检查登录状态，保留浏览器和登录态。再次打开时按新的管理租约启动 VNC。停止浏览器保留目录，排队任务可再次唤起；停止调度请停用账号。「连接检查 / 继续任务」打开原扩展并沿用恢复规则。个人电脑扩展 ZIP、个人配对和个人模型不变。
 
 ## 账号用量与删除
 
@@ -48,7 +48,11 @@
 
 浏览器凭证保留于专用服务用户的 0700 目录，连接凭证文件 0600。网站业务数据只保存连接令牌摘要、托管标识、登录检查状态和 Cookie 版本；Cookie 原文仅在专用服务的 0600 session.json 及 0700 浏览器目录持久保存，只有明确编辑时通过管理员接口读取，密码和原始连接令牌不返回。新增字段随原 0039 JSONB 或 `WORKFLOW_DATA/browser-video/0.json` 持久化，无新增数据库表。
 
-服务仅监听权限受限的 Unix socket。VNC 仅环回监听，WebSocket 必须经过网站管理员会话、同源校验和绑定管理员及单个窗口的短期管理会话；不开放公网 VNC/CDP 端口。管理窗口每 30 秒续期，90 秒不续期断开远程画面。创建浏览器、修改账号、回收与启动串行，网页登录窗口阻止新任务领取；凭证不写日志。网页登录过期、审核和参数异常继续使用原状态机，不绕过验证或自动重复提交。
+控制 API 仅监听权限 0660 的 Unix socket。VNC 使用每次浏览器启动新建的 0700 私有目录及 0600 Unix socket，WebSocket 转发直接连接该文件，不监听 IPv4/IPv6 TCP。Ubuntu x11vnc 0.9.16 没有 `-unixsockonly`，实际使用 `-unixsock`、`-rfbport 0`、`-rfbportv6 0`、`-no6`、`-noipv6`，并禁用用户 rc、X 属性远程控制与反向连接。VNC 本身不使用密码，其本地访问由文件权限保护；只有权限核验通过的管理员 WebSocket 可由服务转发。
+
+Xvfb 启动前用 xauth 创建随机 MIT-MAGIC-COOKIE-1，授权文件权限 0600，通过 `-auth` 传入。随机值仅经 xauth 标准输入传递，不放在命令行、环境变量或日志；Openbox、Chromium 和 x11vnc 共用 `XAUTHORITY` 文件路径。没有 Cookie、持其他虚拟屏幕 Cookie 的客户端均被拒绝。停止浏览器时清理屏幕和该次授权目录。此隔离防止其他非特权系统用户直接访问，不防御 root 或已经获得 `dreamfactory-browser` 用户权限的攻击者。
+
+WebSocket 仍须通过网站管理员会话、来源校验及绑定管理员和单个窗口的短期租约。管理窗口每 30 秒续期，90 秒不续期即失去访问资格；服务每秒排队清理过期租约，不依赖新的 HTTP/WS 请求。显式关闭、租约过期和打开失败都会终止管理连接、停止 VNC 并移除 socket；关闭/过期同时排队检查登录。浏览器继续运行，原任务和登录态保留，旧窗口关闭请求不能停止新租约。创建浏览器、修改账号、回收与启动串行，网页登录窗口阻止新任务领取；凭证不写日志。网页登录过期、审核和参数异常继续使用原状态机，不绕过验证或自动重复提交。
 
 ## Ubuntu 部署
 
@@ -60,13 +64,17 @@ BROWSER_HOST_ORIGIN=https://你的站点域名
 BROWSER_HOST_DATA=/var/lib/dreamfactory-browser
 ```
 
-留空 Socket 时网站账号池不能执行，个人电脑连接继续工作。服务端 Node 22 及以上，安装 Xvfb、x11vnc、Openbox、中文字体与 Chromium 系统依赖。以专用用户 `dreamfactory-browser` 安装服务目录的锁定 npm 依赖和 `npx playwright install chromium`。浏览器保持沙箱开启；Ubuntu 24.04 的 userns 限制通过 `deploy/dreamfactory/browser-apparmor.profile` 仅给专用 Chromium 可执行文件放行，不关闭系统限制。
+留空 Socket 时网站账号池不能执行，个人电脑连接继续工作。服务端 Node 22 及以上，安装 Xvfb、x11vnc、xauth、Openbox、中文字体与 Chromium 系统依赖；Linux 回归另外使用 x11-utils 提供的 xdpyinfo。以专用用户 `dreamfactory-browser` 安装服务目录的锁定 npm 依赖和 `npx playwright install chromium`。浏览器保持沙箱开启；Ubuntu 24.04 的 userns 限制通过 `deploy/dreamfactory/browser-apparmor.profile` 仅给专用 Chromium 可执行文件放行，不关闭系统限制。
 
 非敏感运行配置由 `go run ./cmd/browser-host-config -extension-dir /绝对路径/extensions/doubao-browser` 从根配置导出到 `/etc/dreamfactory-browser.json`，0600/0640 保存。不要让浏览器用户读取网站完整 `.env`。安装 `deploy/dreamfactory/dreamfactory-browser.service`，服务端账号加入 `dreamfactory-browser` 附加组以访问 socket。应用重启后启用配置。Nginx 的 desktop 路径需要 WebSocket Upgrade 代理，配置见同目录 nginx-https.conf。
 
 更新服务前先确认没有在途云端任务，停止专用服务后更新源代码并启动；不删除 `/var/lib/dreamfactory-browser`。该目录包含登录凭证，备份按私密数据处理，不上传公开资产存储。服务器重启会启动服务并按原任务恢复浏览器，扩展按已有提交记录续查；不会因窗口恢复而创建第二次生成。
 
 ## 验证范围
+
+`npm test` 在 Linux 上增加真实 Xvfb/x11vnc 验证：授权文件/目录/socket 权限、无 Cookie 和错误 Cookie 拒绝、IPv4/IPv6 无监听、关闭后进程及 socket 消失、浏览器屏幕仍可用、再次打开与最终清理。Windows 跳过此 Linux 专属测试，其余测试仍执行。Supervisor 回归覆盖无请求时租约自动过期、打开失败清理、旧租约不能关闭新窗口、关闭后登录检查及保留资料。请求体按 Buffer 累计最多 300KiB，最后一次 UTF-8 解码；测试覆盖中文/emoji 在每个字节边界切块、恰好达到上限和超限。
+
+显式 Linux 集成测试命令为 `node tests/runtime-linux.mjs /var/lib/dreamfactory-browser/qa-独立测试名 /绝对路径/extensions/doubao-browser`，须以专用非特权用户运行，并使用新的测试目录。测试使用虚假 Cookie、`.invalid` 网站来源，只打开豆包公共登录页；核验真实 Chromium/扩展、Unix VNC 与 WebSocket 握手、关窗/租约过期、关窗后登录检查及浏览器重启持久化，不领取生产任务或生成视频。
 
 单元测试覆盖隔离目录、来源及令牌范围、管理员管理会话、失效断开、停止保留配置、轮换和暂停任务固定、网站池排除电脑连接、个人配对保留。Cookie 测试覆盖格式、域范围、重复会话、幂等、版本冲突、私有存储、替换隔离、后台权限、暂停任务保护、过期检查与部分失败。管理员端验证单个/批量导入、编辑、状态检查、桌面与窄屏布局及远程登录。真实豆包账号仍需管理员在云端登录；未登录、未完成验证或账号型号不可用时不能承诺成功生成。真实生成验收需另行明确授权。
 

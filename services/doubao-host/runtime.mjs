@@ -1,42 +1,15 @@
 import { spawn } from 'node:child_process'
 import { access, cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import net from 'node:net'
 import { generateKeyPairSync } from 'node:crypto'
 import { chromium } from 'playwright'
 import { privateJSON } from './store.mjs'
 import { Sessions } from './sessions.mjs'
 import { inspectLoginDOM } from './cookies.mjs'
+import { DesktopDisplay, stopProcess } from './desktop.mjs'
 
 const failure = code => Object.assign(new Error(code), { code })
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-async function stopProcess(child) {
-  if (!child || child.exitCode !== null) return
-  child.kill('SIGTERM')
-  for (let i = 0; i < 30 && child.exitCode === null; i++) await pause(100)
-  if (child.exitCode === null) child.kill('SIGKILL')
-}
-async function freePort() {
-  const server = net.createServer()
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
-  const port = server.address().port
-  await new Promise(resolve => server.close(resolve))
-  return port
-}
-async function waitPort(port, child) {
-  for (let i = 0; i < 50; i++) {
-    if (child.exitCode !== null) throw failure('launch_failed')
-    const ready = await new Promise(resolve => {
-      const s = net.connect({ host: '127.0.0.1', port })
-      s.setTimeout(150)
-      s.once('connect', () => { s.destroy(); resolve(true) })
-      s.once('error', () => resolve(false)); s.once('timeout', () => { s.destroy(); resolve(false) })
-    })
-    if (ready) return
-    await pause(100)
-  }
-  throw failure('launch_failed')
-}
 
 export async function prepareExtension(cfg) {
   const dir = path.join(cfg.dataDir, 'extension')
@@ -62,7 +35,7 @@ export async function prepareExtension(cfg) {
 export class BrowserRuntime {
   constructor(cfg, store) { this.cfg = cfg; this.store = store; this.sessions = new Sessions(store); this.active = null; this.error = new Map() }
   async ready() {
-    try { await Promise.all([chromium.executablePath(), '/usr/bin/Xvfb', '/usr/bin/x11vnc', '/usr/bin/openbox'].map(p => access(p))); return true }
+    try { await Promise.all([chromium.executablePath(), '/usr/bin/Xvfb', '/usr/bin/x11vnc', '/usr/bin/xauth', '/usr/bin/openbox'].map(p => access(p))); return true }
     catch { return false }
   }
   async start(id, config) {
@@ -70,19 +43,10 @@ export class BrowserRuntime {
     await this.stop()
     const text = await readFile('/proc/meminfo', 'utf8')
     if (Number(text.match(/^MemAvailable:\s+(\d+)/m)?.[1] || 0) < 768 * 1024) throw failure('memory')
-    const running = { id, context: null, xvfb: null, wm: null, vnc: null, vncPort: null, extensionID: '', clients: new Set() }
+    const running = { id, context: null, screen: new DesktopDisplay(this.cfg.dataDir), wm: null, vncSocket: null, extensionID: '', clients: new Set() }
     this.active = running
     try {
-      running.xvfb = spawn('/usr/bin/Xvfb', ['-displayfd', '3', '-screen', '0', '1366x900x24', '-nolisten', 'tcp', '-noreset'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] })
-      const display = await new Promise((resolve, reject) => {
-        let output = ''
-        const timer = setTimeout(() => reject(failure('launch_failed')), 6000)
-        running.xvfb.once('error', () => { clearTimeout(timer); reject(failure('launch_failed')) })
-        running.xvfb.once('exit', () => { clearTimeout(timer); reject(failure('launch_failed')) })
-        running.xvfb.stdio[3].on('data', b => { output += b.toString(); if (/^\d+\n$/.test(output)) { clearTimeout(timer); resolve(`:${output.trim()}`) } })
-      })
-      const env = { ...process.env, DISPLAY: display }
-      running.display = display
+      const env = await running.screen.start()
       running.wm = spawn('/usr/bin/openbox', ['--sm-disable'], { env, stdio: 'ignore' })
       running.wm.on('error', () => {})
       const session = await this.sessions.load(id)
@@ -121,24 +85,26 @@ export class BrowserRuntime {
     const a = this.active
     if (!a) return
     a.stopping = true
-    for (const ws of a.clients) ws.close(1000)
-    await stopProcess(a.vnc)
+    await this.closeDesktop(a.id)
     if (a.context) {
       const timer = setTimeout(() => process.exit(1), 12000)
       try { await a.context.close() } catch { /* A disconnected browser is already closed. */ } finally { clearTimeout(timer) }
     }
-    await stopProcess(a.wm); await stopProcess(a.xvfb)
+    await stopProcess(a.wm); await a.screen.stop()
     if (this.active === a) this.active = null
   }
   async desktop() {
     const a = this.active
     if (!a?.context) throw failure('missing')
-    if (a.vnc && a.vnc.exitCode === null) return a.vncPort
-    a.vncPort = await freePort()
-    a.vnc = spawn('/usr/bin/x11vnc', ['-display', a.display, '-localhost', '-rfbport', String(a.vncPort), '-nopw', '-forever', '-shared', '-noxdamage', '-nosel', '-noclipboard', '-quiet'], { stdio: 'ignore' })
-    a.vnc.on('error', () => {})
-    await waitPort(a.vncPort, a.vnc)
-    return a.vncPort
+    a.vncSocket = await a.screen.open()
+    return a.vncSocket
+  }
+  async closeDesktop(id) {
+    const a = this.active
+    if (a?.id !== id) return
+    a.vncSocket = null
+    for (const ws of a.clients) ws.terminate()
+    await a.screen.close()
   }
   async checkSession(id) {
     const active = this.active
