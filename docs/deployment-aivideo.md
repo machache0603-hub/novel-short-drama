@@ -1,5 +1,10 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-09：豆包分类技能入口修复（扩展 0.1.25，已发布）
+
+- 仅更新 `web/extensions/doubao-browser.zip`；包内变化为 `canvas-adapter.js` 与 `manifest.json`。SHA256：`13af6f7b2832b90a776f31d9b40558459b79d99d041fa6d9f54c9be920403c29`，公网下载已核对。当前网站 release 仍为 `20261109-editor-removal-doubao-0124`，后端、用户端/后台入口、生产配置及托管浏览器 PID 保持不变，健康检查 ready。
+- 原包备份 `/var/backups/dreamfactory/20261109-doubao-skills-before-0125.zip`；本机 `D:/home/plugins/doubao-browser` 的 32 个文件与新 ZIP 一致，原代码备份在 `Temp/novel-doubao-skills-20261109/installed-before-0125/`。没有操作浏览器配对、任务存储或强制重新加载；启用新版需 Chrome 扩展页重新加载。
+- 80 项扩展单测、新增 9 组分类菜单浏览器场景、原画布浏览器回归和两端 lint/build 通过。真实页面成功自动展开并定位入口，没有创建画布、发消息或生成视频。适配边界和验证详情见 `docs/doubao-browser.md` 的 0.1.25 节。
 
 ### 2026-11-09：编辑器退役与豆包扩展自动恢复（20261109-editor-removal-doubao-0124，已上线）
 

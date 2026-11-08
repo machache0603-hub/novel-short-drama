@@ -58,18 +58,94 @@
       el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, { ...init, pointerType: 'mouse', pointerId: 1, isPrimary: true }) : new MouseEvent(type, init))
     }
   }
-  function skillEntry() {
-    const exact = [...document.querySelectorAll('[role="listbox"] [data-testid="chat_input_suggestion_create-canvas"]')].filter(visible)
-    if (exact.length) return one(exact)
-    const entries = controls(document).filter(el => /^创建画布(?:\s|$)/.test(text(el)))
-    if (entries.length) return one(entries)
-    // Some skill menus use a selectable row without an ARIA role. Match its
-    // exact leaf title, never a conversation message mentioning this phrase.
-    const menus = [...document.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]')].filter(visible)
-    const leaves = menus.flatMap(menu => [...menu.querySelectorAll('span,div')]).filter(el => visible(el) && !el.children.length && text(el) === '创建画布')
-    return one([...new Set(leaves)])
+  const outsideConversation = el => !el.closest('nav,[data-testid="send_message"],[data-testid="receive_message"],[data-message-author-role],[contenteditable="true"],[role="application"][aria-label="无限画布"]')
+  const availableSkillElement = el => visible(el) && outsideConversation(el) && !el.closest('[aria-hidden="true"],[inert]')
+  const accessibleLabel = el => el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ').trim()
+  function skillMenu(allowUnlabelled = false) {
+    // Modern Skills is a named region, older versions use a listbox/menu.
+    // Never search the conversation, navigation, or another canvas for actions.
+    const explicit = [...document.querySelectorAll('[data-skill-panel-root],[data-testid="skill-panel-v2"],[role="region"],[role="dialog"]')]
+      .filter(el => availableSkillElement(el) && (el.hasAttribute('data-skill-panel-root') || el.dataset.testid === 'skill-panel-v2' || /^(技能|全部技能|技能列表)$/.test(accessibleLabel(el))))
+    const candidates = explicit.length ? explicit : [...document.querySelectorAll('[role="listbox"],[role="menu"]')].filter(el => availableSkillElement(el) && (allowUnlabelled || skillEntry(el)))
+    const roots = candidates.filter(el => !candidates.some(other => other !== el && other.contains(el)))
+    if (roots.length > 1) throw new Error('canvas_uncertain')
+    return roots[0] || null
   }
-  const selectedSkill = () => [...root().querySelectorAll('[contenteditable="false"],[data-testid],button,[role="button"]')].some(el => visible(el) && /^(创建画布|\/create-canvas)$/.test(text(el)))
+  function hasCanvasSkillKey(el) {
+    if (el.dataset.testid === 'chat_input_suggestion_create-canvas') return true
+    for (const attribute of ['data-skill-panel-item-id', 'data-suggestion-key']) {
+      try {
+        const key = JSON.parse(el.getAttribute(attribute) || 'null')
+        if (Array.isArray(key) && key[0] === 'input' && key.at(-1) === 'create-canvas') return true
+      } catch { /* Labels remain the fallback when the key format changes. */ }
+    }
+    return false
+  }
+  const canvasTitle = /^(?:创建(?:新|空白)?画布|新建(?:空白)?画布)$/
+  function skillEntry(menu = skillMenu()) {
+    if (!menu) return null
+    const items = [...menu.querySelectorAll('button,[role="button"],[role="menuitem"],[role="option"],[data-skill-panel-action="item"],[data-suggestion-action="item"],[data-testid="chat_input_suggestion_create-canvas"]')].filter(availableSkillElement)
+    const keyed = items.filter(hasCanvasSkillKey)
+    const named = items.filter(el => canvasTitle.test(text(el)) || /^(?:创建(?:新|空白)?画布|新建(?:空白)?画布)\s/.test(text(el)) || canvasTitle.test(text(el.querySelector('[title]') || el)))
+    // A stable built-in skill identity wins over descriptions and similar names
+    // such as 画板. Duplicate candidates are never resolved by screen position.
+    let matches = keyed.length ? keyed : named
+    if (!matches.length) matches = [...menu.querySelectorAll('span,div')].filter(el => availableSkillElement(el) && !el.children.length && canvasTitle.test(text(el)) && !el.closest('h1,h2,h3,h4,[role="heading"],button,[role="button"],[role="menuitem"],[role="option"],[data-skill-panel-action="item"],[data-suggestion-action="item"]'))
+    matches = [...new Set(matches)].filter(el => !matches.some(other => other !== el && other.contains(el)))
+    if (matches.length > 1) throw new Error('canvas_uncertain')
+    return matches[0] || null
+  }
+  function collapsedSkillGroups(menu) {
+    return controls(menu).filter(el => availableSkillElement(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.getAttribute('data-disabled') !== 'true' && el.getAttribute('aria-expanded') !== 'true'
+      && /^(?:查看全部|显示全部|展开全部|更多技能|全部技能|展开)(?:\s*[（(]\d+[）)])?$/.test(text(el))
+      && (el.matches('[data-skill-panel-action="more"],[data-suggestion-action="more"]') || el.hasAttribute('aria-controls') || el.getAttribute('aria-expanded') === 'false'))
+  }
+  function groupIdentity(el) {
+    const group = el.closest('[data-skill-panel-group-id],[data-suggestion-group],section,[role="group"],[role="region"]')
+    return group?.getAttribute('data-skill-panel-group-id') || group?.getAttribute('data-suggestion-group') || (group && (accessibleLabel(group) || group.querySelector('h2,h3,h4,[role="heading"]')?.textContent?.trim())) || el.getAttribute('aria-controls') || el
+  }
+  async function revealCanvasSkill(payload, openedSkills) {
+    const deadline = Date.now() + 12000
+    const expanded = new Set()
+    const scanned = new WeakMap()
+    let actions = 0
+    while (Date.now() < deadline) {
+      guard(payload)
+      requireEmpty()
+      const menu = skillMenu(openedSkills)
+      if (menu) {
+        if (skillEntry(menu)) return
+        const more = collapsedSkillGroups(menu).find(el => !expanded.has(groupIdentity(el)))
+        if (more && actions < 32) {
+          expanded.add(groupIdentity(more))
+          click(more)
+          actions++
+          // Re-read after expansion/hydration. Do not retain stale row indexes
+          // or toggle the same group back closed after a React re-render.
+          await pause(200)
+          continue
+        }
+        // Some panels virtualize their rows. Scan only the skill panel, never
+        // the message list or page, and retain progress across async mounts.
+        const scrollers = [menu, ...menu.querySelectorAll('*')].filter(el => el.clientHeight > 80 && el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+        const scroller = scrollers.find(el => !scanned.get(el)?.done)
+        if (scroller && actions < 32) {
+          const progress = scanned.get(scroller)
+          const top = progress ? Math.min(progress.top + scroller.clientHeight * .75, scroller.scrollHeight - scroller.clientHeight) : 0
+          scroller.scrollTo({ top, behavior: 'instant' })
+          scanned.set(scroller, { top, done: top >= scroller.scrollHeight - scroller.clientHeight - 2 })
+          actions++
+        }
+      }
+      await pause(200)
+    }
+    throw new Error('page_changed')
+  }
+  function selectedSkill() {
+    const menu = skillMenu()
+    return [...root().querySelectorAll('[contenteditable="false"],[data-testid],button,[role="button"]')].some(el => visible(el) && !menu?.contains(el) && !el.closest('[role="menu"],[role="listbox"]') && (canvasTitle.test(text(el)) || text(el) === '/create-canvas'))
+  }
+  const withoutSkill = value => value.replace('/create-canvas', '').replace(/创建(?:新|空白)?画布|新建(?:空白)?画布/, '')
   function requireEmpty() {
     if (userMessages().length || editorText(editor()).trim() || [...root().querySelectorAll('img')].some(el => visible(el) && !el.closest('[aria-hidden="true"]') && el.getBoundingClientRect().width > 32)) throw new Error('page_changed')
   }
@@ -104,21 +180,25 @@
       requireEmpty()
     }
     step = 'skills-menu'
-    click(skills)
+    // Retrying preparation must not close an already-open skill panel.
+    const openedSkills = !skillMenu()
+    if (openedSkills) click(skills)
     step = 'canvas-skill'
-    await waitFor(skillEntry, payload)
+    await revealCanvasSkill(payload, openedSkills)
     return { ok: true, pageURL: location.href }
   }
   async function selectCanvas(payload) {
     guard(payload)
     if (location.href !== payload.initialURL) throw new Error('page_changed')
     requireEmpty()
-    click(skillEntry(), true)
+    const entry = skillEntry()
+    if (!entry) throw new Error('page_changed')
+    click(entry, true)
     return { ok: true }
   }
   function draftOwned(payload) {
     const value = compact(editorText(editor()))
-    const remaining = value.replace(compact(payload.request), '').replace('/create-canvas', '').replace('创建画布', '')
+    const remaining = withoutSkill(value.replace(compact(payload.request), ''))
     return remaining === '' && value.includes(compact(payload.request))
   }
   async function prepareSubmit(payload) {
@@ -126,7 +206,7 @@
     if (location.href !== payload.initialURL || userMessages().length || !selectedSkill()) throw new Error('canvas_uncertain')
     const el = editor()
     if (!draftOwned(payload)) {
-      if (!['', '创建画布', '/create-canvas'].includes(compact(editorText(el)))) throw new Error('page_changed')
+      if (withoutSkill(compact(editorText(el)))) throw new Error('page_changed')
       el.focus()
       if (el instanceof HTMLTextAreaElement) {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, payload.request)
