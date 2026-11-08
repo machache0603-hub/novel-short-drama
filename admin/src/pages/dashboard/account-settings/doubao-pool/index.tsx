@@ -31,7 +31,7 @@ export default function DoubaoPoolPage() {
         <p className={styles.hint}>{account.canvasCache.url ? '已缓存画布，下次核验后复用' : '首次任务自动查找或创建画布'}</p>
         {account.reason && <p className={styles.reason}>{account.reason}</p>}
 
-        <div className={styles.actions}><button disabled={ui.busy} onClick={() => ui.edit(account)}>设置账号</button>{account.blockedReason && <button disabled={ui.busy} onClick={() => ui.resume(account.id)}>恢复调度</button>}<button disabled={ui.busy} onClick={() => ui.remove(account.id)}>移除连接</button></div>
+        <div className={styles.actions}><button disabled={ui.busy || account.removalPending} onClick={() => ui.edit(account)}>设置账号</button>{account.blockedReason && <button disabled={ui.busy || account.removalPending} onClick={() => ui.resume(account.id)}>恢复调度</button>}<button title={account.deleteBlockedReason} disabled={ui.busy || Boolean(account.deleteBlockedReason)} onClick={() => ui.remove(account.id)}>{account.removalPending ? '重试删除' : '移除连接'}</button></div>
       </article>)}</div>
       {!ui.loading && !ui.accounts.length && <p className={styles.empty}>尚未连接网站账号。请先在“豆包账号管理”中导入或登录，再回来设置额度。</p>}
     </section>

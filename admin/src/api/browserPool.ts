@@ -4,13 +4,15 @@ import type { HostedSession } from './browserHost'
 export type PoolModel = 'seedance-2.0' | 'seedance-2.0-fast'
 export interface PoolSettings { enabled: boolean; concurrency: number; revision: number; prices: Partial<Record<PoolModel, string>> }
 export interface PoolAccount {
+	 removalPending?: boolean; deleteBlockedReason?: string
+	 statistics?: { succeeded30Days: number; succeededToday: number; lastSucceededAt?: string }
 	 hostSession?: HostedSession
 	 hosted?: boolean; hostProvisioned?: boolean
   id: string; name: string; enabled: boolean; dailyLimit: number; priority: number; models: PoolModel[]
   lastSeen: string; online: boolean; status: string; submitted: number; reserved: number; remaining: number
   blockedReason?: string; blockedUntil?: string; canvasCache: { url: string; revision: number; updatedAt?: string }
 }
-export interface BrowserPool extends PoolSettings { timezone: string; nextReset: string; accounts: PoolAccount[]; queued: number; active: number }
+export interface BrowserPool extends PoolSettings { timezone: string; nextReset: string; accounts: PoolAccount[]; queued: number; active: number; statisticsSince?: string; statisticsUntil?: string; statisticsError?: string; unattributedSuccesses?: number }
 export interface PoolAccountUpdate { revision: number; name: string; enabled: boolean; dailyLimit: number; priority: number; models: PoolModel[] }
 export interface PoolPairing { code: string; expiresAt: string }
 const path = '/api/admin/browser-video-pool'

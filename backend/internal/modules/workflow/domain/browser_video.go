@@ -28,6 +28,7 @@ func BrowserAttempt(ctx context.Context) uint64 {
 // Browser credentials authorize only the paired account's browser-video queue.
 // No browser cookies, passwords or provider credentials are stored here.
 type BrowserVideoDevice struct {
+	RemovalPending     bool                    `json:"removalPending,omitempty"`
 	Hosted             bool                    `json:"hosted,omitempty"`
 	HostProvisioned    bool                    `json:"hostProvisioned,omitempty"`
 	HostRequestID      string                  `json:"hostRequestId,omitempty"`
@@ -155,27 +156,40 @@ type BrowserPoolAccountUpdate struct {
 }
 
 type BrowserPoolAccountDTO struct {
-	HostSession     HostedSession           `json:"hostSession"`
-	Hosted          bool                    `json:"hosted"`
-	HostProvisioned bool                    `json:"hostProvisioned"`
-	ID              string                  `json:"id"`
-	Name            string                  `json:"name"`
-	LastSeen        time.Time               `json:"lastSeen"`
-	Online          bool                    `json:"online"`
-	Status          string                  `json:"status"`
-	Reserved        int                     `json:"reserved"`
-	Remaining       int                     `json:"remaining"`
-	CanvasCache     BrowserVideoCanvasCache `json:"canvasCache"`
+	RemovalPending      bool                          `json:"removalPending,omitempty"`
+	DeleteBlockedReason string                        `json:"deleteBlockedReason,omitempty"`
+	Statistics          *BrowserPoolAccountStatistics `json:"statistics,omitempty"`
+	HostSession         HostedSession                 `json:"hostSession"`
+	Hosted              bool                          `json:"hosted"`
+	HostProvisioned     bool                          `json:"hostProvisioned"`
+	ID                  string                        `json:"id"`
+	Name                string                        `json:"name"`
+	LastSeen            time.Time                     `json:"lastSeen"`
+	Online              bool                          `json:"online"`
+	Status              string                        `json:"status"`
+	Reserved            int                           `json:"reserved"`
+	Remaining           int                           `json:"remaining"`
+	CanvasCache         BrowserVideoCanvasCache       `json:"canvasCache"`
 	BrowserPoolAccount
 }
 
 type BrowserPoolDTO struct {
+	StatisticsSince       string `json:"statisticsSince,omitempty"`
+	StatisticsUntil       string `json:"statisticsUntil,omitempty"`
+	StatisticsError       string `json:"statisticsError,omitempty"`
+	UnattributedSuccesses int    `json:"unattributedSuccesses,omitempty"`
 	BrowserPoolSettings
 	Timezone  string                  `json:"timezone"`
 	NextReset string                  `json:"nextReset"`
 	Accounts  []BrowserPoolAccountDTO `json:"accounts"`
 	Queued    int                     `json:"queued"`
 	Active    int                     `json:"active"`
+}
+
+type BrowserPoolAccountStatistics struct {
+	Succeeded30Days int    `json:"succeeded30Days"`
+	SucceededToday  int    `json:"succeededToday"`
+	LastSucceededAt string `json:"lastSucceededAt,omitempty"`
 }
 
 type BrowserVideoPairing struct {

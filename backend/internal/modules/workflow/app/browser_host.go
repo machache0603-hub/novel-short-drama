@@ -80,6 +80,10 @@ func (s *service) createHostedAccountLocked(ctx context.Context, req domain.Host
 	}
 	for _, d := range state.Devices {
 		if d.Hosted && d.HostRequestID == req.RequestID {
+			if d.RemovalPending {
+				s.browserMu.Unlock()
+				return domain.HostedAccountResult{}, browserError("原账号正在删除，请清理完成后重新添加")
+			}
 			s.browserMu.Unlock()
 			if !d.HostProvisioned {
 				err = s.provisionHosted(ctx, d.ID)
@@ -322,6 +326,7 @@ func nextHostedCheck(state domain.BrowserVideoState, now time.Time) string {
 func (s *service) reconcileBrowserHost(ctx context.Context) {
 	s.browserHostMu.Lock()
 	defer s.browserHostMu.Unlock()
+	s.retryBrowserPoolRemovals(ctx)
 	st, err := s.browserHost.Status(ctx)
 	if err != nil || !st.Ready {
 		return

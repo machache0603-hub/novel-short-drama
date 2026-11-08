@@ -90,18 +90,20 @@
 .searchInput input { padding-left: 38px; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .tableScroll { flex: 1 1 0; min-height: 100px; overflow: auto; min-width: 0; border-radius: 6px 6px 0 0; scrollbar-width: thin; scrollbar-gutter: stable; overscroll-behavior: contain; }
-.table { width: 100%; min-width: 1100px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--account-font); text-align: left; }
+.table { width: 100%; min-width: 1580px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: clamp(13px, .9cqi, 17px); text-align: left; }
 .table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--ink); font-weight: 550; padding: 11px clamp(14px, 1.1cqi, 22px); white-space: nowrap; border-bottom: 1px solid var(--line); }
-.table th:first-child { border-radius: 6px 0 0 0; width: 17%; }
-.table th:nth-child(2) { width: 12.5%; }
-.table th:nth-child(3) { width: 11%; }
-.table th:nth-child(4) { width: 9.5%; }
-.table th:nth-child(5) { width: 15%; }
-.table th:nth-child(6) { width: 14.5%; }
-.table th:last-child { border-radius: 0 6px 0 0; width: 20.5%; }
-.table td { padding: 4px clamp(14px, 1.1cqi, 22px); border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; line-height: 1.35; }
+.table th:first-child { border-radius: 6px 0 0 0; width: 12%; }
+.table th:nth-child(2) { width: 10%; }
+.table th:nth-child(3) { width: 7%; }
+.table th:nth-child(4) { width: 6%; }
+.table th:nth-child(5) { width: 13%; }
+.table th:nth-child(6) { width: 10%; }
+.table th:nth-child(7), .table th:nth-child(8) { width: 13%; }
+.table th:last-child { border-radius: 0 6px 0 0; width: 16%; }
+.table th { padding-inline: 12px; }
+.table td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; line-height: 1.5; }
 .table tbody tr:hover td { background: var(--accent-weak); }
-.table small { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-size: var(--account-caption); line-height: 1.25; color: var(--ink-2); font-weight: 400; }
+.table small { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-size: clamp(11px, .75cqi, 14px); line-height: 1.6; color: var(--ink-2); font-weight: 400; }
 .accountName { min-width: 150px; max-width: 280px; }
 .accountName strong { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .accountID { font-variant-numeric: tabular-nums; color: var(--ink-3); }
@@ -115,7 +117,7 @@
 .enabled { color: var(--green-ink); background: var(--green-weak); }
 .disabled { color: var(--ink-2); background: var(--surface-2); }
 .timeCell { font-variant-numeric: tabular-nums; }
-.rowActions { display: flex; align-items: center; gap: 16px; }
+.rowActions { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 12px; }
 .page .rowActions > button { padding: 3px 0; border: 0; min-height: 28px; border-radius: 3px; color: var(--accent); background: transparent; font-size: inherit; gap: 5px; }
 .page .rowActions > button:hover:not(:disabled) { background: transparent; text-decoration: underline; }
 .page .rowActions > button:disabled { color: var(--ink-3); }
@@ -188,3 +190,18 @@
   .page button, .linkButton, .counts > span { border-color: var(--line); }
   .page .primary:hover:not(:disabled) { background: #79afff; border-color: #79afff; }
 }
+
+.metric { font-variant-numeric: tabular-nums; }
+.metric strong { color: var(--ink); font-size: 1.08em; font-weight: 600; }
+.metric strong[data-empty='true'] { color: var(--amber); }
+.page .rowActions > .deleteAction { color: var(--red); }
+.deleteDialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; box-shadow: var(--shadow); }
+.deleteDialog::backdrop { background: rgb(0 0 0 / 35%); }
+.deleteDialog h2 { margin: 0 0 18px; font-size: 21px; }
+.deleteDialog p { margin: 12px 0; font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }
+.deleteDialog footer { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.page .deleteConfirm { color: #fff; background: #cb3730; border-color: #cb3730; }
+.page .deleteConfirm:hover:not(:disabled) { color: #fff; background: #af2720; border-color: #af2720; }
+
+.table th:first-child { left: 0; z-index: 3; }
+.table td:first-child { position: sticky; left: 0; z-index: 2; background: var(--surface); box-shadow: 1px 0 var(--line); }

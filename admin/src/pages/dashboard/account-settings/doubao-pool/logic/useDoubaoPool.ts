@@ -83,6 +83,6 @@ export function useDoubaoPool() {
     closeEdit: () => setEditing(null), reload: () => mutate(signal => fetchBrowserPool(signal), '已重新加载。', true),
     refresh: () => { void mutate(signal => fetchBrowserPool(signal), '') },
     resume: (id: string) => mutate(signal => resumePoolAccount(id, signal), '已恢复调度；每日已提交次数保持不变。'),
-    remove: (id: string) => mutate(signal => removePoolAccount(id, signal), '已移除账号连接。'),
+    remove: (id: string) => { if (window.confirm('确认删除此账号及服务器 Cookie、浏览器登录资料？历史视频和使用记录保留。')) return mutate(signal => removePoolAccount(id, signal), '已提交删除；如显示正在删除，服务器资料清理完成后会自动移除。') },
   }
 }

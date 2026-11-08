@@ -1,3 +1,4 @@
+import DeleteAccountDialog from './components/DeleteAccountDialog'
 import CookieEditor from './components/CookieEditor'
 import HostedRemote from './components/HostedRemote'
 import AccountFilters from './components/AccountFilters'
@@ -7,7 +8,7 @@ import { useDoubaoAccounts } from './logic/useDoubaoAccounts'
 import styles from './styles/doubaoAccounts.module.css'
 
 export default function DoubaoAccountsPage() {
-  const { accounts, list, loading, refreshing, error, reload, host, cookies, setEditorEl, setTableEl, validCount, enabledCount, showHelp, toggleHelp } = useDoubaoAccounts()
+  const { accounts, list, loading, refreshing, error, reload, host, cookies, setEditorEl, setTableEl, validCount, enabledCount, showHelp, toggleHelp, deletion, setDialogEl, statisticsNote } = useDoubaoAccounts()
   return <section className={styles.page} aria-label="豆包账号管理">
     <header className={styles.header}>
       <div><h1>豆包账号管理</h1><p>管理网站豆包号池账号，支持 Cookie 导入、编辑和远程登录。</p></div>
@@ -17,7 +18,9 @@ export default function DoubaoAccountsPage() {
       <span className={styles.service} data-ready={Boolean(host.status?.ready)} title={host.serviceLabel} role="status">{host.status?.ready ? '云端浏览器服务已就绪' : host.serviceLabel}</span>
       <div className={styles.counts}><span>服务器账号：<strong>{accounts.length}</strong></span><span>登录可用：<strong>{validCount}</strong></span><span>已启用：<strong>{enabledCount}</strong></span></div>
     </div>
-    {(error || host.error || cookies.error || cookies.message) && <div className={styles.feedback}>
+    {(error || host.error || cookies.error || cookies.message || deletion.message || statisticsNote) && <div className={styles.feedback}>
+      {deletion.message && <p className={styles.message} role="status">{deletion.message}</p>}
+      {statisticsNote && <p className={styles.hint} role="status">{statisticsNote}</p>}
       {error && <p className={styles.error} role="alert">{error}；已显示的账号信息可能不是最新状态。</p>}
       {host.error && <p className={styles.error} role="alert">{host.error}</p>}
       {cookies.error && <p className={styles.error} role="alert">{cookies.error}</p>}
@@ -41,10 +44,11 @@ export default function DoubaoAccountsPage() {
         <AccountFilters list={list} />
       </div>
       <p className={styles.srOnly} aria-live="polite">{loading ? '正在读取账号…' : list.hasFilters ? `已筛选 ${list.total} / ${accounts.length} 个账号` : `${accounts.length} 个服务器账号，按账号名称排序`}</p>
-      <AccountTable list={list} host={host} cookies={cookies} loading={loading} error={error} setTableEl={setTableEl} />
+      <AccountTable list={list} host={host} cookies={cookies} loading={loading} error={error} setTableEl={setTableEl} deletion={deletion} />
       <AccountPagination list={list} />
-      <p className={styles.footnote}>每日额度、收费和启停调度在<a href="#/account-settings/doubao-pool">账号池设置</a>中管理。Cookie 到期时间仅供参考，实际可用性以登录检查为准。</p>
+      <p className={styles.footnote}>每日额度、收费和启停调度在<a href="#/account-settings/doubao-pool">账号池设置</a>中管理。今日剩余 = 本站每日上限 − 已提交 − 预占，北京时间 00:00 重置，不代表豆包网页余额。近 30 天含今日，仅统计本站成功保存的视频；Cookie 到期仅供参考。</p>
     </section>
+    {deletion.target && <DeleteAccountDialog {...deletion} setDialogEl={setDialogEl} />}
     {host.remote && <HostedRemote id={host.remote.id} name={host.remote.name} sessionId={host.remote.sessionId} onClose={host.closeRemote} />}
   </section>
 }

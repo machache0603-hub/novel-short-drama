@@ -1677,3 +1677,13 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 操作/筛选、帮助、导入/编辑表单与长反馈各自在受限区域内滚动，表单聚焦采用 nearest，避免把外层页面拉走。极矮窗口保留可操作最小高度，可通过外层滚动访问全部控件。主区域 min-height 约束仅在豆包账号页启用，侧栏、其他页面、API 和生成服务保持。
 - admin lint/build 通过；CLI Playwright 在本地构建及线上静态资源通过 100 个模拟账号的 0/10/20/50 条边界测试，逐项对比外框/表格/筛选/分页尺寸和坐标，验证内部滚动、固定表头、空结果、表单聚焦不移动外层与取消无写入。覆盖 1440×1100、1440×760、390×844、1487×1058、2264×1152 和明暗主题；原导入、编辑、组合筛选、分页、状态轮询、菜单与远程窗口回归通过，无控制台或脚本异常。API/VNC 使用隔离模拟，无真实 Cookie 或生成操作。
 - current 从 releases/20261108-accounts-reference 切换到 releases/20261108-accounts-fixed-height，仅更新管理端 6 个静态文件；2250 项摘要核验及公开 JS/CSS 验证通过，保留旧资源。备份 /var/backups/dreamfactory/20261108-accounts-fixed-height.static-before.tar.gz（5,092,874 bytes）读回一致。后端 PID 2524245、启动标记 3160123916、二进制及配置保持，未重启后端或云端浏览器；health ready，切换核验 0.232 秒。资源 index-dHHeDmUW.js / index-By7E_49O.css，发布脚本和截图位于本机 Temp/novel-accounts-fixed-20261108。
+
+
+### 2026-11-08：豆包账号用量统计与完整删除（20261108-accounts-management）
+
+- 账号管理行内新增删除确认，显示账号及清理范围；清理失败为可见“正在删除 / 重试删除”，每轮后台核对自动恢复。后端在 browserHostMu / browserMu 约束下拒绝未结束、暂停、未发布任务及管理窗口，先持久化撤销连接令牌和停用，再清理私有浏览器资料与 Cookie，最后移除主库记录。远端目录删除可幂等重试，历史资产、任务与使用记录保留；原账号池移除入口也加确认并复用同一逻辑。没有删除任何生产账号。
+- 账号表增加今日剩余 / 本站上限、已提交 / 预占、近 30 天成功与今日成功，以及型号和优先级。北京自然日窗口含今日，成功以本站完成保存为准，不表示豆包网页实时额度；使用记录增加稳定 connectionId，队列检查点覆盖延迟审计并兼容未裁剪旧任务。队列裁剪、改名和 Cookie 更新不重置统计；无法归属的旧记录提示，读取失败不冒充 0。无新表、环境项或依赖。
+- 九列布局、固定高度和分页保持；窄屏表格内部横向滚动、账号列固定。admin lint/build 通过，本地及线上静态资源的 CLI Playwright 通过 100 账号、0/10/20/50 条、筛选/分页、表头、明暗/手机、原导入与编辑、远程窗口、统计错误、删除取消/Esc/任务冲突/待清理/重试完成。业务 API/VNC 隔离模拟；预期一次 409 冲突被正确展示，其余无控制台异常。截图在 Temp/novel-accounts-management-20261108。
+- Go vet/build 通过，工作流应用/仓库/HTTP/browserhost 测试通过。Windows 全量测试仍只有已有 mailsettings 私有文件权限与 user 临时目录两项失败；Ubuntu 非特权复核通过这两项，以及账号池/云端/使用记录、仓库与 Unix socket 删除恢复测试。Node supervisor 7 项在 Windows 和 Ubuntu 均通过，涵盖活动窗口禁止删除、停止浏览器、清理私有目录和重复删除。当前生产使用文件持久化；PostgreSQL 分支未连接真实数据库验证。未发起真实视频生成。
+- 网站与云端浏览器统一切换至 releases/20261108-accounts-management，网站发布 7 文件（管理端与后端），云端发布 2 文件；旧静态哈希继续保留。发布前临时阻止新写入并确认无在途任务，恢复 6.8 秒，后端 PID 2525813 / SHA256 30b4c3585b901e9e81c3655fe9e3f58cbc125a2e967946ed519b283ccab8675e。health 与浏览器 ready，1 个个人连接、2 个服务器账号及 4 个暂停图片检查点保持，配置/凭证摘要未改变。
+- 网站备份 /var/backups/dreamfactory/20261108-accounts-management.before.tar.gz（6,451,351 bytes）；云端源码备份同目录 .host-before.tar.gz（2,773 bytes），均读回校验。发布脚本和回滚/验证结果位于 /var/tmp/dreamfactory-20261108-accounts-management；私有元数据备份为 .metadata 目录。入口资源 index-Cg5wsPIY.js / index-BbQCjOqa.css。

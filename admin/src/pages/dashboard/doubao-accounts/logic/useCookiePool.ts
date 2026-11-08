@@ -85,7 +85,7 @@ export function useCookiePool(onChanged: () => void) {
     if (pending.current) return
     pending.current = true; setBusy(true); setError(''); setMessage('')
     try {
-      for (const account of accounts.filter(a => a.hosted && a.hostProvisioned)) {
+      for (const account of accounts.filter(a => a.hosted && a.hostProvisioned && !a.removalPending)) {
         if (!alive.current) return
         await hostedAccountAction(account.id, 'check')
       }

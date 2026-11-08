@@ -142,6 +142,12 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 			}
 		}
 	}
+	// Stable identity survives renaming, Cookie replacement and queue pruning.
+	if r.Browser != nil && r.Browser.ConnectionID != j.DeviceID {
+		browser := *r.Browser
+		browser.ConnectionID = j.DeviceID
+		r.Browser = &browser
+	}
 	return r
 }
 

@@ -42,6 +42,7 @@ type UsageProgress struct {
 }
 
 type BrowserUsage struct {
+	ConnectionID      string `json:"connectionId,omitempty"`
 	ConnectionName    string `json:"connectionName"`
 	LastSeen          string `json:"lastSeen,omitempty"`
 	CanvasSaved       bool   `json:"canvasSaved"`

@@ -28,12 +28,14 @@ const testURL = `http://127.0.0.1:${fixture.address().port}/admin/`
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } })
 const errors = []
+let expectedConflictMessages = 0
 page.on('pageerror', error => errors.push(error.message))
-page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text()) })
+page.on('console', message => { if (expectedConflictMessages && message.text().includes('409 (Conflict)')) { expectedConflictMessages--; return } if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text()) })
 const pool = { enabled: false, concurrency: 1, revision: 1, prices: {}, timezone: 'Asia/Shanghai', nextReset: '2026-11-08T00:00:00+08:00', queued: 3, active: 1, accounts: [
   { id: 'a', name: '账号一', enabled: true, dailyLimit: 3, priority: 1, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '可用', submitted: 1, reserved: 0, remaining: 2, canvasCache: { url: 'https://www.doubao.com/chat/123', revision: 1 } },
   { id: 'b', name: '账号二', enabled: false, dailyLimit: 2, priority: 2, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '已停用', submitted: 2, reserved: 0, remaining: 0, canvasCache: { url: '', revision: 0 } },
 ] }
+let deletionMode = 'success', deleteRequests = 0
 let settingsWrites = 0, accountWrites = 0, cookieWrites = 0, cookieReads = 0, cookieChecks = 0
 const fakeCookie = [{ name: 'sessionid', value: 'qa-only-not-a-real-secret', domain: '.doubao.com', path: '/', secure: true, httpOnly: true }]
 const cookieState = new Map()
@@ -76,6 +78,13 @@ await page.route('**/api/**', async route => {
   } else if (url.pathname === '/api/admin/browser-video-pool/accounts/a' && method === 'PUT') {
     const value = request.postDataJSON(); assert.equal(value.revision, pool.revision); assert.equal(value.id, undefined)
     Object.assign(pool.accounts[0], value); pool.revision++; accountWrites++; data = pool
+  } else if (url.pathname.startsWith('/api/admin/browser-video-pool/accounts/') && method === 'DELETE') {
+    deleteRequests++
+    const id = decodeURIComponent(url.pathname.split('/').at(-1))
+    if (deletionMode === 'busy') { expectedConflictMessages++; return route.fulfill({ status: 409, json: { code: 60030, message: '该账号有未结束任务，请先处理' } }) }
+    if (deletionMode === 'pending') Object.assign(pool.accounts.find(a => a.id === id), { removalPending: true, enabled: false })
+    else pool.accounts = pool.accounts.filter(a => a.id !== id)
+    pool.revision++; data = pool
   } else if (url.pathname === '/api/admin/browser-video-pool/pairing') data = { code: 'pool.fixture-not-a-real-token', expiresAt: new Date(Date.now() + 300000).toISOString() }
   else { errors.push(`unexpected API ${method} ${url.pathname}`); return route.fulfill({ status: 404, json: { code: 1, message: 'unexpected fixture request' } }) }
   await route.fulfill({ json: { code: 0, data } })
@@ -202,6 +211,7 @@ try {
     id: `fixture-${String(i + 1).padStart(3, '0')}`, name: `运营账号 ${String(i + 1).padStart(2, '0')}`,
     hosted: true, hostProvisioned: true, enabled: i % 3 === 0, dailyLimit: 5, priority: 0,
     models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: false, status: '可用', submitted: 0, reserved: 0, remaining: 5,
+    statistics: { succeeded30Days: 12 + i, succeededToday: i % 3, lastSucceededAt: new Date().toISOString() },
     canvasCache: { url: '', revision: 0 },
     hostSession: { ...validSession, status: ['valid', 'expired', 'verification', 'unchecked', 'checking', 'network_error', 'unknown'][i % 7], source: i % 2 ? 'browser' : 'cookie', expiresAt: Date.now() + 864000000, checkRequested: i % 5 === 0 },
   }))
@@ -253,6 +263,52 @@ try {
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   assert.equal(await rows.count(), 10)
   assert.equal(await scrollArea.evaluate(el => el.scrollTop), 0, '翻页后从本页首行开始显示')
+  // 删除入口、取消、后端冲突、待清理与重试；只操作隔离夹具。
+  await page.getByLabel('搜索账号', { exact: true }).fill('fixture-027')
+  const removalRow = rows.first()
+  assert.match(await removalRow.textContent(), /5 \/ 5 次/)
+  assert.match(await removalRow.textContent(), /38 个/)
+  assert.match(await removalRow.textContent(), /今日成功 2 个/)
+  assert.match(await removalRow.textContent(), /已提交 0 · 预占 0/)
+  await removalRow.getByRole('button', { name: '删除', exact: true }).click()
+  const deletionDialog = page.getByRole('dialog', { name: '删除豆包账号', exact: true })
+  await deletionDialog.waitFor()
+  assert.match(await deletionDialog.textContent(), /运营账号 27/)
+  await page.screenshot({ path: path.join(out, 'admin-account-delete-confirm.png'), fullPage: false })
+  await deletionDialog.getByRole('button', { name: '取消', exact: true }).click()
+  assert.equal(deleteRequests, 0)
+  await removalRow.getByRole('button', { name: '删除', exact: true }).click()
+  await page.keyboard.press('Escape'); await deletionDialog.waitFor({ state: 'hidden' })
+  assert.equal(deleteRequests, 0)
+  deletionMode = 'busy'
+  await removalRow.getByRole('button', { name: '删除', exact: true }).click()
+  await deletionDialog.getByRole('button', { name: '确认删除', exact: true }).click()
+  await deletionDialog.getByRole('alert').filter({ hasText: '未结束任务' }).waitFor()
+  assert.equal(await rows.count(), 1)
+  deletionMode = 'pending'
+  await deletionDialog.getByRole('button', { name: '确认删除', exact: true }).click()
+  await deletionDialog.waitFor({ state: 'hidden' })
+  await rows.getByText('正在删除', { exact: true }).waitFor()
+  assert.ok(await removalRow.getByRole('button', { name: '编辑 Cookie', exact: true }).isDisabled())
+  deletionMode = 'success'
+  await removalRow.getByRole('button', { name: '重试删除', exact: true }).click()
+  await deletionDialog.getByRole('button', { name: '确认删除', exact: true }).click()
+  await deletionDialog.waitFor({ state: 'hidden' })
+  await page.getByText('没有符合筛选条件的账号', { exact: true }).waitFor()
+  assert.equal(deleteRequests, 3)
+  const restoreAccount = fixtures.at(-1); delete restoreAccount.removalPending; pool.accounts.push(restoreAccount)
+  fixtures[0].deleteBlockedReason = '该账号仍有暂停任务'
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await page.getByLabel('搜索账号', { exact: true }).fill('fixture-001')
+  assert.ok(await rows.getByRole('button', { name: '删除', exact: true }).isDisabled())
+  delete fixtures[0].deleteBlockedReason
+  pool.statisticsError = '生成统计暂时无法读取，请刷新重试'; const stats = fixtures[0].statistics; delete fixtures[0].statistics
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await rows.getByText('统计暂不可用', { exact: true }).waitFor()
+  await page.getByText(pool.statisticsError, { exact: true }).waitFor()
+  delete pool.statisticsError; fixtures[0].statistics = stats
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await page.getByRole('button', { name: '重置', exact: true }).click()
   const originalAccounts = [...pool.accounts]
   pool.accounts = pool.accounts.filter(a => !a.id.startsWith('fixture-') || a.id === 'fixture-001')
   await page.getByRole('button', { name: '刷新', exact: true }).click()
@@ -336,7 +392,7 @@ try {
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await page.getByText('30 个服务器账号，按账号名称排序', { exact: true }).waitFor({ state: 'attached' })
   await page.getByLabel('每页条数', { exact: true }).selectOption('10')
-  assert.deepEqual(await table.locator('thead th').allTextContents(), ['账号名称', '登录状态', '账号来源', '启停状态', '最近检查', 'Cookie 到期参考', '操作'])
+  assert.deepEqual(await table.locator('thead th').allTextContents(), ['账号名称', '登录状态', '账号来源', '启停状态', '今日剩余 / 上限', '近 30 天成功', '最近检查', 'Cookie 到期参考', '操作'])
   await page.mouse.move(10, 10)
   await page.screenshot({ path: path.join(out, 'admin-cookie-desktop.png'), fullPage: false })
   await page.setViewportSize({ width: 1487, height: 1058 })
@@ -349,7 +405,7 @@ try {
   const main = page.getByRole('main')
   assert.equal(Math.round((await main.boundingBox()).width), 2048)
   assert.equal(await page.getByRole('complementary').evaluate(el => getComputedStyle(el).getPropertyValue('--accent').trim()), await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--accent').trim()), '侧栏继续使用原全局主题')
-  assert.equal(await scrollArea.evaluate(el => el.scrollWidth <= el.clientWidth), true, '宽屏完整显示七列')
+  assert.equal(await scrollArea.evaluate(el => el.scrollWidth <= el.clientWidth), true, '宽屏完整显示九列与账号统计')
   const referencePager = await page.getByRole('navigation', { name: '账号列表分页' }).boundingBox()
   assert.ok(referencePager && referencePager.y + referencePager.height <= 1152)
   await main.screenshot({ path: path.join(out, 'admin-cookie-reference-content.png'), animations: 'disabled' })
@@ -363,7 +419,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '窄屏不溢出')
   assert.equal(await page.locator('vite-error-overlay').count(), 0)
   assert.deepEqual(errors, [])
-  console.log('PASS: fixed viewport with 0/10/20/50 rows, 100 accounts, internal scrolling, sticky header and stable pagination; account table, 30 accounts pagination, combined filters, empty/reset, page-size, refresh preservation, shrinking list, all-accounts check, popover/Escape, no Cookie prefetch, light/dark/mobile; existing sidebar/routing, pricing separation, draft preservation, single/batch import, partial failure, edit/check, remote login handshake and close. No browser errors or real generation.')
+  console.log('PASS: per-account quota and 30-day success statistics, unavailable state, delete cancel/Escape/conflict/pending/retry/completion and busy protection; fixed viewport with 0/10/20/50 rows, 100 accounts, internal scrolling, sticky header and stable pagination; account table, 30 accounts pagination, combined filters, empty/reset, page-size, refresh preservation, shrinking list, all-accounts check, popover/Escape, no Cookie prefetch, light/dark/mobile; existing sidebar/routing, pricing separation, draft preservation, single/batch import, partial failure, edit/check, remote login handshake and close. No browser errors or real generation.')
 } catch (error) {
   console.error(JSON.stringify({ errors, remoteTrace, dialogs: await page.getByRole('dialog').allTextContents() }))
   throw error

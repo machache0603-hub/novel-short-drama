@@ -32,6 +32,7 @@ test('isolated persistent credentials reject traversal, unrelated origin and per
     assert.deepEqual(await recovered.list(), [id])
     if (process.platform !== 'win32') assert.equal((await stat(path.join(store.directory(id), 'connection.json'))).mode & 0o777, 0o600)
     await store.remove(id); assert.deepEqual(await store.list(), [])
+    await store.remove(id); assert.deepEqual(await store.list(), [], 'cleanup response loss can be retried')
   } finally { await cleanTestDirectory(dir) }
 })
 
@@ -69,6 +70,7 @@ test('supervisor preserves profiles, limits runtime to one, rejects unleased des
     const opened = await call('POST', `/profiles/${id}/open`, { owner: 1 })
     assert.equal(opened.status, 200)
     const sessionId = opened.data.sessionId
+    assert.equal((await call('DELETE', `/profiles/${id}`)).data.code, 'busy', 'do not delete an active login window')
     const status = await call('GET', '/status')
     assert.equal(status.data.profiles[0].state, 'running')
     assert.equal(JSON.stringify(status).includes(config.token), false)
@@ -95,5 +97,11 @@ test('supervisor preserves profiles, limits runtime to one, rejects unleased des
     assert.deepEqual(await store.load(id), config, 'stop preserves login profile')
     assert.equal((await call('POST', `/profiles/${other}/start`)).data.code, 'missing')
     assert.equal(JSON.stringify(await call('POST', '/bad')).includes(config.token), false)
+    await call('POST', `/profiles/${id}/start`)
+    assert.equal(runtime.active.id, id)
+    assert.equal((await call('DELETE', `/profiles/${id}`)).status, 200)
+    assert.equal(runtime.active, null, 'deletion stops its browser')
+    assert.deepEqual(await store.list(), [], 'deletion removes private profile files')
+    assert.equal((await call('DELETE', `/profiles/${id}`)).status, 200, 'repeated deletion is idempotent')
   } finally { await supervisor.close(); await new Promise(resolve => vnc.close(resolve)); await cleanTestDirectory(dir) }
 })

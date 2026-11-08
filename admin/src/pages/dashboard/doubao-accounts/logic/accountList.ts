@@ -1,7 +1,7 @@
 import type { PoolAccount } from '../../../../api/browserPool'
 
 export const statusOptions = [
-  { value: '', label: '全部' }, { value: 'valid', label: '登录可用' },
+  { value: 'removing', label: '正在删除' }, { value: '', label: '全部' }, { value: 'valid', label: '登录可用' },
   { value: 'expired', label: '登录已失效' }, { value: 'verification', label: '需要网页验证' },
   { value: 'unchecked', label: '待检查' }, { value: 'checking', label: '检查中' },
   { value: 'queued', label: '已排队检查' }, { value: 'network_error', label: '网络异常' },
@@ -12,7 +12,7 @@ export type AccountFilters = { search: string; status: string; enabled: string; 
 export const emptyFilters: AccountFilters = { search: '', status: '', enabled: '', source: '' }
 
 export function accountStatus(account: PoolAccount) {
-  const status = account.hostSession?.status || 'unchecked'
+  const status = account.removalPending ? 'removing' : account.hostSession?.status || 'unchecked'
   return statusOptions.some(option => option.value === status) ? status : 'unknown'
 }
 
@@ -51,6 +51,12 @@ export function accountRow(account: PoolAccount) {
   const status = accountStatus(account)
   return {
     ...account, statusKey: status,
+    modelLabel: account.models.map(model => model === 'seedance-2.0-fast' ? '2.0 Fast' : '2.0').join(' / '),
+    quotaLabel: `${account.remaining} / ${account.dailyLimit} 次`,
+    quotaDetail: `已提交 ${account.submitted} · 预占 ${account.reserved}`,
+    successLabel: account.statistics ? `${account.statistics.succeeded30Days} 个` : '—',
+    todaySuccessLabel: account.statistics ? `今日成功 ${account.statistics.succeededToday} 个` : '统计暂不可用',
+    lastSuccessLabel: account.statistics?.lastSucceededAt ? `最近成功：${accountTime(Date.parse(account.statistics.lastSucceededAt))}` : account.statistics ? '近 30 天暂无成功视频' : '统计暂不可用',
     statusLabel: statusOptions.find(option => option.value === status)?.label ?? '暂未识别',
     sourceLabel: account.hostSession?.source === 'cookie' ? 'Cookie 导入' : '远程登录',
     shortID: account.id.length > 12 ? `${account.id.slice(0, 6)}…${account.id.slice(-4)}` : account.id,

@@ -28,7 +28,10 @@ export class ProfileStore {
   async list() { return (await readdir(this.root, { withFileTypes: true })).filter(e => e.isDirectory() && /^[a-f0-9]{24}$/.test(e.name)).map(e => e.name) }
   async remove(id) {
     const dir = this.directory(id)
-    if (!dir.startsWith(this.root + path.sep) || (await lstat(dir)).isSymbolicLink()) throw new Error('invalid')
-    await rm(dir, { recursive: true })
+    if (!dir.startsWith(this.root + path.sep)) throw new Error('invalid')
+    let info
+    try { info = await lstat(dir) } catch (error) { if (error.code === 'ENOENT') return; throw error }
+    if (info.isSymbolicLink()) throw new Error('invalid')
+    await rm(dir, { recursive: true, force: true })
   }
 }

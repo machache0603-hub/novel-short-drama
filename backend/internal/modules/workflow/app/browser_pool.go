@@ -124,7 +124,7 @@ func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDT
 	_, reset := poolCalendar(now)
 	out := domain.BrowserPoolDTO{BrowserPoolSettings: *poolSettings(&state), Timezone: "Asia/Shanghai", NextReset: reset.Format(time.RFC3339), Accounts: []domain.BrowserPoolAccountDTO{}}
 	for _, d := range state.Devices {
-		if d.Pool == nil || d.Revoked {
+		if d.Pool == nil || d.Revoked && !d.RemovalPending {
 			continue
 		}
 		a := *d.Pool
@@ -156,7 +156,10 @@ func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDT
 		} else if !poolOnline(d, now) && a.Enabled && !poolBlocked(a, now) && a.Submitted+reserved < a.DailyLimit {
 			status = "按需启动"
 		}
-		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{HostSession: d.HostSession, Hosted: d.Hosted, HostProvisioned: d.HostProvisioned, ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
+		if d.RemovalPending {
+			status = "正在删除，等待清理服务器登录资料"
+		}
+		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{RemovalPending: d.RemovalPending, DeleteBlockedReason: poolDeleteBlocked(state, d, now), HostSession: d.HostSession, Hosted: d.Hosted, HostProvisioned: d.HostProvisioned, ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
 	}
 	for _, j := range state.Jobs {
 		if j.Phase == "queued" {
@@ -178,7 +181,10 @@ func (s *service) BrowserPool(ctx context.Context) (domain.BrowserPoolDTO, error
 	if err != nil {
 		return domain.BrowserPoolDTO{}, err
 	}
-	return poolDTO(state, time.Now()), nil
+	now := time.Now()
+	out := poolDTO(state, now)
+	s.browserPoolStatistics(ctx, state, now, &out)
+	return out, nil
 }
 
 func validPoolPrice(value string) bool {
@@ -257,6 +263,9 @@ func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req dom
 		return domain.BrowserPoolDTO{}, browserError("账号连接不存在")
 	}
 	d := &state.Devices[i]
+	if d.RemovalPending {
+		return domain.BrowserPoolDTO{}, browserError("账号正在删除，不能修改设置")
+	}
 	if req.Enabled && !hostedSessionUsable(*d, time.Now()) {
 		return domain.BrowserPoolDTO{}, browserError("请先完成服务器账号登录状态检查，确认可用后再启用")
 	}
@@ -273,6 +282,9 @@ func (s *service) BrowserPoolAccountAction(ctx context.Context, id, action strin
 	if err := browserPoolAdmin(ctx); err != nil {
 		return domain.BrowserPoolDTO{}, err
 	}
+	if action == "remove" {
+		return s.removeBrowserPoolAccount(ctx, id)
+	}
 	s.browserHostMu.Lock()
 	defer s.browserHostMu.Unlock()
 	s.browserMu.Lock()
@@ -285,23 +297,19 @@ func (s *service) BrowserPoolAccountAction(ctx context.Context, id, action strin
 	if i < 0 {
 		return domain.BrowserPoolDTO{}, browserError("账号连接不存在")
 	}
-	if poolDeviceBusy(state, id) {
-		return domain.BrowserPoolDTO{}, browserError("请先在扩展继续原任务，或由任务发起人结束本次任务")
+	if state.Devices[i].RemovalPending {
+		return domain.BrowserPoolDTO{}, browserError("账号正在删除，不能恢复调度")
 	}
-	if state.Devices[i].Hosted && time.Now().Before(state.Devices[i].HostControlUntil) {
-		return domain.BrowserPoolDTO{}, browserError("请先关闭该账号的远程登录窗口，再移除或恢复调度")
+	if reason := poolDeleteBlocked(state, state.Devices[i], time.Now()); reason != "" {
+		return domain.BrowserPoolDTO{}, browserError(reason)
 	}
-	switch action {
-	case "resume":
-		if !hostedSessionUsable(state.Devices[i], time.Now()) {
-			return domain.BrowserPoolDTO{}, browserError("请先更新 Cookie 或登录，并检查账号状态")
-		}
-		state.Devices[i].Pool.BlockedReason, state.Devices[i].Pool.BlockedUntil = "", ""
-	case "remove":
-		state.Devices = slices.Delete(state.Devices, i, i+1)
-	default:
+	if action != "resume" {
 		return domain.BrowserPoolDTO{}, browserError("账号操作无效")
 	}
+	if !hostedSessionUsable(state.Devices[i], time.Now()) {
+		return domain.BrowserPoolDTO{}, browserError("请先更新 Cookie 或登录，并检查账号状态")
+	}
+	state.Devices[i].Pool.BlockedReason, state.Devices[i].Pool.BlockedUntil = "", ""
 	poolSettings(&state).Revision++
 	if err = s.saveBrowserState(ctx, 0, state); err != nil {
 		return domain.BrowserPoolDTO{}, err
@@ -309,7 +317,7 @@ func (s *service) BrowserPoolAccountAction(ctx context.Context, id, action strin
 	return poolDTO(state, time.Now()), nil
 }
 
-// 调用方持有 browserMu。内部聚合用于计算全池队号；投影必须再按 OwnerID 过滤，禁止直接返回。
+// Caller holds browserMu; user projections must still filter OwnerID.
 func (s *service) userBrowserState(ctx context.Context, owner int64) (domain.BrowserVideoState, error) {
 	state, err := s.browserVideos.Load(ctx, owner)
 	if err != nil {
