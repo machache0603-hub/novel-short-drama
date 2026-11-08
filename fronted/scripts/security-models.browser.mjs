@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 
-export async function verifyModelSettings({ page, context, auth, guest, adminOrigin, userOrigin, qa }) {
+export async function verifyModelSettings({ page, context, auth, guest, adminOrigin, userOrigin, qa, workflowId }) {
  const adminApi = async (url, method = 'GET', data) => {
   const response = await context.request.fetch(adminOrigin + url, { method, data, headers: { Origin: adminOrigin } })
   const result = await response.json(); assert.equal(result.code, 0, `${url}: ${result.message}`); return result.data
@@ -69,7 +69,7 @@ export async function verifyModelSettings({ page, context, auth, guest, adminOri
  for (const model of [...platformText, ...platformVideo]) assert.equal(Object.hasOwn(model, 'base'), false)
  assert.equal(textList.find(model => model.source === 'user').base, ownBase)
 
- const created = await userApi('/api/workflows', 'POST', { name: '模型显示验收' })
+ const created = workflowId ? await userApi(`/api/workflows/${workflowId}`) : await userApi('/api/workflows', 'POST', { name: '模型显示验收' })
  const workflow = created.workflow.id
  const node = { id: 'work-fixture', title: '文字验收节点', role: 'work', icon: '', io: false, x: 100, y: 100, model: 'route-text:small-window', instructions: '', instr: '', input: '仅检查页面，不生成', reads: [], writes: [], inputs: [], outputs: [] }
  await userApi(`/api/workflows/${workflow}`, 'PUT', { name: '模型显示验收', nodes: [node, { ...node, id: 'image-fixture', title: '审核失败验收', role: 'image', x: 560, model: '' }], edges: [], deletedNodeIds: created.workflow.nodes.map(node => node.id) })
@@ -85,7 +85,7 @@ export async function verifyModelSettings({ page, context, auth, guest, adminOri
  const canvasSelector = auth.getByLabel('切换到我的画布', { exact: true })
  await canvasSelector.or(auth.getByLabel('画布顶部工具栏', { exact: true })).first().waitFor()
  if (await canvasSelector.isVisible()) await canvasSelector.selectOption(workflow)
- await auth.getByText('本次生成未通过内容检查，请调整提示词或参考素材后重试。', { exact: true }).waitFor()
+ await auth.getByText('本次生成未通过内容检查，请检查提示词和参考素材，调整后重试。', { exact: true }).waitFor()
  await auth.screenshot({ path: path.join(qa, 'content-review-error.png') })
  await auth.getByText('仅检查页面，不生成', { exact: true }).first().click({ button: 'right' })
  await auth.getByRole('menuitem', { name: /AI 创建任务块/ }).click()

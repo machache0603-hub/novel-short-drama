@@ -12,6 +12,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let canvasPaneOpen = true, canvasReopens = 0
   let generationPercent, loseProgressResponse = false, generationKey = 'a'.repeat(64), nodeCreates = 0
   let eventGate
+  let configureFailures = 0, configureCode = 'editor_not_ready', loseNodeReply = false, createdNodeId = '', loseCommitReply = false
   let transferState, transferFails = false, downloadAllowed = true
   const get = async keys => Object.fromEntries((typeof keys === 'string' ? [keys] : keys).map(k => [k, structuredClone(values[k])]))
   globalThis.chrome = {
@@ -49,8 +50,19 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
       }
       if (message.channel === 'mojian-video-node-v1') {
         if (job?.pool && !['observe', 'watch-progress', 'unwatch-progress', 'recover-node'].includes(message.command)) assert.equal(tabActive, true, 'hosted preparation retains its existing activation')
-        if (message.command === 'create-node') { nodeCreates++; return { ok: true, nodeId: message.payload.job.id + '-node' } }
-        if (message.command === 'commit') { submits++; return { ok: true, accepted: true } }
+        if (message.command === 'configure' && configureFailures-- > 0) return { ok: false, code: configureCode }
+        if (message.command === 'create-node') {
+          nodeCreates++; createdNodeId = message.payload.job.id + '-node'
+          if (loseNodeReply) { loseNodeReply = false; throw new Error('lost creation reply') }
+          return { ok: true, nodeId: createdNodeId }
+        }
+        if (message.command === 'recover-node') return { ok: true, nodeId: createdNodeId }
+        if (message.command === 'commit') {
+          submits++
+          if (loseCommitReply) { loseCommitReply = false; throw new Error('lost commit reply') }
+          return { ok: true, accepted: true }
+        }
+        if (message.command === 'observe' && !canvasPaneOpen) return { ok: false, code: 'page_changed' }
         if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, generationPercent, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
         return { ok: true }
       }
@@ -277,6 +289,39 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(canvasReopens, 2, 'explicit continue can reopen the same pane after a failed open')
   assert.equal(canvasSubmits, canvasesBeforeRetry)
   assert.equal(submits, beforeReopenSubmits)
+  // Exercise real worker transitions through persisted retries. Advancing the
+  // clock simulates Chrome alarm wakes/restarts; it does not skip recovery state.
+  const originalNow = Date.now
+  let clockOffset = 0
+  Date.now = () => originalNow() + clockOffset
+  const advance = async () => { clockOffset += 10000; await tick() }
+  try {
+    job = { id: 'automatic-recovery', phase: 'preparing', references: [], prompt: 'camp', params: { durationSec: 15 } }
+    const beforeNodes = nodeCreates, beforeSends = submits, beforeCanvases = canvasSubmits
+    canvasPaneOpen = true; configureFailures = 2; loseNodeReply = true; loseCommitReply = true
+    const beforePhases = phases.length
+    for (let i = 0; i < 22; i++) await advance()
+    assert.equal(job.phase, 'generating', 'transient editor/messaging failures automatically recover')
+    assert.equal(nodeCreates, beforeNodes + 1, 'lost creation reply only recovers the original node')
+    assert.equal(submits, beforeSends + 1, 'lost submission reply only observes the original node')
+    assert.equal(canvasSubmits, beforeCanvases)
+    assert.ok(!phases.slice(beforePhases).includes('attention'), 'temporary failures never require Continue')
+    assert.equal(values.local.automaticRecovery, null)
+    const boundNode = values.local.canvasNodeId, beforeOpens = canvasReopens
+    canvasPaneOpen = false
+    for (let i = 0; i < 4; i++) await advance()
+    assert.equal(canvasReopens, beforeOpens + 1, 'generation polling restores a closed original pane')
+    assert.equal(values.local.canvasNodeId, boundNode)
+    assert.equal(submits, beforeSends + 1)
+    assert.equal(job.phase, 'generating')
+
+    job = { ...job, id: 'verification-required', phase: 'preparing', sessionUrl: undefined }
+    configureFailures = 1; configureCode = 'verification'
+    for (let i = 0; i < 12; i++) await advance()
+    assert.equal(job.phase, 'attention', 'a real verification challenge requires the account owner')
+    assert.equal(job.errorCode, 'verification')
+    assert.equal(submits, beforeSends + 1, 'manual attention never automatically sends')
+  } finally { Date.now = originalNow }
   job = null
   await tick()
   // A message originating in a provider tab cannot change site credentials.

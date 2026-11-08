@@ -18,7 +18,7 @@ function harness({ loseSelect = false, loseSubmit = false, startsOnSelection = f
       assert.fail(command)
     },
   }
-  return { counts, session, state: () => saved, tick: async () => advanceCanvasCreation(structuredClone(saved), io), ready: () => { ready = true }, close: () => { tab = null }, time: n => { now = n }, resume: () => { saved.errorCode = ''; saved.startedAt = now } }
+  return { counts, session, state: () => saved, tick: async () => { now += 10000; return advanceCanvasCreation(structuredClone(saved), io) }, ready: () => { ready = true }, close: () => { tab = null }, time: n => { now = n }, resume: () => { saved.errorCode = ''; saved.recovery = null; saved.startedAt = now } }
 }
 test('automatically creates a canvas, waits for readiness and records the generated conversation ID', async () => {
   const h = harness()

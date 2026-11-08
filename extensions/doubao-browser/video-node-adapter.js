@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.22'
+  const version = '0.1.23'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()
@@ -41,10 +41,25 @@
     }
     return null
   }
-  async function click(el, beforeDispatch = () => {}) {
-    if (!visible(el) || el.disabled || el.getAttribute('aria-disabled') === 'true' || el.getAttribute('data-disabled') === 'true') throw new Error('page_changed')
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    const point = await waitFor(() => hitPoint(el))
+  function menuSettled(menu) {
+    if (!menu) return true
+    // 等待原生菜单的入场动画和定位，避免点击正在移动的选项。
+    return [menu, menu.parentElement].filter(Boolean).every(el => !el.getAnimations().some(animation =>
+      animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime)))
+  }
+  async function click(target, beforeDispatch = () => {}) {
+    const read = typeof target === 'function' ? target : () => target
+    if (typeof target !== 'function' && (!visible(target) || target.disabled || target.getAttribute('aria-disabled') === 'true' || target.getAttribute('data-disabled') === 'true')) throw new Error('page_changed')
+    const { el, point } = await waitFor(() => {
+      const el = read()
+      if (!visible(el) || el.disabled || el.getAttribute('aria-disabled') === 'true' || el.getAttribute('data-disabled') === 'true') return null
+      if (!menuSettled(el.closest('[role="menu"]'))) return null
+      // Portal 菜单刚挂载时暂在屏幕外；此时 scrollIntoView 会触发页面滚动并关闭菜单。
+      // 等原生 Popper 完成定位，只对非菜单控件执行滚动。
+      if (!el.closest('[role="menu"]')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const point = hitPoint(el)
+      return point ? { el, point } : null
+    })
     beforeDispatch()
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
       const init = { bubbles: true, cancelable: true, button: 0, buttons: type.endsWith('down') ? 1 : 0, clientX: point.x, clientY: point.y }
@@ -78,10 +93,27 @@
   async function select(payload) {
     guard(payload)
     try { composer(payload.nodeId) } catch { await click(resource(payload.nodeId)) }
-    return waitFor(() => {
+    let c = await waitFor(() => {
       const c = composer(payload.nodeId)
-      return visible(editor(c)) && c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')?.innerText && c.querySelector('button[data-creation-params-panel-id]') ? c : null
+      return visible(editor(c)) ? c : null
     }).catch(() => { throw new Error('editor_not_ready') })
+    if (overflowTrigger(c) && (!c.querySelector(modelSelector) || !c.querySelector(paramsSelector))) {
+      // 侧边画布过窄时，外层聊天的焦点回收会关闭视频参数的 Portal 子菜单。
+      // 优先使用当前画布自己的“全屏查看”（页面内布局），不激活/最大化浏览器窗口。
+      for (let panel = surface().parentElement; panel && panel !== document.body; panel = panel.parentElement) {
+        const buttons = [...panel.querySelectorAll('button[aria-label="全屏查看"]')].filter(visible)
+        if (!buttons.length) continue
+        if (buttons.length !== 1 || panel.querySelectorAll('[role="application"][aria-label="无限画布"]').length !== 1) throw new Error('page_changed')
+        await click(buttons[0])
+        c = await waitFor(() => {
+          if (visible(buttons[0]) && buttons[0].getAttribute('aria-label') === '全屏查看') return null
+          const current = composer(payload.nodeId)
+          return visible(editor(current)) ? current : null
+        })
+        break
+      }
+    }
+    return c
   }
   const resource = id => one([...node(id).querySelectorAll('[data-canvas-open-resource-id]')].filter(el => el.dataset.canvasOpenResourceId === `video:${id}`))
   const untouched = id => resource(id).dataset.canvasGenerationState === 'pending' && !node(id).querySelector('video[src],source[src]')
@@ -107,18 +139,37 @@
     return { ok: true }
   }
   function menuFor(button) {
-    return one([...document.querySelectorAll('[role="menu"]')].filter(el => visible(el) && el.getAttribute('aria-labelledby') === button.id))
+    if (!button?.id) throw new Error('page_changed')
+    return one([...document.querySelectorAll('[role="menu"]')].filter(el => visible(el) && el.dataset.state !== 'closed' &&
+      (el.getAttribute('aria-labelledby')?.split(/\s+/).includes(button.id) || el.id && el.id === button.getAttribute('aria-controls'))))
   }
-  async function openMenu(button) {
-    try { return menuFor(button) } catch { /* wait for exiting overlays */ }
-    await waitFor(() => {
+  const modelUpgrade = () => [...document.querySelectorAll('[data-testid="settings_modal"] iframe')].some(el => /\/member\/subscription(?:\?|$)/.test(el.getAttribute('src') || ''))
+  async function openMenu(target) {
+    const read = typeof target === 'function' ? target : () => target
+    const opened = () => { const menu = menuFor(read()); return menuSettled(menu) ? menu : null }
+    let existing
+    try { existing = menuFor(read()) } catch { /* wait for exiting overlays */ }
+    if (existing) return waitFor(opened)
+    const ready = await waitFor(() => {
+      if (modelUpgrade()) return 'upgrade'
+      const button = read()
       if (!visible(button)) return false
-      button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      const r = button.getBoundingClientRect()
-      return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      if (!menuSettled(button.closest('[role="menu"]'))) return false
+      // 选项点击后的退出动画尚未结束时，立刻重开会被旧菜单的关闭回调再次收起。
+      if ([...document.querySelectorAll('[role="menu"][data-state="closed"]')].some(menu => visible(menu) &&
+        (menu.getAttribute('aria-labelledby')?.split(/\s+/).includes(button.id) || menu.id && menu.id === button.getAttribute('aria-controls')))) return false
+      if (!button.closest('[role="menu"]')) button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      return hitPoint(button) ? button : null
     })
-    await click(button)
-    return waitFor(() => menuFor(button))
+    if (ready === 'upgrade') throw new Error('model_access')
+    const button = ready
+    if (button.getAttribute('role') === 'menuitem' && button.getAttribute('aria-haspopup') === 'menu') {
+      // 折叠工具栏内是 Radix 子菜单，按其键盘协议展开，不向外层输入框发送按键。
+      button.focus()
+      const key = getComputedStyle(button).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+      button.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, code: key }))
+    } else await click(read)
+    return waitFor(opened)
   }
   function closeMenu(menu) {
     menu.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', code: 'Escape' }))
@@ -127,11 +178,72 @@
     if (!['seedance-2.0', 'seedance-2.0-fast'].includes(job.model)) throw new Error('parameters')
     return job.model.endsWith('-fast') ? 'Seedance 2.0 Fast' : 'Seedance 2.0'
   }
-  function verifyParams(c, job) {
-    const model = c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')
-    const params = c.querySelector('button[data-creation-params-panel-id]')
-    if (model?.innerText.replace(/\s+/g, '') !== `模型${expectedModel(job)}`.replace(/\s+/g, '') ||
-      params?.innerText.replace(/\s+/g, '') !== `${job.params.aspectRatio}·${job.params.durationSec}s` || job.params.resolution !== '720p') throw new Error('parameters')
+  const modelSelector = '[data-input-engine-actionbar-control-key="video-model"]'
+  const paramsSelector = '[data-creation-params-panel-id]'
+  function controlRoots(c) {
+    // Portal 菜单不在输入框 DOM 内，只沿本节点触发器的 ARIA 关联查找。
+    if (!c.isConnected || composer(c.dataset.canvasGenerationItemId) !== c) throw new Error('page_changed')
+    const roots = [c]
+    for (let i = 0; i < roots.length; i++) {
+      for (const trigger of roots[i].querySelectorAll('[aria-haspopup="menu"][id]')) {
+        let menu
+        try { menu = menuFor(trigger) } catch { continue }
+        if (!roots.includes(menu)) roots.push(menu)
+      }
+    }
+    return roots
+  }
+  function videoControl(c, selector) {
+    const matches = [...new Set(controlRoots(c).flatMap(root => [...root.querySelectorAll(selector)]))].filter(visible)
+    if (matches.length > 1) throw new Error('page_changed')
+    return matches[0]
+  }
+  function overflowTrigger(c, hydrated = false) {
+    const list = [...c.querySelectorAll('.bp5-overflow-list > button')].filter(el => visible(el) &&
+      el.getAttribute('aria-hidden') !== 'true' && /^(?:更多(?:选项|设置|参数)?)?$/.test(label(el)) &&
+      (el.getAttribute('aria-haspopup') === 'menu' || !hydrated && el.dataset.dbxName === 'button' && el.querySelector('svg')))
+    if (list.length > 1) throw new Error('page_changed')
+    return list[0]
+  }
+  async function ensureVideoControl(c, selector) {
+    const read = () => modelUpgrade() ? 'upgrade' : videoControl(c, selector)
+    let target = await waitFor(() => read() || overflowTrigger(c))
+    if (target === 'upgrade') throw new Error('model_access')
+    if (target.matches(selector)) return target
+    if (!target.id || target.getAttribute('aria-haspopup') !== 'menu') {
+      // 窄栏的省略按钮首次交互后才挂载真正的菜单触发器，不能在旧元素上重复点击。
+      await click(target)
+      target = await waitFor(() => read() || overflowTrigger(c, true))
+      if (target === 'upgrade') throw new Error('model_access')
+      if (target.matches(selector)) return target
+    }
+    await openMenu(() => overflowTrigger(c, true))
+    const control = await waitFor(read)
+    if (control === 'upgrade') throw new Error('model_access')
+    return control
+  }
+  function controlText(el) {
+    if (!el) return ''
+    const copy = el.cloneNode(true)
+    copy.querySelectorAll('[role="menu"]').forEach(menu => menu.remove())
+    return copy.textContent.replace(/\s+/g, '')
+  }
+  async function closeControlMenus(c) {
+    const menus = controlRoots(c).slice(1).reverse()
+    for (const menu of menus) if (visible(menu) && menu.dataset.state !== 'closed') closeMenu(menu)
+    if (menus.length) await waitFor(() => menus.every(menu => !visible(menu)))
+    // Radix 在卸载后的帧/effect 中恢复输入焦点；仅让出一次微任务仍会抢回新菜单。
+    // 短暂等待焦点回收，不激活标签页，也不在隐藏页面依赖 requestAnimationFrame。
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  async function verifyParams(c, job) {
+    try {
+      await ensureVideoControl(c, modelSelector)
+      await ensureVideoControl(c, paramsSelector)
+      const model = videoControl(c, modelSelector), params = videoControl(c, paramsSelector)
+      if (controlText(model) !== `模型${expectedModel(job)}`.replace(/\s+/g, '') ||
+        controlText(params) !== `${job.params.aspectRatio}·${job.params.durationSec}s` || job.params.resolution !== '720p') throw new Error('parameters')
+    } finally { await closeControlMenus(c) }
     // Current webpage has no resolution selector. Preserve its native quality;
     // the transfer step checks the actual movie instead of inventing a control.
   }
@@ -175,43 +287,50 @@
     const c = await select(payload), { job } = payload
     step = 'check-video-parameters'
     if (!editable(payload) || ![5, 10, 15].includes(job.params.durationSec) || !['16:9', '9:16', '1:1'].includes(job.params.aspectRatio) || job.params.resolution !== '720p') throw new Error('parameters')
-    const model = c.querySelector('[data-input-engine-actionbar-control-key="video-model"]')
-    const expected = expectedModel(job)
-    if (model.innerText.replace(/\s+/g, '') !== `模型${expected}`.replace(/\s+/g, '')) {
-      step = 'select-video-model'
-      const menu = await openMenu(model)
-      const item = one([...menu.querySelectorAll('[role="menuitem"]')].filter(el => [...el.querySelectorAll('span')].some(span => span.textContent.trim() === expected)))
-      await click(item)
-      const selected = await waitFor(() => {
-        if ([...document.querySelectorAll('[data-testid="settings_modal"] iframe')].some(el => /\/member\/subscription(?:\?|$)/.test(el.getAttribute('src') || ''))) return 'upgrade'
-        return model.innerText.replace(/\s+/g, '') === `模型${expected}`.replace(/\s+/g, '') ? 'selected' : ''
-      })
-      if (selected === 'upgrade') { step = 'model-access'; throw new Error('model_access') }
-    }
-    const button = c.querySelector('button[data-creation-params-panel-id]')
-    step = 'open-video-parameters'
-    const menu = await openMenu(button)
-    step = 'select-video-ratio'
-    await click(one([...menu.querySelectorAll('button')].filter(el => el.innerText.trim() === job.params.aspectRatio)))
-    const section = one([...menu.querySelectorAll('section')].filter(el => el.innerText.includes('时长')))
-    const slider = one([...section.querySelectorAll('[role="slider"]')])
-    step = 'select-video-duration'
-    // Derive the discrete slider bounds from visible labels, not pixel offsets.
-    const values = [...section.innerText.matchAll(/(\d+)s/g)].map(m => Number(m[1]))
-    const low = Math.min(...values), high = Math.max(...values)
-    const min = Number(slider.getAttribute('aria-valuemin')), max = Number(slider.getAttribute('aria-valuemax'))
-    if (!Number.isFinite(low) || high - low !== max - min || job.params.durationSec < low || job.params.durationSec > high) throw new Error('parameters')
-    slider.focus()
-    slider.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Home', code: 'Home' }))
-    await waitFor(() => Number(slider.getAttribute('aria-valuenow')) === min)
-    for (let i = low; i < job.params.durationSec; i++) {
-      slider.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight', code: 'ArrowRight' }))
-      await waitFor(() => Number(slider.getAttribute('aria-valuenow')) === min + i - low + 1)
-    }
-    closeMenu(menu)
-    step = 'verify-video-parameters'
-    await waitFor(() => { verifyParams(c, job); return true })
-    return { ok: true }
+    try {
+      const model = await ensureVideoControl(c, modelSelector)
+      const expected = expectedModel(job)
+      if (controlText(model) !== `模型${expected}`.replace(/\s+/g, '')) {
+        step = 'select-video-model'
+        const modelControl = () => videoControl(c, modelSelector)
+        const menu = await openMenu(modelControl)
+        await click(() => one([...menuFor(modelControl()).querySelectorAll('[role="menuitem"]')].filter(el => [...el.querySelectorAll('span')].some(span => span.textContent.trim() === expected))))
+        await waitFor(() => modelUpgrade() || !visible(menu))
+        await closeControlMenus(c)
+        await ensureVideoControl(c, modelSelector)
+        const selected = await waitFor(() => modelUpgrade() ? 'upgrade' : controlText(videoControl(c, modelSelector)) === `模型${expected}`.replace(/\s+/g, '') ? 'selected' : '')
+        if (selected === 'upgrade') throw new Error('model_access')
+      }
+      step = 'open-video-parameters'
+      await ensureVideoControl(c, paramsSelector)
+      const paramsControl = () => videoControl(c, paramsSelector)
+      await openMenu(paramsControl)
+      const parameterMenu = () => menuFor(paramsControl())
+      step = 'select-video-ratio'
+      await click(() => one([...parameterMenu().querySelectorAll('button')].filter(el => el.innerText.trim() === job.params.aspectRatio)))
+      const section = () => one([...parameterMenu().querySelectorAll('section')].filter(el => el.innerText.includes('时长')))
+      const slider = () => one([...section().querySelectorAll('[role="slider"]')])
+      step = 'select-video-duration'
+      // Derive the discrete slider bounds from visible labels, not pixel offsets.
+      const values = [...section().innerText.matchAll(/(\d+)s/g)].map(m => Number(m[1]))
+      const low = Math.min(...values), high = Math.max(...values)
+      const min = Number(slider().getAttribute('aria-valuemin')), max = Number(slider().getAttribute('aria-valuemax'))
+      if (!Number.isFinite(low) || high - low !== max - min || job.params.durationSec < low || job.params.durationSec > high) throw new Error('parameters')
+      slider().focus()
+      slider().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Home', code: 'Home' }))
+      await waitFor(() => Number(slider().getAttribute('aria-valuenow')) === min)
+      for (let i = low; i < job.params.durationSec; i++) {
+        slider().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight', code: 'ArrowRight' }))
+        await waitFor(() => Number(slider().getAttribute('aria-valuenow')) === min + i - low + 1)
+      }
+      await closeControlMenus(c)
+      step = 'verify-video-parameters'
+      await verifyParams(c, job)
+      return { ok: true }
+    } catch (error) {
+      if (error.message === 'model_access') step = 'model-access'
+      throw error
+    } finally { await closeControlMenus(c) }
   }
   async function checkReference(payload) {
     step = 'select-video-node'
@@ -291,7 +410,7 @@
   async function preparePrompt(payload) {
     const c = await select(payload), { job } = payload
     if (!editable(payload)) throw new Error('uncertain')
-    verifyReferences(c, job, job.references.length); verifyParams(c, job)
+    verifyReferences(c, job, job.references.length); await verifyParams(c, job)
     const existing = readEditor(c)
     if (existing && existing !== normalized(job.prompt) && !job.retryOf) throw new Error('page_changed')
     if (existing !== normalized(job.prompt)) {
@@ -311,7 +430,7 @@
   async function verify(payload) {
     const c = await select(payload)
     if (!editable(payload) || committed.has(jobKey(payload.job))) throw new Error('uncertain')
-    verifyParams(c, payload.job); verifyReferences(c, payload.job, payload.job.references.length)
+    await verifyParams(c, payload.job); verifyReferences(c, payload.job, payload.job.references.length)
     if (readEditor(c) !== normalized(payload.job.prompt)) throw new Error('page_changed')
     const send = c.querySelector('[data-testid="chat_input_send_button"]')
     // 只在本节点发送控件明确禁用时检查编辑器内的语义提示，不扫描正文或其他任务。

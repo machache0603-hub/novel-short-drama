@@ -7,7 +7,7 @@
 //	2xxxx user 模块
 //	3xxxx 已废弃(原 novel 模块,分段保留不复用)
 //	4xxxx 已废弃(原 drama 模块,分段保留不复用)
-//	5xxxx workspace 模块(服务器工作区文件管理)
+//	5xxxx 已废弃(原 workspace 编辑器模块，分段保留不复用)
 //	6xxxx workflow 模块(分镜工作流编排)
 //	7xxxx asset 模块(素材资产管理)
 //	8xxxx remote 模块(远程 Linux 服务器 SSH/SFTP 接入)

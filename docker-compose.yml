@@ -36,7 +36,6 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       CORS_ORIGINS: ${PUBLIC_ORIGIN},${ADMIN_ORIGIN}
       ADMIN_INIT_PASSWORD: ${ADMIN_INIT_PASSWORD:?ADMIN_INIT_PASSWORD 必须设置}
-      WORKSPACE_ROOT: /data/workspace
       WORKFLOW_DATA: /data/workflow
       ASSET_DATA: /data/assets
       USER_DATA: /data/users

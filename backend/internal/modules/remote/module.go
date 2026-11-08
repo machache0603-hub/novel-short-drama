@@ -1,5 +1,5 @@
 // Package remote 远程 Linux 服务器接入模块:通过 SSH/SFTP 连接用户自有服务器,
-// 浏览、在线编辑、上传下载、搜索其上的文件。连接会话在内存中管理(含凭证,不落库),
+// 浏览、整理、上传下载其上的素材。连接会话在内存中管理(含凭证,不落库),
 // 前端连接后拿到 session id,后续请求经 X-Remote-Session 头携带。
 package remote
 
@@ -34,13 +34,10 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/remote/status", m.h.status)
 	mux.HandleFunc("POST /api/remote/disconnect", m.h.disconnect)
 	mux.HandleFunc("GET /api/remote/list", m.h.list)
-	mux.HandleFunc("GET /api/remote/file", m.h.readFile)
 	mux.HandleFunc("GET /api/remote/raw", m.h.raw)
-	mux.HandleFunc("PUT /api/remote/file", m.h.write)
 	mux.HandleFunc("POST /api/remote/mkdir", m.h.mkdir)
 	mux.HandleFunc("POST /api/remote/rename", m.h.rename)
 	mux.HandleFunc("POST /api/remote/copy", m.h.copy)
 	mux.HandleFunc("DELETE /api/remote/entry", m.h.remove)
 	mux.HandleFunc("POST /api/remote/upload", m.h.upload)
-	mux.HandleFunc("GET /api/remote/search", m.h.search)
 }

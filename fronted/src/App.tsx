@@ -7,7 +7,7 @@ import { useHashRoute } from './hooks/useHashRoute'
 import { useSession } from './hooks/useSession'
 import { useTheme } from './hooks/useTheme'
 import AuthPage from './pages/auth'
-import { ApiAccessPage, AssetsPage, CharactersPage, DocsPage, PresetsPage, StoryboardFlowPage, WorkbenchPage } from './utils/lazyPages'
+import { ApiAccessPage, AssetsPage, CharactersPage, DocsPage, PresetsPage, StoryboardFlowPage } from './utils/lazyPages'
 
 function App() {
   const [route, navigate] = useHashRoute()
@@ -36,9 +36,7 @@ function App() {
       {route === 'storyboard-flow' && <Wallet key={session.user?.id} />}
       <div className={`app-page ${route === 'storyboard-flow' ? 'app-page-canvas' : 'app-page-content'} ${route !== 'storyboard-flow' ? studioStyles.studio : ''}`}>
         <Suspense fallback={<PageLoading label={route === 'storyboard-flow' ? '正在打开画布…' : '正在加载…'} />}>
-          {route === 'workbench' ? (
-            <WorkbenchPage />
-          ) : route === 'assets' ? (
+          {route === 'assets' ? (
             <AssetsPage />
           ) : route === 'presets' ? (
             <PresetsPage />

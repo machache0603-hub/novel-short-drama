@@ -27,7 +27,7 @@
 
 网站号池统一服务器托管，原个人电脑扩展/个人模型继续保留；旧电脑号池历史和已派发任务保留，不再接新任务或创建池配对。Ubuntu 非特权服务 `services/doubao-host/` 使用有沙箱 Chromium、带 Xauth 授权的 Xvfb、Openbox 和私有 Unix socket VNC，只经控制 Unix socket 连接网站。后台单个/批量导入 Cookie-Editor/Playwright JSON、Cookie 文本，最多 20 个账号/2MiB，每账号 200 条/256KiB；仅 doubao.com/www.doubao.com，重复会话、版本冲突和幂等均校验。Cookie 原文仅存服务私有 0600 session.json 和 0700 独立浏览器目录，只有可写管理员明确编辑时读取，列表/业务数据库/日志不含原文；个人 Cookie 仍不离开个人浏览器。
 
-远程桌面由 `desktop.mjs` 管理：每次启动创建 0700 临时目录、0600 Xauthority 和 VNC socket；随机 X Cookie 通过 xauth stdin 写入，Xvfb 使用 -auth，客户端通过 XAUTHORITY 连接。x11vnc 0.9.16 使用 -unixsock 并同时关闭 IPv4/IPv6 RFB 端口，不使用不存在的 -unixsockonly；本地授权依赖文件权限，不抵御 root 或同服务用户被攻破。关窗、90 秒租约过期和打开失败都停止 VNC、移除 socket，保留浏览器；关窗/过期排队检查登录。每秒串行清理失效租约，旧窗口不能停止新租约，WebSocket 逐次检查资格。请求体 Buffer 累计限 300KiB 后一次 UTF-8 解码。Linux 真实屏幕/进程与浏览器测试见 services/doubao-host/tests/，不触发生成。管理员只读查看 iframe 使用 allow-scripts allow-same-origin allow-forms allow-downloads 沙箱，不允许顶层跳转或弹窗；“查看工作台 / 查看画布”在原 iframe 内切换，关闭继续撤销代看授权。无新配置或迁移。
+远程桌面由 `desktop.mjs` 管理：每次启动创建 0700 临时目录、0600 Xauthority 和 VNC socket；随机 X Cookie 通过 xauth stdin 写入，Xvfb 使用 -auth，客户端通过 XAUTHORITY 连接。x11vnc 0.9.16 使用 -unixsock 并同时关闭 IPv4/IPv6 RFB 端口，不使用不存在的 -unixsockonly；本地授权依赖文件权限，不抵御 root 或同服务用户被攻破。关窗、90 秒租约过期和打开失败都停止 VNC、移除 socket，保留浏览器；关窗/过期排队检查登录。每秒串行清理失效租约，旧窗口不能停止新租约，WebSocket 逐次检查资格。请求体 Buffer 累计限 300KiB 后一次 UTF-8 解码。Linux 真实屏幕/进程与浏览器测试见 services/doubao-host/tests/，不触发生成。管理员只读查看 iframe 使用 allow-scripts allow-same-origin allow-forms allow-downloads 沙箱，不允许顶层跳转或弹窗；“查看资产库 / 查看画布”在原 iframe 内切换，关闭继续撤销代看授权。无新配置或迁移。
 
 Cookie 到期秒数允许小数并原样传给浏览器；返回网站的 expiresAt / updatedAt / checkedAt / nextCheckAt 摘要统一为安全整数毫秒，读取旧 session.json 和幂等回执时同样规范化，避免一个账号让整个池状态解码失败。
 
@@ -42,6 +42,12 @@ Cookie 到期秒数允许小数并原样传给浏览器；返回网站的 expire
 
 账号管理行内提供删除确认，原账号池移除入口共用后端删除逻辑。有未完成/暂停/未发布任务或管理窗口时禁止删除；持久保存 removalPending、停用并撤销令牌后，再停止该账号浏览器并删除私有资料、Cookie 和画布缓存。清理失败保留可见待删除状态，可手动重试，后台每轮核对自动续清理；主库记录仅在清理完成后移除，远端 DELETE 对已不存在目录幂等。已生成视频、资产、运行历史与用量记录保留，不注销豆包账号。删除中的账号不能启用、编辑 Cookie、检查或重新初始化。测试包含 Ubuntu Unix socket 故障恢复及隔离浏览器交互，不删除生产账号或发起生成。
 
+## 独立编辑器退役（2026-11-09）
+
+删除 `fronted/src/pages/workbench/`、workspace API 封装及 `backend/internal/modules/workspace/`，同步移除后端组装、路由、管理员内容聚合和代看白名单。默认入口、登录跳转和代看入口为资产库；旧编辑器链接按默认路由落到资产库。导航与使用文档不再提供独立编辑器，画布移除“存工作区”，保留复制和存资产库；画布各类任务的提示词输入、编辑与生成继续保留。SSH 仅删除编辑器专用文本读取、写入和全文搜索，资产库的远程文件操作继续使用。`WORKSPACE_ROOT` 配置和容器工作区初始化已移除；保留旧迁移文件及历史 `workspace_entries`/工作区文件，不执行清表或用户文件删除，也不再读取或自动导入旧工作区。
+
+生产已于 2026-11-09 发布用户端、管理后台与后端，版本目录 `20261109-editor-removal-doubao-0124`；扩展下载包为 0.1.24。Linux 全量 Go 检查、两端 lint/build、23 项安全/入口浏览器回归与账号池浏览器回归通过；线上旧编辑器接口为 404，旧页面入口展示资产库。原用户文件、暂停任务和下载断点保留；无新迁移、未修改生产配置、未重启豆包托管浏览器，未发起真实生成。发布与回滚记录见 `docs/deployment-aivideo.md`。
+
 ## 项目结构
 
 ### 生成结果预览（2026-11-08）
@@ -51,6 +57,8 @@ Cookie 到期秒数允许小数并原样传给浏览器；返回网站的 expire
 图片和文字任务的 NodeResultsPanel 只展示产物、采用操作与版本翻页；不再独立展示“生成提示词与参考素材”折叠区及模型参数条，翻页仅预览、显式采用才恢复快照。视频历史改为原任务块下方的两个箭头与版本号，不创建额外播放器、边框、背景或遮罩；打开时保留播放，直接用已有版本清单显示导航，不读取当前或相邻版本的完整快照；只有一个版本时按钮禁用，键盘不触发读取。点击箭头直接切换当前结果并恢复已保存的提示词和参数，旧播放器释放。详情未就绪才读取目标节点的运行输出，并核对生成与资产身份；旧记录缺失时回退持久历史，文字历史仍优先采用已编辑内容。详情缓存与请求合并保留，单次读取 20 秒超时；失败保留原版本并允许重试；关闭/切画布后的迟到响应不采用。再次点击历史、Esc、外部点击或打开编辑器收起；运行中及只读模式禁止切换。提示词、素材和参数统一在任务编辑栏查看、修改，缺少的历史字段不推测，快照保留。切换不触发生成、计费或下游运行。
 
 ### 豆包个人账号浏览器连接
+
+- 扩展 0.1.24 修复登录后首页 `?from_login=1` 被误拒绝，严格限制为此已验证首页参数，画布会话地址仍不接受查询参数。画布核验、原入口展开、输入框/参数控件短暂未就绪和页面通信中断按 1/2/4/8/10 秒退避自动恢复，每段连续故障最多 3 分钟；重启保留恢复时间与创建/上传/提交意图，成功后清除恢复状态。画布已关闭时重新打开同一入口；生成中仅恢复原画布并观察原节点，提交回执丢失不重新点击生成。已有节点固定原画布，不因缓存修订切换；登录、验证、型号权限、结果不明及持续故障仍保留任务暂停，不绕过权限。已暂停旧任务需更新扩展后显式继续一次。隔离回归覆盖丢失创建/提交回执和自动恢复；真实登录页与已有画布核验通过，没有发起真实生成。
 
 - 扩展 0.1.22 为个人账号的新任务复用独立的普通浏览器窗口，与现有浏览器共用登录态和配对。窗口创建 focused:false；自动准备、展开画布、节点、参数、素材、提示词与提交均不抢焦点，不恢复最小化窗口。只在未聚焦的专用窗口内选中新建标签；最小化时若需新建标签则暂停（Chromium 即使 active:false 也可能恢复窗口）。窗口控制页随机标识与登记标签用于恢复身份，创建回执丢失只核对同一标识；已有任务保留原标签和节点，不迁移、不重复提交。控件按实际就绪判断；页面通信有超时，窗口关闭、输入框或控件未就绪显示明确暂停原因。只有显式“打开执行窗口”可以激活和恢复窗口；“继续检查”恢复原检查点，不自动解除网页登录/验证。网站账号池保留托管浏览器原准备行为。76 项扩展单测、实际 Chromium 扩展窗口测试及两个页面适配器隔离浏览器回归通过，未发起真实生成，详见 docs/doubao-browser.md。
 
@@ -140,7 +148,6 @@ go test ./...      # 测试
 | `ADMIN_INIT_EMAIL` | backend | 首次无管理员时创建初始管理员所用邮箱 | `admin@qiongzhitang.local` |
 | `ADMIN_INIT_PASSWORD` | backend | 首次无管理员时创建初始管理员所用密码;已有管理员时忽略 | 空(首次启动必须配置) |
 | `ALLOW_DEV_CODE` | backend | 是否允许验证码写日志并通过 `devCode` 返回;仅本地联调可开启 | `false` |
-| `WORKSPACE_ROOT` | backend | workspace 模块的本地根目录(未配数据库时的存储;配了则作为一次性导入源) | `./workspace` |
 | `WORKFLOW_DATA` | backend | workflow 模块的数据目录(未配数据库时的存储;配了则作为一次性导入源) | `./workflow-data` |
 | `WORKFLOW_USER_CONCURRENCY` | backend | 单用户跨工作流节点并发初始值,范围 1–64；后台保存后优先采用持久化设置 | `8` |
 | `WORKFLOW_PROVIDER_CONCURRENCY` | backend | 同一服务商来源跨模型并发初始值,范围 1–64；后台保存后优先采用持久化设置 | `4` |
@@ -169,7 +176,7 @@ go test ./...      # 测试
 | `AI_MODELS` | backend | 单服务商的模型 id 列表,逗号分隔(兼容旧的 `AI_MODEL`);用户自配置的模型存 `WORKFLOW_DATA/models.json` | `deepseek-chat` |
 | `VIDEO_PROVIDER_<名字>` | backend | 平台视频生成服务商,每行一家:`协议\|接口地址\|密钥\|模型1,模型2`(支持 `autodl-minimax-h3`;缺密钥时拒绝生成，`mock` 不再对用户开放);用户自配置的视频模型存 `WORKFLOW_DATA/video-models.json` | 无 |
 | `VIDEO_DNS_OVER_HTTPS` | backend | 视频 API/轮询/下载的 DNS JSON HTTPS 解析端点;代理 Fake-IP 环境可用 `https://1.1.1.1/dns-query`，必须使用公网 IP 且保留 TLS/公网校验;只发送待解析域名，不发送 Token 或提示词 | 空(系统 DNS) |
-| `DATABASE_URL` | backend | PostgreSQL 连接串;配置后 workspace/workflow/asset 数据全部存数据库,留空各模块回落文件持久化 | 空(回落文件持久化) |
+| `DATABASE_URL` | backend | PostgreSQL 连接串;配置后 workflow/asset 数据存数据库（OSS 原件仍存对象存储）,留空各模块回落文件持久化 | 空(回落文件持久化) |
 | `VITE_DEV_PORT` | fronted | 用户端开发服务器端口 | `5173` |
 | `VITE_ADMIN_DEV_PORT` | admin | 管理后台开发服务器端口 | `5174` |
 | `VITE_API_PROXY_TARGET` | fronted / admin | 开发代理:`/api` 转发目标 | `http://localhost:8080` |
@@ -235,12 +242,12 @@ src/
 
 ### 其他约定
 
-- 编辑器、锦囊、角色卡、资产库与使用文档统一沿用画布的中性黑灰视觉，主题令牌位于 `fronted/src/styles/studioTheme.module.css`，由 `App.tsx` 限定到这五个页面；画布与登录页保持独立主题。页面工具栏与目录面板使用圆角、低对比边框，正文继续保留阅读排版；窄屏目录栏纵向布局，资产大图网格自适应列数。
+- 锦囊、角色卡、资产库与使用文档统一沿用画布的中性黑灰视觉，主题令牌位于 `fronted/src/styles/studioTheme.module.css`，由 `App.tsx` 限定到这四个页面；画布与登录页保持独立主题。页面工具栏与目录面板使用圆角、低对比边框，正文继续保留阅读排版；窄屏目录栏纵向布局，资产大图网格自适应列数。
 
 - 页面目录名用小写 kebab-case(如 `novel-detail/`),组件文件用 PascalCase(如 `Banner.tsx`),
   hook 文件用 `useXxx.ts` 驼峰。
 - 页面切换用全局左侧可收起导航（展开 240px、收起 64px；900px 以下自动使用图标导航，收起偏好本地保存；顶部隐藏按钮可完全隐藏导航并释放占位，左上角独立按钮恢复，左侧边缘无恢复标签，隐藏偏好本地保存）(`src/components/NavRail/`)+ 手写 hash 路由
-  (`src/hooks/useHashRoute.ts`,如 `#/workbench`);新增页面时在这两处各加一项,
+  (`src/hooks/useHashRoute.ts`,如 `#/assets`);新增页面时在这两处各加一项,
   不引入 react-router(页面多到需要嵌套路由时再评估)。
   “画布”导航及使用文档内的“打开画布”通过原生链接在新标签页打开 `#/storyboard-flow`，保留原页面；
   画布路由独占浏览器页面，不挂载全局 NavRail，也不显示恢复导航按钮或预留侧栏占位，直接访问和刷新同样生效。
@@ -323,11 +330,6 @@ backend/
 
 已有的业务模块:
 
-- `workspace/` — 服务器工作区文件管理(目录树、文件读写、搜索)。持久化:配置
-  `DATABASE_URL` 时存 PostgreSQL(`workspace_entries` 表,首次启动自动从本地文件导入),
-  留空回落到服务器文件系统(`WORKSPACE_ROOT`)。对应前端页面
-  `fronted/src/pages/workbench/`(墨笺 · 创作工作台);本地目录来源会定时及在窗口重新聚焦时
-  检查外部变更,同步目录树与已打开文件,同时对未保存内容做版本冲突保护。
 - `workflow/` — 分镜工作流编排。根包 `module.go` 仅暴露稳定入口，应用编排位于 `app/`，纯领域规则位于 `domain/`，模型服务商适配位于 `providers/` 和 `internal/task/`；DAG 定义、无环校验、按依赖拓扑的异步执行引擎、
   运行日志与轮询；AI 接入为 Provider 接口(多服务商 `AI_PROVIDER_*`,Anthropic 地址自动走
   Claude 原生协议,其余走 OpenAI 兼容接口,Key 留空拒绝执行);任务正文与隐藏任务指令分开保存,
@@ -520,13 +522,7 @@ backend/
   运行采用就绪队列、用户/服务商并发上限；前端增量轮询并按需读取完整输出。验证说明见
   `docs/workflow-performance.md`。对应前端页面
   `fronted/src/pages/storyboard-flow/`(分镜工作流)。
-- `remote/` — 远程 Linux 服务器接入(SSH/SFTP):用户填写 IP/域名 + 用户名 + 密码或私钥连接
-  自有服务器,浏览目录、在线读写文件、上传下载、服务器端复制/移动、全文搜索。会话在内存中
-  管理(凭证只用于建立连接,不落库、不写日志),前端拿到 session id 后经 `X-Remote-Session`
-  头携带;闲置 45 分钟自动回收。错误码 8xxxx。被 workbench 与 assets 两个页面复用
-  (前端公共组件 `fronted/src/components/RemoteConnect/`:连接表单 + 目录选择器,连上后从根
-  目录 `/` 逐层选定「工作根目录」,两个页面各选各的,选定结果按页面存 sessionStorage;页面里
-  的相对路径都以该目录为起点,目录树预取有层数与目录数上限,防止选到 `/` 时全盘递归)。
+- `remote/` — 远程 Linux 服务器接入（SSH/SFTP）：资产库可连接用户自有服务器，浏览目录、上传下载和复制、移动、删除素材。会话在内存中管理，凭证仅用于建立连接，不落库、不写日志；前端经 `X-Remote-Session` 携带会话 ID，闲置 45 分钟回收。错误码 8xxxx。`fronted/src/components/RemoteConnect/` 提供连接表单与目录选择器；素材相对路径基于所选目录。编辑器专用的文本读写和全文搜索接口已移除。
 - `asset/` — 素材资产管理(目录可嵌套、图片/音频/视频等文件、标签、多文件与保留层级的
   文件夹上传、Range 拉流预览)。持久化:配置 `DATABASE_URL` 时存 PostgreSQL(`assets` 表,
   内容 BYTEA),留空回落本地文件系统(`ASSET_DATA`)。错误码 7xxxx。对应前端页面
@@ -627,9 +623,9 @@ backend/
 
 - 业务错误统一用 `internal/pkg/errs` 定义:`errs.New(code, message)`,常见类别提供构造器
   (`errs.NotFound`、`errs.InvalidParam`、`errs.Unauthorized`、`errs.Forbidden`)。
-  错误码分段:0 成功;1xxxx 通用;2xxxx user;5xxxx workspace;6xxxx workflow;7xxxx asset;
-  8xxxx remote;10xxxx admin;12xxxx preset;3xxxx/4xxxx/9xxxx/11xxxx 已废弃(原
-  novel/drama/category/community,分段保留不复用);新模块续段并在 `errs` 包注释中登记。
+  错误码分段:0 成功;1xxxx 通用;2xxxx user;6xxxx workflow;7xxxx asset;
+  8xxxx remote;10xxxx admin;12xxxx preset;3xxxx/4xxxx/5xxxx/9xxxx/11xxxx 已废弃(原
+  novel/drama/workspace/category/community,分段保留不复用);新模块续段并在 `errs` 包注释中登记。
 - handler 末尾统一 `response.Error(w, err)`:是 `errs` 错误则映射对应 HTTP 状态与 code,
   否则按 500 处理并只返回笼统信息(内部错误详情只进日志,不下发给客户端)。
 - service / repository 返回错误必须带上下文包装:`fmt.Errorf("get novel %d: %w", id, err)`;
@@ -780,7 +776,7 @@ PostgreSQL 的 `0005c_add_user_referral` 在管理员初始化前执行；JSON �
 - 验证码按 IP 10 次/分钟、100 次/24 小时，目标 1 次/分钟、10 次/24 小时，未验证与已完成图形验证的请求分别使用全站100次/分钟、2000次/24小时的独立额度，目标与IP硬限额仍跨场景共用。未验证额度耗尽后要求图形验证，已验证额度保留；超限按额度键每分钟最多告警一次，不记录账号或验证码。IP 10 分钟内第三次后要求单次、2 分钟有效且绑定 IP/场景/目标的图形验证。注册/找回返回统一提示。限流和验证状态在单实例内存，重启重置，多实例前需共享存储；图形验证不替代硬限额。
 - 密码账号不存在/无密码也执行固定假哈希 PBKDF2；登录锁定保留账号+IP及IP计数；同一账号15分钟跨IP累计失败10次后，密码登录须提供绑定IP/账号/password场景、2分钟有效且单次消费的图形证明，成功清除账号累计失败。不做全账号硬锁定；用户与管理员页均支持验证/重试，未实现两步验证。每用户 SSH 活动加握手中连接最多 3 个，连接失败释放名额，握手限时。
 - 本地文件模式使用按用户锁；大文件落盘和计算摘要不占全局元数据锁，原件通过稳定文件句柄流式读取，SHA256 写入元数据并在内容变化时更新，Range 不重复全量读取。OSS 行为不变。Windows 更新使用允许共享删除的文件句柄与原子替换，Linux 使用打开句柄+rename。
-- Markdown 生成链接前统一过滤协议，管理员代看不加载外域图片；视频签名素材按 MIME 白名单并设置 sandbox CSP，禁止 SVG；代看路径显式拒绝多层编码点路径和反斜线并规范化。完整复核说明见 `docs/security-review-2026-11-08.md`。
+- 独立编辑器及其 Markdown 渲染链路已于 2026-11-09 删除；视频签名素材按 MIME 白名单并设置 sandbox CSP，禁止 SVG；代看路径显式拒绝多层编码点路径和反斜线并规范化。完整复核说明见 `docs/security-review-2026-11-08.md`。
 
 
 2026-11-08 第三轮兼容修复：用户端文本/视频模型接口对平台、管理分组和托管来源省略 base，用户自建仅保留本人填写的地址，管理员配置不受影响。上游内容拦截 unsafe/nsfw/flagged 等统一映射为本站内容检查提示，审核优先于403等状态码；401/403/429仅匹配独立数字，任务ID里的数字不误判。具体复核与发布记录见 docs/security-review-2026-11-08.md；deepseek-chat/deepseek-reasoner 须管理员定价，后者先由管理员以测试账号核对实际费用与封顶金额，不由开发验收触发真实生成。
@@ -927,3 +923,5 @@ PostgreSQL 的 `0005c_add_user_referral` 在管理员初始化前执行；JSON �
 图视频并发：图片编辑器及模型、参数、参考素材操作只锁定当前图片节点，不因同画布视频运行而禁用。手动生图和恢复原图片请求仅与当前节点在工作流中的 queued/running 状态或同节点浏览器任务冲突，平台视频和个人账号视频的其他节点可同时处理；同图防重、原请求恢复、用户/服务商/服务器并发名额与队号不变。视频完成后的定义同步遇到未保存编辑、保存中或查询期间的新编辑时保留本地图，仅追加新规划节点，不覆盖图片提示词、参数、结果或恢复已删除节点。视频自身的重复运行限制不变。
 
 2026-11-09 图片错误提示：35 类安全文案及匹配规则统一在 `pkg/publicerr/image_notices.json`，前后端共用；用户图片 API/状态增加 errorCode/noticeCode，仍保留私有诊断。GPT Image 卡片显示完整固定 OpenAI 官方网址（新页、noopener/noreferrer），其他模型及本站钱包/登录/存储问题不附不适用链接。仅明确审核阶段细分输入/输出；429 限流与上游额度、本地余额分开。下载/保存失败持久显示中性通知并沿用原任务，前端发送响应丢失继续查询，不伪造终态。新任务保存模型快照以避免改草稿后文档归属变化；旧记录安全回退，全状态测试画布增加35例。详见 docs/image-task-errors.md。
+
+2026-11-09 扩展 0.1.23：适配窄屏和折叠菜单，输入框就绪与参数控件就绪分别判断。根据原生 ARIA 关联定位 Portal 菜单，支持 DIV 参数入口、菜单动画和控件重挂载；窄侧栏优先展开同一画布的页面内全屏视图，避免菜单被外层聊天焦点关闭。保留原视频节点、提示词和提交记录。回归见 extensions/tests/video-controls.browser.mjs；任务 53 的 Fast / 16:9 / 15 秒准备核验通过，未触发生成。0.1.22 的 focused:false 无法保证 Windows 完全不弹出窗口。

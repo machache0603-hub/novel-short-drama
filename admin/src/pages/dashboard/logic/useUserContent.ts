@@ -47,7 +47,7 @@ export function useUserContent() {
   }
 
   function frameLoaded() { setFrameReady(true) }
-  function navigateView(route: 'workbench' | 'storyboard-flow') {
+  function navigateView(route: 'assets' | 'storyboard-flow') {
     if (!previewURL || !frameReady) return
     const url = new URL(previewURL)
     url.hash = `/${route}`

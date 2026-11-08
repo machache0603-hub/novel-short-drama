@@ -4,7 +4,7 @@
 <form id="pair"><label>粘贴画布提供的连接信息<textarea id="connection" rows="4" required placeholder="网站地址和一次性连接码"></textarea></label><label>连接名称<input id="name" maxlength="40" value="我的浏览器"></label><button type="submit">连接画布</button></form>
 <section id="connected" hidden>
 <p id="site"></p><strong id="title"></strong><p id="status"></p>
-<p class="note" id="execution-note">从网站的视频任务块点击发送，新任务使用独立执行窗口，不主动抢焦点或恢复最小化窗口。请保持窗口打开；页面未就绪时会暂停，由你打开窗口处理后继续检查。自动复用可用画布，没有时才创建。</p>
+<p class="note" id="execution-note">从网站的视频任务块点击发送，新任务使用独立执行窗口。请保持窗口打开；短暂加载、控件未就绪或通信中断会自动重查，沿原节点继续。自动复用可用画布，没有时才创建。</p>
 <p id="canvas-progress" role="status"></p>
 <button id="open">打开任务页面</button><button id="resume" class="primary" disabled>继续检查 / 重试回传</button>
 <details><summary>页面检查</summary>

@@ -86,15 +86,6 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
-func (h *handler) readFile(w http.ResponseWriter, r *http.Request) {
-	content, err := h.svc.Read(r.Context(), sid(r), r.URL.Query().Get("path"))
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]string{"path": r.URL.Query().Get("path"), "content": content})
-}
-
 func (h *handler) raw(w http.ResponseWriter, r *http.Request) {
 	data, dto, err := h.svc.ReadRaw(r.Context(), sid(r), r.URL.Query().Get("path"))
 	if err != nil {
@@ -119,18 +110,6 @@ func isRemoteActiveContent(contentType string) bool {
 	t := strings.ToLower(contentType)
 	return strings.Contains(t, "html") || strings.Contains(t, "svg") || strings.Contains(t, "xml") ||
 		strings.Contains(t, "javascript")
-}
-
-func (h *handler) write(w http.ResponseWriter, r *http.Request) {
-	var req WriteReq
-	if !h.decode(w, r, &req, ErrPath) {
-		return
-	}
-	if err := h.svc.Write(r.Context(), sid(r), req.Path, req.Content); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, nil)
 }
 
 func (h *handler) mkdir(w http.ResponseWriter, r *http.Request) {
@@ -218,16 +197,6 @@ func (h *handler) upload(w http.ResponseWriter, r *http.Request) {
 		files = append(files, UploadFile{RelPath: rel, Data: data})
 	}
 	out, err := h.svc.Upload(r.Context(), sid(r), dir, files)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, out)
-}
-
-func (h *handler) search(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	out, err := h.svc.Search(r.Context(), sid(r), q.Get("root"), q.Get("q"))
 	if err != nil {
 		response.Error(w, err)
 		return

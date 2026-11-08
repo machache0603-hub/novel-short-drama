@@ -34,19 +34,6 @@ export default function NavRail({ active, onNavigate, theme, onToggleTheme, user
         </button>
       </div>
       <div className={styles.navigation}>
-      <button
-        className={styles.item}
-        aria-current={active === 'workbench' ? 'page' : undefined}
-        title={NAV_LABELS['workbench']}
-        aria-label={NAV_LABELS['workbench']}
-        onClick={() => onNavigate('workbench')}
-      >
-        <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M5 3h7l3.5 3.5V17H5z" />
-          <path d="M12 3v4h4M8 10.5h4.5M8 13.5h3" />
-        </svg>
-        <small>{NAV_LABELS['workbench']}</small>
-      </button>
       <a
         className={styles.item}
         href="#/storyboard-flow"

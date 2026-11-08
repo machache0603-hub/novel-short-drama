@@ -93,12 +93,6 @@ export function updateAdminUser(id: number, role: AdminUser['role'], status: Adm
   })
 }
 
-export interface AdminWorkspaceFile {
-  path: string
-  name: string
-  content: string
-}
-
 export interface AdminPrompt {
   id: number
   title: string
@@ -164,7 +158,6 @@ export interface AdminWorkflow {
 }
 
 export interface AdminUserContent {
-  workspace: AdminWorkspaceFile[]
   workflows: AdminWorkflow[]
   prompts: AdminPrompt[]
   characters: AdminCharacter[]

@@ -25,12 +25,9 @@ import (
 )
 
 const (
-	maxReadSize   = 2 << 20   // 在线编辑读取上限 2MB
 	maxUploadSize = 200 << 20 // 单文件上传上限 200MB
 	sessionIdle   = 45 * time.Minute
 	connTimeout   = 10 * time.Second
-	searchMaxFile = 300
-	searchMaxHits = 50
 )
 
 // Service 远程服务器(SSH/SFTP)模块对外能力。
@@ -39,15 +36,12 @@ type Service interface {
 	Status(ctx context.Context, sid string) (SessionDTO, error)
 	Disconnect(ctx context.Context, sid string) error
 	List(ctx context.Context, sid, dir string) ([]EntryDTO, error)
-	Read(ctx context.Context, sid, p string) (string, error)
 	ReadRaw(ctx context.Context, sid, p string) ([]byte, EntryDTO, error)
-	Write(ctx context.Context, sid, p, content string) error
 	Mkdir(ctx context.Context, sid, p string) error
 	Rename(ctx context.Context, sid, from, to string) error
 	Copy(ctx context.Context, sid, from, toDir string) (EntryDTO, error)
 	Remove(ctx context.Context, sid, p string) error
 	Upload(ctx context.Context, sid, dir string, files []UploadFile) ([]EntryDTO, error)
-	Search(ctx context.Context, sid, root, q string) ([]SearchHit, error)
 	Close()
 }
 
@@ -406,14 +400,6 @@ func (s *service) List(ctx context.Context, sid, dir string) ([]EntryDTO, error)
 	return out, nil
 }
 
-func (s *service) Read(ctx context.Context, sid, p string) (string, error) {
-	data, _, err := s.readAll(ctx, sid, p, maxReadSize)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
 func (s *service) ReadRaw(ctx context.Context, sid, p string) ([]byte, EntryDTO, error) {
 	return s.readAll(ctx, sid, p, maxUploadSize)
 }
@@ -451,18 +437,6 @@ func (s *service) readAll(ctx context.Context, sid, p string, limit int64) ([]by
 		UpdatedAt: fi.ModTime().Format(time.RFC3339),
 	}
 	return data, dto, nil
-}
-
-func (s *service) Write(ctx context.Context, sid, p, content string) error {
-	sess, err := s.get(ctx, sid)
-	if err != nil {
-		return err
-	}
-	p, err = cleanRemotePath(p)
-	if err != nil {
-		return err
-	}
-	return writeFile(sess.sftp, p, []byte(content))
 }
 
 func writeFile(c *sftp.Client, p string, data []byte) error {
@@ -617,65 +591,6 @@ func (s *service) Upload(ctx context.Context, sid, dir string, files []UploadFil
 	return out, nil
 }
 
-// Search 在 root 下递归搜索文本(限可编辑文本文件,有文件数与命中数上限)。
-func (s *service) Search(ctx context.Context, sid, root, q string) ([]SearchHit, error) {
-	sess, err := s.get(ctx, sid)
-	if err != nil {
-		return nil, err
-	}
-	root, err = cleanRemotePath(root)
-	if err != nil {
-		return nil, err
-	}
-	q = strings.TrimSpace(q)
-	if q == "" {
-		return []SearchHit{}, nil
-	}
-	lower := strings.ToLower(q)
-	hits := []SearchHit{}
-	scanned := 0
-	walker := sess.sftp.Walk(root)
-	for walker.Step() {
-		if walker.Err() != nil || len(hits) >= searchMaxHits || scanned >= searchMaxFile {
-			continue
-		}
-		fi := walker.Stat()
-		name := path.Base(walker.Path())
-		if strings.HasPrefix(name, ".") {
-			if fi.IsDir() {
-				walker.SkipDir()
-			}
-			continue
-		}
-		if fi.IsDir() || !isTextFile(name) || fi.Size() > maxReadSize {
-			continue
-		}
-		scanned++
-		f, err := sess.sftp.Open(walker.Path())
-		if err != nil {
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(f, maxReadSize))
-		_ = f.Close()
-		if err != nil {
-			continue
-		}
-		var matches []string
-		for _, line := range strings.Split(string(data), "\n") {
-			if len(matches) >= 5 {
-				break
-			}
-			if strings.Contains(strings.ToLower(line), lower) {
-				matches = append(matches, strings.TrimSpace(line))
-			}
-		}
-		if len(matches) > 0 {
-			hits = append(hits, SearchHit{Path: walker.Path(), Name: name, Matches: matches})
-		}
-	}
-	return hits, nil
-}
-
 /* ---------- 工具 ---------- */
 
 // cleanRemotePath 规整远程绝对路径,拒绝任何 .. 路径段(须在 Clean 之前判断,
@@ -709,15 +624,6 @@ func freeRemotePath(c *sftp.Client, p string) string {
 			return next
 		}
 	}
-}
-
-var textExts = map[string]bool{
-	".md": true, ".txt": true, ".html": true, ".json": true, ".yaml": true, ".yml": true,
-	".go": true, ".ts": true, ".tsx": true, ".js": true, ".css": true, ".py": true, ".sh": true, ".conf": true, ".log": true,
-}
-
-func isTextFile(name string) bool {
-	return textExts[strings.ToLower(path.Ext(name))]
 }
 
 // connectErr 生成带具体原因的连接错误(沿用 80001 错误码,但消息可变)。

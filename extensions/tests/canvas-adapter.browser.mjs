@@ -21,6 +21,19 @@ async function call(command, extra = {}) {
   return page.evaluate(({ command, payload }) => new Promise(resolve => window.listener({ channel: 'mojian-canvas', command, payload }, { id: 'test' }, resolve)), { command, payload: { ...payload, ...extra } })
 }
 try {
+  // Exact post-login landing route is a valid home, not an owned canvas URL.
+  await page.goto('https://www.doubao.com/chat/?from_login=1'); await page.addScriptTag({ content: script })
+  await page.evaluate(() => {
+    const nav = document.createElement('nav')
+    nav.innerHTML = '<a href="/chat/123456">新画布</a>'
+    document.body.prepend(nav)
+  })
+  assert.equal((await call('probe-canvas', { sessionURL: 'https://www.doubao.com/chat/456789' })).unavailable, true)
+  assert.deepEqual((await call('discover-canvases')).urls, ['https://www.doubao.com/chat/123456'])
+  assert.equal((await call('prepare-work')).ok, true)
+  assert.equal(await page.evaluate(() => window.submits + window.skillClicks), 0)
+  await page.evaluate(() => history.replaceState({}, '', '/chat/?from_login=1&next=other'))
+  assert.equal((await call('discover-canvases')).code, 'page_changed')
   await page.goto('https://www.doubao.com/chat/'); await page.addScriptTag({ content: script })
   const prepared = await call('prepare-work'); assert.equal(prepared.ok, true, JSON.stringify(prepared))
   payload.initialURL = prepared.pageURL

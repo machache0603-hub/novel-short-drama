@@ -23,7 +23,7 @@ export default function NodeOutputHistory({ node, flow }: Props) {
           {node.output && <><div className={styles.output} data-expanded={flow.outputExpanded} data-scroll="true">{node.output}</div><button className={styles.expand} onClick={flow.toggleOutputExpanded}>{flow.outputExpanded ? '收起全文' : '展开全文'}</button></>}
         </> : <p className={styles.empty}>{node.runDisabled ? '等待本次运行结果…' : '运行任务后，可在这里查看输出。'}</p>}
       </div>
-      {(node.output || node.outputUrl) && <div className={styles.actions}><button disabled={!node.output} onClick={() => flow.copyNodeOutput(node.id)}>复制</button><button onClick={() => flow.saveOutputToWorkspace(node.id)}>存工作区</button><button onClick={() => flow.saveOutputToAsset(node.id)}>存资产库</button></div>}
+      {(node.output || node.outputUrl) && <div className={styles.actions}><button disabled={!node.output} onClick={() => flow.copyNodeOutput(node.id)}>复制</button><button onClick={() => flow.saveOutputToAsset(node.id)}>存资产库</button></div>}
     </section>}
   </div>
 }

@@ -2,7 +2,7 @@
 // /chat/create-video is an obsolete route and renders Doubao's not-found page.
 export const VIDEO_PAGE = 'https://www.doubao.com/chat/'
 export function entryURL(raw) {
-  try { const u = new URL(raw); return u.origin === 'https://www.doubao.com' && !u.username && !u.password && ['/', '/chat', '/chat/'].includes(u.pathname) && !u.search && !u.hash } catch { return false }
+  try { const u = new URL(raw); return u.origin === 'https://www.doubao.com' && !u.username && !u.password && ['/', '/chat', '/chat/'].includes(u.pathname) && (!u.search || u.search === '?from_login=1') && !u.hash } catch { return false }
 }
 export function legacyVideoPage(raw) { return raw === 'https://www.doubao.com/chat/create-video' }
 export function submissionStarted(job, local) {

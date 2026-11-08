@@ -1,6 +1,7 @@
 import { VIDEO_PAGE, entryURL, sessionURL } from './core.js'
 import { advanceCanvasCreation, canvasPending } from './canvas-creation.js'
 import { preparationCodes } from './preparation-errors.js'
+import { RECOVERY_LIMIT_MS, transientPageCodes } from './automatic-recovery.js'
 
 // A task owns its preparation, not the remote canvas. Completed canvases can be
 // reused by later tasks after checking access in the currently logged-in page.
@@ -39,8 +40,14 @@ export async function advanceCanvasPreparation(initial, io) {
   let state = initial
   const save = async patch => { state = { ...state, ...patch }; await io.save(state); return state }
   const attention = (code = 'page_changed') => save({ errorCode: code, errorStep: 'check-existing-canvas' })
-  const timedOut = () => state.probeStartedAt != null && io.now() - state.probeStartedAt > 45000
+  const timedOut = () => state.probeStartedAt != null && io.now() - state.probeStartedAt >= RECOVERY_LIMIT_MS
+  const retry = async code => {
+    if (!transientPageCodes.has(code) || timedOut()) return attention(code)
+    const attempts = (state.probeRetries || 0) + 1
+    return save({ probeStartedAt: state.probeStartedAt ?? io.now(), probeRetries: attempts, probeRetryAt: io.now() + Math.min(1000 * 2 ** Math.min(attempts - 1, 4), 10000) })
+  }
   if (state.errorCode) return state
+  if (state.probeRetryAt > io.now() && !timedOut()) return state
   try {
     if (state.phase === 'discovering') {
       const tabs = (await io.listTabs()).filter(usableTab)
@@ -68,20 +75,22 @@ export async function advanceCanvasPreparation(initial, io) {
       if (tab.status !== 'complete') return timedOut() ? attention() : state
       await save({ tabId: tab.id })
       const result = await io.call(tab.id, 'probe-canvas', { sessionURL: candidate, knownCanvas: candidate === state.preferredURL || candidate === state.pinnedURL })
-      if (!result.ok) return attention(result.code)
+      if (!result.ok) return retry(result.code)
       if (result.ready) {
         if (canvasURL(result.sessionURL) !== candidate) return attention('canvas_uncertain')
-        return save({ phase: 'ready', sessionURL: candidate, reused: true, completedAt: io.now(), errorCode: '' })
+        return save({ phase: 'ready', sessionURL: candidate, reused: true, completedAt: io.now(), errorCode: '', probeRetries: 0, probeRetryAt: 0 })
       }
       if (result.unavailable || result.notCanvas) {
         if (state.pinnedURL) return attention('uncertain')
-        return save({ candidates: state.candidates.slice(1), checkedURLs: [...state.checkedURLs, candidate], ...(result.unavailable && state.historyTabId === tab.id ? { historyTabId: undefined } : {}), probeOpened: false, probeStartedAt: io.now() })
+        return save({ candidates: state.candidates.slice(1), checkedURLs: [...state.checkedURLs, candidate], ...(result.unavailable && state.historyTabId === tab.id ? { historyTabId: undefined } : {}), probeOpened: false, probeStartedAt: io.now(), probeRetries: 0, probeRetryAt: 0 })
       }
       if (timedOut()) return attention()
-      if (result.openCanvas && !state.probeOpened) {
-        await save({ probeOpened: true })
+      // Opening an existing artifact is idempotent. A lost reply or delayed
+      // mount must not permanently disable this operation; probe before retry.
+      if (result.openCanvas && (!state.probeOpened || io.now() - (state.probeOpenedAt ?? state.probeStartedAt) >= 5000)) {
+        await save({ probeOpened: true, probeOpenedAt: io.now() })
         const opened = await io.call(tab.id, 'open-existing-canvas', { sessionURL: candidate, entryId: result.entryId })
-        if (!opened.ok) return attention(opened.code)
+        if (!opened.ok) return retry(opened.code)
       }
       return state
     }
@@ -92,11 +101,11 @@ export async function advanceCanvasPreparation(initial, io) {
     }
     if (tab.status !== 'complete') return timedOut() ? attention() : state
     const found = await io.call(tab.id, 'discover-canvases', {})
-    if (!found.ok) return attention(found.code)
+    if (!found.ok) return retry(found.code)
     if (!found.ready) return timedOut() ? attention() : state
     const urls = [...new Set((found.urls || []).map(canvasURL).filter(Boolean))].filter(url => !state.checkedURLs.includes(url))
-    return save({ phase: 'checking', candidates: urls, historyChecked: true, probeStartedAt: io.now(), probeOpened: false })
+    return save({ phase: 'checking', candidates: urls, historyChecked: true, probeStartedAt: io.now(), probeOpened: false, probeRetries: 0, probeRetryAt: 0 })
   } catch (error) {
-    return attention(preparationCodes.has(error?.message) ? error.message : 'page_changed')
+    return retry(preparationCodes.has(error?.message) ? error.message : 'page_connection')
   }
 }

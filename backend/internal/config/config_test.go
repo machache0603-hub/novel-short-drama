@@ -16,16 +16,16 @@ func writeEnvFile(t *testing.T, content string) {
 }
 
 func TestLoadFromDotEnv(t *testing.T) {
-	writeEnvFile(t, "# 注释行\nPORT=19999\nWORKSPACE_ROOT=\"./data\"\n\n无效行\n")
+	writeEnvFile(t, "# 注释行\nPORT=19999\nASSET_DATA=\"./data\"\n\n无效行\n")
 	t.Setenv("PORT", "")
-	t.Setenv("WORKSPACE_ROOT", "")
+	t.Setenv("ASSET_DATA", "")
 
 	cfg := Load()
 	if cfg.Port != "19999" {
 		t.Fatalf("Port = %q, 应从 .env 读到 19999", cfg.Port)
 	}
-	if cfg.WorkspaceRoot != "./data" {
-		t.Fatalf("WorkspaceRoot = %q, 应去掉引号读到 ./data", cfg.WorkspaceRoot)
+	if cfg.AssetData != "./data" {
+		t.Fatalf("AssetData = %q, 应去掉引号读到 ./data", cfg.AssetData)
 	}
 }
 
@@ -42,10 +42,10 @@ func TestEnvOverridesDotEnv(t *testing.T) {
 func TestDefaultsWithoutDotEnv(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PORT", "")
-	t.Setenv("WORKSPACE_ROOT", "")
+	t.Setenv("ASSET_DATA", "")
 
 	cfg := Load()
-	if cfg.Port != "8080" || cfg.WorkspaceRoot != "./workspace" {
+	if cfg.Port != "8080" || cfg.AssetData != "./asset-data" {
 		t.Fatalf("无 .env 时应使用默认值,得到 %+v", cfg)
 	}
 }

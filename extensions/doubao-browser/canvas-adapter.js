@@ -9,7 +9,9 @@
   const compact = value => (value || '').replace(/\s+/g, '')
   const controls = container => [...container.querySelectorAll('button,[role="button"],[role="tab"],[role="menuitem"],[role="option"],a[href]')].filter(visible)
   const one = values => { if (values.length !== 1) throw new Error('page_changed'); return values[0] }
-  const home = () => ['/', '/chat', '/chat/'].includes(location.pathname) && !location.search && !location.hash
+  // This exact landing query is added by Doubao after a successful login.
+  // It identifies a home page, never a canvas receipt or a conversation URL.
+  const home = () => ['/', '/chat', '/chat/'].includes(location.pathname) && (!location.search || location.search === '?from_login=1') && !location.hash
   const currentSession = () => /^\/chat\/\d+$/.test(location.pathname) && !location.search && !location.hash ? location.origin + location.pathname : ''
   function root() {
     const roots = [...document.querySelectorAll('#input-engine-container')].filter(el => visible(el) && !el.closest('[role="application"][aria-label="无限画布"]'))

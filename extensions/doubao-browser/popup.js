@@ -28,7 +28,7 @@ async function refresh() {
   document.querySelector('h1').textContent = state.scope === 'pool' ? '网站豆包账号池连接' : '豆包个人账号连接'
   const active = state.job && !['done', 'failed', 'stopped'].includes(state.job.phase)
   $('open').textContent = state.scope === 'pool' ? '打开任务页面' : '打开执行窗口'
-  $('execution-note').textContent = state.scope === 'pool' ? '网站账号池使用服务器托管浏览器，按原任务准备素材、提交和回传。' : '新任务使用独立执行窗口，不主动抢焦点或恢复最小化窗口。请保持窗口打开；页面未就绪时会暂停，由你打开窗口处理后继续检查。已有任务继续使用原页面和节点。'
+  $('execution-note').textContent = state.scope === 'pool' ? '网站账号池使用服务器托管浏览器，按原任务准备素材、提交和回传。' : '新任务使用独立执行窗口，不主动抢焦点或恢复最小化窗口。请保持窗口打开；短暂加载、控件未就绪或通信中断会自动重查，沿原节点继续。登录、验证或持续故障时才需要处理。'
   const creation = state.canvasCreation?.jobId === state.job?.id && active ? state.canvasCreation : null
   $('canvas-progress').hidden = !creation
   $('canvas-progress').textContent = creation?.errorCode === 'page_changed' && creationSteps[creation.errorStep]
@@ -44,6 +44,7 @@ async function refresh() {
   if (active && preparationStatus(state.local, state.job)) $('status').textContent = preparationStatus(state.local, state.job)
   if (active && state.local?.errorCode === 'download_timeout') $('status').textContent = '成片传输长时间没有进展，已暂停。继续检查只恢复本次成片回传，不会重新生成。'
   if (active && !state.local?.errorCode && state.local?.transfer?.state === 'active') $('status').textContent = transferStatusLabel(state.local.transfer)
+  if (active && state.job.phase !== 'attention' && !state.local?.errorCode && !creation?.errorCode && (state.local?.automaticRecovery || creation?.recovery || creation?.probeRetries)) $('status').textContent = '正在自动恢复豆包页面，恢复后继续原任务。请保持执行窗口打开，无需重复发送。'
   $('message').textContent = state.connectionError || feedback
   $('message').dataset.kind = state.connectionError ? 'error' : feedbackKind
   renderResume()

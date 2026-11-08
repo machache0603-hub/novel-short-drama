@@ -243,7 +243,7 @@ export function useAuth(onAuthed: (resp: ApiAuthResp) => void): AuthController {
         remember,
         ...proof,
       })
-      toast('登录成功,正在进入工作台')
+      toast('登录成功，正在进入网站')
       onAuthed(resp)
     } catch (e) {
       toast(e instanceof Error ? e.message : '登录失败')

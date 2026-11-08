@@ -88,7 +88,6 @@ import {
 import { assetPreviewUrl, uploadAssets } from '../../../api/asset'
 import { listCharacters } from '../../../api/preset'
 import type { ApiCharacter } from '../../../api/preset'
-import { createEntry, saveFile } from '../../../api/workspace'
 import type { ApiAsset } from '../../../api/asset'
 import {
   assistWorkflow,
@@ -3743,22 +3742,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   /* ---------- 产出落地 ---------- */
 
-  // 把节点输出存为工作区文件(工作区「工作流产出」目录,漫剧造梦场编辑器可直接打开)
-  async function saveOutputToWorkspace(id: string) {
-    const node = nodes.find((n) => n.id === id)
-    const text = await loadNodeOutput(id)
-    if (!node || !text) return
-    const path = `工作流产出/${sanitizeName(wfName)}-${sanitizeName(node.title)}.md`
-    try {
-      await createEntry('工作流产出', true).catch(() => undefined) // 目录已存在则忽略
-      await createEntry(path, false).catch(() => undefined) // 文件已存在则覆盖内容
-      await saveFile(path, text)
-      showToast(`已存入工作区「${path}」`)
-    } catch (err) {
-      showToast(errMsg(err, '保存到工作区失败'))
-    }
-  }
-
   // 把节点输出作为文档存入资产库「工作流产出」目录
   async function saveOutputToAsset(id: string) {
     const node = nodes.find((n) => n.id === id)
@@ -4260,7 +4243,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     onNodeRunClick,
     onNodeResumeClick,
     ctxResume,
-    saveOutputToWorkspace,
     saveOutputToAsset,
     nodes,
     // 提示词引用编辑器

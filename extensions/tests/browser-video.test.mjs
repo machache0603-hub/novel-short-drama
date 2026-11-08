@@ -27,8 +27,10 @@ test('only pinned Doubao conversations and HTTPS media are accepted', () => {
 })
 test('new tasks use the verified homepage, never the obsolete video route', () => {
   assert.equal(VIDEO_PAGE, 'https://www.doubao.com/chat/')
-  for (const url of [VIDEO_PAGE, 'https://www.doubao.com/', 'https://www.doubao.com/chat']) assert.equal(entryURL(url), true)
+  for (const url of [VIDEO_PAGE, 'https://www.doubao.com/', 'https://www.doubao.com/chat', 'https://www.doubao.com/chat/?from_login=1', 'https://www.doubao.com/chat?from_login=1']) assert.equal(entryURL(url), true)
   for (const url of ['https://www.doubao.com/chat/create-video', 'https://www.doubao.com/chat/123', 'https://www.doubao.com/chat/?next=other', 'https://evil.com/chat/', 'https://u:p@www.doubao.com/chat/']) assert.equal(entryURL(url), false)
   assert.equal(legacyVideoPage('https://www.doubao.com/chat/create-video'), true)
   assert.equal(legacyVideoPage('https://www.doubao.com/chat/123'), false)
+  for (const suffix of ['?from_login=0', '?from_login=1&next=other', '?from_login=1#from', '?from_login=1&from_login=1']) assert.equal(entryURL(VIDEO_PAGE + suffix), false)
+  assert.equal(sessionURL('https://www.doubao.com/chat/123?from_login=1'), '', 'home query is not a canvas receipt')
 })

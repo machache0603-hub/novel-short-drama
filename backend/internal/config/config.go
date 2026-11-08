@@ -49,7 +49,6 @@ type Config struct {
 	AllowDevCode                bool     // 是否允许模拟验证码写日志并随响应返回
 	AdminEmail                  string   // 首次启动时创建管理员所用邮箱
 	AdminPassword               string   // 首次启动时创建管理员所用密码；已有管理员时忽略
-	WorkspaceRoot               string   // 服务器工作区根目录,环境变量 WORKSPACE_ROOT,默认 ./workspace
 	WorkflowData                string   // 工作流数据目录,环境变量 WORKFLOW_DATA,默认 ./workflow-data
 	AssetData                   string   // asset 模块文件系统回落目录,环境变量 ASSET_DATA,默认 ./asset-data
 	AssetStorage                string   // local（原文件/数据库）或 oss（私有内网对象存储）
@@ -104,7 +103,6 @@ func Load() Config {
 		AllowDevCode:                getbool("ALLOW_DEV_CODE", false),
 		AdminEmail:                  getenv("ADMIN_INIT_EMAIL", "admin@qiongzhitang.local"),
 		AdminPassword:               getenv("ADMIN_INIT_PASSWORD", ""),
-		WorkspaceRoot:               getenv("WORKSPACE_ROOT", "./workspace"),
 		WorkflowData:                getenv("WORKFLOW_DATA", "./workflow-data"),
 		AssetData:                   getenv("ASSET_DATA", "./asset-data"),
 		AssetStorage:                strings.ToLower(strings.TrimSpace(getenv("ASSET_STORAGE", "local"))),

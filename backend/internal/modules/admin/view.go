@@ -95,7 +95,6 @@ func allowedViewRequest(method, path string) bool {
 	}
 	return path == "/api/users/me" ||
 		path == "/api/wallet" ||
-		strings.HasPrefix(path, "/api/workspace/") ||
 		path == "/api/workflows" || strings.HasPrefix(path, "/api/workflows/") ||
 		path == "/api/assets" || strings.HasPrefix(path, "/api/assets/") ||
 		strings.HasPrefix(path, "/api/presets/")

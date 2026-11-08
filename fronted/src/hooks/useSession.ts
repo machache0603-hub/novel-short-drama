@@ -65,13 +65,13 @@ export function useSession(): SessionController {
 			void startMediaCache(resp.user.id)
 			setUser(resp.user)
       setStatus('authed')
-      // 从 #/auth 登录后回到工作台
-      if (window.location.hash.startsWith('#/auth')) window.location.hash = '/workbench'
+      // 从登录页进入资产库，保留其他明确指定的页面入口。
+      if (window.location.hash.startsWith('#/auth')) window.location.hash = '/assets'
     },
     logout: () => {
 			if (isAdminView()) {
 				// The embedded preview must never sign out the administrator's cookie.
-				window.location.hash = '/workbench'
+				window.location.hash = '/assets'
 				return
 			}
       void logoutUser().catch(() => {}) // 后端删除会话失败不阻塞本地登出

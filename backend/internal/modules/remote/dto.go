@@ -26,12 +26,6 @@ type EntryDTO struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-// WriteReq 写文件请求。
-type WriteReq struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-}
-
 // MkdirReq 新建目录请求。
 type MkdirReq struct {
 	Path string `json:"path"`
@@ -47,11 +41,4 @@ type RenameReq struct {
 type CopyReq struct {
 	From  string `json:"from"`
 	ToDir string `json:"toDir"`
-}
-
-// SearchHit 文本搜索命中。
-type SearchHit struct {
-	Path    string   `json:"path"`
-	Name    string   `json:"name"`
-	Matches []string `json:"matches"`
 }

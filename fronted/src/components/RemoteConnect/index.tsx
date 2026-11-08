@@ -7,7 +7,7 @@ interface RemoteConnectProps {
   rc: RemoteConnectController
 }
 
-// RemoteConnect 远程 Linux 服务器弹窗(编辑器与资产库共用):先连接,再从根目录选要打开的目录。
+// RemoteConnect 资产库的远程 Linux 服务器弹窗：先连接，再选择要打开的目录。
 export default function RemoteConnect({ rc }: RemoteConnectProps) {
   if (!rc.dialogOpen) return null
   const picking = rc.stage === 'dir'

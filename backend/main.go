@@ -28,7 +28,6 @@ import (
 	"backend/internal/modules/videoapi"
 	"backend/internal/modules/wallet"
 	"backend/internal/modules/workflow"
-	"backend/internal/modules/workspace"
 	"backend/internal/pkg/clientip"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
@@ -190,44 +189,17 @@ type adminUserManager struct{ svc user.Service }
 // 管理员请求本身仍保留在外层 context,业务模块读取时使用目标用户的只读身份,
 // 因此既复用现有按用户隔离的查询逻辑,又不把管理员身份泄漏为数据所有者。
 type adminContentReader struct {
-	workspace workspace.Service
-	workflow  workflow.Service
-	asset     asset.Service
-	preset    preset.Service
+	workflow workflow.Service
+	asset    asset.Service
+	preset   preset.Service
 }
 
 func userReadContext(ctx context.Context, userID int64) context.Context {
 	return ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: userID, Role: "user"})
 }
 
-func appendWorkspaceFiles(out *[]map[string]string, nodes []workspace.TreeNode, svc workspace.Service, ctx context.Context) error {
-	for _, node := range nodes {
-		if node.Type == "dir" {
-			if err := appendWorkspaceFiles(out, node.Children, svc, ctx); err != nil {
-				return err
-			}
-			continue
-		}
-		file, err := svc.ReadFile(ctx, node.Path)
-		if err != nil {
-			return err
-		}
-		*out = append(*out, map[string]string{"path": file.Path, "name": file.Name, "content": file.Content})
-	}
-	return nil
-}
-
 func (r adminContentReader) UserContent(ctx context.Context, userID int64) (any, error) {
 	readCtx := userReadContext(ctx, userID)
-	tree, err := r.workspace.Tree(readCtx)
-	if err != nil {
-		return nil, fmt.Errorf("read user workspace: %w", err)
-	}
-	workspaceFiles := make([]map[string]string, 0)
-	if err := appendWorkspaceFiles(&workspaceFiles, tree, r.workspace, readCtx); err != nil {
-		return nil, fmt.Errorf("read user workspace files: %w", err)
-	}
-
 	workflowList, err := r.workflow.List(readCtx)
 	if err != nil {
 		return nil, fmt.Errorf("list user workflows: %w", err)
@@ -271,7 +243,6 @@ func (r adminContentReader) UserContent(ctx context.Context, userID int64) (any,
 	}
 
 	return map[string]any{
-		"workspace":           workspaceFiles,
 		"workflows":           workflows,
 		"prompts":             prompts,
 		"characters":          characters,
@@ -396,10 +367,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	workspaceMod, err := workspace.New(cfg.WorkspaceRoot, logger, pool, legacyOwnerID)
-	if err != nil {
-		log.Fatal(err)
-	}
 	platforms := make([]workflow.PlatformAI, 0, len(cfg.AIPlatforms))
 	for _, p := range cfg.AIPlatforms {
 		platforms = append(platforms, workflow.PlatformAI{
@@ -480,8 +447,8 @@ func main() {
 	}()
 	adminMod := admin.New(adminUserManager{svc: userMod.Service()}, walletMod)
 	adminMod.SetContentReader(adminContentReader{
-		workspace: workspaceMod.Service(), workflow: workflowMod.Service(),
-		asset: assetMod.Service(), preset: presetMod.Service(),
+		workflow: workflowMod.Service(),
+		asset:    assetMod.Service(), preset: presetMod.Service(),
 	})
 
 	mux := http.NewServeMux()
@@ -502,7 +469,6 @@ func main() {
 	})
 	userMod.RegisterRoutes(mux)
 	protected := http.NewServeMux()
-	workspaceMod.RegisterRoutes(protected)
 	workflowMod.RegisterRoutes(protected)
 	workflowMod.RegisterAdminRoutes(protected)
 	workflowMod.RegisterPublicMediaRoutes(mux)
@@ -520,7 +486,6 @@ func main() {
 	// whitelist in admin.RegisterUserViewRoutes remains in force.
 	viewData := http.NewServeMux()
 	userMod.RegisterRoutes(viewData)
-	workspaceMod.RegisterRoutes(viewData)
 	workflowMod.RegisterRoutes(viewData)
 	assetMod.RegisterRoutes(viewData)
 	presetMod.RegisterRoutes(viewData)
@@ -531,7 +496,6 @@ func main() {
 	adminHandler := middleware.RequireAdmin(protected)
 	mux.Handle("/api/wallet", protectedHandler)
 	mux.Handle("/api/wallet/", protectedHandler)
-	mux.Handle("/api/workspace/", protectedHandler)
 	mux.Handle("/api/workflows", protectedHandler)
 	mux.Handle("/api/workflows/", protectedHandler)
 	mux.Handle("/api/assets", protectedHandler)

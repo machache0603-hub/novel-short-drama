@@ -14,7 +14,7 @@ RUN apk add --no-cache ca-certificates tzdata ffmpeg \
 WORKDIR /app
 COPY --from=builder /out/qiongzhitang ./qiongzhitang
 COPY backend/migrations ./migrations
-RUN mkdir -p /data/workspace /data/workflow /data/assets /data/users /data/content \
+RUN mkdir -p /data/workflow /data/assets /data/users /data/content \
     && touch /data/known_hosts \
     && chown -R app:app /app /data
 

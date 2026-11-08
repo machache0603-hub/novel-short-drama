@@ -32,7 +32,7 @@ test('retry of an already open loading page starts a timeout and pauses on the o
   }
   await advanceCanvasPreparation(state, io)
   assert.equal(state.probeStartedAt, 100)
-  now = 46000
+  now = 180100
   await advanceCanvasPreparation(state, io)
   assert.equal(state.errorCode, 'page_changed')
   assert.equal(state.pinnedURL, existing)
@@ -147,9 +147,58 @@ test('login, network failures and unrecognized loading states never trigger new 
   for (const kind of ['login', 'network', 'unknown']) {
     const h = harness({ preferred: existing, tabs: [{ id: 1, url: existing }], pages: { [existing]: kind }, failRead: kind === 'network' })
     await h.run()
-    if (kind === 'unknown') { assert.equal(h.state().phase, 'checking'); h.time(46000); await h.tick() }
+    if (kind !== 'login') {
+      assert.equal(h.state().phase, 'checking')
+      assert.equal(h.state().errorCode, undefined, 'temporary failures remain running')
+      h.time(180100); await h.tick()
+    }
     assert.ok(h.state().errorCode, kind); assert.equal(h.counts.createCanvas, 0, kind)
   }
+})
+
+test('transient probe failures survive worker reload and recover the same canvas without user input', async () => {
+  let now = 100, calls = 0, creates = 0
+  let state = startCanvasPreparation('recover', null, existing, 'recover')
+  const io = {
+    now: () => now, save: async next => { state = structuredClone(next) },
+    listTabs: async () => [{ id: 1, url: existing, status: 'complete' }],
+    createTab: async () => { creates++; assert.fail('must reuse') },
+    call: async () => {
+      calls++
+      if (calls === 1) throw new Error('connection lost')
+      if (calls === 2) return { ok: false, code: 'page_changed' }
+      return { ok: true, ready: true, sessionURL: existing }
+    },
+  }
+  for (let i = 0; i < 4; i++) {
+    await advanceCanvasPreparation(structuredClone(state), io)
+    assert.ok(!state.errorCode)
+    now += 10000
+  }
+  assert.equal(state.phase, 'ready'); assert.equal(calls, 3); assert.equal(creates, 0)
+})
+
+test('opening the same canvas can recover a lost acknowledgement without creating a replacement', async () => {
+  let now = 100, opens = 0, mounted = false
+  let state = startPinnedCanvasPreparation({ id: 'reopen', target: { canvasUrl: existing, nodeId: 'node' } }, null, 'op')
+  const io = {
+    now: () => now, save: async next => { state = structuredClone(next) },
+    listTabs: async () => [{ id: 1, url: existing, status: 'complete' }],
+    createTab: async () => assert.fail('must not create'),
+    call: async (_, command) => {
+      if (command === 'probe-canvas') return { ok: true, ready: mounted, openCanvas: !mounted, sessionURL: existing }
+      assert.equal(command, 'open-existing-canvas'); opens++
+      if (opens === 1) throw new Error('lost opening reply')
+      mounted = true; return { ok: true }
+    },
+  }
+  await advanceCanvasPreparation(state, io)
+  assert.ok(!state.errorCode); assert.equal(opens, 1)
+  now += 10000
+  await advanceCanvasPreparation(structuredClone(state), io)
+  now += 10000
+  await advanceCanvasPreparation(structuredClone(state), io)
+  assert.equal(state.phase, 'ready'); assert.equal(opens, 2); assert.equal(state.pinnedURL, existing)
 })
 test('unconfirmed in-flight creation is reconciled and reused across jobs, never discarded', () => {
   const saved = { id: 'original', jobId: 'stopped-job', phase: 'waiting', selectIntent: true, tabId: 9 }

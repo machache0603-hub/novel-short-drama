@@ -14,6 +14,7 @@ import { advanceDirectReference } from './direct-reference.js'
 import { directReferencePage } from './direct-reference-page.js'
 import { canWatchProgress, validProgressSignal } from './progress-watch.js'
 import { videoRetryPage } from './retry-node-page.js'
+import { nextRecovery, recoveryDelay } from './automatic-recovery.js'
 
 let working = false
 let canvasTimer
@@ -29,6 +30,18 @@ const api = async (config, path, body = {}, method = 'POST', job) => {
   return envelope.data
 }
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra }, 'POST', job)
+async function canvasCall(job, tabId, command, payload) {
+  const tab = await chrome.tabs.get(tabId)
+  if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('page_changed')
+  if (command !== 'probe-canvas') await prepareTaskTab(tab, job)
+  await pageReply(chrome.scripting.executeScript({ target: { tabId }, files: ['canvas-adapter.js'] }))
+  if (command === 'probe-canvas') {
+    const inspected = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload: { ...payload, inspectOnly: true } }))
+    if (!inspected.ok || inspected.ready || inspected.unavailable) return inspected
+    await prepareTaskTab(tab, job)
+  }
+  return pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload }))
+}
 async function canvasStep(config, job) {
   if (!job?.id) throw new Error('请从网站视频任务块发送任务')
   const { canvasCreation: storedCanvas, canvasURL, local } = await storage.get(['canvasCreation', 'canvasURL', 'local'])
@@ -39,8 +52,10 @@ async function canvasStep(config, job) {
   // our own successful save is recognized by the already verified session URL.
   const changed = saved?.jobId === job.id && saved.cacheRevision !== undefined && saved.cacheRevision !== revision
   const ownSave = saved?.phase === 'ready' && saved.sessionURL === job.canvasCache?.url
-  const reset = changed && !ownSave && !(canvasPending(saved) && saved.selectIntent)
-  const initial = job.target ? startPinnedCanvasPreparation(job, saved, crypto.randomUUID()) : startCanvasPreparation(job.id, reset ? null : saved, preferredCanvas(job, canvasURL), crypto.randomUUID())
+  const ownsNode = local?.jobId === job.id && (!job.pool || local.attempt === job.attempt) && (local.canvasNodeId || local.nodeCreateIntent)
+  const reset = changed && !ownSave && !ownsNode && !(canvasPending(saved) && saved.selectIntent)
+  const target = job.target || (ownsNode && local.canvasNodeId ? { nodeId: local.canvasNodeId, canvasUrl: local.canvasSessionURL } : null)
+  const initial = target ? startPinnedCanvasPreparation({ ...job, target }, saved, crypto.randomUUID()) : startCanvasPreparation(job.id, reset ? null : saved, preferredCanvas(job, canvasURL), crypto.randomUUID())
   if (job.pool) initial.attempt = job.attempt
   if (initial.cacheRevision === undefined || initial.jobId !== saved?.jobId || ownSave) initial.cacheRevision = revision
   await storage.set({ canvasCreation: initial })
@@ -55,19 +70,7 @@ async function canvasStep(config, job) {
     now: Date.now,
     save: canvasCreation => storage.set({ canvasCreation }),
     ...tabs,
-    call: async (tabId, command, payload) => {
-      const tab = await chrome.tabs.get(tabId)
-      if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('任务页面已切换')
-      // 已就绪画布先只读核验，避免素材直传期间每个步骤都抢占用户窗口。
-      if (command !== 'probe-canvas') await prepareTaskTab(tab, job)
-      await pageReply(chrome.scripting.executeScript({ target: { tabId }, files: ['canvas-adapter.js'] }))
-      if (command === 'probe-canvas') {
-        const inspected = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload: { ...payload, inspectOnly: true } }))
-        if (!inspected.ok || inspected.ready || inspected.unavailable) return inspected
-        await prepareTaskTab(tab, job)
-      }
-      return pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload }))
-    },
+    call: (tabId, command, payload) => canvasCall(job, tabId, command, payload),
   })
   const update = canvasCacheUpdate(job, state)
   if (update) {
@@ -108,8 +111,31 @@ async function retryPageCall(tabId, command, payload) {
 async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0) {
   await stopProgressWatch(local)
   const preparation = { step: errorStep, referenceNumber }
-  await saveLocal({ ...local, errorCode: code, errorStep, preparation })
+  await saveLocal({ ...local, errorCode: code, errorStep, preparation, automaticRecovery: null })
   await report(config, job, 'attention', { errorCode: code, preparation })
+}
+async function retryOrPause(config, job, local, failure, scope) {
+  const recovery = job.phase !== 'attention' && nextRecovery(local.automaticRecovery, failure, scope)
+  if (!recovery) return failAttention(config, job, local, failure.code, failure.step, failure.referenceNumber)
+  const preparation = { step: recovery.step, referenceNumber: recovery.referenceNumber }
+  await saveLocal({ ...local, errorCode: '', errorStep: '', preparation, automaticRecovery: recovery })
+  // Keep the task running while recovering. No error message, URL or credentials
+  // from the page is sent to the server, and a paused task is not auto-resumed.
+  if (scope === 'prepare' && recovery.attempts === 1) await report(config, job, 'preparing', { preparation })
+}
+async function restoreObservedCanvas(job, local) {
+  const canvasURL = local.canvasSessionURL || local.sessionURL
+  const payload = { sessionURL: canvasURL, knownCanvas: true }
+  const found = await canvasCall(job, local.tabId, 'probe-canvas', payload)
+  if (!found.ok) throw new Error(found.code === 'canvas_uncertain' ? 'uncertain' : found.code || 'page_changed')
+  if (found.unavailable || found.notCanvas || found.ready && found.sessionURL !== canvasURL) throw new Error('uncertain')
+  if (found.ready) return
+  if (found.openCanvas) {
+    const opened = await canvasCall(job, local.tabId, 'open-existing-canvas', { ...payload, entryId: found.entryId })
+    if (!opened.ok) throw new Error(opened.code === 'canvas_uncertain' ? 'uncertain' : opened.code || 'page_changed')
+  }
+  // Re-probe after the native pane has mounted. Never discover or create here.
+  throw new Error('page_changed')
 }
 async function stopProgressWatch(local) {
   if (!local?.progressWatchKey || !local.tabId || stoppedWatchKey === local.progressWatchKey) return
@@ -235,6 +261,7 @@ async function tick() {
       await failAttention(config, job, local, 'uncertain'); return
     }
     if (action === 'attention') return
+    if (recoveryDelay(local)) return
     if (action === 'prepare') {
       // Resolve an accessible existing canvas first; create only when absent.
       // Old chat-video submission is intentionally not a fallback for a canvas.
@@ -242,8 +269,8 @@ async function tick() {
       local = { ...local, tabId: creation.tabId }
       await saveLocal(local)
       if (creation.errorCode) {
-        await failAttention(config, job, local, preparationCodes.has(creation.errorCode) ? creation.errorCode : 'page_changed', creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas')
-        await saveLocal({ ...local, errorCode: creation.errorCode }); return
+        await failAttention(config, job, local, creation.errorCode === 'canvas_uncertain' ? 'uncertain' : preparationCodes.has(creation.errorCode) ? creation.errorCode : 'page_changed', creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas')
+        return
       }
       if (creation.phase !== 'ready') return
       local = { ...local, canvasSessionURL: creation.sessionURL, errorCode: '', errorStep: '' }
@@ -281,10 +308,15 @@ async function tick() {
           confirmActive, progress,
           report: (phase, extra) => report(config, job, phase, extra),
         })
+        if (local.automaticRecovery) {
+          const latest = (await storage.get('local')).local
+          await saveLocal({ ...latest, automaticRecovery: null })
+        }
       } catch (error) {
         const latest = (await storage.get('local')).local
         const failure = preparationFailure(error)
-        await failAttention(config, job, latest, failure.code, failure.step, failure.referenceNumber || (latest.videoStep === 'references' ? (latest.referenceIndex || 0) + 1 : 0))
+        failure.referenceNumber ||= latest.videoStep === 'references' ? (latest.referenceIndex || 0) + 1 : 0
+        await retryOrPause(config, job, latest, failure, latest.intent ? 'observe' : 'prepare')
       }
       return
     }
@@ -313,6 +345,7 @@ async function tick() {
       if (tab.status !== 'complete') return
       let observed
       try {
+        if (local.canvasNodeId && local.automaticRecovery?.scope === 'observe') await restoreObservedCanvas(job, local)
         if (canWatchProgress(job, local)) {
           if (!local.progressWatchKey) { local.progressWatchKey = crypto.randomUUID(); await saveLocal(local) }
           stoppedWatchKey = ''
@@ -322,9 +355,10 @@ async function tick() {
           ? await nodeCall(local.tabId, 'observe', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL || local.sessionURL })
           : await tabCall(local.tabId, 'observe', { job, sessionURL: local.sessionURL })
       } catch (error) {
-        await failAttention(config, job, local, preparationCodes.has(error.message) ? error.message : 'page_connection', 'check-canvas'); return
+        await retryOrPause(config, job, local, { code: preparationCodes.has(error.message) ? error.message : 'page_connection', step: 'check-canvas' }, 'observe'); return
       }
-      if (!observed.ok) { if (job.phase !== 'attention') await failAttention(config, job, local, observed.code || 'uncertain'); return }
+      if (!observed.ok) { if (job.phase !== 'attention') await retryOrPause(config, job, local, { code: observed.code || 'uncertain', step: 'check-canvas' }, 'observe'); return }
+      if (local.automaticRecovery) { local = { ...local, automaticRecovery: null }; await saveLocal(local) }
       let receipt
       if (local.canvasNodeId && (job.retryOf || observed.failureReason === 'content_review')) {
         receipt = await retryPageCall(local.tabId, 'inspect', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL || local.sessionURL })
@@ -374,7 +408,8 @@ async function tick() {
       const { config, currentJob, canvasCreation, local } = await storage.get(['config', 'currentJob', 'canvasCreation', 'local'])
       if (config?.token && currentJob && !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local))) {
         clearTimeout(canvasTimer)
-        canvasTimer = setTimeout(() => { void tick() }, progressPending ? 150 : currentJob.phase === 'preparing' ? 1000 : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000)
+        const delay = local?.automaticRecovery ? Math.max(1000, recoveryDelay(local)) : currentJob.phase === 'preparing' ? Math.max(1000, (canvasCreation?.probeRetryAt || 0) - Date.now(), (canvasCreation?.recovery?.nextAt || 0) - Date.now()) : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000
+        canvasTimer = setTimeout(() => { void tick() }, progressPending && !local?.automaticRecovery ? 150 : delay)
         canvasTimer.unref?.()
       }
     } finally { working = false }
@@ -434,10 +469,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (message.jobId && (message.jobId !== job?.id || (message.attempt || 0) !== (job?.attempt || 0) || ['done', 'failed', 'stopped'].includes(job.phase))) throw new Error('任务状态已变化，请查看当前任务后再继续。')
       if (local?.downloadPermission && !await chrome.permissions.contains({ origins: [local.downloadPermission] })) throw new Error('请先允许本次视频下载权限，再继续回传。')
       await retryExecutionWindow()
-      if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', probeStartedAt: Date.now(), ...(canvasCreation.phase === 'checking' ? { probeOpened: false } : {}), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
+      if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: { ...canvasCreation, errorCode: '', errorStep: '', recovery: null, probeRetries: 0, probeRetryAt: 0, probeStartedAt: Date.now(), ...(canvasCreation.phase === 'checking' ? { probeOpened: false } : {}), ...(canvasCreation.errorCode === 'canvas_stopped' ? { jobId: job.id } : {}), ...(['canvas_timeout', 'canvas_stopped'].includes(canvasCreation.errorCode) ? { startedAt: Date.now() } : {}) } })
       if (job?.phase === 'attention' && !submissionStarted(job, local)) {
         if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
-        await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '' })
+        await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '', automaticRecovery: null })
       }
       if (local && (local.transfer || local.transferring || downloadErrors.includes(local.errorCode))) {
         const current = await inspectTransfer().catch(() => null)
@@ -446,7 +481,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       }
       if (local && submissionStarted(job, local)) {
         const latest = (await storage.get('local')).local
-        await saveLocal({ ...latest, errorCode: '', resumeDelivery: true })
+        await saveLocal({ ...latest, errorCode: '', resumeDelivery: true, automaticRecovery: null })
       }
       void tick(); return { ok: true }
     }

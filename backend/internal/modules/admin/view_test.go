@@ -62,6 +62,9 @@ func TestUserViewWalletIsReadOnly(t *testing.T) {
 		status int
 	}{
 		{http.MethodGet, "wallet", http.StatusOK},
+		{http.MethodGet, "workspace/tree", http.StatusForbidden},
+		{http.MethodGet, "workspace/file?path=test.md", http.StatusForbidden},
+		{http.MethodGet, "workspace/search?q=test", http.StatusForbidden},
 		{http.MethodPost, "wallet/redeem", http.StatusForbidden},
 		{http.MethodPost, "admin/users/7/wallet", http.StatusForbidden},
 		{http.MethodGet, "admin/wallet/codes", http.StatusForbidden},

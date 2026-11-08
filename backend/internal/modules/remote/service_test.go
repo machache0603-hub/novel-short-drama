@@ -100,15 +100,6 @@ func TestSweepExpiredSessions(t *testing.T) {
 	}
 }
 
-func TestIsTextFile(t *testing.T) {
-	if !isTextFile("笔记.MD") || !isTextFile("a.txt") {
-		t.Fatal("应识别为文本文件")
-	}
-	if isTextFile("图.png") || isTextFile("视频.mp4") {
-		t.Fatal("媒体文件不应识别为文本")
-	}
-}
-
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

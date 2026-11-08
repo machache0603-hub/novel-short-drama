@@ -14,10 +14,10 @@ export default function UserContentDialog({ view }: Props) {
           <div>
             <small>USER VIEW · READ ONLY</small>
             <h2>{view.user.nickname} 的用户端页面</h2>
-            <p>只读查看用户内容。可切换编辑器、锦囊、角色卡和资产库；画布请使用右侧入口。</p>
+            <p>只读查看用户内容。可切换锦囊、角色卡和资产库；画布请使用右侧入口。</p>
           </div>
           <div className={styles.actions}>
-            <button className={styles.navigate} disabled={!view.frameReady} onClick={() => view.navigateView('workbench')}>查看工作台</button>
+            <button className={styles.navigate} disabled={!view.frameReady} onClick={() => view.navigateView('assets')}>查看资产库</button>
             <button className={styles.navigate} disabled={!view.frameReady} onClick={() => view.navigateView('storyboard-flow')}>查看画布</button>
             <button className={styles.close} onClick={view.close} aria-label="关闭内容查看">×</button>
           </div>

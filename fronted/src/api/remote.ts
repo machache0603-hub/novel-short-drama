@@ -19,12 +19,6 @@ export interface RemoteEntry {
   updatedAt: string
 }
 
-export interface RemoteSearchHit {
-  path: string
-  name: string
-  matches: string[]
-}
-
 export interface RemoteConnectReq {
   host: string
   port: number
@@ -75,20 +69,6 @@ export function remoteList(dir: string) {
   return request<RemoteEntry[]>(`/api/remote/list?dir=${encodeURIComponent(dir)}`, { headers: sidHeaders() })
 }
 
-export function remoteRead(path: string) {
-  return request<{ path: string; content: string }>(`/api/remote/file?path=${encodeURIComponent(path)}`, {
-    headers: sidHeaders(),
-  })
-}
-
-export function remoteWrite(path: string, content: string) {
-  return request<null>('/api/remote/file', {
-    method: 'PUT',
-    headers: sidHeaders(),
-    body: JSON.stringify({ path, content }),
-  })
-}
-
 export function remoteMkdir(path: string) {
   return request<null>('/api/remote/mkdir', {
     method: 'POST',
@@ -132,13 +112,6 @@ export function remoteUpload(dir: string, files: File[], rels: string[]) {
     headers: sidHeaders(),
     body: form,
   })
-}
-
-export function remoteSearch(root: string, q: string) {
-  return request<RemoteSearchHit[]>(
-    `/api/remote/search?root=${encodeURIComponent(root)}&q=${encodeURIComponent(q)}`,
-    { headers: sidHeaders() },
-  )
 }
 
 // remoteRawUrl 远程文件的原始内容地址(带会话 id,供 <img>/<video> 直接引用)
