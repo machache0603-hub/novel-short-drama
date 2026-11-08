@@ -42,7 +42,18 @@
 - `admin/scripts/browser-pool.browser.mjs` 通过：明暗主题、手机、列表/筛选/分页、Cookie 管理及远程登录交互均无脚本错误，未执行真实生成。
 - 宿主机 HTTPS 与渲染后的 Docker Nginx 配置 `nginx -t` 通过，容器入口 `sh -n` 通过。服务器未安装 Docker，未运行完整 Docker 镜像；当前生产使用原生 systemd + Nginx。
 
-线上切换和响应头验收将在发布后补记。
+### 线上发布与验收
+
+- 修复提交：`51367a3`，已推送 GitHub main。上线时间：2026-11-08 08:26 UTC（北京时间 16:26）。
+- 新后台：`https://admin.aivideo.qiongzt.com/admin/`；DNS A 记录和域名 HTTPS 证书已生效，原 `/admin/` 自动跳转。首次在新域名需重新登录。
+- 发布目录：`/var/www/DreamFactoryOfAnimation/releases/20261108-security-51367a3`；旧目录 `releases/20261108-admin-indigo` 保留。备份位于 `/var/backups/dreamfactory/security-20261108-51367a3`，包含原 .env、Nginx、用户及工作流 JSON 元数据，目录仅 root 可读。
+- Linux 后端 SHA256：`1de87da932e1cb42aa4bffda250e5a6ecc90079ff7957c8e95df3be5fdae094e`；新服务 PID 2541663。服务、Nginx、豆包托管均 active，后端仅监听 127.0.0.1:18081。豆包托管 PID 2525798 保持不变，无需重新配对。
+- 用户站首页、新后台页面及其 JS/CSS 均返回 200；HTML 和带长期缓存的静态资源均含 CSP、HSTS、nosniff。后台含 X-Frame-Options DENY，用户站 CSP 仅允许新后台嵌入。
+- 用户域名 `/api/admin/me` 返回 404；新后台未登录 `/api/admin/me` 返回 401；携带用户站 Origin/同站跨源元数据访问新后台返回 403；后台域名 `/index.html` 返回 404，不承载用户应用。
+- CLI Chrome 从旧后台入口跳转新后台，登录界面正常；用户站登录页正常，无页面脚本或 CSP 错误。线上仅做未登录路由/资源核验，管理员登录与只读查看的完整交互在隔离环境验证，未使用生产管理员凭证。
+- 发布前后的 1 个浏览器 attention 暂停任务、3 个图片 paused 检查点均保持；未提交新的真实生成、未重发暂停任务。
+
+回滚时需一起恢复旧 .env、旧 Nginx 和旧 current 链接，再重启后端并 reload Nginx；不要单独退回某一项造成域名/会话配置不一致。修复版本产生的文本账单带新重启策略，旧版本不会识别，产生新账单后不应未经核账直接回滚钱包代码。
 
 Windows 已确认原有 `mailsettings/TestSaveReloadAndSecret` 因 Windows 不提供 Unix 0600 权限语义失败；该测试及实现此次未修改，将以 Ubuntu 全量测试补充验证。其余受改动包回归已通过。
 
