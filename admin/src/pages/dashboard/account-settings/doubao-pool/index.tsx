@@ -1,11 +1,14 @@
 import { useDoubaoPool } from './logic/useDoubaoPool'
 import { useHostedPool } from './logic/useHostedPool'
 import HostedRemote from './components/HostedRemote'
+import CookieEditor from './components/CookieEditor'
+import { useCookiePool } from './logic/useCookiePool'
 import styles from './styles/doubaoPool.module.css'
 
 export default function DoubaoPoolPage() {
   const { setAccountEditorEl, ...ui } = useDoubaoPool()
   const host = useHostedPool(ui.refresh)
+  const { setEditorEl, ...cookies } = useCookiePool(ui.refresh)
   return <section className={styles.page} aria-label="网站豆包账号池">
     <header className={styles.header}><div><h2>网站豆包账号池</h2><p>统一分配网站视频任务。用户也可以继续使用自己的豆包账号。</p></div><button disabled={ui.busy} onClick={ui.reload}>重新加载</button></header>
     {ui.error && <p className={styles.error} role="alert">{ui.error}</p>}
@@ -25,20 +28,23 @@ export default function DoubaoPoolPage() {
       </fieldset>
     </section>
     <section className={styles.card}>
-      <div className={styles.header}><div><h3>账号连接</h3><p className={styles.hint}>支持服务器托管和电脑扩展两种方式。优先级数字越小越先使用，达到每日上限后切换其他可用账号。</p></div><div className={styles.addActions}><button className={styles.primary} disabled={host.busy || !host.status?.ready} onClick={host.beginAdd}>添加云端账号</button><button disabled={ui.busy || ui.loading} onClick={ui.pair}>添加电脑账号</button></div></div>
+      <div className={styles.header}><div><h3>账号连接</h3><p className={styles.hint}>网站号池仅由服务器执行。导入 Cookie 后自动核验登录；优先级数字越小越先使用，达到每日上限后轮换。</p></div><div className={styles.addActions}><button className={styles.primary} disabled={cookies.busy || !host.status?.ready} onClick={() => cookies.begin('single')}>导入 Cookie</button><button disabled={cookies.busy || !host.status?.ready} onClick={() => cookies.begin('batch')}>批量导入</button><button disabled={cookies.busy || !host.status?.ready || !ui.accounts.length} onClick={() => cookies.check(ui.accounts)}>检查全部账号</button><button disabled={host.busy || !host.status?.ready} onClick={host.beginAdd}>远程登录添加</button></div></div>
       <p className={styles.hint} role="status">{host.serviceLabel}</p>
       {host.error && <p className={styles.error} role="alert">{host.error}</p>}
       {host.adding && <section className={styles.pairing} aria-label="添加云端账号"><label>云端账号名称<input value={host.name} maxLength={40} disabled={host.busy} onChange={e => host.changeName(e.target.value)} /></label><p className={styles.hint}>创建后在远程窗口登录豆包，关闭窗口后设置每日上限、可用型号并启用。你的电脑可以关闭。</p><div className={styles.addActions}><button disabled={host.busy} onClick={host.cancelAdd}>取消添加</button><button disabled={host.busy || !host.name.trim()} className={styles.primary} onClick={host.create}>{host.busy ? '正在准备浏览器…' : '创建并登录'}</button></div></section>}
-      <details className={styles.help}><summary>两种接入方式</summary><p>服务器托管：点击“添加云端账号”，在后台远程窗口完成登录；无需在个人电脑安装扩展。登录状态保留在服务器独立浏览器中，出现验证时在此打开原账号处理。</p><ol><li>电脑扩展：在独立 Chrome / Edge 用户配置文件中登录一个豆包账号。</li><li><a href="/extensions/doubao-browser.zip?v=0.1.20" download>下载浏览器扩展</a>，在扩展管理页加载解压后的目录。</li><li>点击“添加电脑账号”，将连接信息粘贴到扩展，并保持该电脑和浏览器在线。</li></ol><p>两种方式均需设置每日上限、可用型号并启用。网站池任务会发送到实际执行的豆包账号；个人账号连接继续独立使用。</p></details>
-      {ui.pairing && <div className={styles.pairing}><label htmlFor="pool-connection">账号池连接信息 · 5 分钟有效<textarea id="pool-connection" readOnly rows={3} value={ui.connection} /></label><button onClick={ui.copyPairing}>复制连接信息</button></div>}
+      <details className={styles.help}><summary>导入格式与状态说明</summary><p>单账号：粘贴 Cookie-Editor 导出的 JSON、Cookie 文本，或选择一个文件。批量：多选导出文件，或粘贴由 name 和 cookies 组成的账号数组。文件名用作账号名称，可在账号设置中修改。</p><p>登录可用表示服务器已确认登录；登录失效需更新 Cookie，网页验证需打开远程窗口处理。网络异常和未识别状态不等于 Cookie 过期，系统会在空闲时重查。检查不会生成视频，也不代表账号有剩余额度或特定型号权限。</p><p>网站号池只使用服务器账号。个人电脑账号仍在用户端独立连接；旧电脑号池记录保留，不再领取新任务。</p></details>
+      {cookies.error && <p className={styles.error} role="alert">{cookies.error}</p>}
+      {cookies.message && <p className={styles.message} role="status">{cookies.message}</p>}
+      <CookieEditor ui={cookies} setEditorEl={setEditorEl} />
+      {cookies.results.length > 0 && <div className={styles.importResults} aria-label="导入结果">{cookies.results.map((r, i) => <p key={i} className={r.error ? styles.error : styles.message}>{r.name}：{r.error || '已保存，等待检查'}</p>)}</div>}
       <p className={styles.hint}>每日上限按北京时间 00:00 更新，仅统计本站派发。实际网页额度可能不同，登录验证或权限异常的账号需管理员处理。</p>
       <div className={styles.accounts}>{ui.accounts.map(account => <article className={styles.account} key={account.id}>
-        <div className={styles.header}><div><h4>{account.name}</h4><span className={styles.status}>{account.hosted ? '服务器托管' : '电脑扩展'} · {account.status}</span></div><span className={styles.priority}>优先级 {account.priority}</span></div>
+        <div className={styles.header}><div><h4>{account.name}</h4><span className={styles.status}>{account.hosted ? '服务器托管' : '旧电脑连接'} · {account.status}</span></div><span className={styles.priority}>优先级 {account.priority}</span></div>
         <div className={styles.quota}><strong>{account.submitted} / {account.dailyLimit}</strong><span>今日已提交</span><small>准备中 {account.reserved} · 本站剩余 {account.remaining}</small></div>
-        <p className={styles.hint}>{account.modelLabel}</p><p className={styles.hint}>最近连接：{account.lastSeenLabel}</p>
+        <p className={styles.hint}>{account.modelLabel}</p>{account.hosted && <p className={styles.sessionStatus} data-status={account.hostSession?.status}>{account.sessionLabel}<small>最近核验：{account.checkedLabel}</small></p>}<p className={styles.hint}>最近连接：{account.lastSeenLabel}</p>
         <p className={styles.hint}>{account.canvasCache.url ? '已缓存画布，下次核验后复用' : '首次任务自动查找或创建画布'}</p>
         {account.reason && <p className={styles.reason}>{account.reason}</p>}
-        {account.hosted && <><p className={styles.hint}>{host.accountStates[account.id]}</p><div className={styles.actions}><button disabled={host.busy || !host.status?.ready || !account.hostProvisioned} onClick={() => host.open(account.id, account.name)}>登录 / 检查账号</button>{!account.hostProvisioned && <button disabled={host.busy || !host.status?.ready} onClick={() => host.action(account.id, 'initialize')}>重新初始化</button>}<button disabled={host.busy || !host.status?.ready} onClick={() => host.action(account.id, 'stop')}>停止云端浏览器</button></div></>}
+        {account.hosted && <><p className={styles.hint}>{host.accountStates[account.id]}</p><div className={styles.actions}><button disabled={cookies.busy || !host.status?.ready || !account.hostProvisioned} onClick={() => cookies.edit(account)}>编辑 Cookie</button><button disabled={cookies.busy || !host.status?.ready || !account.hostProvisioned} onClick={() => cookies.check([account])}>检查状态</button><button disabled={host.busy || !host.status?.ready || !account.hostProvisioned} onClick={() => host.open(account.id, account.name)}>登录 / 检查账号</button>{!account.hostProvisioned && <button disabled={host.busy || !host.status?.ready} onClick={() => host.action(account.id, 'initialize')}>重新初始化</button>}<button disabled={host.busy || !host.status?.ready} onClick={() => host.action(account.id, 'stop')}>停止云端浏览器</button></div></>}
         <div className={styles.actions}><button disabled={ui.busy} onClick={() => ui.edit(account)}>设置账号</button>{account.blockedReason && <button disabled={ui.busy} onClick={() => ui.resume(account.id)}>恢复调度</button>}<button disabled={ui.busy} onClick={() => ui.remove(account.id)}>移除连接</button></div>
       </article>)}</div>
       {!ui.loading && !ui.accounts.length && <p className={styles.empty}>尚未连接网站账号。添加账号后，在此设置每日上限和可用型号。</p>}

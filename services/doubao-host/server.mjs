@@ -8,6 +8,8 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { loadConfig, profileID, connection } from './config.mjs'
 import { ProfileStore } from './store.mjs'
 import { BrowserRuntime, prepareExtension } from './runtime.mjs'
+import { Sessions } from './sessions.mjs'
+import { sessionSummary } from './cookies.mjs'
 
 export const invalid = code => Object.assign(new Error(code), { code })
 export class Leases {
@@ -25,11 +27,12 @@ export class Leases {
 
 export async function createSupervisor(cfg, runtime, store) {
   const leases = new Leases()
+  const sessions = new Sessions(store)
   let sequence = Promise.resolve()
   const serial = fn => { const next = sequence.then(fn, fn); sequence = next.catch(() => {}); return next }
   const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)) }
   const body = async req => {
-    let raw = ''; for await (const b of req) { raw += b; if (raw.length > 8192) throw invalid('invalid') }
+    let raw = ''; for await (const b of req) { raw += b; if (Buffer.byteLength(raw) > 300 * 1024) throw invalid('cookie_size') }
     return raw ? JSON.parse(raw) : {}
   }
   const server = http.createServer(async (req, res) => {
@@ -38,13 +41,28 @@ export async function createSupervisor(cfg, runtime, store) {
       if (url.search) throw invalid('invalid')
       if (req.method === 'GET' && url.pathname === '/status') {
         const ids = await store.list()
-        return json(res, 200, { enabled: true, ready: await runtime.ready(), maxActive: 1, profiles: ids.map(id => ({ id, state: runtime.active?.id === id ? runtime.active.context ? 'running' : 'starting' : 'stopped', error: runtime.error.get(id) || '', controlUntil: leases.get(id)?.until || 0 })) })
+        const profiles = await Promise.all(ids.map(async id => ({ id, state: runtime.active?.id === id ? runtime.active.context ? 'running' : 'starting' : 'stopped', error: runtime.error.get(id) || '', controlUntil: leases.get(id)?.until || 0, session: sessionSummary(await sessions.load(id)) })))
+        return json(res, 200, { enabled: true, ready: await runtime.ready(), maxActive: 1, profiles })
+      }
+      if (req.method === 'POST' && url.pathname === '/cookies/validate') {
+        const value = await body(req)
+        await serial(() => sessions.validate(value.cookies, value.id))
+        return json(res, 200, { ok: true })
       }
       const parts = url.pathname.split('/')
       if (parts[1] !== 'profiles' || parts.length < 3 || parts.length > 4) throw invalid('invalid')
       const id = profileID(parts[2]), action = parts[3]
       const value = await body(req)
       const result = await serial(async () => {
+        if (action === 'cookies') {
+          if (req.method === 'GET') {
+            const session = await sessions.load(id)
+            return { ...sessionSummary(session), cookies: session.cookies || [] }
+          }
+          if (req.method !== 'PUT') throw invalid('invalid')
+          if (leases.get(id)) throw invalid('busy')
+          return { session: await sessions.replace(id, value, async target => { if (runtime.active?.id === target) await runtime.stop() }) }
+        }
         if (req.method === 'PUT' && !action) {
           const config = connection(value, id, cfg.origin)
           await store.save(id, config)
@@ -61,6 +79,16 @@ export async function createSupervisor(cfg, runtime, store) {
           await store.remove(id); return
         }
         if (req.method !== 'POST') throw invalid('invalid')
+        if (action === 'check') return { session: await sessions.request(id) }
+        if (action === 'check-now') {
+          if ([...leases.items.keys()].some(key => leases.get(key))) throw invalid('busy')
+          const config = connection(await store.load(id), id, cfg.origin)
+          await sessions.checking(id)
+          let result
+          try { await runtime.start(id, config); result = await runtime.checkSession(id) }
+          catch { result = { status: 'network_error' } }
+          return { session: await sessions.finish(id, result.status, result.cookies) }
+        }
         if (action === 'keepalive') { leases.refresh(id, value.owner, value.sessionId); return }
         if (action === 'close') {
           leases.close(id, value.owner, value.sessionId)
@@ -84,7 +112,7 @@ export async function createSupervisor(cfg, runtime, store) {
         if (action === 'open') return { sessionId: leases.get(id).sessionId }
       })
       json(res, 200, { ok: true, ...result })
-    } catch (e) { json(res, e.code === 'busy' || e.code === 'lease' ? 409 : 503, { code: ['busy', 'lease', 'memory', 'missing', 'invalid'].includes(e.code) ? e.code : 'unavailable' }) }
+    } catch (e) { json(res, e.code === 'busy' || e.code === 'lease' ? 409 : 503, { code: ['busy', 'lease', 'memory', 'missing', 'invalid', 'cookie_size', 'cookie_format', 'cookie_domain', 'cookie_duplicate_key', 'cookie_duplicate', 'cookie_conflict'].includes(e.code) ? e.code : 'unavailable' }) }
   })
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 128 * 1024 })
   server.on('upgrade', (req, socket, head) => {

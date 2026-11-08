@@ -6,6 +6,7 @@ import path from 'node:path'
 import net from 'node:net'
 import { ProfileStore } from '../store.mjs'
 import { BrowserRuntime, prepareExtension } from '../runtime.mjs'
+import { Sessions } from '../sessions.mjs'
 
 const root = path.resolve(process.argv[2] || '')
 assert.match(path.basename(root), /^qa-[a-zA-Z0-9-]+$/)
@@ -17,12 +18,17 @@ const store = new ProfileStore(root); await store.init()
 const id = 'a'.repeat(24)
 const config = { origin: cfg.origin, deviceId: id, scope: 'pool', token: `bv.pool.${id}.${'0'.repeat(64)}` }
 await store.save(id, config)
+const sessions = new Sessions(store)
+await sessions.replace(id, { cookies: 'sessionid=qa-intentionally-invalid-cookie', revision: 0, requestId: 'runtime-cookie-qa-20261108-test' }, async () => {})
 const runtime = new BrowserRuntime(cfg, store)
 runtime.extension = await prepareExtension(cfg)
 let report
 try {
   assert.equal(await runtime.ready(), true)
   const active = await runtime.start(id, config)
+  assert.equal((await sessions.load(id)).applied, true)
+  const cookieCheck = await runtime.checkSession(id)
+  assert.equal(cookieCheck.status, 'expired')
   await runtime.desktop()
   const greeting = await new Promise((resolve, reject) => {
     const s = net.connect({ port: active.vncPort, host: '127.0.0.1' })
@@ -36,7 +42,7 @@ try {
   const visible = await page.locator('body').innerText()
   await page.screenshot({ path: path.join(root, 'doubao-login.png') })
   await page.evaluate(() => localStorage.setItem('mojian-host-smoke', 'preserved'))
-  report = { ready: true, title: await page.title(), doubaoPage: page.url().startsWith('https://www.doubao.com/'), showsLogin: /登录|手机号|验证码/.test(visible), bodyLength: visible.length, vnc: greeting.trim(), extension: Boolean(active.extensionID) }
+  report = { cookieCheck: cookieCheck.status, ready: true, title: await page.title(), doubaoPage: page.url().startsWith('https://www.doubao.com/'), showsLogin: /登录|手机号|验证码/.test(visible), bodyLength: visible.length, vnc: greeting.trim(), extension: Boolean(active.extensionID) }
   assert.equal(report.showsLogin, true)
   await runtime.stop()
   const restored = await runtime.start(id, config)

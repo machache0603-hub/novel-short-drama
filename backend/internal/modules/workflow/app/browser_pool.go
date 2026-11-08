@@ -99,7 +99,7 @@ func poolCandidate(state domain.BrowserVideoState, model string, now time.Time) 
 	})
 	for _, d := range devices {
 		a := d.Pool
-		if a == nil || !a.Enabled || d.Revoked || d.Hosted && !d.HostProvisioned || now.Before(d.HostControlUntil) || now.Before(d.HostSwitchUntil) || !poolOnline(d, now) || poolBlocked(*a, now) || !slices.Contains(a.Models, model) || poolDeviceBusy(state, d.ID) {
+		if a == nil || !a.Enabled || d.Revoked || !hostedSessionUsable(d, now) || now.Before(d.HostControlUntil) || now.Before(d.HostSwitchUntil) || !poolOnline(d, now) || poolBlocked(*a, now) || !slices.Contains(a.Models, model) || poolDeviceBusy(state, d.ID) {
 			continue
 		}
 		if poolSubmitted(*a, now)+poolReserved(state, d.ID) < a.DailyLimit {
@@ -145,14 +145,18 @@ func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDT
 		case a.BlockedReason == "quota_exhausted":
 			status = "等待重新核验额度"
 		}
-		if d.Hosted && !d.HostProvisioned {
+		if !d.Hosted {
+			status = "旧电脑连接（不再派发新任务）"
+		} else if !d.HostProvisioned {
 			status = "待初始化"
 		} else if now.Before(d.HostControlUntil) {
 			status = "管理员正在登录 / 检查"
-		} else if d.Hosted && !poolOnline(d, now) && a.Enabled && !poolBlocked(a, now) && a.Submitted+reserved < a.DailyLimit {
+		} else if !hostedSessionUsable(d, now) {
+			status = "等待登录状态核验"
+		} else if !poolOnline(d, now) && a.Enabled && !poolBlocked(a, now) && a.Submitted+reserved < a.DailyLimit {
 			status = "按需启动"
 		}
-		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{Hosted: d.Hosted, HostProvisioned: d.HostProvisioned, ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
+		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{HostSession: d.HostSession, Hosted: d.Hosted, HostProvisioned: d.HostProvisioned, ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
 	}
 	for _, j := range state.Jobs {
 		if j.Phase == "queued" {
@@ -221,15 +225,7 @@ func (s *service) BrowserPoolPairing(ctx context.Context) (domain.BrowserVideoPa
 	if err := browserPoolAdmin(ctx); err != nil {
 		return domain.BrowserVideoPairing{}, err
 	}
-	s.browserMu.Lock()
-	defer s.browserMu.Unlock()
-	state, err := s.browserVideos.Load(ctx, 0)
-	if err != nil {
-		return domain.BrowserVideoPairing{}, err
-	}
-	p := domain.BrowserVideoPairing{Code: "pool." + randHex(24), ExpiresAt: time.Now().Add(5 * time.Minute)}
-	state.PairHash, state.PairExpires = browserHash(p.Code), p.ExpiresAt
-	return p, s.saveBrowserState(ctx, 0, state)
+	return domain.BrowserVideoPairing{}, browserError("网站号池仅使用服务器账号，请导入 Cookie 或添加云端账号；个人电脑连接请在用户端设置")
 }
 
 func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req domain.BrowserPoolAccountUpdate) (domain.BrowserPoolDTO, error) {
@@ -261,8 +257,8 @@ func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req dom
 		return domain.BrowserPoolDTO{}, browserError("账号连接不存在")
 	}
 	d := &state.Devices[i]
-	if req.Enabled && d.Hosted && !d.HostProvisioned {
-		return domain.BrowserPoolDTO{}, browserError("请先完成云端账号初始化和登录，再启用账号")
+	if req.Enabled && !hostedSessionUsable(*d, time.Now()) {
+		return domain.BrowserPoolDTO{}, browserError("请先完成服务器账号登录状态检查，确认可用后再启用")
 	}
 	d.Name = req.Name
 	d.Pool.Enabled, d.Pool.DailyLimit, d.Pool.Priority, d.Pool.Models = req.Enabled, req.DailyLimit, req.Priority, slices.Compact(slices.Sorted(slices.Values(req.Models)))
@@ -292,8 +288,14 @@ func (s *service) BrowserPoolAccountAction(ctx context.Context, id, action strin
 	if poolDeviceBusy(state, id) {
 		return domain.BrowserPoolDTO{}, browserError("请先在扩展继续原任务，或由任务发起人结束本次任务")
 	}
+	if state.Devices[i].Hosted && time.Now().Before(state.Devices[i].HostControlUntil) {
+		return domain.BrowserPoolDTO{}, browserError("请先关闭该账号的远程登录窗口，再移除或恢复调度")
+	}
 	switch action {
 	case "resume":
+		if !hostedSessionUsable(state.Devices[i], time.Now()) {
+			return domain.BrowserPoolDTO{}, browserError("请先更新 Cookie 或登录，并检查账号状态")
+		}
 		state.Devices[i].Pool.BlockedReason, state.Devices[i].Pool.BlockedUntil = "", ""
 	case "remove":
 		state.Devices = slices.Delete(state.Devices, i, i+1)
@@ -359,7 +361,7 @@ func (s *service) poolModels(ctx context.Context) ([]VideoModelDTO, error) {
 		}
 		dto := browserVideoModel(browserPoolDevice, model, "网站豆包账号池", "platform")
 		dto.Ready = slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
-			return d.Pool != nil && d.Pool.Enabled && !d.Revoked && (!d.Hosted || d.HostProvisioned) && slices.Contains(d.Pool.Models, model)
+			return d.Pool != nil && d.Pool.Enabled && !d.Revoked && hostedSessionUsable(d, time.Now()) && slices.Contains(d.Pool.Models, model)
 		})
 		if !dto.Ready {
 			dto.ConfigError = "网站账号池暂未配置该型号的可用账号"
@@ -378,13 +380,13 @@ func poolWaitLabel(state domain.BrowserVideoState, model string) string {
 	online, quota, attention := false, false, false
 	now := time.Now()
 	for _, d := range state.Devices {
-		if d.Pool == nil || !d.Pool.Enabled || !slices.Contains(d.Pool.Models, model) {
+		if !d.Hosted || d.Pool == nil || !d.Pool.Enabled || !slices.Contains(d.Pool.Models, model) {
 			continue
 		}
 		if poolOnline(d, now) {
 			online = true
 		}
-		if poolBlocked(*d.Pool, now) && d.Pool.BlockedReason != "quota_exhausted" {
+		if !hostedSessionUsable(d, now) || poolBlocked(*d.Pool, now) && d.Pool.BlockedReason != "quota_exhausted" {
 			attention = true
 		}
 		if !poolBlocked(*d.Pool, now) && poolSubmitted(*d.Pool, now) < d.Pool.DailyLimit {
@@ -417,6 +419,19 @@ func poolQueue(state domain.BrowserVideoState, job domain.BrowserVideoJob) *doma
 }
 
 func poolAccountFailure(state *domain.BrowserVideoState, j *domain.BrowserVideoJob, code string) bool {
+	if j.Pool && (code == "login" || code == "verification") {
+		for n := range state.Devices {
+			d := &state.Devices[n]
+			if d.ID == j.DeviceID && d.Hosted {
+				d.HostLoginInvalidAt = time.Now().UnixMilli()
+				d.HostSession.Status = "expired"
+				if code == "verification" {
+					d.HostSession.Status = "verification"
+				}
+				d.HostSession.CheckRequested = true
+			}
+		}
+	}
 	if !j.Pool || j.RetryOf != "" || j.SubmissionStarted || j.SessionURL != "" || !slices.Contains([]string{"quota_exhausted", "login", "verification", "model_access"}, code) {
 		return false
 	}

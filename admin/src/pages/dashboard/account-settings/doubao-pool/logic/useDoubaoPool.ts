@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPoolPairing, fetchBrowserPool, removePoolAccount, resumePoolAccount, saveBrowserPool, savePoolAccount } from '../../../../../api/browserPool'
-import type { BrowserPool, PoolAccount, PoolModel, PoolPairing } from '../../../../../api/browserPool'
+import { fetchBrowserPool, removePoolAccount, resumePoolAccount, saveBrowserPool, savePoolAccount } from '../../../../../api/browserPool'
+import { checkedLabel, sessionLabel } from './cookieImport'
+import type { BrowserPool, PoolAccount, PoolModel } from '../../../../../api/browserPool'
 
 const models: { id: PoolModel; label: string }[] = [{ id: 'seedance-2.0', label: 'Seedance 2.0' }, { id: 'seedance-2.0-fast', label: 'Seedance 2.0 Fast' }]
 const reasons: Record<string, string> = { quota_exhausted: '网页额度不足，次日重新核验', login: '需要登录', verification: '需要完成网页验证', model_access: '账号缺少型号权限' }
@@ -15,7 +16,6 @@ export function useDoubaoPool() {
   const [data, setData] = useState<BrowserPool | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [editing, setEditing] = useState<AccountForm | null>(null)
-  const [pairing, setPairing] = useState<PoolPairing | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -75,25 +75,11 @@ export function useDoubaoPool() {
     const { id, ...value } = editing
     return mutate(signal => savePoolAccount(id, { ...value, dailyLimit: Number(value.dailyLimit), priority: Number(value.priority) }, signal), '账号设置已保存。')
   }
-  async function pair() {
-    if (pending.current) return
-    epoch.current++
-    const controller = new AbortController(); pending.current = controller
-    setBusy(true); setError(''); setMessage('')
-    try { const value = await createPoolPairing(controller.signal); if (alive.current) setPairing(value) }
-    catch (e) { if (alive.current && !controller.signal.aborted) setError(failure(e)) }
-    finally { pending.current = null; if (alive.current) setBusy(false) }
-  }
-  const connection = pairing ? `${window.location.origin}\n${pairing.code}` : ''
-  async function copyPairing() {
-    try { await navigator.clipboard.writeText(connection); setMessage('已复制连接信息，请粘贴到该账号所在浏览器的扩展。') }
-    catch { setError('复制失败，请手动复制连接信息。') }
-  }
   const setAccountEditorEl = useCallback((el: HTMLElement | null) => { el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }) }, [])
   return {
-    data, form, editing, loading, busy, error: error || loadError, message, models, pairing, connection,
-    accounts: (data?.accounts ?? []).map(account => ({ ...account, reason: reasons[account.blockedReason ?? ''] ?? '', lastSeenLabel: localTime(account.lastSeen), modelLabel: account.models.map(model => models.find(item => item.id === model)?.label ?? model).join(' / ') })),
-    changeSettings, edit, changeAccount, toggleModel, saveSettings, saveAccount, pair, copyPairing, setAccountEditorEl,
+    data, form, editing, loading, busy, error: error || loadError, message, models,
+    accounts: (data?.accounts ?? []).map(account => ({ ...account, sessionLabel: sessionLabel(account.hostSession), checkedLabel: checkedLabel(account.hostSession), reason: reasons[account.blockedReason ?? ''] ?? '', lastSeenLabel: localTime(account.lastSeen), modelLabel: account.models.map(model => models.find(item => item.id === model)?.label ?? model).join(' / ') })),
+    changeSettings, edit, changeAccount, toggleModel, saveSettings, saveAccount, setAccountEditorEl,
     closeEdit: () => setEditing(null), reload: () => mutate(signal => fetchBrowserPool(signal), '已重新加载。', true),
     refresh: () => { void mutate(signal => fetchBrowserPool(signal), '') },
     resume: (id: string) => mutate(signal => resumePoolAccount(id, signal), '已恢复调度；每日已提交次数保持不变。'),

@@ -67,6 +67,11 @@ func (s *service) CreateHostedAccount(ctx context.Context, req domain.HostedAcco
 	}
 	s.browserHostMu.Lock()
 	defer s.browserHostMu.Unlock()
+	return s.createHostedAccountLocked(ctx, req)
+}
+
+// 调用方持有 browserHostMu，导入多个 Cookie 时复用相同的幂等创建路径。
+func (s *service) createHostedAccountLocked(ctx context.Context, req domain.HostedAccountRequest) (domain.HostedAccountResult, error) {
 	s.browserMu.Lock()
 	state, err := s.browserVideos.Load(ctx, 0)
 	if err != nil {
@@ -161,7 +166,7 @@ func (s *service) hostedAccountAction(ctx context.Context, id, action, sessionID
 	if s.browserHost == nil || !browserhost.ValidID(id) {
 		return browserError("云端账号不可用")
 	}
-	if !slices.Contains([]string{"open", "keepalive", "close", "stop", "initialize", "doubao", "extension"}, action) {
+	if !slices.Contains([]string{"open", "keepalive", "close", "stop", "initialize", "doubao", "extension", "check"}, action) {
 		return browserError("云端账号操作无效")
 	}
 	s.browserHostMu.Lock()
@@ -223,8 +228,14 @@ func (s *service) hostedAccountAction(ctx context.Context, id, action, sessionID
 				d.HostControlUntil = time.Now().Add(100 * time.Second)
 			case "close", "stop":
 				d.HostControlUntil = time.Time{}
+			case "check":
+				d.HostSession.CheckRequested = true
 			}
 		}
+	}
+	if action == "close" && callErr == nil {
+		// 关闭登录窗口后自动核验，手动登录与 Cookie 导入使用相同状态检查。
+		_ = s.browserHost.Call(ctx, "POST", "/profiles/"+id+"/check", nil, nil)
 	}
 	err = s.saveBrowserState(context.WithoutCancel(ctx), 0, state)
 	if callErr != nil {
@@ -279,9 +290,29 @@ func desiredHosted(state domain.BrowserVideoState, now time.Time) string {
 			continue
 		}
 		for _, d := range devices {
-			if !d.Hosted || !d.HostProvisioned || d.Revoked || d.Pool == nil || !d.Pool.Enabled || poolBlocked(*d.Pool, now) || now.Before(d.HostControlUntil) || !slices.Contains(d.Pool.Models, j.Model) || poolSubmitted(*d.Pool, now) >= d.Pool.DailyLimit {
+			if !hostedSessionUsable(d, now) || d.Revoked || d.Pool == nil || !d.Pool.Enabled || poolBlocked(*d.Pool, now) || now.Before(d.HostControlUntil) || !slices.Contains(d.Pool.Models, j.Model) || poolSubmitted(*d.Pool, now) >= d.Pool.DailyLimit {
 				continue
 			}
+			return d.ID
+		}
+	}
+	return ""
+}
+
+// 登录检查与生成共用单浏览器；检查只在没有已派发任务、没有管理窗口时执行。
+func nextHostedCheck(state domain.BrowserVideoState, now time.Time) string {
+	for _, j := range state.Jobs {
+		if j.DeviceID != "" && !browserTerminal(j) && j.Phase != "queued" && hostDeviceIndex(state, j.DeviceID) >= 0 {
+			return ""
+		}
+	}
+	for _, d := range state.Devices {
+		if d.Hosted && d.HostProvisioned && !d.Revoked && d.HostSession.CheckRequested {
+			return d.ID
+		}
+	}
+	for _, d := range state.Devices {
+		if d.Hosted && d.HostProvisioned && !d.Revoked && d.Pool != nil && d.Pool.Enabled && d.HostSession.NextCheckAt <= now.UnixMilli() {
 			return d.ID
 		}
 	}
@@ -295,41 +326,61 @@ func (s *service) reconcileBrowserHost(ctx context.Context) {
 	if err != nil || !st.Ready {
 		return
 	}
-	for _, p := range st.Profiles {
-		if p.ControlUntil > time.Now().UnixMilli() {
-			return
-		}
-	}
 	s.browserMu.Lock()
 	state, err := s.browserVideos.Load(ctx, 0)
 	if err != nil {
 		s.browserMu.Unlock()
 		return
 	}
-	id := desiredHosted(state, time.Now())
+	managed, changed := false, false
 	var orphanIDs []string
 	for _, p := range st.Profiles {
-		if hostDeviceIndex(state, p.ID) < 0 {
+		i := hostDeviceIndex(state, p.ID)
+		if i < 0 {
 			orphanIDs = append(orphanIDs, p.ID)
+			continue
+		}
+		old := state.Devices[i]
+		syncHostedSession(&state.Devices[i], p.Session)
+		if p.ControlUntil > time.Now().UnixMilli() {
+			managed = true
+		}
+		if old.HostSession != state.Devices[i].HostSession || old.CanvasCache != state.Devices[i].CanvasCache {
+			changed = true
 		}
 	}
-	if id != "" {
-		for _, p := range st.Profiles {
-			if p.ID == id && p.State == "running" {
-				id = ""
+	id, action := "", "start"
+	if !managed {
+		id = desiredHosted(state, time.Now())
+		check := nextHostedCheck(state, time.Now())
+		// 已领取的任务优先。排队中的原节点重试先验证会话，不抢走其他进行中的任务。
+		if check != "" && (id == "" || !hostedSessionUsable(state.Devices[hostDeviceIndex(state, id)], time.Now())) {
+			id, action = check, "check-now"
+		}
+		if action == "start" {
+			for _, p := range st.Profiles {
+				if p.ID == id && p.State == "running" {
+					id = ""
+				}
 			}
 		}
 	}
 	if id != "" {
 		for n := range state.Devices {
 			if state.Devices[n].Hosted {
-				state.Devices[n].HostSwitchUntil = time.Now().Add(90 * time.Second)
+				state.Devices[n].HostSwitchUntil = time.Now().Add(100 * time.Second)
 			}
 		}
+		if action == "check-now" {
+			state.Devices[hostDeviceIndex(state, id)].HostSession.Status = "checking"
+		}
+		changed = true
+	}
+	if changed {
 		err = s.saveBrowserState(ctx, 0, state)
 	}
 	s.browserMu.Unlock()
-	if err != nil {
+	if err != nil || managed {
 		return
 	}
 	for _, orphan := range orphanIDs {
@@ -338,7 +389,10 @@ func (s *service) reconcileBrowserHost(ctx context.Context) {
 	if id == "" {
 		return
 	}
-	err = s.browserHost.Call(ctx, "POST", "/profiles/"+id+"/start", nil, nil)
+	var result struct {
+		Session domain.HostedSession `json:"session"`
+	}
+	err = s.browserHost.Call(ctx, "POST", "/profiles/"+id+"/"+action, nil, &result)
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
 	state, e := s.browserVideos.Load(context.WithoutCancel(ctx), 0)
@@ -346,11 +400,16 @@ func (s *service) reconcileBrowserHost(ctx context.Context) {
 		return
 	}
 	for n := range state.Devices {
-		if state.Devices[n].Hosted {
-			state.Devices[n].HostSwitchUntil = time.Time{}
-			if err == nil && state.Devices[n].ID != id {
-				state.Devices[n].LastSeen = time.Time{}
-			}
+		d := &state.Devices[n]
+		if !d.Hosted {
+			continue
+		}
+		d.HostSwitchUntil = time.Time{}
+		if err == nil && d.ID != id {
+			d.LastSeen = time.Time{}
+		}
+		if d.ID == id && action == "check-now" && err == nil {
+			syncHostedSession(d, result.Session)
 		}
 	}
 	_ = s.saveBrowserState(context.WithoutCancel(ctx), 0, state)

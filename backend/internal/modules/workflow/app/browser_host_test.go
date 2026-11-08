@@ -11,7 +11,7 @@ import (
 func TestHostedSelectionRotatesQuotaButPinsUncertainTask(t *testing.T) {
 	now := time.Now()
 	device := func(id string, p int) domain.BrowserVideoDevice {
-		return domain.BrowserVideoDevice{ID: id, Hosted: true, HostProvisioned: true, LastSeen: now, Pool: &domain.BrowserPoolAccount{Enabled: true, Priority: p, DailyLimit: 2, Models: []string{"seedance-2.0-fast"}}}
+		return domain.BrowserVideoDevice{ID: id, Hosted: true, HostProvisioned: true, HostSession: domain.HostedSession{Status: "valid", CheckedAt: now.UnixMilli()}, LastSeen: now, Pool: &domain.BrowserPoolAccount{Enabled: true, Priority: p, DailyLimit: 2, Models: []string{"seedance-2.0-fast"}}}
 	}
 	s := domain.BrowserVideoState{Pool: &domain.BrowserPoolSettings{Enabled: true, Concurrency: 1}, Devices: []domain.BrowserVideoDevice{device("a", 0), device("b", 1)}, Jobs: []domain.BrowserVideoJob{{ID: "new", Phase: "queued", Model: "seedance-2.0-fast"}}}
 	if got := desiredHosted(s, now); got != "a" {
@@ -33,21 +33,21 @@ func TestHostedSelectionRotatesQuotaButPinsUncertainTask(t *testing.T) {
 	}
 }
 
-func TestHostedSwitchExcludesStaleOnlineBrowsersAndPreservesLocal(t *testing.T) {
+func TestHostedSwitchExcludesStaleAndLocalPoolBrowsers(t *testing.T) {
 	now := time.Now()
 	s := domain.BrowserVideoState{Pool: &domain.BrowserPoolSettings{Enabled: true, Concurrency: 1}, Devices: []domain.BrowserVideoDevice{
-		{ID: "hosted", Hosted: true, HostProvisioned: true, LastSeen: now, HostSwitchUntil: now.Add(time.Minute), Pool: &domain.BrowserPoolAccount{Enabled: true, Priority: 0, DailyLimit: 5, Models: []string{"seedance-2.0-fast"}}},
+		{ID: "hosted", Hosted: true, HostProvisioned: true, HostSession: domain.HostedSession{Status: "valid", CheckedAt: now.UnixMilli()}, LastSeen: now, HostSwitchUntil: now.Add(time.Minute), Pool: &domain.BrowserPoolAccount{Enabled: true, Priority: 0, DailyLimit: 5, Models: []string{"seedance-2.0-fast"}}},
 		{ID: "local", LastSeen: now, Pool: &domain.BrowserPoolAccount{Enabled: true, Priority: 1, DailyLimit: 5, Models: []string{"seedance-2.0-fast"}}},
 	}}
-	if got := poolCandidate(s, "seedance-2.0-fast", now); got != "local" {
-		t.Fatal("local browser should remain usable", got)
+	if got := poolCandidate(s, "seedance-2.0-fast", now); got != "" {
+		t.Fatal("computer pool must not receive website tasks", got)
 	}
 	s.Devices[0].HostSwitchUntil = time.Time{}
 	if got := poolCandidate(s, "seedance-2.0-fast", now); got != "hosted" {
 		t.Fatal(got)
 	}
 	s.Devices[0].HostProvisioned = false
-	if got := poolCandidate(s, "seedance-2.0-fast", now); got != "local" {
+	if got := poolCandidate(s, "seedance-2.0-fast", now); got != "" {
 		t.Fatal("uninitialized browser must not claim", got)
 	}
 	s.Devices[0].HostProvisioned = true

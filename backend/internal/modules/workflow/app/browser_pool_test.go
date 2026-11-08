@@ -85,14 +85,17 @@ func poolFixture(t *testing.T, count, daily int) (*service, context.Context, []m
 	}
 	tokens := []map[string]string{}
 	for n := 0; n < count; n++ {
-		p, e := s.BrowserPoolPairing(admin)
+		id := randHex(12)
+		token := "bv.pool." + id + "." + randHex(32)
+		state, e := s.browserVideos.Load(admin, 0)
 		if e != nil {
 			t.Fatal(e)
 		}
-		pair, e := s.BrowserPair(context.Background(), p.Code, fmt.Sprintf("账号%d", n))
-		if e != nil {
+		state.Devices = append(state.Devices, domain.BrowserVideoDevice{ID: id, Name: fmt.Sprintf("账号%d", n), Hosted: true, HostProvisioned: true, TokenHash: browserHash(token), LastSeen: time.Now(), HostSession: domain.HostedSession{Status: "valid", CheckedAt: time.Now().UnixMilli()}, Pool: &domain.BrowserPoolAccount{DailyLimit: daily, Models: []string{"seedance-2.0-fast"}}})
+		if e = s.saveBrowserState(admin, 0, state); e != nil {
 			t.Fatal(e)
 		}
+		pair := map[string]string{"deviceId": id, "token": token, "scope": "pool"}
 		dto, e = s.BrowserPool(admin)
 		if e != nil {
 			t.Fatal(e)

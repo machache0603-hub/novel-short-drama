@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
+import os from 'node:os'
 const { WebSocketServer } = await import('../../services/doubao-host/node_modules/ws/wrapper.mjs')
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist')
@@ -29,7 +30,10 @@ const pool = { enabled: false, concurrency: 1, revision: 1, prices: {}, timezone
   { id: 'a', name: '账号一', enabled: true, dailyLimit: 3, priority: 1, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '可用', submitted: 1, reserved: 0, remaining: 2, canvasCache: { url: 'https://www.doubao.com/chat/123', revision: 1 } },
   { id: 'b', name: '账号二', enabled: false, dailyLimit: 2, priority: 2, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '已停用', submitted: 2, reserved: 0, remaining: 0, canvasCache: { url: '', revision: 0 } },
 ] }
-let settingsWrites = 0, accountWrites = 0
+let settingsWrites = 0, accountWrites = 0, cookieWrites = 0, cookieReads = 0, cookieChecks = 0
+const fakeCookie = [{ name: 'sessionid', value: 'qa-only-not-a-real-secret', domain: '.doubao.com', path: '/', secure: true, httpOnly: true }]
+const cookieState = new Map()
+const validSession = { revision: 1, source: 'cookie', status: 'valid', cookieCount: 1, updatedAt: Date.now(), checkedAt: Date.now(), expiresAt: 0, checkRequested: false, nextCheckAt: Date.now() + 1800000 }
 const cloudID = 'a'.repeat(24)
 let cloudCreates = 0, remoteCloses = 0
 const remoteTrace = []
@@ -42,6 +46,21 @@ await page.route('**/api/**', async route => {
   else if (url.pathname === '/api/admin/stats/trend') data = { list: [] }
   else if (url.pathname === '/api/admin/users') data = { list: [], total: 0, page: 1, pageSize: 20 }
   else if (url.pathname === '/api/admin/browser-video-pool/host') data = { enabled: true, ready: true, maxActive: 1, profiles: cloudCreates ? [{ id: cloudID, state: 'running' }] : [] }
+  else if (url.pathname === '/api/admin/browser-video-pool/host/cookies/import') {
+    data = request.postDataJSON().accounts.map((item, index) => {
+      cookieWrites++
+      if (item.name === '错误账号') return { index, name: item.name, error: 'Cookie 格式无效', session: {} }
+      const id = item.id || String(cookieWrites).repeat(24)
+      const current = cookieState.get(id)
+      const session = { ...validSession, revision: (current?.revision || 0) + 1 }
+      cookieState.set(id, { ...session, cookies: item.cookies })
+      if (!item.id) pool.accounts.push({ id, name: item.name, hosted: true, hostProvisioned: true, hostSession: session, enabled: false, dailyLimit: 2, priority: 0, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '已停用', submitted: 0, reserved: 0, remaining: 2, canvasCache: { url: '', revision: 0 } })
+      else { assert.equal(item.revision, current.revision); pool.accounts.find(a => a.id === id).hostSession = session }
+      pool.revision++
+      return { index, id, name: item.name, session }
+    })
+  } else if (url.pathname.endsWith('/cookies') && method === 'GET') { cookieReads++; data = cookieState.get(url.pathname.split('/').at(-2)) }
+  else if (url.pathname.endsWith('/check')) { cookieChecks++; data = {} }
   else if (url.pathname === '/api/admin/browser-video-pool/host/accounts') {
     const value = request.postDataJSON(); assert.ok(value.requestId); assert.equal(value.name, '云端测试账号'); cloudCreates++
     pool.accounts.push({ id: cloudID, name: value.name, hosted: true, hostProvisioned: true, enabled: false, dailyLimit: 2, priority: 0, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '已停用', submitted: 0, reserved: 0, remaining: 2, canvasCache: { url: '', revision: 0 } })
@@ -76,12 +95,42 @@ try {
   await page.getByRole('button', { name: '保存设置', exact: true }).click()
   await page.getByRole('status').filter({ hasText: '新任务使用新价格' }).waitFor()
   assert.equal(settingsWrites, 2); assert.equal(pool.prices['seedance-2.0-fast'], '1.3')
-  await page.getByRole('button', { name: '添加电脑账号', exact: true }).click()
-  await page.getByLabel('账号池连接信息 · 5 分钟有效').waitFor()
-  assert.match(await page.getByLabel('账号池连接信息 · 5 分钟有效').inputValue(), /pool.fixture/)
-  const out = path.resolve(process.env.QA_SCREENSHOTS || 'tmp/browser-pool-qa')
+  assert.equal(await page.getByRole('button', { name: '添加电脑账号', exact: true }).count(), 0)
+  const out = path.resolve(process.env.QA_SCREENSHOTS || path.join(os.tmpdir(), 'doubao-cookie-qa'))
   await mkdir(out, { recursive: true })
-  await page.getByRole('button', { name: '添加云端账号', exact: true }).click()
+  await page.getByRole('button', { name: '导入 Cookie', exact: true }).click()
+  const form = page.getByRole('region', { name: 'Cookie 导入编辑' })
+  await form.getByLabel('账号名称', { exact: true }).fill('Cookie 测试账号')
+  await form.getByLabel('Cookie 内容', { exact: true }).fill('{bad')
+  await form.getByRole('button', { name: '导入并检查' }).click()
+  await page.getByRole('alert').filter({ hasText: 'JSON 格式有误' }).waitFor()
+  assert.equal(cookieWrites, 0)
+  await form.getByLabel('Cookie 内容', { exact: true }).fill(JSON.stringify(fakeCookie))
+  await page.screenshot({ path: path.join(out, 'cookie-import-desktop.png'), fullPage: false })
+  await form.getByRole('button', { name: '导入并检查' }).click()
+  await form.waitFor({ state: 'hidden' })
+  const imported = page.getByRole('article').filter({ hasText: 'Cookie 测试账号' })
+  await imported.getByText('登录可用', { exact: false }).waitFor()
+  assert.equal(cookieReads, 0, '列表不读取 Cookie 原文')
+  await imported.getByRole('button', { name: '编辑 Cookie' }).click()
+  await form.getByLabel('Cookie 内容', { exact: true }).waitFor()
+  assert.match(await form.getByLabel('Cookie 内容', { exact: true }).inputValue(), /qa-only-not-a-real-secret/)
+  await form.getByLabel('Cookie 内容', { exact: true }).fill('sessionid=qa-new-cookie')
+  await form.getByRole('button', { name: '保存 Cookie 并检查' }).click()
+  await form.waitFor({ state: 'hidden' })
+  assert.equal(cookieReads, 1); assert.equal(cookieState.size, 1, '编辑复用原账号')
+  await imported.getByRole('button', { name: '检查状态' }).click()
+  await page.getByRole('status').filter({ hasText: '已加入检查队列' }).waitFor()
+  assert.equal(cookieChecks, 1)
+  await page.getByRole('button', { name: '批量导入', exact: true }).click()
+  await form.getByLabel('批量 JSON（每项包含 name 和 cookies）').fill(JSON.stringify([{ name: '批量账号', cookies: fakeCookie }, { name: '错误账号', cookies: [] }]))
+  await form.getByRole('button', { name: '导入并检查' }).click()
+  await page.getByLabel('导入结果').getByText('错误账号：Cookie 格式无效').waitFor()
+  assert.equal(cookieState.size, 2)
+  assert.ok(!(await form.getByRole('textbox').inputValue()).includes('批量账号'), '成功项从重试表单移除')
+  await form.getByRole('button', { name: '取消', exact: true }).click()
+  assert.equal(await page.evaluate(() => Object.values(localStorage).some(v => /qa-only-not-a-real-secret|qa-new-cookie/.test(v))), false)
+  await page.getByRole('button', { name: '远程登录添加', exact: true }).click()
   await page.getByLabel('云端账号名称', { exact: true }).fill('云端测试账号')
   websocket.on('connection', ws => {
     let step = 0
@@ -112,14 +161,14 @@ try {
   await page.getByRole('article').filter({ hasText: '云端测试账号' }).waitFor()
   await page.waitForFunction(() => document.querySelectorAll('article').length >= 3)
   assert.ok(remoteCloses >= 1)
-  assert.equal(await page.getByRole('button', { name: '添加电脑账号', exact: true }).isEnabled(), true)
+  assert.equal(await page.getByRole('button', { name: '添加电脑账号', exact: true }).count(), 0)
   await page.screenshot({ path: path.join(out, 'admin-pool-desktop.png'), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: path.join(out, 'admin-pool-mobile.png'), fullPage: true })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '窄屏不溢出')
   assert.equal(await page.locator('vite-error-overlay').count(), 0)
   assert.deepEqual(errors, [])
-  console.log('PASS: admin pool pricing, repeated saves, account quota, draft preservation, computer pairing, hosted creation, authenticated desktop handshake, closing preserves account, desktop/mobile, no browser errors')
+  console.log('PASS: admin pool pricing, repeated saves, account quota, draft preservation, Cookie single/batch import, partial failure, explicit edit, login check, server-only pool, hosted creation, authenticated desktop handshake, closing preserves account, desktop/mobile, no browser errors')
 } catch (error) {
   console.error(JSON.stringify({ errors, remoteTrace, dialogs: await page.getByRole('dialog').allTextContents() }))
   throw error

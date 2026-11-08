@@ -1,4 +1,11 @@
 .page { display: grid; gap: 20px; padding: 24px; color: var(--ink); }
+.importResults { display: grid; gap: 8px; margin: 14px 0; }
+.sessionStatus { display: grid; gap: 5px; color: var(--ink-2); font-size: 13px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
+.sessionStatus small { color: var(--ink-3); font-size: 11px; }
+.sessionStatus[data-status="valid"] { color: var(--green); }
+.sessionStatus[data-status="expired"], .sessionStatus[data-status="verification"] { color: var(--red); }
+.pairing fieldset { display: grid; gap: 14px; margin: 0; }
+.pairing textarea { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .addActions { display: flex; flex-wrap: wrap; gap: 8px; }.pairing input { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); color: var(--ink); font: inherit; }
 .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
 .header h2, .header h3, .header h4 { margin: 0 0 8px; }
@@ -8,6 +15,7 @@
 .page button:hover:not(:disabled) { background: var(--surface-2); }.page button:disabled { opacity: .5; cursor: not-allowed; }
 .page button:focus-visible, .page input:focus-visible, .page textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .page .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.page .primary:hover:not(:disabled) { background: var(--accent); filter: brightness(.92); }
 .summary { display: flex; flex-wrap: wrap; gap: 12px 32px; padding: 16px 20px; background: var(--surface-2); border-radius: 12px; font-size: 13px; }
 .summary strong { margin-left: 8px; font-size: 20px; font-variant-numeric: tabular-nums; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; min-width: 0; }

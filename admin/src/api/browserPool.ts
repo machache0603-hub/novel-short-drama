@@ -1,8 +1,10 @@
 import { request } from './http'
+import type { HostedSession } from './browserHost'
 
 export type PoolModel = 'seedance-2.0' | 'seedance-2.0-fast'
 export interface PoolSettings { enabled: boolean; concurrency: number; revision: number; prices: Partial<Record<PoolModel, string>> }
 export interface PoolAccount {
+	 hostSession?: HostedSession
 	 hosted?: boolean; hostProvisioned?: boolean
   id: string; name: string; enabled: boolean; dailyLimit: number; priority: number; models: PoolModel[]
   lastSeen: string; online: boolean; status: string; submitted: number; reserved: number; remaining: number

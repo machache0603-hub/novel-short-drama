@@ -5,6 +5,8 @@ import net from 'node:net'
 import { generateKeyPairSync } from 'node:crypto'
 import { chromium } from 'playwright'
 import { privateJSON } from './store.mjs'
+import { Sessions } from './sessions.mjs'
+import { inspectLoginDOM } from './cookies.mjs'
 
 const failure = code => Object.assign(new Error(code), { code })
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -58,7 +60,7 @@ export async function prepareExtension(cfg) {
 }
 
 export class BrowserRuntime {
-  constructor(cfg, store) { this.cfg = cfg; this.store = store; this.active = null; this.error = new Map() }
+  constructor(cfg, store) { this.cfg = cfg; this.store = store; this.sessions = new Sessions(store); this.active = null; this.error = new Map() }
   async ready() {
     try { await Promise.all([chromium.executablePath(), '/usr/bin/Xvfb', '/usr/bin/x11vnc', '/usr/bin/openbox'].map(p => access(p))); return true }
     catch { return false }
@@ -83,12 +85,18 @@ export class BrowserRuntime {
       running.display = display
       running.wm = spawn('/usr/bin/openbox', ['--sm-disable'], { env, stdio: 'ignore' })
       running.wm.on('error', () => {})
-      running.context = await chromium.launchPersistentContext(path.join(this.store.directory(id), 'browser'), {
+      const session = await this.sessions.load(id)
+      running.context = await chromium.launchPersistentContext(path.join(this.store.directory(id), session.revision ? `browser-${session.revision}` : 'browser'), {
         channel: 'chromium', headless: false, chromiumSandbox: true, viewport: null, timeout: 35000, env,
         ignoreDefaultArgs: ['--disable-extensions'],
         args: [`--disable-extensions-except=${this.extension}`, `--load-extension=${this.extension}`, '--no-first-run', '--no-default-browser-check', '--window-size=1366,900', '--window-position=0,0', '--disable-dev-shm-usage', '--restore-last-session'],
       })
       running.context.on('close', () => { if (this.active === running && !running.stopping) { this.error.set(id, 'browser_closed'); void this.stop() } })
+      if (session.source === 'cookie' && !session.applied) {
+        await running.context.addCookies(session.cookies.filter(c => c.expires === undefined || c.expires > Date.now() / 1000))
+        session.applied = true
+        await this.sessions.save(id, session)
+      }
       const worker = running.context.serviceWorkers().find(w => w.url().endsWith('/background.js')) || await running.context.waitForEvent('serviceworker', { timeout: 10000 })
       running.extensionID = new URL(worker.url()).host
       await worker.evaluate(async config => {
@@ -131,6 +139,28 @@ export class BrowserRuntime {
     a.vnc.on('error', () => {})
     await waitPort(a.vncPort, a.vnc)
     return a.vncPort
+  }
+  async checkSession(id) {
+    const active = this.active
+    if (active?.id !== id || !active.context) throw failure('missing')
+    const page = await active.context.newPage()
+    let status = 'unknown'
+    try {
+      const response = await page.goto('https://www.doubao.com/chat', { waitUntil: 'domcontentloaded', timeout: 20000 })
+      if (response && response.status() >= 500) status = 'network_error'
+      else {
+        let previous = ''
+        for (let n = 0; n < 24; n++) {
+          const current = await page.evaluate(inspectLoginDOM)
+          if (current !== 'unknown' && current === previous) { status = current; break }
+          previous = current
+          await pause(500)
+        }
+      }
+    } catch { status = 'network_error' }
+    finally { await page.close().catch(() => {}) }
+    const cookies = (await active.context.cookies()).filter(c => ['doubao.com', '.doubao.com', 'www.doubao.com', '.www.doubao.com'].includes(c.domain))
+    return { status, cookies }
   }
   async navigate(kind) {
     const a = this.active

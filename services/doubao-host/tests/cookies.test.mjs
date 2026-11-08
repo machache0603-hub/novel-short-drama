@@ -1,0 +1,77 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, mkdir, writeFile, stat } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { parseCookies, sessionSummary } from '../cookies.mjs'
+import { ProfileStore } from '../store.mjs'
+import { Sessions } from '../sessions.mjs'
+import { createSupervisor } from '../server.mjs'
+
+const id = 'c'.repeat(24), other = 'd'.repeat(24), origin = 'https://canvas.example.com'
+const cookie = { name: 'sessionid', value: 'test-only-cookie-never-real', domain: '.doubao.com', path: '/', httpOnly: true, secure: true, sameSite: 'no_restriction', session: false, expirationDate: 2000000000 }
+const config = id => ({ origin, deviceId: id, token: `bv.pool.${id}.${'0'.repeat(64)}`, scope: 'pool' })
+
+test('Cookie-Editor, Playwright and header inputs preserve semantics and reject foreign or ambiguous input', () => {
+  const parsed = parseCookies([cookie]).cookies[0]
+  assert.equal(parsed.sameSite, 'None'); assert.equal(parsed.expires, cookie.expirationDate); assert.equal(parsed.httpOnly, true)
+  assert.deepEqual(parseCookies({ cookies: [parsed] }).cookies, [parsed])
+  assert.equal(parseCookies('sessionid=abc==; sid_tt=def').cookies[0].value, 'abc==')
+  assert.equal(parseCookies([{ ...cookie, hostOnly: true, session: true }]).cookies[0].domain, 'doubao.com')
+  assert.equal(parseCookies([{ ...cookie, session: true }]).cookies[0].expires, undefined)
+  assert.equal(parseCookies([{ ...cookie, expirationDate: 1 }]).expiresAt, 1000, '过期不是格式错误，交给登录检查判断')
+  for (const invalid of [[{ ...cookie, domain: 'doubao.com.evil.test' }], [{ ...cookie, domain: '.bytedance.com' }], [{ ...cookie, path: '/' + '\r\n' }], [cookie, cookie], [{ ...cookie, expirationDate: 'tomorrow' }], [{ ...cookie, partitionKey: { topLevelSite: 'https://evil.test' } }], 'sessionid=a\nother=b', [], 'a=' + 's'.repeat(300000)]) assert.throws(() => parseCookies(invalid))
+})
+
+test('Cookie replacement is durable, revision checked, idempotent and removes old browser state only for its account', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'doubao-cookies-'))
+  try {
+    const store = new ProfileStore(root); await store.init(); await store.save(id, config(id)); await store.save(other, config(other))
+    const sessions = new Sessions(store)
+    await mkdir(path.join(store.directory(id), 'browser')); await writeFile(path.join(store.directory(id), 'browser', 'old-session'), 'old')
+    await mkdir(path.join(store.directory(other), 'browser'))
+    const value = { cookies: [cookie], requestId: 'request-cookie-first-12345', revision: 0 }
+    let stopped = 0
+    const first = await sessions.replace(id, value, async () => { stopped++ })
+    assert.equal(first.status, 'unchecked'); assert.equal(first.checkRequested, true); assert.equal(first.revision, 1)
+    await assert.rejects(stat(path.join(store.directory(id), 'browser')), { code: 'ENOENT' })
+    await stat(path.join(store.directory(other), 'browser'))
+    assert.equal(JSON.stringify(first).includes(cookie.value), false)
+    assert.deepEqual(await sessions.replace(id, value, async () => { stopped++ }), first)
+    assert.equal(stopped, 1)
+    await assert.rejects(sessions.replace(id, { ...value, cookies: 'sessionid=changed' }, async () => {}), { code: 'cookie_conflict' })
+    await assert.rejects(sessions.replace(id, { ...value, requestId: 'request-cookie-second-1234' }, async () => {}), { code: 'cookie_conflict' })
+    await assert.rejects(sessions.validate([cookie], other), { code: 'cookie_duplicate' })
+    await sessions.checking(id); await sessions.finish(id, 'network_error')
+    const recovered = new Sessions(new ProfileStore(root))
+    const saved = await recovered.load(id)
+    assert.equal(saved.status, 'network_error'); assert.equal(saved.cookies[0].value, cookie.value)
+    assert.equal(saved.nextCheckAt - saved.checkedAt, 5 * 60000)
+    await recovered.finish(id, 'valid')
+    assert.equal(sessionSummary(await recovered.load(id)).status, 'valid')
+    if (process.platform !== 'win32') assert.equal((await stat(path.join(store.directory(id), 'session.json'))).mode & 0o777, 0o600)
+  } finally { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.match(path.basename(root), /^doubao-cookies-/); await rm(root, { recursive: true, force: true }) }
+})
+
+test('supervisor exports cookies only through explicit endpoint, idle checks never submit, management lease blocks replacement', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'doubao-cookies-'))
+  const store = new ProfileStore(root); await store.init(); await store.save(id, config(id))
+  let checked = 0
+  const runtime = { active: null, error: new Map(), ready: async () => true, start: async function(id) { this.active = { id, context: {}, clients: new Set() } }, stop: async function() { this.active = null }, checkSession: async () => { checked++; return { status: 'expired' } } }
+  const supervisor = await createSupervisor({ origin }, runtime, store)
+  await new Promise(resolve => supervisor.server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${supervisor.server.address().port}`
+  const call = async (method, url, value) => { const r = await fetch(base + url, { method, body: value === undefined ? undefined : JSON.stringify(value) }); return { status: r.status, body: await r.json() } }
+  try {
+    const imported = await call('PUT', `/profiles/${id}/cookies`, { cookies: [cookie], revision: 0, requestId: 'request-cookie-http-12345' })
+    assert.equal(imported.status, 200); assert.equal(checked, 0)
+    assert.equal((await call('POST', `/profiles/${id}/check`)).status, 200); assert.equal(checked, 0)
+    assert.equal((await call('POST', `/profiles/${id}/check-now`)).body.session.status, 'expired'); assert.equal(checked, 1)
+    const status = await call('GET', '/status')
+    assert.equal(status.body.profiles[0].session.status, 'expired'); assert.equal(JSON.stringify(status).includes(cookie.value), false)
+    assert.equal((await call('GET', `/profiles/${id}/cookies`)).body.cookies[0].value, cookie.value)
+    supervisor.leases.open(id, 1)
+    assert.equal((await call('POST', `/profiles/${id}/check-now`)).body.code, 'busy')
+    assert.equal((await call('PUT', `/profiles/${id}/cookies`, { cookies: [cookie], revision: 1, requestId: 'request-cookie-replace-12345' })).body.code, 'busy')
+  } finally { await supervisor.close(); assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.match(path.basename(root), /^doubao-cookies-/); await rm(root, { recursive: true, force: true }) }
+})

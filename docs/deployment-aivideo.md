@@ -1608,3 +1608,14 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 新增 `dreamfactory-browser` 非特权服务及专用私密目录 `/var/lib/dreamfactory-browser`，代码 `/opt/dreamfactory-browser/current` 指向 `releases/20261108-host`；独立 Node 24.16.0，不修改其他站点的系统 Node。Playwright Chromium、有沙箱的 Xvfb/Openbox 桌面与仅环回 VNC，Ubuntu userns 仅通过专用 AppArmor profile 放行；限制一个活动浏览器、CPU 125%、MemoryMax 1600M。网站通过受限 Unix socket 调用，远程窗口通过管理员会话、同源和短期管理会话校验。
 - 根 `.env` 仅新增三项 `BROWSER_HOST_*`，浏览器服务读取非敏感导出配置，不读取网站密钥。原个人连接的 ID/凭证摘要、4 条暂停图片检查点和节点状态保持；原 OSS 配置和其他环境值保持。其他两站仍分别 200/410，未改它们的反代。当前尚未添加真实云端豆包账号，管理员按 [操作说明](doubao-host.md) 登录后启用。
 - 验证：前后端构建、lint/vet；65 项原扩展回归；云端 supervisor 单元测试；管理员端桌面/窄屏及真实 WebSocket 握手；Linux 下 workflow、HTTP、Unix socket 双向升级/凭据剥离测试通过。Windows 全量后端检查的两个既有平台差异测试（mailsettings 文件权限、user 文件路径）在 Ubuntu 非特权运行通过。使用与生产相同 systemd 限制打开豆包公共登录页、加载扩展、接收 VNC 握手、关闭重启保留本地状态均通过；没有登录真实豆包账号或发起付费生成。
+
+
+### 2026-11-08：服务器 Cookie 账号池（20261108-doubao-cookies）
+
+- 管理员可单个 / 批量导入 Cookie、按需编辑、检查单个或全部账号；支持 Cookie-Editor、Playwright JSON 和 Cookie 请求头文本，每批最多 20 个。导入后禁用等待确认，登录可用后由管理员配置型号、每日上限、优先级及启用。网站账号池仅分配到服务器浏览器；原个人电脑配对、模型及扩展 ZIP 保留，旧电脑池连接不接新任务。
+- 登录检测读取真实豆包页面，区分可用、失效、验证、网络异常及未知状态；已启用账号空闲时自动复查，超过 35 分钟未确认不分配新任务。导入与替换采用请求幂等、版本核对和账号隔离目录，保留额度与任务历史，未结束任务禁止换 Cookie。原文只保存在专用服务私有目录，不进入业务数据库、列表、日志或普通用户接口；明确编辑的管理员接口禁止缓存。
+- 前后端 lint/build、Go vet/build、工作流及 HTTP 测试通过；管理员浏览器夹具覆盖单个/批量导入、编辑、部分失败、状态检查、价格草稿、远程窗口、桌面与 390px 窄屏，无非预期脚本异常。原扩展 65 项回归通过，supervisor 6 项通过。Linux 以 dreamfactory 用户执行 workflow、HTTP、browserhost、mailsettings、user 五模块完整测试通过，覆盖原 Windows 文件权限与路径差异。
+- 与生产同等 systemd 沙箱限制下，无效 Cookie 检出失效，验证扩展、VNC 和重启持久化。先前经授权导出的本机 Cookie 在独立本机浏览器只读检测为可用，空会话为失效；未把本机 Cookie 加入生产池。生产已有 1 个云端账号检查为登录失效，保留停用状态，需管理员导入有效 Cookie 或远程登录。未提交任何视频生成。
+- 网站从 releases/20261108-doubao-host 切换到 releases/20261108-doubao-cookies，浏览器服务从 releases/20261108-host 切换到 releases/20261108-cookies；复用锁定依赖，未修改环境配置、系统 Node、数据库迁移或 OSS。更新 45 个文件，保留旧哈希静态资源；代码备份 /var/backups/dreamfactory/20261108-doubao-cookies.before.tar.gz（12,213,963 bytes）完整校验，配置与连接状态私有备份在同名 .metadata 目录。
+- 写请求临时封锁并排空旧 Nginx worker 后确认无活动任务，切换及恢复 6.8 秒。新后端 PID 2521044，SHA256 6bb6b46813e50db30efa4ea6a57c751de92964bbf08ea39943c8a1daeec4e6b6；网站和浏览器服务 ready，7 个公开入口及资源摘要匹配，未登录访问 Cookie 管理接口被拒绝。1 个个人连接、1 个云端账号及 4 个暂停图片检查点完整保留，账号设置和次数未改。
+- 发布脚本、测试日志与报告保存在本机 Temp/novel-doubao-cookies-20261108 及服务器 /var/tmp/dreamfactory-20261108-doubao-cookies；隔离 Ubuntu 浏览器 QA 目录仅有无效测试凭证，服务已自动退出。操作与存储说明见 [云端账号托管](doubao-host.md)。

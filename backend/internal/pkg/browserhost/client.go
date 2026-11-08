@@ -23,10 +23,26 @@ var validID = regexp.MustCompile(`^[a-f0-9]{24}$`)
 func ValidID(id string) bool { return validID.MatchString(id) }
 
 type Profile struct {
-	ID           string `json:"id"`
-	State        string `json:"state"`
-	Error        string `json:"error,omitempty"`
-	ControlUntil int64  `json:"controlUntil,omitempty"`
+	ID           string  `json:"id"`
+	State        string  `json:"state"`
+	Error        string  `json:"error,omitempty"`
+	ControlUntil int64   `json:"controlUntil,omitempty"`
+	Session      Session `json:"session"`
+}
+type Session struct {
+	Revision       uint64 `json:"revision"`
+	Source         string `json:"source"`
+	Status         string `json:"status"`
+	CookieCount    int    `json:"cookieCount"`
+	UpdatedAt      int64  `json:"updatedAt"`
+	CheckedAt      int64  `json:"checkedAt"`
+	ExpiresAt      int64  `json:"expiresAt"`
+	CheckRequested bool   `json:"checkRequested"`
+	NextCheckAt    int64  `json:"nextCheckAt"`
+}
+type Cookies struct {
+	Session
+	Cookies json.RawMessage `json:"cookies"`
 }
 type Status struct {
 	Enabled   bool      `json:"enabled"`
@@ -56,7 +72,7 @@ func New(socket, origin string) (*Client, error) {
 	}
 	t := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socket)
-	}, ResponseHeaderTimeout: 50 * time.Second, MaxIdleConnsPerHost: 4}
+	}, ResponseHeaderTimeout: 75 * time.Second, MaxIdleConnsPerHost: 4}
 	return &Client{Socket: socket, Origin: origin, transport: t}, nil
 }
 
@@ -74,7 +90,7 @@ func (c *Client) Call(ctx context.Context, method, path string, in, out any) err
 		return errors.New("浏览器服务请求无效")
 	}
 	r.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Transport: c.transport, Timeout: 55 * time.Second}).Do(r)
+	resp, err := (&http.Client{Transport: c.transport, Timeout: 80 * time.Second}).Do(r)
 	if err != nil {
 		return errors.New("云端浏览器服务暂时不可用，请稍后重试")
 	}
@@ -85,6 +101,16 @@ func (c *Client) Call(ctx context.Context, method, path string, in, out any) err
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure)
 		switch failure.Code {
+		case "cookie_size":
+			return errors.New("单个账号 Cookie 不能超过 256 KiB")
+		case "cookie_format", "cookie_duplicate_key":
+			return errors.New("Cookie 格式无效，请使用 Cookie-Editor 导出的 JSON 或 Cookie 请求头；每账号最多 200 条，不可包含重复键")
+		case "cookie_domain":
+			return errors.New("仅接受 doubao.com 与 www.doubao.com 的 Cookie，请移除其他网站数据")
+		case "cookie_duplicate":
+			return errors.New("该豆包登录会话已在账号池中，请编辑已有账号，不要重复导入")
+		case "cookie_conflict":
+			return errors.New("Cookie 已被更新或本次请求内容已改变，请重新打开编辑窗口后保存")
 		case "busy":
 			return errors.New("另一个账号正在使用云端浏览器，请先关闭它的登录窗口或等待任务完成")
 		case "missing":

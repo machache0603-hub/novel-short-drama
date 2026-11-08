@@ -85,7 +85,7 @@ func (s *service) BrowserPair(ctx context.Context, code, name string) (map[strin
 	owner, err := strconv.ParseInt(parts[0], 10, 64)
 	isPool := parts[0] == browserPoolDevice
 	if isPool {
-		owner, err = 0, nil
+		return nil, browserError("网站号池已改为服务器托管，请在管理员页面导入 Cookie")
 	}
 	if err != nil || owner <= 0 && !isPool {
 		return nil, ErrUnauthorized
@@ -245,7 +245,7 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	retry, retrying := ctx.Value(browserRetryKey{}).(domain.BrowserVideoJob)
 	if retrying {
 		if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
-			return d.ID == retry.DeviceID && !d.Revoked && (!retry.Pool || d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model))
+			return d.ID == retry.DeviceID && !d.Revoked && (!retry.Pool || hostedSessionUsable(d, time.Now()) && d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model))
 		}) {
 			return "", browserError("原账号连接不可用，无法在原视频节点重试")
 		}
@@ -258,7 +258,7 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 			return "", browserError("网站账号池计费暂不可用")
 		}
 		if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
-			return !d.Revoked && d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model)
+			return !d.Revoked && hostedSessionUsable(d, time.Now()) && d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model)
 		}) {
 			return "", browserError("网站账号池暂未配置该型号的可用账号")
 		}

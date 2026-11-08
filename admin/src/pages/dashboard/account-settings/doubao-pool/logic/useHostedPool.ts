@@ -52,7 +52,7 @@ export function useHostedPool(onChanged: () => void) {
   const action = (id: string, kind: HostAction) => run(async () => { await hostedAccountAction(id, kind) })
   return {
     status, adding, name, busy, error, remote, open, create, action,
-    serviceLabel: !status ? '正在检查云端浏览器服务…' : !status.enabled ? '服务器托管尚未配置；电脑扩展连接可以继续使用。' : !status.ready ? '云端浏览器服务暂时离线；电脑扩展连接不受影响。' : '云端浏览器服务已就绪 · 同时运行 1 个浏览器，账号按队列轮换',
+    serviceLabel: !status ? '正在检查云端浏览器服务…' : !status.enabled ? '服务器托管尚未配置；个人账号连接仍可独立使用。' : !status.ready ? '云端浏览器服务暂时离线；个人账号连接不受影响。' : '云端浏览器服务已就绪 · 同时运行 1 个浏览器，账号按队列轮换',
     accountStates: Object.fromEntries((status?.profiles ?? []).map(p => [p.id, p.error ? '浏览器启动异常，可重新打开登录窗口检查' : p.state === 'running' ? '浏览器运行中' : p.state === 'starting' ? '浏览器启动中' : '浏览器休眠，任务到来时自动启动'])),
     beginAdd: () => { createID.current = ''; setName('云端豆包账号'); setAdding(true); setError('') },
     cancelAdd: () => setAdding(false), changeName: (value: string) => setName(value),

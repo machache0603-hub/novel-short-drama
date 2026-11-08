@@ -2,12 +2,15 @@ package workflowhttp
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/pkg/browserhost"
+	"backend/internal/pkg/errs"
 	"backend/internal/pkg/response"
 )
 
@@ -16,6 +19,10 @@ type browserHostService interface {
 	CreateHostedAccount(context.Context, domain.HostedAccountRequest) (domain.HostedAccountResult, error)
 	HostedAccountAction(context.Context, string, string, domain.HostedControl) (domain.HostedControl, error)
 	BrowserHostDesktop(context.Context, string) (*browserhost.Client, int64, error)
+}
+type browserHostCookieService interface {
+	ImportHostedCookies(context.Context, domain.HostedCookieImports) ([]domain.HostedCookieResult, error)
+	ReadHostedCookies(context.Context, string) (browserhost.Cookies, error)
 }
 
 var hostSessionPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
@@ -32,6 +39,27 @@ func (h *Handler) RegisterBrowserHostAdminRoutes(mux *http.ServeMux) {
 		} else {
 			response.OK(w, v)
 		}
+	}
+	if cookies, ok := h.svc.(browserHostCookieService); ok {
+		mux.HandleFunc("POST /api/admin/browser-video-pool/host/cookies/import", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			r.Body = http.MaxBytesReader(w, r.Body, 2*1024*1024)
+			decoder := json.NewDecoder(r.Body)
+			decoder.DisallowUnknownFields()
+			var req domain.HostedCookieImports
+			if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF {
+				response.Error(w, errs.ErrBadRequestBody)
+				return
+			}
+			v, e := cookies.ImportHostedCookies(r.Context(), req)
+			reply(w, v, e)
+		})
+		mux.HandleFunc("GET /api/admin/browser-video-pool/host/accounts/{deviceId}/cookies", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Pragma", "no-cache")
+			v, e := cookies.ReadHostedCookies(r.Context(), r.PathValue("deviceId"))
+			reply(w, v, e)
+		})
 	}
 	mux.HandleFunc("GET /api/admin/browser-video-pool/host", func(w http.ResponseWriter, r *http.Request) { v, e := s.BrowserHostStatus(r.Context()); reply(w, v, e) })
 	mux.HandleFunc("POST /api/admin/browser-video-pool/host/accounts", func(w http.ResponseWriter, r *http.Request) {
