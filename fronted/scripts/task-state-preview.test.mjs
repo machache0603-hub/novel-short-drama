@@ -11,6 +11,7 @@ import { renderToString } from 'react-dom/server'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url), cache = new Map()
 function load(path) {
+  if (path.endsWith('.json')) return { __esModule: true, default: JSON.parse(readFileSync(path, 'utf8')) }
   if (cache.has(path)) return cache.get(path).exports
   const module = { exports: {} }; cache.set(path, module)
   const js = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText

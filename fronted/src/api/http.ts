@@ -3,6 +3,7 @@
 import { adminViewAPIPath, isAdminView, isAllowedAdminViewMutation } from '../utils/adminView'
 import { apiErrorMessage } from '../utils/siteErrors'
 import { publicWorkflowResponse } from '../utils/workflowPublicErrors'
+import { imageErrorCode, imageErrorMessage, type ImageErrorCode } from '../utils/imageErrors'
 
 interface ApiEnvelope<T> {
   code: number
@@ -13,11 +14,13 @@ interface ApiEnvelope<T> {
 export class ApiError extends Error {
   readonly code: number
   readonly status: number
-  constructor(code: number, status: number, message: string) {
+  readonly imageErrorCode?: ImageErrorCode
+  constructor(code: number, status: number, message: string, imageCode?: ImageErrorCode) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.status = status
+    this.imageErrorCode = imageCode
   }
 }
 
@@ -50,7 +53,9 @@ export async function request<T>(input: string, init?: RequestInit): Promise<T> 
     throw new Error(`服务器响应异常(HTTP ${res.status})`)
   }
   if (body.code !== 0) {
-    throw new ApiError(body.code, res.status, apiErrorMessage(body.code, body.message || '本站请求暂时无法完成，请稍后重试。'))
+    const imagePath = /\/nodes\/[^/]+\/image-generation(?:\/(?:pause|resume))?$/.test(input.split('?')[0])
+    const code = imagePath ? imageErrorCode(body.message, (body.data as { errorCode?: unknown } | undefined)?.errorCode, body.code) : undefined
+    throw new ApiError(body.code, res.status, code ? imageErrorMessage(code) : apiErrorMessage(body.code, body.message || '本站请求暂时无法完成，请稍后重试。'), code)
   }
   return publicWorkflowResponse(input, body.data)
 }

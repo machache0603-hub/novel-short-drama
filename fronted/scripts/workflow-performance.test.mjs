@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url)
 const cache = new Map()
 let fetchUpdates
 function load(path) {
+  if (path.endsWith('.json')) return { __esModule: true, default: JSON.parse(readFileSync(path, 'utf8')) }
   if (cache.has(path)) return cache.get(path).exports
   const module = { exports: {} }; cache.set(path, module)
   const js = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText

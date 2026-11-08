@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import ts from 'typescript'
+import React from 'react'
+import { renderToString } from 'react-dom/server'
+
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'), require=createRequire(import.meta.url), cache=new Map()
+function load(path) {
+  if(path.endsWith('.json'))return {__esModule:true,default:JSON.parse(readFileSync(path,'utf8'))}
+  if(cache.has(path))return cache.get(path).exports
+  const module={exports:{}};cache.set(path,module)
+  const code=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText
+  new Function('require','module','exports',code)(name=>{
+    if(name.endsWith('.css'))return new Proxy({},{get:(_,key)=>key==='__esModule'?false:String(key)})
+    if(!name.startsWith('.'))return require(name)
+    const base=resolve(dirname(path),name);return load([base,base+'.ts',base+'.tsx'].find(existsSync))
+  },module,module.exports)
+  return module.exports
+}
+const image=load(resolve(root,'src/utils/imageErrors.ts'))
+const {imageNodeFeedback}=load(resolve(root,'src/pages/storyboard-flow/logic/imageTaskFeedback.ts'))
+const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
+const catalog=JSON.parse(readFileSync(resolve(root,'../backend/internal/pkg/publicerr/image_notices.json'),'utf8'))
+
+test('backend and browser classify the same historical and local errors',()=>{
+  const cases=JSON.parse(readFileSync(resolve(root,'../backend/internal/pkg/publicerr/testdata/image_cases.json'),'utf8'))
+  for(const item of cases)assert.equal(image.imageErrorCode(item.raw,undefined,item.businessCode),item.want,item.raw)
+  assert.equal(image.imageErrorCode('unsafe','https://evil.example'), 'content')
+  assert.equal(image.imageErrorCode('','constructor'), undefined)
+})
+
+test('all 35 messages render complete text, with only applicable official URLs',()=>{
+  assert.equal(Object.keys(catalog.notices).length,35)
+  for(const [code,item] of Object.entries(catalog.notices)){
+    assert.equal(image.imageErrorCode(item.message),code)
+    const props=image.imageErrorNotice(code,'route-image:b/gpt-image-2')
+    const html=renderToString(React.createElement(Notice,props))
+    assert.ok(html.includes(item.message),code)
+    if(item.doc){assert.ok(html.includes('href="'+catalog.docs[item.doc]+'"'));assert.ok(html.includes('>'+catalog.docs[item.doc]+'</a>'));assert.match(html,/noopener noreferrer/)}
+    else assert.doesNotMatch(html,/<a /)
+    assert.equal(image.imageErrorNotice(code,'managed-image:legacy:gpt-image-2').helpUrl,props.helpUrl)
+    for(const model of ['route-image:gemini-3.1-flash-image-preview','user:my-image',''])assert.equal(image.imageErrorNotice(code,model).helpUrl,undefined)
+  }
+  for(const url of ['javascript:alert(1)','https://developers.openai.com.evil.test/help','https://private.example/key=secret',catalog.docs.image+'?key=secret'])assert.doesNotMatch(renderToString(React.createElement(Notice,{label:'错误',helpUrl:url})),/<a /)
+})
+
+test('pending delivery and paused states do not become failed or acquire retry generation actions',()=>{
+  const node={model:'route-image:gpt-image-2',imageGeneration:{id:'same',status:'running',phase:'downloading',progress:80,noticeCode:'download_failed',notice:catalog.notices.download_failed.message}}
+  const before=structuredClone(node), feedback=imageNodeFeedback(node)
+  assert.equal(feedback.tone,'status');assert.equal(feedback.progress,80)
+  assert.equal(feedback.label,'生成图片获取失败');assert.equal(feedback.helpUrl,undefined)
+  assert.deepEqual(node,before)
+  assert.equal(imageNodeFeedback({...node,imageGeneration:{...node.imageGeneration,paused:true}}).tone,'paused')
+  assert.equal(imageNodeFeedback({...node,imageGeneration:{...node.imageGeneration,status:'succeeded'}}),undefined)
+  assert.equal(imageNodeFeedback({...node,imageGeneration:{status:'failed',errorCode:'content',error:'unsafe private.example'}}).message,catalog.notices.content.message)
+})

@@ -4,6 +4,8 @@ import type { NodeView } from './types'
 export interface TaskCardMessage {
   label: string
   message?: string
+  helpUrl?: string
+  helpLabel?: string
   tone?: 'status' | 'error' | 'done' | 'paused'
   progress?: number
   progressKind?: 'browser' | 'indeterminate'
@@ -48,6 +50,7 @@ export function useTaskCardFeedbackTarget(nodeId: string) {
 export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
   if (node.submissionFeedback) return node.submissionFeedback
   const full = (node.role === 'video' || node.role === 'image') && !node.mediaItems.length
+  if (node.role === 'image' && node.imageFeedback) return { ...node.imageFeedback, full }
   const error = node.imageError || node.error
   if (node.videoPaused) return { label: '已暂停', message: error || '请在浏览器扩展中继续检查，或结束本次任务后重新发送。', tone: 'paused', full }
   if (node.videoReviewRejected) return { label: '审核不通过', message: node.videoRetryRunId ? '请检查提示词和参考素材。点击重试将在原视频节点重新生成。' : '请检查提示词和参考素材；此记录缺少原视频节点信息，暂不可原位重试。', tone: 'error', full }

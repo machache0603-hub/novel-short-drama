@@ -3,6 +3,7 @@ WORKDIR /src
 COPY fronted/package.json fronted/package-lock.json ./fronted/
 RUN npm ci --prefix fronted
 COPY fronted ./fronted
+COPY backend/internal/pkg/publicerr/image_notices.json ./backend/internal/pkg/publicerr/image_notices.json
 COPY extensions ./extensions
 COPY .env.example ./.env.example
 RUN npm run build --prefix fronted

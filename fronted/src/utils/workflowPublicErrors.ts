@@ -1,7 +1,8 @@
 import type { ApiNodeRun, ApiRun, ApiRunUpdate, ApiWfNode, ApiWorkflowDetail } from '../api/workflow'
 import { generationError, siteErrors } from './siteErrors'
+import { imageErrorCode, imageErrorMessage } from './imageErrors'
 
-function state(value: ApiNodeRun): ApiNodeRun { return { ...value, error: generationError(value.error) } }
+function state(value: ApiNodeRun): ApiNodeRun { return { ...value, errorCode: imageErrorCode(value.error, value.errorCode), error: generationError(value.error) } }
 function states(values: Record<string, ApiNodeRun> | null) {
   return values ? Object.fromEntries(Object.entries(values).map(([id, value]) => [id, state(value)])) : values
 }
@@ -13,7 +14,9 @@ function run<T extends ApiRun | ApiRunUpdate>(value: T): T {
   return output
 }
 function node(value: ApiWfNode): ApiWfNode {
-  return { ...value, imageGeneration: value.imageGeneration ? { ...value.imageGeneration, error: generationError(value.imageGeneration.error), notice: value.imageGeneration.notice ? '本站正在处理此任务，请稍后查看状态。' : value.imageGeneration.notice } : value.imageGeneration,
+  const code = imageErrorCode(value.imageGeneration?.error, value.imageGeneration?.errorCode)
+  const notice = imageErrorCode(value.imageGeneration?.notice, value.imageGeneration?.noticeCode)
+  return { ...value, imageGeneration: value.imageGeneration ? { ...value.imageGeneration, errorCode: code, error: code ? imageErrorMessage(code) : '', noticeCode: notice, notice: notice ? imageErrorMessage(notice) : value.imageGeneration.notice } : value.imageGeneration,
     resultHistory: value.resultHistory?.map(item => ({ ...item, state: state(item.state) })) }
 }
 function detail(value: ApiWorkflowDetail): ApiWorkflowDetail {

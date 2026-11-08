@@ -6,6 +6,7 @@ import (
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/providerfail"
+	"backend/internal/pkg/publicerr"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -150,11 +151,21 @@ func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (c
 		safe := resp.StatusCode == 500 || resp.StatusCode == 502 || resp.StatusCode == 503
 		fault, retry := providerfail.Classify(providerfail.HTTP(resp.StatusCode, true))
 		failure := &providerfail.Error{Message: fmt.Sprintf("xuetianai 图片 API HTTP %d", resp.StatusCode), Fault: fault, Retry: retry || safe}
+		// Classify a bounded error envelope without persisting arbitrary upstream
+		// HTML, credentials or addresses. Retry/billing semantics stay unchanged.
+		errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		imageCode := publicerr.ImageAPIError(errorBody)
+		if imageCode == "unknown" && safe {
+			imageCode = "service_busy"
+		}
+		if imageCode != "unknown" {
+			failure.Message += "：" + publicerr.ImageMessage(imageCode)
+		}
 		if resp.StatusCode == 504 {
 			failure.Message += "：等待超时，可能已计费，请核对记录，勿立即重发"
 			return contract.ImageMediaDTO{}, failure
 		}
-		if resp.StatusCode == 400 || resp.StatusCode == 413 || resp.StatusCode == 422 {
+		if imageCode == "unknown" && (resp.StatusCode == 400 || resp.StatusCode == 413 || resp.StatusCode == 422) {
 			failure.Message += "：请检查提示词、参考图或尺寸参数"
 		}
 		if resp.StatusCode == 400 || resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode == 413 || resp.StatusCode == 422 || resp.StatusCode == 429 || safe {

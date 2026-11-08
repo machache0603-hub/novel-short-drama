@@ -7,8 +7,12 @@ import (
 )
 
 type taskError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code              string `json:"code"`
+	Type              string `json:"type,omitempty"`
+	Message           string `json:"message"`
+	ModerationDetails *struct {
+		Stage string `json:"moderation_stage"`
+	} `json:"moderation_details,omitempty"`
 }
 
 var errorLink = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
@@ -21,6 +25,17 @@ func (g *Generator) failureDetail(detail taskError, fallback string) string {
 	}
 	if code := strings.TrimSpace(detail.Code); code != "" {
 		message = code + ": " + message
+	}
+	if detail.Type != "" {
+		message = detail.Type + ": " + message
+	}
+	if detail.ModerationDetails != nil && (detail.Code == "moderation_blocked" || detail.Code == "content_policy_violation") {
+		switch detail.ModerationDetails.Stage {
+		case "input":
+			message = "[image_moderation_input] " + message
+		case "output":
+			message = "[image_moderation_output] " + message
+		}
 	}
 	if g.key != "" {
 		message = strings.ReplaceAll(message, g.key, "[已隐藏]")

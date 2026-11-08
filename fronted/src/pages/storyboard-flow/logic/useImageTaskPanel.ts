@@ -12,6 +12,9 @@ import { imageProgressLabel } from './imageGenerationProgress'
 import { imageGenerationControl } from './imageGenerationControl'
 import { referenceDisplayItem } from './referenceDisplay'
 import type { TaskCardMessage } from './taskCardFeedback'
+import { imageErrorCode, imageErrorFromCause, imageErrorMessage } from '../../../utils/imageErrors'
+import { imageNotice } from './imageTaskFeedback'
+import { ApiError } from '../../../api/http'
 
 // 编辑器会按节点挂载和卸载；保留已读取的管理分组目录，避免每次打开都先显示加载态。
 const cachedImageModels = new Map<number, ApiImageModel[]>()
@@ -66,6 +69,7 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
       if (!alive.current || version !== pollVersion.current) return
       if (!result) { if (!changingGeneration.current) pollingTimer.current = setTimeout(() => void pollGeneration(version), 4000); return }
       const state = result.imageGeneration
+      setError(previous => ['offline', 'session', 'progress_unavailable', 'result_unknown', 'submission_unknown', 'duplicate'].includes(imageErrorCode(previous) ?? '') ? '' : previous)
       flow.setImageGenerationState(flow.wfId, node.id, state)
       const running = state?.status === 'running'
       generationPending.current = running
@@ -74,7 +78,6 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
       else if (!running && state && applied.current !== state.id) {
         applied.current = state.id
         if (state.status === 'succeeded') flow.applyGeneratedImage(flow.wfId, result)
-        else if (state.error) setError(state.error)
       }
     } catch (cause) { if (alive.current && version === pollVersion.current) { setError(cause instanceof Error ? cause.message : '读取生图进度失败'); if (generationPending.current && !changingGeneration.current) pollingTimer.current = setTimeout(() => void pollGeneration(version), 4000) } }
   }
@@ -108,7 +111,22 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
       await generateNodeImage(flow.wfId, node.id)
       flow.watchGeneratedImage(node.id)
       if (alive.current) await pollGeneration()
-    } catch (cause) { if (alive.current) { setError(cause instanceof Error ? cause.message : '提交失败，请核对任务记录后再重试'); setGenerating(false); generationPending.current = false; flow.setImageGenerationState(flow.wfId, node.id, { id: `request-${Date.now()}`, status: 'failed', error: cause instanceof Error ? cause.message : '提交失败，请核对任务记录后再重试' }) } }
+    } catch (cause) {
+      if (!alive.current) return
+      const code = imageErrorFromCause(cause)
+      const message = imageErrorMessage(code)
+      setError(message)
+      const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && code !== 'duplicate'
+      if (rejected || cause instanceof Error && cause.message === '保存失败，未提交生成') {
+        setGenerating(false); generationPending.current = false
+        flow.setImageGenerationState(flow.wfId, node.id, { id: `request-${Date.now()}`, model: node.model, status: 'failed', error: message, errorCode: code })
+      } else {
+        // A lost response is not proof of failure. Reconcile the original node
+        // instead of manufacturing a failed generation and inviting resubmit.
+        flow.watchGeneratedImage(node.id)
+        void pollGeneration()
+      }
+    }
   }
   const modelOptions = imageModelOptions(models, node.model, modelStatus, modelNotice, disabled)
   function setModel(value: string) {
@@ -157,11 +175,11 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   function addReference(item: NodeAttachment) { flow.addImageReferences(node.id, [item]) }
   function referenceCurrent() { if (current) addReference(current.attachment) }
   function pickAsset() { flow.openAssetPickerFor(node.id, 'img', undefined, true) }
-  const feedbackError = parameters.parameterError || referenceSizeError || (node.imageGeneration?.status !== 'failed' ? error || composer.error : '')
+  const feedbackError = parameters.parameterError || referenceSizeError || error || composer.error
   const feedback: TaskCardMessage | undefined = controlBusy ? { label: controlBusy === 'pause' ? '正在暂停任务' : '正在继续任务' }
     : busy || composer.pastingImages ? { label: '正在上传素材' }
+    : feedbackError ? imageNotice(imageErrorCode(feedbackError) ?? 'unknown', node.model)
     : node.imageGeneration?.status === 'running' || node.imageGeneration?.status === 'failed' || view?.imageProgress != null ? undefined
-    : feedbackError ? { label: '请检查图片任务', message: feedbackError, tone: 'error' }
     : requestPending ? { label: '正在提交图片任务' } : undefined
   return { ...parameters, feedback, composer, inputReferences: inputReferences.map(referenceDisplayItem), generating, generationLabel, paused: control.paused, showGenerationControl: controlBusy != null || control.canPause || control.canResume, controlBusy, changeGeneration: () => void changeGeneration(), generate: () => void generate(), canGenerate, modelOptions, setModel, setRatio, setResolution, setQuality, setUploadEl, pickUpload, current, prompt, disabled, busy, error: referenceSizeError || error || composer.error, modelNotice, references, candidates, versions, historyOpen, toggleHistory, choose, setName, setPrompt, restorePrompt, removeReference, addReference, referenceCurrent, pickAsset, onFiles, onPaste, onDragOver, onDrop, onKeyDown }
 }

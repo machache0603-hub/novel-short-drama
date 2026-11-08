@@ -27,6 +27,7 @@ func Error(w http.ResponseWriter, err error) {
 }
 
 func state(value domain.NodeRunDTO) domain.NodeRunDTO {
+	value.ErrorCode = publicerr.ImageCode(value.Error, 0)
 	value.Error = publicerr.Generation(value.Error)
 	return value
 }
@@ -47,9 +48,13 @@ func run(value domain.RunDTO) domain.RunDTO {
 func node(value domain.NodeDTO) domain.NodeDTO {
 	if value.ImageGeneration != nil {
 		generation := *value.ImageGeneration
-		generation.Error = publicerr.Generation(generation.Error)
+		generation.ErrorCode = publicerr.ImageCode(generation.Error, 0)
+		if generation.Error != "" {
+			generation.Error = publicerr.ImageMessage(generation.ErrorCode)
+		}
+		generation.NoticeCode = publicerr.ImageCode(generation.Notice, 0)
 		if generation.Notice != "" {
-			generation.Notice = "本站正在处理此任务，请稍后查看状态。"
+			generation.Notice = publicerr.ImageMessage(generation.NoticeCode)
 		}
 		value.ImageGeneration = &generation
 	}
@@ -58,6 +63,21 @@ func node(value domain.NodeDTO) domain.NodeDTO {
 		value.ResultHistory[i].State = state(value.ResultHistory[i].State)
 	}
 	return value
+}
+
+// ImageError keeps the existing HTTP/business status, and supplies a closed
+// presentation code before the generic sanitizer loses diagnostic specificity.
+func ImageError(w http.ResponseWriter, err error) {
+	var business *errs.Error
+	copy := *errs.Internal(10000, "")
+	if errors.As(err, &business) {
+		copy = *business
+	}
+	code := publicerr.ImageCode(err.Error(), copy.Code)
+	copy.Message = publicerr.ImageMessage(code)
+	response.ErrorData(w, &copy, struct {
+		ErrorCode string `json:"errorCode"`
+	}{code})
 }
 
 func Detail(value domain.WorkflowDetail) domain.WorkflowDetail {

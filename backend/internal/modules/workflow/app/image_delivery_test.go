@@ -7,6 +7,7 @@ import (
 	"backend/internal/modules/workflow/repository"
 	"backend/internal/pkg/filedownload"
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/publicerr"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,7 +157,7 @@ func TestImageDeliveryRetriesSameResultWithoutRegenerationOrRefund(t *testing.T)
 		t.Fatal("download was not retried")
 	}
 	now, _ := s.ImageGeneration(ctx, wf.Workflow.ID, n.ID)
-	if now.ImageGeneration.Status != "running" || now.ImageGeneration.Phase != "downloading" || now.ImageGeneration.Error != "" || now.ImageGeneration.Progress != 80 || now.ImageGeneration.ProgressKind != "stage" || now.ImageGeneration.Notice != "" || now.ImageGeneration.ResultAssetID != "" {
+	if now.ImageGeneration.Status != "running" || now.ImageGeneration.Phase != "downloading" || now.ImageGeneration.Error != "" || now.ImageGeneration.Progress != 80 || now.ImageGeneration.ProgressKind != "stage" || now.ImageGeneration.Notice != publicerr.ImageMessage("download_failed") || now.ImageGeneration.ResultAssetID != "" {
 		t.Fatalf("local timeout marked generation failed: %+v", now.ImageGeneration)
 	}
 	data, _ := json.Marshal(now)
@@ -169,7 +170,7 @@ func TestImageDeliveryRetriesSameResultWithoutRegenerationOrRefund(t *testing.T)
 	close(gate)
 	result := waitDelivered(t, s, wf.Workflow.ID, n.ID)
 	assertPublishedImageProgress(t, result)
-	if posts.Load() != 1 || gets.Load() != 3 || len(result.ImageHistory) != 1 {
+	if posts.Load() != 1 || gets.Load() != 3 || len(result.ImageHistory) != 1 || result.ImageGeneration.Model != n.Model {
 		t.Fatalf("regenerated or lost history: %d %d %+v", posts.Load(), gets.Load(), result.ImageHistory)
 	}
 	if sink.calls.Load() != 2 {

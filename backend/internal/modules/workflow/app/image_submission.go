@@ -6,6 +6,7 @@ import (
 	imagegen "backend/internal/modules/workflow/internal/task/image"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/publicerr"
 	"context"
 	"errors"
 	"fmt"
@@ -199,6 +200,7 @@ func (s *service) runImageSubmission(ctx context.Context, r domain.ImageSubmissi
 			message += "：" + cleanUsageText(err.Error(), []string{r.Submission.Credential})
 		}
 		trace.event("warn", message)
+		s.updateImageNotice(ctx, r.Delivery.WorkflowID, r.Delivery.NodeID, r.Delivery.ID, publicerr.ImagePendingCode(message, "submitting", r.Submission.TaskID != ""))
 		if !s.waitImageDelivery(ctx, attempt, err) {
 			return
 		}

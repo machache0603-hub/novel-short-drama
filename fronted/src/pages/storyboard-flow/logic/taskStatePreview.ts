@@ -1,6 +1,7 @@
 import type { FlowGroup, FlowNode, NodeRole, NodeView } from './types'
 import { videoPauseReason } from './videoGenerationProgress'
 import { siteErrors, walletError } from '../../../utils/siteErrors'
+import { imageErrorCodes, imageErrorNotice } from '../../../utils/imageErrors'
 
 // Presentation fixtures only. Never put these states in workflow runs, image
 // generations, usage records or browser queues.
@@ -52,6 +53,10 @@ const serviceErrors: [string, string, string][] = [
 const serviceRoles: [NodeRole, string][] = [['image', '图片'], ['video', '视频'], ['work', '文字']]
 
 export const taskStateSections: PreviewSection[] = [
+  { key: 'image-notices', name: '图片错误与官方文档 · 35 种情况', cases: imageErrorCodes.map(code => {
+    const notice = imageErrorNotice(code, 'route-image:gpt-image-2')
+    return item(`image-notice-${code}`, `图片 · ${notice.label}`, 'image', { imageFeedback: notice, statusCls: notice.tone === 'error' ? 'stFailed' : 'stIdle' })
+  }) },
   { key: 'empty', name: '01 · 六类任务空态', cases: roles.map(([role, name]) => item(`${role}-empty`, `${name} · 正常空任务`, role)) },
   ...roles.filter(([role]) => !['image', 'video'].includes(role)).map(([role, name], index) => ({
     key: role, name: `${String(index + 2).padStart(2, '0')} · ${name}任务`, cases: [

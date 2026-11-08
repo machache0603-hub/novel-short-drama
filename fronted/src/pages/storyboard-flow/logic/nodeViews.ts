@@ -1,5 +1,6 @@
 import { currentTextResult } from './resultTextEditing'
 import { generationError } from '../../../utils/siteErrors'
+import { imageNodeFeedback } from './imageTaskFeedback'
 import { selectedResultIndex, selectedResultState } from './nodeResultSelection'
 import { assetRawUrl, assetPreviewUrl } from '../../../api/asset'
 import { fmtDuration, fmtTokens, imageNodeSize, type Size } from './graph'
@@ -183,6 +184,7 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       videoProgressKind: videoProgress?.kind,
       usage,
       imageError: n.role === 'image' && n.imageGeneration?.status === 'failed' ? generationError(n.imageGeneration.error || '图片生成失败') : undefined,
+      imageFeedback: n.role === 'image' ? imageNodeFeedback(n, rs) : undefined,
       imageProgress: imageProgress?.value,
       imageProgressAssetId: imageProgress?.assetId,
       imagePaused,

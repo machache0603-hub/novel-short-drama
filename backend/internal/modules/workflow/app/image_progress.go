@@ -1,6 +1,7 @@
 package app
 
 import (
+	"backend/internal/pkg/publicerr"
 	"context"
 	"time"
 )
@@ -23,6 +24,32 @@ func imagePhaseProgress(phase string) (int, bool) {
 		return 95, true
 	}
 	return 0, false
+}
+
+// Presentation-only checkpoint. Failure to save a notice must never interrupt
+// the original submission, change billing, or release the node's worker lock.
+func (s *service) updateImageNotice(ctx context.Context, workflowID, nodeID, jobID, code string) {
+	updateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	unlock := s.lockWorkflow(updateCtx, workflowID)
+	defer unlock()
+	f, err := s.loadDefinition(updateCtx, workflowID)
+	if err != nil {
+		return
+	}
+	for i := range f.Workflow.Nodes {
+		n := &f.Workflow.Nodes[i]
+		g := n.ImageGeneration
+		if n.ID != nodeID || g == nil || g.ID != jobID || g.Status != "running" {
+			continue
+		}
+		message := publicerr.ImageMessage(code)
+		if g.Notice != message {
+			g.Notice = message
+			_ = s.storeDefinition(updateCtx, f)
+		}
+		return
+	}
 }
 
 func advanceImagePhase(state *ImageGenerationDTO, phase string) bool {

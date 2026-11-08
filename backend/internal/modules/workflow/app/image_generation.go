@@ -222,7 +222,7 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 		}
 	}
 	params.Quality = request.Quality
-	job := &ImageGenerationDTO{ID: "img_" + randHex(12), Status: "running", Phase: "queued", ProgressKind: "stage"}
+	job := &ImageGenerationDTO{ID: "img_" + randHex(12), Model: n.Model, Status: "running", Phase: "queued", ProgressKind: "stage"}
 	initialQuote := imageTargetQuote(admission.targets[0], request)
 	if err = s.beginImageBilling(ctx, u.ID, job.ID, n.Title, initialQuote); err != nil {
 		return err
@@ -456,7 +456,7 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 		if e == nil {
 			usage = s.finishGenerationBilling(finishCtx, u.ID, job.ID, usage, false)
 		}
-		state := &ImageGenerationDTO{ID: job.ID, Status: "succeeded", Usage: usage, Phase: "completed", Progress: 100, ProgressKind: "stage", ResultAssetID: assetID}
+		state := &ImageGenerationDTO{ID: job.ID, Model: job.Model, Status: "succeeded", Usage: usage, Phase: "completed", Progress: 100, ProgressKind: "stage", ResultAssetID: assetID}
 		if e != nil {
 			state.Status = "failed"
 			state.Phase = "failed"
@@ -509,7 +509,7 @@ func (s *service) ImageGeneration(ctx context.Context, id, nodeID string) (NodeD
 			if n.ImageGeneration != nil && n.ImageGeneration.Status == "running" {
 				if !n.ImageGeneration.Paused && !s.imageJobRunning(u.ID, id, nodeID) && !imageDeliveryPhase(n.ImageGeneration.Phase) {
 					usage := s.finishGenerationBilling(ctx, u.ID, n.ImageGeneration.ID, n.ImageGeneration.Usage, true)
-					n.ImageGeneration = &ImageGenerationDTO{ID: n.ImageGeneration.ID, Status: "failed", Usage: usage, Error: "服务重启后生成已中断，请核对服务商任务记录后重试"}
+					n.ImageGeneration = &ImageGenerationDTO{ID: n.ImageGeneration.ID, Model: n.ImageGeneration.Model, Status: "failed", Usage: usage, Error: "服务重启后生成已中断，请核对服务商任务记录后重试"}
 					f.Workflow.Nodes[i] = n
 					if err := s.storeDefinition(ctx, f); err != nil {
 						return NodeDTO{}, err

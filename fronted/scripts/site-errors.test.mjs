@@ -8,10 +8,11 @@ import ts from 'typescript'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const cache = new Map()
 function load(path) {
+  if (path.endsWith('.json')) return { __esModule: true, default: JSON.parse(readFileSync(path, 'utf8')) }
   if (cache.has(path)) return cache.get(path)
   const module = { exports: {} }
   const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  new Function('require', 'module', 'exports', code)(name => load(resolve(dirname(path), name + '.ts')), module, module.exports)
+  new Function('require', 'module', 'exports', code)(name => load(resolve(dirname(path), name.endsWith('.json') ? name : name + '.ts')), module, module.exports)
   cache.set(path, module.exports)
   return module.exports
 }

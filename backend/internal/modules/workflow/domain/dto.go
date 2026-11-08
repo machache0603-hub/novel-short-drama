@@ -326,6 +326,7 @@ type AssistResp struct {
 // NodeRunDTO 单节点运行状态。媒体类产物(如视频)存入资产库,
 // OutputAssetID/OutputMime 指向产物文件,Output 仍为文本摘要。
 type NodeRunDTO struct {
+	ErrorCode         string                     `json:"errorCode,omitempty"` // Public projection only; never controls execution.
 	VideoFailureCode  string                     `json:"videoFailureCode,omitempty"`
 	VideoRetryRunID   string                     `json:"videoRetryRunId,omitempty"`
 	Queue             *QueueStatusDTO            `json:"queue,omitempty"`
@@ -395,9 +396,12 @@ type RunDTO struct {
 
 // ImageGenerationDTO is server-owned; clients cannot forge task state.
 type ImageGenerationDTO struct {
-	Queue    *QueueStatusDTO `json:"queue,omitempty"`
-	Paused   bool            `json:"paused,omitempty"`
-	CanPause bool            `json:"canPause,omitempty"`
+	Model      string          `json:"model,omitempty"`     // Submitted model, independent of the next draft.
+	ErrorCode  string          `json:"errorCode,omitempty"` // Public projection, derived from private diagnostics.
+	NoticeCode string          `json:"noticeCode,omitempty"`
+	Queue      *QueueStatusDTO `json:"queue,omitempty"`
+	Paused     bool            `json:"paused,omitempty"`
+	CanPause   bool            `json:"canPause,omitempty"`
 	// Progress is a server pipeline milestone, not upstream inference telemetry.
 	// 100 and ResultAssetID are only published with the persisted canvas result.
 	Progress      int          `json:"progress"`

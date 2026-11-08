@@ -6,6 +6,7 @@ import (
 	imagegen "backend/internal/modules/workflow/internal/task/image"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/filedownload"
+	"backend/internal/pkg/publicerr"
 	"context"
 	"errors"
 	"fmt"
@@ -224,6 +225,11 @@ func (s *service) runImageDelivery(ctx context.Context, r domain.ImageDelivery, 
 			return
 		}
 		r.LastError = cleanUsageText(err.Error(), []string{r.Source.Credential})
+		noticePhase := "downloading"
+		if len(media.Data) > 0 || r.Attachment != nil {
+			noticePhase = "saving"
+		}
+		s.updateImageNotice(ctx, r.WorkflowID, r.NodeID, r.ID, publicerr.ImagePendingCode(r.LastError, noticePhase, true))
 		trace.event("warn", "图片已生成，下载或保存暂未完成，将自动重试："+r.LastError)
 		// Keep the last completed milestone while retrying. The diagnostic belongs
 		// in the admin trace; local delivery is still part of generation for users.
@@ -268,7 +274,7 @@ func (s *service) publishImageDelivery(ctx context.Context, r domain.ImageDelive
 			n.ImageHistory = append(n.ImageHistory, version)
 		}
 		if currentJob {
-			n.ImageGeneration = &ImageGenerationDTO{ID: r.ID, Status: "succeeded", Usage: r.Usage, Phase: "completed", Progress: 100, ProgressKind: "stage", ResultAssetID: r.Attachment.AssetID}
+			n.ImageGeneration = &ImageGenerationDTO{ID: r.ID, Model: n.ImageGeneration.Model, Status: "succeeded", Usage: r.Usage, Phase: "completed", Progress: 100, ProgressKind: "stage", ResultAssetID: r.Attachment.AssetID}
 			n.ImageCurrentID = r.ID
 			n.Attachments = []AttachmentDTO{*r.Attachment}
 		}

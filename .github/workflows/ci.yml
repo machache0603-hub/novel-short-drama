@@ -78,6 +78,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - name: 图片错误与历史响应脱敏回归
+        if: matrix.project == 'fronted'
+        run: node --test scripts/image-errors.test.mjs scripts/site-errors.test.mjs scripts/task-state-preview.test.mjs
 
   containers:
     runs-on: ubuntu-latest

@@ -40,6 +40,9 @@ export interface ApiWfNode {
 
 export interface ApiQueueStatus { position: number; total: number }
 export interface ApiImageGeneration {
+  model?: string
+  errorCode?: string
+  noticeCode?: string
   queue?: ApiQueueStatus
   id: string
   status: string
@@ -150,6 +153,7 @@ export interface ApiWfListItem {
 }
 
 export interface ApiNodeRun {
+  errorCode?: string
 	videoFailureCode?: string
 	videoRetryRunId?: string
   queue?: ApiQueueStatus

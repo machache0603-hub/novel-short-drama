@@ -23,9 +23,14 @@ func OK(w http.ResponseWriter, data any) {
 // Error 输出错误响应:errs 错误映射对应 HTTP 状态与业务码,
 // 其余一律按 500 返回笼统信息(内部错误详情只进日志,不下发客户端)。
 func Error(w http.ResponseWriter, err error) {
+	ErrorData(w, err, nil)
+}
+
+// ErrorData accepts only caller-projected, public details, never raw errors.
+func ErrorData(w http.ResponseWriter, err error, data any) {
 	var be *errs.Error
 	if errors.As(err, &be) {
-		writeJSON(w, be.Status, payload{Code: be.Code, Message: be.Message})
+		writeJSON(w, be.Status, payload{Code: be.Code, Message: be.Message, Data: data})
 		return
 	}
 	writeJSON(w, http.StatusInternalServerError, payload{Code: errs.ErrInternal.Code, Message: errs.ErrInternal.Message})

@@ -22,6 +22,11 @@ func Generation(raw string) string {
 	if raw == "" {
 		return ""
 	}
+	for _, notice := range imageCatalog.Notices {
+		if raw == notice.Message {
+			return raw
+		}
+	}
 	switch raw {
 	case Unavailable, Parameters, Model, Uncertain, Busy, Timeout, Content, Stopped, Failed:
 		return raw

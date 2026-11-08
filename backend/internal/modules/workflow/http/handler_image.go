@@ -15,7 +15,7 @@ func (h *Handler) imageModels(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) generateImage(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.GenerateImage(r.Context(), r.PathValue("id"), r.PathValue("nodeId")); err != nil {
-		response.Error(w, err)
+		response.ImageError(w, err)
 		return
 	}
 	response.OK(w, nil)
@@ -24,7 +24,7 @@ func (h *Handler) generateImage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) imageGeneration(w http.ResponseWriter, r *http.Request) {
 	n, err := h.svc.ImageGeneration(r.Context(), r.PathValue("id"), r.PathValue("nodeId"))
 	if err != nil {
-		response.Error(w, err)
+		response.ImageError(w, err)
 		return
 	}
 	response.OK(w, n)
@@ -39,7 +39,7 @@ func (h *Handler) pauseImageGeneration(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := h.svc.PauseImageGeneration(r.Context(), r.PathValue("id"), r.PathValue("nodeId"), req.GenerationID)
 	if err != nil {
-		response.Error(w, err)
+		response.ImageError(w, err)
 		return
 	}
 	response.OK(w, n)
@@ -54,7 +54,7 @@ func (h *Handler) resumeImageGeneration(w http.ResponseWriter, r *http.Request) 
 	}
 	n, err := h.svc.ResumeImageGeneration(r.Context(), r.PathValue("id"), r.PathValue("nodeId"), req.GenerationID)
 	if err != nil {
-		response.Error(w, err)
+		response.ImageError(w, err)
 		return
 	}
 	response.OK(w, n)
