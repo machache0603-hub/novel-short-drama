@@ -1626,3 +1626,10 @@ DNS 必须继续指向该服务器，公网 80/443 保持可达。首次签发�
 - 管理员主侧栏新增「Cookie 管理」，独立路由 #/cookie-management，集中单个/批量导入、编辑、登录状态检查及远程登录。原「账号设置 → 豆包账号池」保留价格、每日额度、型号、优先级及启停，两页提供互相跳转链接。敏感编辑内容随页面卸载清除，刷新与浏览器前进后退恢复对应页面。账号设置子页使用父级统一路由状态，避免离开时短暂加载默认图片服务商。
 - 管理端 lint/build 通过。沿用 CLI Playwright 隔离 API 夹具验证侧栏选中、直达与刷新、前进后退、Cookie 草稿清除、原定价与额度保存、单个/批量导入、编辑、部分失败、登录检查、远程窗口关闭；1440×1100 与 390×844 均无横向溢出或非预期脚本/控制台错误。截图位于 Temp/novel-cookie-sidebar-20261108，未操作真实账号或发起生成。
 - 仅发布管理端 6 个静态文件，从 releases/20261108-doubao-cookies 切换到 releases/20261108-cookie-sidebar；2226 项合并文件摘要核验通过，旧哈希资源保留。管理端备份 /var/backups/dreamfactory/20261108-cookie-sidebar.static-before.tar.gz（4,126,860 bytes）读回验证；后端 PID 2521044、启动标记 3159460964、二进制与环境/服务配置保持，无服务重启。health ready，公开管理员入口和 JS/CSS 摘要一致。部署脚本与报告位于本机 Temp/novel-cookie-sidebar-20261108 和服务器 /var/tmp/dreamfactory-20261108-cookie-sidebar。
+
+
+### 2026-11-08：网站豆包账号管理命名（20261108-doubao-accounts）
+
+- 原主侧栏「Cookie 管理」改为「豆包账号管理」，新路由 #/doubao-accounts，旧 #/cookie-management 保持兼容。页面列出网站服务器号池账号，提供 Cookie 单个/批量导入、编辑、登录检查与远程登录补充；账号名称、型号、每日额度、优先级、启停、移除和价格均保持原位置与行为。仅更新入口、页面文案和对应代码目录。
+- 管理端 lint/build 通过，CLI Playwright 在 1440×1100 与 390×844 验证新旧地址、侧栏选中、刷新、前进后退、Cookie 导入/编辑及清理草稿；原账号额度、定价和重复保存回归通过，无非预期控制台错误。没有操作真实账号或提交生成，截图位于 Temp/novel-doubao-accounts-20261108。
+- 仅发布管理端 6 个静态文件，从 releases/20261108-cookie-sidebar 切换到 releases/20261108-doubao-accounts；2227 项合并摘要核验通过，备份 /var/backups/dreamfactory/20261108-doubao-accounts.static-before.tar.gz（4,285,545 bytes）读回验证。后端 PID 2521044、启动标记 3159460964、二进制和配置保持，未重启服务；health ready，公开管理员入口与 JS/CSS 摘要匹配。

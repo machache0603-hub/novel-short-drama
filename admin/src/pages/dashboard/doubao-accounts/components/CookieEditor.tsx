@@ -1,5 +1,5 @@
 import type { useCookiePool } from '../logic/useCookiePool'
-import styles from '../styles/cookieManagement.module.css'
+import styles from '../styles/doubaoAccounts.module.css'
 
 type Props = { ui: Omit<ReturnType<typeof useCookiePool>, 'setEditorEl'>; setEditorEl: (el: HTMLElement | null) => void }
 export default function CookieEditor({ ui, setEditorEl }: Props) {

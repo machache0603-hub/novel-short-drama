@@ -1,6 +1,6 @@
 import type { AdminUser } from '../../../api/admin'
 
-export type DashboardTab = 'overview' | 'users' | 'settings' | 'account-settings' | 'model-routes' | 'system-monitor' | 'usage-records' | 'video-api' | 'cookie-management'
+export type DashboardTab = 'overview' | 'users' | 'settings' | 'account-settings' | 'model-routes' | 'system-monitor' | 'usage-records' | 'video-api' | 'doubao-accounts'
 
 // 用户表筛选片:全部 / 管理员 / 已停用
 export type UserChip = 'all' | 'admin' | 'disabled'

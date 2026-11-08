@@ -4,7 +4,7 @@ import type { DashboardTab } from '../pages/dashboard/logic/types'
 export type AccountSettingsTab = 'text' | 'image' | 'video' | 'doubao-pool'
 
 const dashboardTabs: readonly DashboardTab[] = [
-  'overview', 'users', 'settings', 'account-settings', 'model-routes', 'system-monitor', 'usage-records', 'video-api', 'cookie-management',
+  'overview', 'users', 'settings', 'account-settings', 'model-routes', 'system-monitor', 'usage-records', 'video-api', 'doubao-accounts',
 ]
 
 function subscribe(onChange: () => void) {
@@ -18,7 +18,8 @@ function getHash() {
 
 function parseRoute(hash: string): { tab: DashboardTab; accountTab: AccountSettingsTab } {
   const [page, child] = hash.replace(/^#\/?/, '').split('?')[0].split('/')
-  const tab = dashboardTabs.find(item => item === page) ?? 'overview'
+  const target = page === 'cookie-management' ? 'doubao-accounts' : page
+  const tab = dashboardTabs.find(item => item === target) ?? 'overview'
   const accountTab = child === 'text' || child === 'video' || child === 'doubao-pool' ? child : 'image'
   return { tab, accountTab }
 }

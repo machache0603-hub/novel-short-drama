@@ -20,7 +20,7 @@
 
 ## 云端豆包浏览器（2026-11-08）
 
-管理员主侧边栏「Cookie 管理」独立路由 `#/cookie-management`，页面 `admin/src/pages/dashboard/cookie-management/` 集中导入、编辑、登录检测和远程登录；原「账号设置 → 豆包账号池」保留定价、额度及调度，两页互相链接。Cookie 编辑器随页面卸载清空，不在路由或本地存储保存原文。
+管理员主侧边栏「豆包账号管理」独立路由 `#/doubao-accounts`，页面 `admin/src/pages/dashboard/doubao-accounts/` 集中导入、编辑、登录检测和远程登录；原「账号设置 → 豆包账号池」保留定价、额度及调度，两页互相链接。原 Cookie 管理地址保持兼容。Cookie 编辑器随页面卸载清空，不在路由或本地存储保存原文。
 
 网站号池统一服务器托管，原个人电脑扩展/个人模型继续保留；旧电脑号池历史和已派发任务保留，不再接新任务或创建池配对。Ubuntu 非特权服务 `services/doubao-host/` 使用有沙箱 Chromium、Xvfb、Openbox 和环回 VNC，只经 Unix socket 连接网站。后台单个/批量导入 Cookie-Editor/Playwright JSON、Cookie 文本，最多 20 个账号/2MiB，每账号 200 条/256KiB；仅 doubao.com/www.doubao.com，重复会话、版本冲突和幂等均校验。Cookie 原文仅存服务私有 0600 session.json 和 0700 独立浏览器目录，只有可写管理员明确编辑时读取，列表/业务数据库/日志不含原文；个人 Cookie 仍不离开个人浏览器。
 

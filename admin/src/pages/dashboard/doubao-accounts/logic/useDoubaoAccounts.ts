@@ -5,7 +5,7 @@ import { checkedLabel, sessionLabel } from '../../../../utils/browserSession'
 import { useCookiePool } from './useCookiePool'
 import { useHostedPool } from './useHostedPool'
 
-export function useCookieManagement() {
+export function useDoubaoAccounts() {
   const [accounts, setAccounts] = useState<PoolAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
