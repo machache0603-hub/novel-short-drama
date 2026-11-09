@@ -53,7 +53,7 @@ const serviceErrors: [string, string, string][] = [
 const serviceRoles: [NodeRole, string][] = [['image', '图片'], ['video', '视频'], ['work', '文字']]
 
 export const taskStateSections: PreviewSection[] = [
-  { key: 'image-notices', name: '图片错误与官方文档 · 35 种情况', cases: imageErrorCodes.map(code => {
+  { key: 'image-notices', name: `图片错误与官方文档 · ${imageErrorCodes.length} 种情况`, cases: imageErrorCodes.map(code => {
     const notice = imageErrorNotice(code, 'route-image:gpt-image-2')
     return item(`image-notice-${code}`, `图片 · ${notice.label}`, 'image', { imageFeedback: notice, statusCls: notice.tone === 'error' ? 'stFailed' : 'stIdle' })
   }) },

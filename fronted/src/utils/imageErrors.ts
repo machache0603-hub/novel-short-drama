@@ -3,7 +3,7 @@ import catalog from '../../../backend/internal/pkg/publicerr/image_notices.json'
 export type ImageErrorCode = keyof typeof catalog.notices
 type Notice = { label: string; message: string; tone?: 'status' | 'paused'; doc?: string }
 const notices: Record<string, Notice> = catalog.notices as Record<string, Notice>
-const rules = catalog.rules.map(rule => ({ code: rule.code as ImageErrorCode, pattern: new RegExp(rule.pattern) }))
+const rules = catalog.rules.map(rule => ({ code: rule.code as ImageErrorCode, pattern: new RegExp(rule.pattern), required: rule.requiresPattern ? new RegExp(rule.requiresPattern) : undefined }))
 const apiCodes: Record<string, string> = catalog.apiCodes
 const docs: Record<string, string> = catalog.docs
 const messageCodes = new Map(Object.entries(notices).map(([code, notice]) => [notice.message, code as ImageErrorCode]))
@@ -21,7 +21,9 @@ export function imageErrorCode(raw?: string, code?: unknown, businessCode?: numb
   const exact = messageCodes.get(raw) ?? [...messageCodes].find(([message]) => raw.includes(message))?.[1]
   if (exact) return exact
   const text = raw.toLowerCase()
-  return rules.find(rule => rule.pattern.test(text))?.code ?? 'unknown'
+  // The adapter's failed-task prefix is required for no-image diagnostics;
+  // local parsing errors and empty successful results cannot establish failure.
+  return rules.find(rule => rule.pattern.test(text) && (!rule.required || rule.required.test(text)))?.code ?? 'unknown'
 }
 
 export function imageErrorMessage(code: ImageErrorCode): string { return notices[code].message }

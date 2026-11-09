@@ -33,8 +33,8 @@ test('backend and browser classify the same historical and local errors',()=>{
   assert.equal(image.imageErrorCode('','constructor'), undefined)
 })
 
-test('all 35 messages render complete text, with only applicable official URLs',()=>{
-  assert.equal(Object.keys(catalog.notices).length,35)
+test('all 36 messages render complete text, with only applicable official URLs',()=>{
+  assert.equal(Object.keys(catalog.notices).length,36)
   for(const [code,item] of Object.entries(catalog.notices)){
     assert.equal(image.imageErrorCode(item.message),code)
     const props=image.imageErrorNotice(code,'route-image:b/gpt-image-2')
@@ -57,4 +57,19 @@ test('pending delivery and paused states do not become failed or acquire retry g
   assert.equal(imageNodeFeedback({...node,imageGeneration:{...node.imageGeneration,paused:true}}).tone,'paused')
   assert.equal(imageNodeFeedback({...node,imageGeneration:{...node.imageGeneration,status:'succeeded'}}),undefined)
   assert.equal(imageNodeFeedback({...node,imageGeneration:{status:'failed',errorCode:'content',error:'unsafe private.example'}}).message,catalog.notices.content.message)
+})
+
+test('explicit upstream no-image failure is distinct from successful results awaiting retrieval',()=>{
+  const raw='服务商图片任务 imgtask_fixture 失败：invalid_upstream_response: upstream returned no usable image data'
+  const node={model:'route-image:gpt-image-2.5-sunburst',imageGeneration:{id:'same',status:'failed',error:raw}}
+  const before=structuredClone(node), notice=imageNodeFeedback(node)
+  assert.equal(notice.label,'模型未生成图片')
+  assert.equal(notice.message,catalog.notices.result_no_image.message)
+  assert.equal(notice.helpUrl,catalog.docs.image)
+  assert.equal(notice.tone,'error')
+  assert.deepEqual(node,before)
+  assert.equal(imageNodeFeedback({...node,model:'route-image:gemini-3.1-flash-image-preview'}).helpUrl,undefined)
+  const pending={...node,imageGeneration:{id:'same',status:'running',phase:'generating',progress:30,notice:'服务商已生成但未返回图片，将继续获取原任务 invalid_upstream_response'}}
+  assert.equal(imageNodeFeedback(pending).label,catalog.notices.result_missing.label)
+  assert.equal(imageNodeFeedback(pending).tone,'status')
 })

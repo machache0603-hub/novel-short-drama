@@ -20,27 +20,29 @@ type ImageNotice struct {
 	Doc     string `json:"doc,omitempty"`
 }
 
+type imageRule struct {
+	Code, Pattern, RequiresPattern string
+	compiled, required             *regexp.Regexp
+}
+
 var imageCatalog = func() struct {
 	Notices  map[string]ImageNotice `json:"notices"`
 	APICodes map[int]string         `json:"apiCodes"`
-	Rules    []struct {
-		Code, Pattern string
-		compiled      *regexp.Regexp
-	} `json:"rules"`
+	Rules    []imageRule            `json:"rules"`
 } {
 	var catalog struct {
 		Notices  map[string]ImageNotice `json:"notices"`
 		APICodes map[int]string         `json:"apiCodes"`
-		Rules    []struct {
-			Code, Pattern string
-			compiled      *regexp.Regexp
-		} `json:"rules"`
+		Rules    []imageRule            `json:"rules"`
 	}
 	if err := json.Unmarshal(imageCatalogJSON, &catalog); err != nil {
 		panic(err)
 	}
 	for i := range catalog.Rules {
 		catalog.Rules[i].compiled = regexp.MustCompile(catalog.Rules[i].Pattern)
+		if catalog.Rules[i].RequiresPattern != "" {
+			catalog.Rules[i].required = regexp.MustCompile(catalog.Rules[i].RequiresPattern)
+		}
 	}
 	return catalog
 }()
@@ -68,7 +70,9 @@ func ImageCode(raw string, businessCode int) string {
 	}
 	text := strings.ToLower(raw)
 	for _, rule := range imageCatalog.Rules {
-		if rule.compiled.MatchString(text) {
+		// The image-tasks adapter emits the required prefix only for an explicit
+		// upstream failed status. A local failure or empty success is insufficient.
+		if rule.compiled.MatchString(text) && (rule.required == nil || rule.required.MatchString(text)) {
 			return rule.Code
 		}
 	}

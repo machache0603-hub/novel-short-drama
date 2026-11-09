@@ -928,6 +928,8 @@ PostgreSQL 的 `0005c_add_user_referral` 在管理员初始化前执行；JSON �
 
 图视频并发：图片编辑器及模型、参数、参考素材操作只锁定当前图片节点，不因同画布视频运行而禁用。手动生图和恢复原图片请求仅与当前节点在工作流中的 queued/running 状态或同节点浏览器任务冲突，平台视频和个人账号视频的其他节点可同时处理；同图防重、原请求恢复、用户/服务商/服务器并发名额与队号不变。视频完成后的定义同步遇到未保存编辑、保存中或查询期间的新编辑时保留本地图，仅追加新规划节点，不覆盖图片提示词、参数、结果或恢复已删除节点。视频自身的重复运行限制不变。
 
-2026-11-09 图片错误提示：35 类安全文案及匹配规则统一在 `pkg/publicerr/image_notices.json`，前后端共用；用户图片 API/状态增加 errorCode/noticeCode，仍保留私有诊断。GPT Image 卡片显示完整固定 OpenAI 官方网址（新页、noopener/noreferrer），其他模型及本站钱包/登录/存储问题不附不适用链接。仅明确审核阶段细分输入/输出；429 限流与上游额度、本地余额分开。下载/保存失败持久显示中性通知并沿用原任务，前端发送响应丢失继续查询，不伪造终态。新任务保存模型快照以避免改草稿后文档归属变化；旧记录安全回退，全状态测试画布增加35例。详见 docs/image-task-errors.md。
+2026-11-09 图片错误提示：36 类安全文案及匹配规则统一在 `pkg/publicerr/image_notices.json`，前后端共用；用户图片 API/状态增加 errorCode/noticeCode，仍保留私有诊断。GPT Image 卡片显示完整固定 OpenAI 官方网址（新页、noopener/noreferrer），其他模型及本站钱包/登录/存储问题不附不适用链接。仅明确审核阶段细分输入/输出；429 限流与上游额度、本地余额分开。下载/保存失败持久显示中性通知并沿用原任务，前端发送响应丢失继续查询，不伪造终态。新任务保存模型快照以避免改草稿后文档归属变化；旧记录安全回退，全状态测试画布覆盖36例。详见 docs/image-task-errors.md。
 
 2026-11-09 扩展 0.1.23：适配窄屏和折叠菜单，输入框就绪与参数控件就绪分别判断。根据原生 ARIA 关联定位 Portal 菜单，支持 DIV 参数入口、菜单动画和控件重挂载；窄侧栏优先展开同一画布的页面内全屏视图，避免菜单被外层聊天焦点关闭。保留原视频节点、提示词和提交记录。回归见 extensions/tests/video-controls.browser.mjs；任务 53 的 Fast / 16:9 / 15 秒准备核验通过，未触发生成。0.1.22 的 focused:false 无法保证 Windows 完全不弹出窗口。
+
+2026-11-09 无图失败补充：共享 image_notices.json 新增 result_no_image，匹配 no usable image / no image data / invalid_upstream_response / returned no image 时，还须满足 image-tasks 驱动仅在上游 failed 生成的错误前缀；前后端共同执行 requiresPattern。成功缺图、查询异常、成品损坏继续原 result_missing / 下载恢复流程，不改任务和账务。GPT Image 才附官方图片文档。匿名生产排查、历史快照缺失边界及钱包/同期对照统计见 docs/image-task-errors.md；不记录账号、提示词或文件名，不发起真实生成。

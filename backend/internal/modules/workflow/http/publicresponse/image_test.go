@@ -40,3 +40,18 @@ func TestImageResponseKeepsTypeWithoutDiagnosticsOrStateMutation(t *testing.T) {
 		t.Fatal("notice changed execution", out.ImageGeneration)
 	}
 }
+
+func TestNoImageFailureProjectionPreservesPrivateDiagnostic(t *testing.T) {
+	raw := "服务商图片任务 imgtask_fixture 失败：invalid_upstream_response: upstream returned no usable image data"
+	n := domain.NodeDTO{Role: "image", ImageGeneration: &domain.ImageGenerationDTO{ID: "original", Status: "failed", Error: raw}}
+	out := node(n)
+	if out.ImageGeneration.ErrorCode != "result_no_image" || out.ImageGeneration.Error != publicerr.ImageMessage("result_no_image") {
+		t.Fatal(out.ImageGeneration)
+	}
+	if n.ImageGeneration.Error != raw || out.ImageGeneration.ID != "original" || out.ImageGeneration.Status != "failed" {
+		t.Fatal("private task changed")
+	}
+	if again := node(out); again.ImageGeneration.ErrorCode != "result_no_image" {
+		t.Fatal("projection not idempotent")
+	}
+}
