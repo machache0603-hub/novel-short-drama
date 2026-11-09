@@ -168,7 +168,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.toast && <FlowToast message={flow.toast} />}
       {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} onRetry={flow.retrySave} saving={flow.saving} />}
       </div>
-      {flow.canvasLeave.phase !== 'idle' && <CanvasLeaveDialog flow={flow} />}
+      {flow.canvasLeave.showDialog && <CanvasLeaveDialog flow={flow} />}
     </div></DownloadHistoryContext></TaskCardFeedbackProvider>
   )
 }

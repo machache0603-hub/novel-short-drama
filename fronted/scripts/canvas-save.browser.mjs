@@ -12,8 +12,8 @@ const id = 'wf_save_fixture', second = 'wf_second_fixture'
 const message = '保存失败，图片任务版本状态异常，请刷新画布；仍失败请联系客服'
 const definition = (id, name) => ({ id, name, updatedAt: '2026-11-09T00:00:00Z', nodes: [{ id: 'image-fixture', title: '草稿验收', role: 'image', io: true, x: 600, y: 350, model: 'route-image:gpt-image-2', input: '', instructions: '', reads: [], writes: [], image: { prompt: '原草稿', resolution: '1K', aspectRatio: '1:1', quality: 'high' } }], edges: [], groups: [] })
 const definitions = new Map([[id, definition(id, '画布甲')], [second, definition(second, '画布乙')]])
-let mode = 'invalid', releaseSave, holdSave = false, newCanvases = 0
-const saves = [], errors = [], checks = []
+let mode = 'invalid', releaseSave, holdSave = false, newCanvases = 0, holdCanvas = '', releaseCanvas
+const saves = [], canvasReads = [], errors = [], checks = []
 const artifacts = process.argv.find(arg => arg.startsWith('--artifacts='))?.slice('--artifacts='.length)
 if (artifacts) mkdirSync(artifacts, { recursive: true })
 const server = createServer(async (req, res) => {
@@ -42,7 +42,13 @@ const server = createServer(async (req, res) => {
       if (req.method !== 'GET' && !path.endsWith('/media-manifest')) throw Error('Unexpected mutation ' + path)
       if (path === '/api/users/me') return json({ id: owner, nickname: '验收用户', role: 'user' })
       if (path === '/api/workflows') return json([...definitions.values()].map(w => ({ id: w.id, name: w.name, nodeCount: w.nodes.length, updatedAt: w.updatedAt })))
-      if (target && definitions.has(target)) return json({ workflow: definitions.get(target), historyIndexed: true })
+      if (target && definitions.has(target)) {
+        if (path.endsWith('/canvas')) {
+          canvasReads.push(target)
+          if (holdCanvas === target) await new Promise(resolve => { releaseCanvas = resolve })
+        }
+        return json({ workflow: definitions.get(target), historyIndexed: true })
+      }
       if (path === '/api/workflows/image-models') return json({ list: [{ ref: 'route-image:gpt-image-2', name: 'GPT Image', ready: true, capabilities: { aspectRatios: ['1:1'], resolutions: ['1K'], qualities: ['high'], defaultResolution: '1K', defaultQuality: 'high', maxReferences: 14 } }] })
       if (path.endsWith('/video-models')) return json({ list: [], protocols: [] })
       if (path.endsWith('/task-defaults')) return json({ revision: 0, items: {} })
@@ -66,6 +72,15 @@ await context.addInitScript(({ id, owner }) => {
   localStorage.setItem('mojian-theme', 'dark'); localStorage.setItem('mojian-flow-last-wf:user:' + owner, id)
   localStorage.setItem('mojian-flow-viewport-v2:' + id, JSON.stringify({ version: 1, center: { x: 720, y: 420 }, zoom: 1 }))
   Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('Fixture cold read', 'SecurityError') } })
+  window.canvasSaveMetrics = { serializations: 0, sawSavingDialog: false }
+  const stringify = JSON.stringify
+  JSON.stringify = function (value, ...args) {
+    if (value && typeof value.name === 'string' && Array.isArray(value.nodes) && Array.isArray(value.edges) && Array.isArray(value.groups)) window.canvasSaveMetrics.serializations++
+    return stringify.call(this, value, ...args)
+  }
+  new MutationObserver(() => {
+    if ([...document.querySelectorAll('[role=dialog] h2')].some(el => el.textContent.startsWith('正在保存'))) window.canvasSaveMetrics.sawSavingDialog = true
+  }).observe(document, { childList: true, subtree: true, characterData: true })
 }, { id, owner })
 const page = await context.newPage(); page.setDefaultTimeout(10000)
 page.on('pageerror', error => errors.push(error.message))
@@ -80,14 +95,37 @@ async function edit(text) {
 }
 async function tick() { await page.clock.fastForward(4100); await pause(150) }
 async function select(name) { await page.getByRole('combobox', { name: '切换工作流', exact: true }).click(); await page.getByRole('option', { name, exact: true }).click() }
+async function atCanvas(name) { await until(async () => (await page.getByRole('combobox', { name: '切换工作流', exact: true }).innerText()).includes(name)) }
+async function canvasLocked() { return page.getByRole('combobox', { name: '切换工作流', exact: true, includeHidden: true }).evaluate(el => !!el.closest('[inert]')) }
+function unblockCanvas() { holdCanvas = ''; const release = releaseCanvas; releaseCanvas = undefined; release?.() }
 try {
   await page.clock.install(); await page.goto(base + '/#/storyboard-flow')
   await page.locator('[data-node-id="image-fixture"]').waitFor()
+  assert.equal(await page.title(), '漫剧造梦场')
+  assert.ok(page.url().endsWith('#/storyboard-flow'))
+  holdCanvas = second
+  const readsBefore = canvasReads.filter(value => value === second).length
+  await select('画布乙'); await until(() => !!releaseCanvas); await page.clock.fastForward(300)
+  assert.equal(await dialog().count(), 0); assert.equal(await canvasLocked(), true)
+  await page.evaluate(() => { location.hash = '/assets' }); await pause(50)
+  assert.ok(page.url().endsWith('#/storyboard-flow'))
+  assert.equal(canvasReads.filter(value => value === second).length, readsBefore + 1)
+  assert.equal(saves.length, 0); assert.equal(await page.evaluate(() => window.canvasSaveMetrics.sawSavingDialog), false)
+  if (artifacts) await page.screenshot({ path: resolve(artifacts, 'switch-loading-without-save-dialog.png') })
+  unblockCanvas(); await atCanvas('画布乙'); await select('画布甲'); await atCanvas('画布甲')
+  assert.equal(await page.evaluate(() => window.canvasSaveMetrics.sawSavingDialog), false)
+  checks.push('clean switch has no save request or dialog; slow target load stays silent and duplicate navigation is blocked')
+  mode = 'ok'; await edit('快速保存的草稿'); await select('画布乙'); await atCanvas('画布乙')
+  assert.equal(saves.length, 1); assert.equal(await page.evaluate(() => window.canvasSaveMetrics.sawSavingDialog), false)
+  assert.equal(await page.evaluate(() => window.canvasSaveMetrics.serializations), 1)
+  checks.push('fast successful save serializes once and switches without mounting a saving dialog')
+  await select('画布甲'); await atCanvas('画布甲'); mode = 'invalid'
   await edit('第一份草稿'); await tick(); await notice().waitFor(); await badge().waitFor()
   if (artifacts) await page.screenshot({ path: resolve(artifacts, 'save-failure-dark.png') })
   assert.ok((await notice().innerText()).includes(message)); const first = saves.length
   for (let i = 0; i < 10; i++) await tick()
-  assert.equal(saves.length, first); checks.push('60023 same payload suppresses ten autosave ticks')
+  assert.equal(saves.length, first); assert.equal(await page.evaluate(() => window.canvasSaveMetrics.serializations), first)
+  checks.push('60023 same references suppress ten autosave ticks without additional serialization')
   await page.getByRole('button', { name: '关闭保存失败提示', exact: true }).click()
   await badge().waitFor(); await edit('第二份草稿'); await tick()
   assert.equal(saves.length, first + 1); assert.equal(await notice().count(), 0)
@@ -135,12 +173,26 @@ try {
   mode = 'ok'; await page.getByRole('button', { name: '重试保存', exact: true }).click(); await badge().waitFor({ state: 'detached' })
   await page.setViewportSize({ width: 1440, height: 900 })
   holdSave = true; mode = 'invalid'; await edit('延迟保存草稿'); await tick(); await until(() => !!releaseSave)
-  await select('画布乙'); assert.ok(await page.locator('[inert]').count() > 0)
+  await select('画布乙'); assert.equal(await canvasLocked(), true)
+  await page.clock.fastForward(250)
+  await dialog().getByRole('heading', { name: '正在保存修改…', exact: true }).waitFor()
+  if (artifacts) await page.screenshot({ path: resolve(artifacts, 'slow-save-dialog.png') })
   assert.match(await page.getByRole('combobox', { name: '切换工作流', exact: true, includeHidden: true }).innerText(), /画布甲/)
   holdSave = false; releaseSave(); await dialog().getByRole('button', { name: '留在当前画布', exact: true }).waitFor()
   assert.equal(saves.at(-1).id, id); checks.push('switch waits for in-flight save; late failure leaves old canvas active')
   await dialog().getByRole('button', { name: '留在当前画布', exact: true }).click()
   mode = 'ok'; await badge().click(); await page.getByRole('button', { name: '重试保存', exact: true }).click(); await badge().waitFor({ state: 'detached' })
+  holdSave = true; releaseSave = undefined; holdCanvas = second
+  await edit('慢保存后切换'); await select('画布乙'); await until(() => !!releaseSave); await page.clock.fastForward(250)
+  await dialog().getByRole('heading', { name: '正在保存修改…', exact: true }).waitFor()
+  holdSave = false; releaseSave(); await until(() => !!releaseCanvas)
+  await dialog().waitFor({ state: 'detached' }); assert.equal(await canvasLocked(), true)
+  await page.clock.fastForward(300); assert.equal(await dialog().count(), 0)
+  unblockCanvas(); await atCanvas('画布乙')
+  checks.push('slow real save shows feedback; feedback disappears during target loading while navigation stays locked')
+  assert.equal(await page.evaluate(() => window.canvasSaveMetrics.serializations), saves.length)
+  checks.push('each actual PUT serializes the full canvas exactly once across retries and switches')
+  await select('画布甲'); await atCanvas('画布甲')
   await page.evaluate(() => { location.hash = '/assets' }); await until(() => page.url().endsWith('#/assets'))
   checks.push('successful save allows SPA departure')
   await page.goto(base + '/?adminView=99893#/storyboard-flow'); await page.locator('[data-node-id="image-fixture"]').waitFor()
@@ -154,5 +206,5 @@ try {
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ checks, saves: saves.length, realGeneration: 0, errors }, null, 2))
 } finally {
-  releaseSave?.(); await context.close(); await browser.close(); await new Promise(resolve => server.close(resolve))
+  releaseSave?.(); unblockCanvas(); await context.close(); await browser.close(); await new Promise(resolve => server.close(resolve))
 }

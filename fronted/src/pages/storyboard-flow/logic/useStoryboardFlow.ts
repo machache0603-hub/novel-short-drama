@@ -20,7 +20,7 @@ import { createImageGenerationRequestGate } from './imageGenerationControl'
 import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
-import { createCanvasSaveSession } from './canvasSaveSession'
+import { createCanvasSaveSession, sameCanvasSaveSnapshot, type CanvasSaveSnapshot } from './canvasSaveSession'
 import { useCanvasLeaveGuard } from './useCanvasLeaveGuard'
 import type { DragEvent, ChangeEvent } from 'react'
 import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
@@ -245,7 +245,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   // ---------- 多工作流 / 自动保存 ----------
   const [wfList, setWfList] = useState<ApiWfListItem[]>([])
-  const lastSavedRef = useRef<{ name: string; nodes: FlowNode[]; edges: FlowEdge[]; groups: import('./types').FlowGroup[] } | null>(null)
+  const lastSavedRef = useRef<CanvasSaveSnapshot | null>(null)
   const saveInFlightRef = useRef<Promise<boolean> | null>(null)
   const saveSessionRef = useRef(createCanvasSaveSession(''))
   const runStartPendingRef = useRef(false)
@@ -3490,21 +3490,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     if (session.workflowId !== wfId) return false
     const snap = { name: wfName, nodes: flushDrafts ? flushEditorDrafts() : graphRef.current.nodes, edges: graphRef.current.edges, groups: workflowGraph.readGraph().groups }
     const saved = lastSavedRef.current
-    if (!saveInFlightRef.current && saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
+    if (!saveInFlightRef.current && sameCanvasSaveSnapshot(saved, snap)) {
       savedSuccessfully(wfId)
       return true
     }
-    if (!explicit && !saveInFlightRef.current && !session.canSubmit(JSON.stringify({ ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) }), false)) return false
+    if (!explicit && !saveInFlightRef.current && !session.canSubmit(snap, false)) return false
     const persist = async () => {
       if (saveSessionRef.current !== session) return false
       const saved = lastSavedRef.current
-      if (saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
+      if (sameCanvasSaveSnapshot(saved, snap)) {
         savedSuccessfully(wfId)
         return true
       }
+      if (!session.canSubmit(snap, explicit)) return false
       const payload = { ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) }
-      const signature = JSON.stringify(payload)
-      if (!session.canSubmit(signature, explicit)) return false
       try {
         await saveWorkflow(wfId, payload)
         if (saveSessionRef.current !== session) return true
@@ -3515,7 +3514,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         return true
       } catch (err) {
         if (saveSessionRef.current === session) {
-          session.rejected(signature, err instanceof ApiError ? err.code : undefined)
+          session.rejected(snap, err instanceof ApiError ? err.code : undefined)
           reportSaveFailure(wfId, err)
         } else showToast(`画布「${snap.name}」的修改未能保存`)
         return false
@@ -3556,7 +3555,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     reportSaveFailure(wfId, new Error('画布仍有新的修改，请重试保存'))
     return false
   })
-  const canvasLeave = useCanvasLeaveGuard(saveBeforeLeave)
+  const canvasLeave = useCanvasLeaveGuard(saveBeforeLeave, saving)
   function retrySave() { revealSaveFailure(); void doSave() }
 
   // 自动保存:定时对比快照,有改动即静默落盘;关闭/刷新页面时若有未保存改动给出提醒
