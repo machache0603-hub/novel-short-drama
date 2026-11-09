@@ -1,5 +1,5 @@
 import { VIDEO_PAGE, entryURL, sessionURL } from './core.js'
-import { advanceCanvasCreation, canvasPending } from './canvas-creation.js'
+import { advanceCanvasCreation, canvasPending, resumeCanvasCreation } from './canvas-creation.js'
 import { preparationCodes } from './preparation-errors.js'
 import { RECOVERY_LIMIT_MS, transientPageCodes } from './automatic-recovery.js'
 
@@ -9,9 +9,27 @@ export function canvasURL(raw) {
   const url = sessionURL(raw)
   return url && /^\/chat\/\d+$/.test(new URL(url).pathname) ? url : ''
 }
+function recheckCreatedCanvas(saved, jobId, now) {
+  const url = canvasURL(saved?.sessionURL)
+  if (!canvasPending(saved) || !saved.selectIntent || !url) return null
+  // The previous creation has an identified session, even if its UI check
+  // paused. Verify that exact canvas afresh; neither inherit the old pause nor
+  // discover/create a replacement. Keep the original consequential intents.
+  return { ...saved, jobId, phase: 'checking', pinnedURL: url, preferredURL: url, candidates: [url], checkedURLs: [], historyChecked: true,
+    errorCode: '', errorStep: '', recovery: null, probeOpened: false, probeRetries: 0, probeRetryAt: 0, probeStartedAt: now,
+    probeTabId: undefined, probeCandidateURL: undefined }
+}
+
+export function resumeCanvasPreparation(saved, jobId, now = Date.now()) {
+  if (!saved?.errorCode) return saved
+  return recheckCreatedCanvas(saved, jobId, now) || resumeCanvasCreation(saved, jobId, now)
+}
+
 export function startCanvasPreparation(jobId, saved, preferredURL, id) {
   if (saved?.jobId === jobId) return saved
   if (canvasPending(saved) && saved.selectIntent) {
+    const identified = recheckCreatedCanvas(saved, jobId)
+    if (identified) return { ...identified, recoveredCreation: true }
     // Finish/reconcile the existing creation instead of starting another one.
     return { ...saved, jobId, recoveredCreation: true, ...(saved.errorCode === 'canvas_stopped' ? { errorCode: '' } : {}) }
   }

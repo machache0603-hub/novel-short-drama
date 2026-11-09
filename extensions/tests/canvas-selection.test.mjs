@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation } from '../doubao-browser/canvas-selection.js'
+import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation, resumeCanvasPreparation } from '../doubao-browser/canvas-selection.js'
 
 const home = 'https://www.doubao.com/chat/'
 const existing = 'https://www.doubao.com/chat/123456789'
@@ -205,4 +205,65 @@ test('unconfirmed in-flight creation is reconciled and reused across jobs, never
   const resumed = startCanvasPreparation('next-job', saved, '', 'new-id')
   assert.equal(resumed.id, 'original'); assert.equal(resumed.tabId, 9); assert.equal(resumed.jobId, 'next-job')
   assert.equal(resumed.phase, 'waiting'); assert.equal(resumed.recoveredCreation, true)
+})
+
+test('a new task rechecks the identified old canvas without inheriting its pause or expired timer', async () => {
+  const saved = { id: 'original-create', jobId: 'stopped-job', phase: 'selecting', selectIntent: true, submitIntent: true, sessionURL: existing, tabId: null,
+    errorCode: 'canvas_uncertain', startedAt: 1, probeStartedAt: 1, probeRetryAt: 99999999, probeRetries: 8, probeTabId: 99, probeCandidateURL: other }
+  let state = startCanvasPreparation('new-job', saved, other, 'unused-new-operation')
+  assert.equal(state.id, saved.id)
+  assert.equal(state.phase, 'checking')
+  assert.equal(state.errorCode, '')
+  assert.equal(state.pinnedURL, existing)
+  assert.equal(state.selectIntent, true)
+  assert.equal(state.submitIntent, true)
+  let opened = false, calls = []
+  const io = { now: () => 3600000, save: async value => { state = structuredClone(value) }, listTabs: async () => [{ id: 5, url: existing, status: 'complete' }],
+    createTab: async () => assert.fail('must reuse original canvas tab'),
+    call: async (tabId, command, payload) => {
+      calls.push(command); assert.equal(tabId, 5); assert.equal(payload.sessionURL, existing)
+      if (command === 'probe-canvas') return { ok: true, ready: opened, openCanvas: !opened, sessionURL: existing }
+      assert.equal(command, 'open-existing-canvas'); opened = true; return { ok: true }
+    } }
+  await advanceCanvasPreparation(state, io)
+  assert.equal(state.probeStartedAt, 3600000)
+  await advanceCanvasPreparation(structuredClone(state), io)
+  assert.equal(state.phase, 'ready')
+  assert.equal(state.jobId, 'new-job')
+  assert.deepEqual(calls, ['probe-canvas', 'open-existing-canvas', 'probe-canvas'])
+  assert.equal(saved.errorCode, 'canvas_uncertain', 'original operation object is not mutated')
+})
+
+test('an inaccessible identified old canvas cannot fall through to discovery or new creation', async () => {
+  for (const result of [{ ok: true, notCanvas: true }, { ok: true, unavailable: true }, { ok: false, code: 'login' }, { ok: false, code: 'verification' }]) {
+    const initial = startCanvasPreparation('new-job', { jobId: 'old-job', phase: 'waiting', selectIntent: true, sessionURL: existing, errorCode: 'canvas_uncertain' }, other, 'new-op')
+    const next = await advanceCanvasPreparation(initial, { now: () => 100, save: async () => {}, listTabs: async () => [{ id: 1, url: existing, status: 'complete' }],
+      call: async (_, command) => { assert.equal(command, 'probe-canvas'); return result } })
+    assert.ok(next.errorCode)
+    assert.equal(next.pinnedURL, existing)
+    assert.equal(next.phase, 'checking')
+  }
+})
+
+test('no identified session means no reset or guessed adoption, and the same paused task stays paused', () => {
+  const saved = { id: 'original', jobId: 'old-job', phase: 'selecting', selectIntent: true, errorCode: 'canvas_uncertain', startedAt: 1 }
+  for (const sessionURL of ['', 'https://other.example/chat/123', 'https://www.doubao.com/chat/123?other=1']) {
+    const next = startCanvasPreparation('new-job', { ...saved, sessionURL }, existing, 'new-op')
+    assert.equal(next.errorCode, 'canvas_uncertain')
+    assert.equal(next.phase, 'selecting')
+    assert.equal(next.id, saved.id)
+  }
+  const same = { ...saved, sessionURL: existing }
+  assert.equal(startCanvasPreparation('old-job', same, other, 'new-op'), same)
+})
+
+test('explicit continue of an inherited pause rechecks only its identified original canvas', () => {
+  const saved = { id: 'original', jobId: 'current', phase: 'selecting', selectIntent: true, sessionURL: existing, recoveredCreation: true, errorCode: 'canvas_uncertain', startedAt: 1 }
+  const next = resumeCanvasPreparation(saved, 'current', 3600000)
+  assert.equal(next.phase, 'checking')
+  assert.equal(next.pinnedURL, existing)
+  assert.equal(next.errorCode, '')
+  assert.equal(next.probeStartedAt, 3600000)
+  assert.equal(next.id, saved.id)
+  assert.equal(next.selectIntent, true)
 })

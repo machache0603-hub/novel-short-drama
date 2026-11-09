@@ -1,7 +1,7 @@
 import { VIDEO_PAGE, actionFor, entryURL, legacyVideoPage, mediaOrigin, sessionURL, siteOrigin, submissionStarted } from './core.js'
 import { pageStructure } from './diagnostics.js'
-import { canvasPending, resumeCanvasCreation } from './canvas-creation.js'
-import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation } from './canvas-selection.js'
+import { canvasPending } from './canvas-creation.js'
+import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation, resumeCanvasPreparation } from './canvas-selection.js'
 import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab, prepareTaskTab } from './task-tab.js'
@@ -290,7 +290,9 @@ async function tick() {
       local = { ...local, tabId: creation.tabId }
       await saveLocal(local)
       if (creation.errorCode) {
-        await failAttention(config, job, local, creation.errorCode === 'canvas_uncertain' ? 'uncertain' : preparationCodes.has(creation.errorCode) ? creation.errorCode : 'page_changed', creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas')
+        // This branch has not prepared/submitted a video. Uncertainty about a
+        // canvas creation must not be presented as an unknown video submission.
+        await failAttention(config, job, local, ['canvas_uncertain', 'uncertain'].includes(creation.errorCode) ? 'page_changed' : preparationCodes.has(creation.errorCode) ? creation.errorCode : 'page_changed', creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas')
         return
       }
       if (creation.phase !== 'ready') return
@@ -496,7 +498,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (message.jobId && (message.jobId !== job?.id || (message.attempt || 0) !== (job?.attempt || 0) || ['done', 'failed', 'stopped'].includes(job.phase))) throw new Error('任务状态已变化，请查看当前任务后再继续。')
       if (local?.downloadPermission && !await chrome.permissions.contains({ origins: [local.downloadPermission] })) throw new Error('请先允许本次视频下载权限，再继续回传。')
       await retryExecutionWindow()
-      if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: resumeCanvasCreation(canvasCreation, job.id) })
+      if (canvasCreation?.errorCode && job) await storage.set({ canvasCreation: resumeCanvasPreparation(canvasCreation, job.id) })
       if (job?.phase === 'attention' && !submissionStarted(job, local)) {
         if (await chrome.offscreen.hasDocument()) await referenceRequest('clear')
         await report(config, job, 'preparing'); await saveLocal({ ...local, errorCode: '', errorStep: '', automaticRecovery: null })

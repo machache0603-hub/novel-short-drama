@@ -323,6 +323,48 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     assert.equal(job.errorCode, 'verification')
     assert.equal(submits, beforeSends + 1, 'manual attention never automatically sends')
   } finally { Date.now = originalNow }
+  // Production regression: stop a paused creation, then submit a NEW pool task.
+  // The old canvas URL is known but the old error/timer/tab must not strand it.
+  const inheritedSends = submits, inheritedNodes = nodeCreates, inheritedCanvases = canvasSubmits, inheritedPhases = phases.length
+  cache = { url: '', revision: cache.revision + 1 }
+  const oldCreation = { id: 'stopped-create', jobId: 'stopped-job', phase: 'selecting', selectIntent: true, sessionURL: tabURL, tabId: null,
+    attempt: 1, cacheRevision: cache.revision, errorCode: 'canvas_uncertain', startedAt: Date.now() - 3600000 }
+  values.canvasCreation = structuredClone(oldCreation)
+  values.local = { jobId: 'stopped-job', attempt: 1, errorCode: 'page_changed', tabId: null }
+  job = { id: 'pool-after-stop', pool: true, attempt: 1, phase: 'queued', references: [], prompt: 'fixture', params: { durationSec: 15 } }
+  canvasPaneOpen = false
+  for (let i = 0; i < 14; i++) await tick()
+  assert.equal(job.phase, 'generating', 'a new pool job must recheck the old canvas instead of inheriting its pause')
+  assert.equal(values.canvasCreation.sessionURL, oldCreation.sessionURL)
+  assert.equal(values.canvasCreation.id, oldCreation.id)
+  assert.equal(nodeCreates, inheritedNodes + 1)
+  assert.equal(submits, inheritedSends + 1)
+  assert.equal(canvasSubmits, inheritedCanvases)
+  assert.ok(!phases.slice(inheritedPhases).includes('attention'))
+  // A job already paused by an older release remains paused until explicit
+  // Continue, then performs the same original-canvas check and one mock send.
+  job = { ...job, id: 'pool-inherited-pause', phase: 'attention', sessionUrl: undefined, errorCode: 'uncertain' }
+  values.currentJob = structuredClone(job)
+  values.canvasCreation = { ...oldCreation, jobId: job.id, cacheRevision: cache.revision, recoveredCreation: true }
+  values.local = { jobId: job.id, attempt: 1, errorCode: 'uncertain', tabId: null }
+  await tick()
+  assert.equal(job.phase, 'attention')
+  assert.equal(submits, inheritedSends + 1)
+  await message({ type: 'continue', jobId: job.id, attempt: 1 }); await wait(20)
+  for (let i = 0; i < 14; i++) await tick()
+  assert.equal(job.phase, 'generating')
+  assert.equal(submits, inheritedSends + 2)
+  assert.equal(canvasSubmits, inheritedCanvases)
+  // Missing original identity stays blocked, without falsely reporting an
+  // unknown VIDEO submission for a failure before video preparation.
+  job = { ...job, id: 'pool-unidentified', phase: 'queued', sessionUrl: undefined, errorCode: '' }
+  values.canvasCreation = { ...oldCreation, sessionURL: '', tabId: null }
+  values.local = { jobId: 'stopped-job', attempt: 1 }
+  await tick()
+  assert.equal(job.phase, 'attention')
+  assert.equal(job.errorCode, 'page_changed')
+  assert.equal(submits, inheritedSends + 2)
+  assert.equal(canvasSubmits, inheritedCanvases)
   job = null
   await tick()
   // A message originating in a provider tab cannot change site credentials.
