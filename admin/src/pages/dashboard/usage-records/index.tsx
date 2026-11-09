@@ -1,7 +1,7 @@
 import UsageDetail from './components/UsageDetail'
 import UsageProgress from './components/UsageProgress'
 import { useUsageRecords } from './logic/useUsageRecords'
-import { kindLabel, money, statusLabel, usageCost, usageDuration, usageKinds, usageStatuses, usageTime } from './logic/format'
+import { money, usageCost, usageDuration, usageKindLabel, usageKinds, usageModelLabel, usageStatusLabel, usageStatuses, usageTime } from './logic/format'
 import styles from './styles/usageRecords.module.css'
 
 export default function UsageRecordsPage() {
@@ -9,7 +9,7 @@ export default function UsageRecordsPage() {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div><small>USAGE RECORDS</small><h1>使用记录</h1><p>查看所有用户的 AI 请求，追踪执行过程与失败原因。</p></div>
+        <div><small>USAGE RECORDS</small><h1>使用记录</h1><p>查看所有用户的 AI 请求与画布保存校验，追踪执行过程与失败原因。</p></div>
         <div className={styles.actions}><label><input type="checkbox" checked={view.automatic} onChange={view.toggleAutomatic} />自动刷新</label><button onClick={view.refresh} disabled={view.busy}>{view.busy ? '读取中…' : '刷新记录'}</button></div>
       </header>
       <form className={styles.filters} onSubmit={view.search}>
@@ -28,9 +28,9 @@ export default function UsageRecordsPage() {
           <table><thead><tr><th>提交时间 / 用户</th><th>请求 / 模型</th><th>状态</th><th>费用回执</th><th>总耗时</th><th><span className={styles.srOnly}>操作</span></th></tr></thead>
             <tbody>{view.data?.list.map(record => <tr key={record.id}>
               <td><time>{usageTime(record.createdAt)}</time><small>{record.userName || '未命名用户'} · #{record.userId}</small></td>
-              <td className={styles.modelCell}><strong title={record.title}>{record.title}</strong><small title={record.model}>{kindLabel(record.kind)} · {record.model || '未选择模型'}</small>{record.historical && <span className={styles.history}>历史导入</span>}</td>
-              <td><span className={styles.status} data-status={record.status}>{statusLabel(record.status)}</span>{record.progress ? <UsageProgress record={record} checkedAt={view.checkedAt} /> : record.error && <small className={styles.reason} title={record.error}>{record.error}</small>}</td>
-              <td className={styles.amount}>{usageCost(record)}{record.usage?.refundedCost && <small>已退 {money(record.usage.refundedCost)}</small>}</td>
+              <td className={styles.modelCell}><strong title={record.title}>{record.title}</strong><small title={usageModelLabel(record)}>{usageKindLabel(record)} · {usageModelLabel(record)}</small>{record.historical && <span className={styles.history}>历史导入</span>}</td>
+              <td><span className={styles.status} data-status={record.status}>{usageStatusLabel(record)}</span>{record.progress ? <UsageProgress record={record} checkedAt={view.checkedAt} /> : record.error && <small className={styles.reason} title={record.error}>{record.error}</small>}</td>
+              <td className={styles.amount}><span className={styles.costText}>{usageCost(record)}</span>{record.usage?.refundedCost && <small>已退 {money(record.usage.refundedCost)}</small>}</td>
               <td>{usageDuration(record)}</td>
               <td><button className={styles.detailButton} aria-label={`查看 ${record.title} 的日志`} onClick={() => view.openDetail(record.id)}>查看日志 <span aria-hidden="true">↗</span></button></td>
             </tr>)}</tbody>
@@ -39,7 +39,7 @@ export default function UsageRecordsPage() {
         {!view.data?.list.length && <div className={styles.empty} role="status">{view.busy ? '正在加载使用记录…' : view.error ? '记录读取失败，请刷新重试' : '没有符合条件的请求记录'}</div>}
         <footer className={styles.pagination}><span>第 {view.data?.page ?? 1} / {view.totalPages} 页 · 每页 20 条</span><div><button disabled={view.busy || !view.data || view.data.page <= 1} onClick={() => view.goPage((view.data?.page ?? 1) - 1)}>上一页</button><button disabled={view.busy || !view.data || view.data.page >= view.totalPages} onClick={() => view.goPage((view.data?.page ?? 1) + 1)}>下一页</button></div></footer>
       </section>
-      <p className={styles.footnote}>覆盖文本、图片、视频及 AI 辅助请求。新请求独立保存执行日志；历史导入仅显示已有数据。金额为费用回执，实际收支以钱包流水为准。</p>
+      <p className={styles.footnote}>覆盖文本、图片、视频、AI 辅助请求及画布保存校验。新请求独立保存执行日志；历史导入仅显示已有数据。金额为费用回执，实际收支以钱包流水为准。</p>
       {view.selected && <UsageDetail record={view.detail} busy={view.detailBusy} error={view.detailError} copied={view.copied} checkedAt={view.checkedAt} setDialogEl={view.setDialogEl} onClose={view.closeDetail} onRefresh={view.refreshDetail} onCopy={view.copyID} actionBusy={view.actionBusy} refundConfirm={view.refundConfirm} onRetryDelivery={view.retryDelivery} onRefundDelivery={view.refundDelivery} onCancelRefund={view.cancelRefund} />}
     </div>
   )

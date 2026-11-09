@@ -50,6 +50,7 @@
 .status[data-status='queued'], .status[data-status='running'] { color: var(--amber-ink); background: var(--amber-weak); }
 .tableScroll td .reason { max-width: 230px; overflow: hidden; text-overflow: ellipsis; color: var(--red-ink); }
 .amount, .tableScroll time { font-variant-numeric: tabular-nums; }
+.costText { display: block; max-width: 190px; white-space: normal; line-height: 1.5; }
 .page .detailButton { min-height: 28px; padding: 0 12px; border-radius: 7px; font-size: 12px; }
 .page .detailButton:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--accent-soft); background: var(--accent-weak); }
 .pagination { padding: 12px 20px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12px; }

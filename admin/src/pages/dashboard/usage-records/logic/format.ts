@@ -3,18 +3,37 @@ import type { UsageRecord } from '../../../../api/usageRecords'
 export const usageKinds = [
   { value: '', label: '全部类型' }, { value: 'text', label: '文本生成' },
   { value: 'image', label: '图片生成' }, { value: 'video', label: '视频生成' },
-  { value: 'assist', label: 'AI 辅助' }, { value: 'workflow', label: '工作流提交' },
+  { value: 'assist', label: 'AI 辅助' }, { value: 'workflow', label: '工作流提交 / 画布保存' },
 ]
 export const usageStatuses = [
   { value: '', label: '全部状态' }, { value: 'queued', label: '排队中' },
   { value: 'running', label: '执行中' }, { value: 'succeeded', label: '成功' },
   { value: 'paused', label: '已暂停 / 待处理' },
-  { value: 'failed', label: '失败' }, { value: 'rejected', label: '提交被拒绝' },
+  { value: 'failed', label: '失败' }, { value: 'rejected', label: '提交被拒绝 / 保存失败' },
   { value: 'cancelled', label: '已取消' }, { value: 'interrupted', label: '已中断' },
   { value: 'skipped', label: '已跳过' },
 ]
-export function kindLabel(kind: string) { return usageKinds.find(item => item.value === kind)?.label ?? kind }
-export function statusLabel(status: string) { return status === 'review_required' ? '需管理员核对' : usageStatuses.find(item => item.value === status)?.label ?? status }
+export function kindLabel(kind: string) { return kind === 'workflow' ? '工作流提交' : usageKinds.find(item => item.value === kind)?.label ?? kind }
+export function statusLabel(status: string) { return status === 'review_required' ? '需管理员核对' : status === 'rejected' ? '提交被拒绝' : usageStatuses.find(item => item.value === status)?.label ?? status }
+
+// 仅识别 Save 产生的版本校验记录；模型或回执缺失本身不能证明未调用、未计费。
+function isCanvasSaveValidation(record: UsageRecord) {
+  return record.kind === 'workflow' && record.title === '画布图片版本校验'
+    && record.status === 'rejected' && !!record.internalReason && !!record.workflowId
+    && record.walletTracked === false && !record.historical && !record.usage
+    && !record.model && !record.provider && !record.nodeId && !record.runId
+    && !record.executionMode && !record.browser && !record.imageDelivery
+}
+export function usageKindLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '画布保存' : kindLabel(record.kind) }
+export function usageStatusLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '保存失败' : statusLabel(record.status) }
+export function usageModelLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '不涉及模型' : record.model || '未选择模型' }
+export function usageProviderLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '未调用上游' : record.provider || '未记录' }
+export function usageTaskLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '不涉及上游任务' : record.usage?.taskId || '未取得' }
+export function receiptNotice(record: UsageRecord) {
+  if (isCanvasSaveValidation(record)) return '未调用上游，未产生费用。这是画布保存校验记录。'
+  if (record.executionMode === 'personal_browser') return '使用个人账号网页额度，本站不扣模型费用；不记录或推算个人账号的费用回执。'
+  return record.usage ? '' : '没有费用回执。未记录不等于免费，请以钱包流水为准。'
+}
 export function usageTime(value?: string) {
   if (!value) return '—'
   const date = new Date(value)
@@ -35,6 +54,7 @@ export function money(value?: string) {
   return Number.isFinite(n) ? `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 6 })}` : '未记录'
 }
 export function usageCost(record: UsageRecord) {
+  if (isCanvasSaveValidation(record)) return '未调用上游，未产生费用'
   if (record.executionMode === 'personal_browser') return '个人账号 · 本站不计费'
   if (record.usage?.actualCost !== undefined && record.usage.settled) return money(record.usage.actualCost)
   if (record.usage?.estimatedCost) return `预估 ${money(record.usage.estimatedCost)}`

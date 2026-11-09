@@ -1,5 +1,12 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-09：使用记录区分画布保存校验（20261109-admin-usage-labels，已上线）
+
+- 仅更新 admin 使用记录的列表、详情和筛选文案。明确的画布图片版本校验显示「画布保存 · 不涉及模型」「保存失败」「未调用上游，未产生费用」；有调用/费用证据、历史数据及普通生成记录不作免费推断，缺失回执继续提示核对钱包。原始日志、生成与钱包逻辑不变，本次未修复画布版本同步或自动保存重试。
+- admin lint/build、账号池现有浏览器回归通过；专项校验覆盖 16 类排除条件，以及列表/详情、实际缺少模型、费用未知、正常收费和筛选。1440×1000 与 390×844 下浏览器无错误、无框架遮罩；发布后的公网静态资源重复通过。Browser plugin not available，使用已有 Playwright 和隔离模拟 API，无真实生成或写入业务记录。证据位于本机 Temp/novel-usage-labels-20261109。
+- 在现有 `releases/20261109-image-recovery/web/admin` 保留旧哈希资源，先写新 JS/CSS，再原子替换入口。公网 6 个静态文件 SHA256 全部一致；入口为 `index-0uOtwpdm.js` / `index-BiuDkIs5.css`。回滚入口和发布清单位于 `/var/backups/dreamfactory/20261109-admin-usage-labels`，脚本及结果位于 `/tmp/novel-usage-labels-20261109`。
+- 后端 PID 2586859、托管浏览器 PID 2560118 保持，后端二进制与用户端入口摘要不变；未重启后端、浏览器或 Nginx，无环境或数据库变更。
+
 ### 2026-11-09：图片未出图分类与只读排查（20261109-no-image-notice，已上线）
 
 - 新增 `result_no_image`，前后端共用 JSON；仅匹配驱动上游明确 failed 的无图错误，成功缺图、下载校验失败保留原提示与恢复流程。GPT Image 才附 OpenAI 图片文档。生产匿名排查、逐笔钱包及同期成功率详见 `docs/image-task-errors.md`，不记录提示词原文、账号或素材文件名。
