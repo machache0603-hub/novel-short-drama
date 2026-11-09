@@ -5,6 +5,16 @@ export const CANVAS_REQUEST = '创建一个空白画布，用于图片和视频�
 const WAIT_LIMIT = 15 * 60 * 1000
 export const canvasPending = state => !!state && state.phase !== 'ready'
 
+// Explicit continuation renews the observation deadline, not the operation.
+// It must preserve every consequential click intent and the original session.
+export function resumeCanvasCreation(state, jobId, now = Date.now()) {
+  if (!state?.errorCode) return state
+  return { ...state, errorCode: '', errorStep: '', recovery: null, probeRetries: 0, probeRetryAt: 0, probeStartedAt: now,
+    ...(state.phase === 'checking' ? { probeOpened: false } : {}),
+    ...(state.errorCode === 'canvas_stopped' ? { jobId } : {}),
+    ...(canvasPending(state) && state.selectIntent ? { startedAt: now } : {}) }
+}
+
 // One persisted operation, independent of video submission. All consequential
 // clicks are preceded by a durable intent; lost acknowledgements are observed,
 // never retried. The tab URL is discovered from this operation, never fabricated.
@@ -60,6 +70,9 @@ export async function advanceCanvasCreation(initial, io) {
     }
     const result = await call('observe-canvas')
     if (!result.ok) return retry(result.code, result.step)
+    // A skill click may navigate before its message/toolbar hydrates. Keep the
+    // persisted selecting/submitting intent; only observe, never select again.
+    if (result.waiting) return retry('page_changed', 'check-canvas')
     const observedURL = sessionURL(result.sessionURL)
     if (result.sessionURL && !observedURL || state.sessionURL && observedURL && state.sessionURL !== observedURL) return attention('canvas_uncertain')
     if (observedURL && !state.sessionURL) await save({ sessionURL: observedURL })
@@ -69,13 +82,14 @@ export async function advanceCanvasCreation(initial, io) {
     }
     if (result.openCanvas && (!state.openIntent || io.now() - (state.openedAt || 0) >= 5000)) {
       await save({ openIntent: true, openedAt: io.now() })
-      const opened = await call('open-canvas')
+      const opened = await call('open-canvas', { entryId: result.entryId })
       if (!opened.ok) return retry(opened.code, opened.step)
       return state
     }
     if (result.needsSubmit && state.phase === 'selecting' && !state.submitIntent) return save({ phase: 'prepare-submit', recovery: null })
-    if (result.needsSubmit || result.needsSelection) return attention('canvas_uncertain')
-    return save({ phase: 'waiting' })
+    if (result.needsSubmit) return attention('canvas_uncertain')
+    if (result.needsSelection) return retry('page_changed', 'check-canvas')
+    return save({ phase: 'waiting', recovery: null })
   } catch (error) {
     // A service worker/page/navigation interruption cannot erase a click intent.
     // Leave the operation in its persisted phase for read-only reconciliation.

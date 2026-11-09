@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advanceCanvasCreation } from '../doubao-browser/canvas-creation.js'
+import { advanceCanvasCreation, resumeCanvasCreation } from '../doubao-browser/canvas-creation.js'
 
 function harness({ loseSelect = false, loseSubmit = false, startsOnSelection = false } = {}) {
   let saved = { id: 'op-one', phase: 'opening' }, now = 100, tab = null, selected = false, submitted = false, ready = false
@@ -55,4 +55,52 @@ test('a skill that starts creation immediately does not receive an additional se
   h.ready(); await h.tick()
   assert.equal(h.state().phase, 'ready')
   assert.deepEqual(h.counts, { tabs: 1, select: 1, submit: 0 })
+})
+
+test('creation hydration and temporary deselection are observed without another creation click', async () => {
+  let state = { id: 'hydrating', phase: 'selecting', selectIntent: true, tabId: 1, initialURL: 'https://www.doubao.com/chat/', startedAt: 100 }
+  let now = 200, observation = { ok: true, needsSelection: true }
+  const commands = []
+  const io = { now: () => now, save: async next => { state = structuredClone(next) }, getTab: async () => ({ id: 1, url: state.initialURL, status: 'complete' }),
+    call: async (_, command) => { commands.push(command); return observation } }
+  await advanceCanvasCreation(state, io)
+  assert.equal(state.errorCode, undefined)
+  assert.equal(state.phase, 'selecting')
+  observation = { ok: true, waiting: true }
+  for (let i = 0; i < 4; i++) { now += 10000; await advanceCanvasCreation(state, io) }
+  assert.equal(state.errorCode, undefined)
+  observation = { ok: true, sessionURL: 'https://www.doubao.com/chat/111222333', ready: true }
+  now += 10000; await advanceCanvasCreation(state, io)
+  assert.equal(state.phase, 'ready')
+  assert.equal(state.recovery, null)
+  assert.ok(commands.every(command => command === 'observe-canvas'))
+})
+
+test('incomplete creation is bounded, while an actual conflicting message pauses immediately', async () => {
+  for (const result of [{ ok: true, waiting: true }, { ok: false, code: 'canvas_uncertain' }]) {
+    let state = { phase: 'selecting', selectIntent: true, tabId: 1, startedAt: 100 }
+    let now = 200
+    const io = { now: () => now, save: async next => { state = structuredClone(next) }, getTab: async () => ({ url: 'https://www.doubao.com/chat/', status: 'complete' }), call: async () => result }
+    await advanceCanvasCreation(state, io)
+    if (result.waiting) {
+      assert.equal(state.errorCode, undefined)
+      now += 180000; await advanceCanvasCreation(state, io)
+      assert.equal(state.errorCode, 'page_changed')
+      assert.equal(state.errorStep, 'check-canvas')
+    } else assert.equal(state.errorCode, 'canvas_uncertain')
+    assert.equal(state.selectIntent, true)
+  }
+})
+
+test('explicit continuation of a legacy pause renews observation without losing its original canvas', async () => {
+  const old = { id: 'original-op', jobId: 'job', tabId: 4, phase: 'selecting', selectIntent: true, submitIntent: true, sessionURL: 'https://www.doubao.com/chat/111222333', startedAt: 100, errorCode: 'canvas_uncertain' }
+  let state = resumeCanvasCreation(old, 'job', 2000000)
+  assert.equal(state.startedAt, 2000000)
+  const commands = []
+  await advanceCanvasCreation(state, { now: () => 2000001, save: async next => { state = next }, getTab: async () => ({ url: old.sessionURL, status: 'complete' }),
+    call: async (_, command) => { commands.push(command); return { ok: true, sessionURL: old.sessionURL, ready: true } } })
+  assert.equal(state.phase, 'ready')
+  assert.equal(state.id, old.id)
+  assert.equal(state.submitIntent, true)
+  assert.deepEqual(commands, ['observe-canvas'])
 })

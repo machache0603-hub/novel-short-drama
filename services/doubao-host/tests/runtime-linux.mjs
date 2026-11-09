@@ -1,7 +1,7 @@
 // Explicit, isolated smoke test: opens the public login page, never submits a
 // video, and uses an intentionally invalid site credential (no queue access).
 import assert from 'node:assert/strict'
-import { mkdir, writeFile, stat } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import net from 'node:net'
 import { ProfileStore } from '../store.mjs'
@@ -98,6 +98,29 @@ try {
   assert.equal(checkOnly.context.pages()[0].url(), 'about:blank', '检查启动不额外打开首页')
   assert.equal((await runtime.checkSession(id)).status, 'expired')
   report.checkOnlyDoesNotRestoreTabs = true
+  // Reuse a persistent profile across an actual unpacked extension upgrade.
+  // Synthetic workers never contact the site or process generation tasks.
+  await runtime.stop()
+  const upgradeSource = path.join(root, 'upgrade-source')
+  await mkdir(upgradeSource, { mode: 0o700 })
+  const manifest = JSON.parse(await readFile(path.join(cfg.extensionDir, 'manifest.json'), 'utf8'))
+  let previousID
+  for (const version of ['8.0.1', '8.0.2']) {
+    await writeFile(path.join(upgradeSource, 'manifest.json'), JSON.stringify({ ...manifest, version }), { mode: 0o600 })
+    await writeFile(path.join(upgradeSource, 'background.js'), `globalThis.fixtureVersion = '${version}'; chrome.runtime.onMessage.addListener((m,s,r)=>r({version:globalThis.fixtureVersion}));`, { mode: 0o600 })
+    runtime.extension = await prepareExtension({ ...cfg, extensionDir: upgradeSource })
+    const upgraded = await runtime.start(id, config, { checkOnly: true })
+    const worker = upgraded.context.serviceWorkers().find(w => w.url().endsWith(`/hosted-worker-${version}.js`))
+    assert.ok(worker)
+    if (previousID) assert.equal(upgraded.extensionID, previousID)
+    previousID = upgraded.extensionID
+    for (let i = 0; i < 20 && await worker.evaluate(() => globalThis.fixtureVersion) !== version; i++) await new Promise(resolve => setTimeout(resolve, 250))
+    assert.equal(await worker.evaluate(() => globalThis.fixtureVersion), version, '运行的是新脚本，不能仅以 manifest 版本号判断升级完成')
+    if (version === '8.0.1') await worker.evaluate(() => chrome.storage.local.set({ upgradeFixture: 'preserved' }))
+    else assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('upgradeFixture')).upgradeFixture), 'preserved')
+    await runtime.stop()
+  }
+  report.persistentWorkerUpgrade = true
   await writeFile(path.join(root, 'report.json'), JSON.stringify(report), { mode: 0o600 })
   console.log(JSON.stringify(report))
 } catch (e) {

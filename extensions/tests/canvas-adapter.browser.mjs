@@ -109,7 +109,7 @@ try {
           document.querySelector('#messages').innerHTML = '<div data-testid="send_message"><div data-testid="message_text_content">创建新画布</div><time>今天 05:54</time></div><div data-testid="receive_message">现在为你创建一个新画布。</div>'
           document.querySelector('#draft').innerHTML = ''
           const surface = document.createElement('div'); surface.setAttribute('role', 'application'); surface.setAttribute('aria-label', '无限画布')
-          surface.innerHTML = '<canvas width="600" height="300"></canvas><div id="input-engine-container"><div contenteditable="true">已有视频草稿</div></div>'
+          surface.innerHTML = '<canvas width="600" height="300"></canvas><div data-canvas-bottom-toolbar="true"><button aria-label="视频生成">视频生成</button></div><div id="input-engine-container"><div contenteditable="true">已有视频草稿</div></div>'
           document.body.append(surface); menu.remove(); history.pushState({}, '', '/chat/678901234567')
         }
         menu.append(item); document.body.append(menu)
@@ -128,8 +128,6 @@ try {
   assert.equal(await page.locator('[role=application] [contenteditable=true]').innerText(), '已有视频草稿')
   const existingURL = realObserved.sessionURL
   await page.evaluate(() => {
-    const app = document.querySelector('[role=application]')
-    app.insertAdjacentHTML('beforeend', '<div data-canvas-bottom-toolbar="true"><button aria-label="视频生成">视频生成</button></div>')
     const nav = document.createElement('nav')
     nav.innerHTML = '<a href="/chat/678901234567">我的画布</a><a href="/chat/987654321">其他会话</a><a href="https://other.example/chat/1">外部地址</a><a href="/chat/skills">技能</a>'
     document.body.prepend(nav)

@@ -27,6 +27,13 @@ export async function prepareExtension(cfg) {
   // Hosted-only copy. The distributed personal extension keeps optional,
   // per-origin permission prompts. Existing transfer URL validation is reused.
   manifest.host_permissions = ['https://*/*']
+  // Persistent Chromium profiles can keep the old worker's compiled module
+  // graph even after an unpacked manifest changes. A versioned entry forces a
+  // fresh registration; its relative imports still use this extension folder.
+  const workerFile = `hosted-worker-${manifest.version}.js`
+  if (!/^hosted-worker-\d+(?:\.\d+){1,3}\.js$/.test(workerFile) || manifest.background?.service_worker !== 'background.js') throw failure('invalid')
+  await writeFile(path.join(dir, workerFile), await readFile(path.join(dir, 'background.js')), { mode: 0o600 })
+  manifest.background.service_worker = workerFile
   await privateJSON(path.join(dir, 'manifest.json'), manifest)
   return dir
 }
@@ -61,7 +68,9 @@ export class BrowserRuntime {
         session.applied = true
         await this.sessions.save(id, session)
       }
-      const worker = running.context.serviceWorkers().find(w => w.url().endsWith('/background.js')) || await running.context.waitForEvent('serviceworker', { timeout: Math.max(1, Math.min(10000, deadline - Date.now())) })
+      const manifest = JSON.parse(await readFile(path.join(this.extension, 'manifest.json'), 'utf8'))
+      const isWorker = w => new URL(w.url()).pathname === '/' + manifest.background.service_worker
+      const worker = running.context.serviceWorkers().find(isWorker) || await running.context.waitForEvent('serviceworker', { predicate: isWorker, timeout: Math.max(1, Math.min(10000, deadline - Date.now())) })
       running.extensionID = new URL(worker.url()).host
       await bounded(() => worker.evaluate(async config => {
         await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })

@@ -35,8 +35,14 @@
     copy.querySelectorAll('[aria-hidden="true"],.input-engine-search-inline-hint').forEach(node => node.remove())
     return copy.textContent || ''
   }
-  const userMessages = () => [...document.querySelectorAll('[data-testid="send_message"],[data-message-author-role="user"]')].filter(visible)
-  const replies = () => [...document.querySelectorAll('[data-testid="receive_message"],[data-message-author-role="assistant"]')].filter(visible)
+  const messages = selector => {
+    const found = [...document.querySelectorAll(selector)].filter(el => visible(el) && !el.closest('[role="application"][aria-label="无限画布"]'))
+    // Some versions put both message markers on nested wrappers of one message.
+    // Count actual messages, never the wrapper and its child twice.
+    return found.filter(el => !found.some(parent => parent !== el && parent.contains(el)))
+  }
+  const userMessages = () => messages('[data-testid="send_message"],[data-message-author-role="user"]')
+  const replies = () => messages('[data-testid="receive_message"],[data-message-author-role="assistant"]')
   let acted = false
   let step = ''
   function guard(payload) {
@@ -233,15 +239,29 @@
   }
   function creationScope(payload) {
     const messages = userMessages()
-    if (!currentSession() || messages.length !== 1) return false
+    if (messages.length > 1) throw new Error('canvas_uncertain')
+    if (!messages.length) return false
     // The built-in suggestion sends “创建新画布” immediately, with a timestamp
     // outside the message body. Do not treat the timestamp as prompt content.
     const body = messages[0].querySelector('[data-testid="message_text_content"]') || messages[0]
-    const value = compact(body.innerText)
-    if (!(value.includes(compact(payload.request)) || /^(创建新?画布|\/create-canvas)$/.test(value))) return false
-    return true
+    const copy = body.cloneNode(true)
+    copy.querySelectorAll('time,button,[role="button"],[aria-hidden="true"]').forEach(el => el.remove())
+    const value = compact(copy.textContent)
+    const request = compact(payload.request)
+    const candidates = ['创建画布', '创建新画布', '创建空白画布', '新建画布', '新建空白画布', '/create-canvas', request].filter(Boolean)
+    // Message shells, text and the conversation URL can mount in different
+    // frames. Incomplete evidence is a read-only wait, not a conflicting task.
+    if (!value || candidates.some(candidate => candidate.startsWith(value) && candidate !== value)) return false
+    if (!candidates.includes(value) && !(request && withoutSkill(value) === request)) throw new Error('canvas_uncertain')
+    return !!currentSession()
   }
   function renderedCanvas() {
+    const apps = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible)
+    if (apps.length > 1) throw new Error('canvas_uncertain')
+    if (apps.length) {
+      const generate = apps[0].querySelector('[data-canvas-bottom-toolbar="true"] button[aria-label="视频生成"]')
+      return visible(generate) && !generate.disabled && generate.getAttribute('aria-disabled') !== 'true' && generate.getAttribute('data-disabled') !== 'true' && !generate.closest('[aria-busy="true"]')
+    }
     const surfaces = [...document.querySelectorAll('canvas,.react-flow,[role="region"][aria-label*="画布"]')].filter(el => visible(el) && el.getBoundingClientRect().width > 200 && el.getBoundingClientRect().height > 120)
     if (surfaces.length && /画布/.test(document.body.innerText) && !surfaces.some(el => el.closest('[aria-busy="true"]'))) return true
     // A frame alone (or a changed conversation ID) does not prove readiness.
@@ -255,7 +275,7 @@
   }
   const openEntries = () => replies().flatMap(el => controls(el)).filter(el => /^(打开|进入|查看)画布$/.test(text(el)))
   const canvasArtifact = el => {
-    const block = el.closest('[data-plugin-identifier]')
+    const block = el?.closest('[data-plugin-identifier]')
     return block && /^block_type:10030\s*\|\s*artifact_block\.resource_type:16$/.test(block.getAttribute('data-plugin-identifier')) ? block : null
   }
   const existingEntries = () => [...new Set(replies().flatMap(el => controls(el)).filter(el => canvasArtifact(el) || /^(打开|进入|查看)画布$/.test(text(el)) || /^新画布\s+创建时间[:：]/.test(text(el))))]
@@ -381,16 +401,19 @@
   }
   function observeCanvas(payload) {
     guard(payload)
-    if (creationScope(payload)) return { ok: true, sessionURL: currentSession(), ready: renderedCanvas(), openCanvas: !renderedCanvas() && openEntries().length === 1 }
-    if (userMessages().length) throw new Error('canvas_uncertain')
-    if (currentSession() && location.href !== payload.initialURL) return { ok: true }
+    if (creationScope(payload)) {
+      const ready = renderedCanvas()
+      const entries = existingEntries()
+      if (entries.length > 1) throw new Error('canvas_uncertain')
+      return { ok: true, sessionURL: currentSession(), ready, openCanvas: !ready && !document.querySelector('[role="application"][aria-label="无限画布"]') && entries.length === 1, entryId: canvasArtifact(entries[0])?.getAttribute('data-block-id') || '' }
+    }
+    if (userMessages().length || currentSession() && location.href !== payload.initialURL) return { ok: true, waiting: true }
     return { ok: true, needsSubmit: selectedSkill(), needsSelection: !selectedSkill() }
   }
-  function openCanvas(payload) {
+  async function openCanvas(payload) {
     guard(payload)
     if (!creationScope(payload)) throw new Error('canvas_uncertain')
-    click(one(openEntries()))
-    return { ok: true }
+    return openExistingCanvas(payload)
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-canvas') return false
