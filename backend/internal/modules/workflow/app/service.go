@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,7 @@ type Service interface {
 	RunOutputs(ctx context.Context, id, runID string, nodes []string) (map[string]NodeRunDTO, error)
 	RunSummaries(ctx context.Context, id string) ([]RunSummaryDTO, error)
 	Save(ctx context.Context, id string, req SaveReq) error
+	SaveCanvas(context.Context, string, SaveReq) (domain.CanvasSaveResult, error)
 	StartRun(ctx context.Context, id, from, mode string) (string, error)
 	RetryBrowserVideo(context.Context, string, string) (string, error)
 	RunStatus(ctx context.Context, id, runID string) (RunDTO, error)
@@ -405,6 +407,17 @@ func migrateGlobalInstr(wf *WorkflowDTO) bool {
 }
 
 func (s *service) Save(ctx context.Context, id string, req SaveReq) (resultErr error) {
+	_, err := s.SaveCanvas(ctx, id, req)
+	return err
+}
+
+func (s *service) SaveCanvas(ctx context.Context, id string, req SaveReq) (domain.CanvasSaveResult, error) {
+	result := domain.CanvasSaveResult{}
+	err := s.saveCanvas(ctx, id, req, &result)
+	return result, err
+}
+
+func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result *domain.CanvasSaveResult) (resultErr error) {
 	if _, err := workflowUser(ctx); err != nil {
 		return err
 	}
@@ -414,25 +427,40 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) (resultErr e
 	if strings.TrimSpace(req.Name) == "" {
 		return ErrEmptyName
 	}
-	if err := normalizeImageNodes(req.Nodes); err != nil {
-		return err
+	req.Nodes = slices.Clone(req.Nodes)
+	incomingErr := domain.ImageStateStage(normalizeImageNodes(req.Nodes), "incoming")
+	if incomingErr != nil && domain.ImageInternalReason(incomingErr) != "current_missing" {
+		return incomingErr
 	}
 	if err := validateGraph(req.Nodes, req.Edges); err != nil {
+		if incomingErr != nil {
+			return incomingErr
+		}
 		return err
 	}
 	if err := validateGroups(req.Groups, req.Nodes); err != nil {
+		if incomingErr != nil {
+			return incomingErr
+		}
 		return err
 	}
 	unlock := s.lockWorkflow(ctx, id)
 	defer unlock()
 	f, err := s.loadDefinition(ctx, id)
 	if err != nil {
+		if incomingErr != nil {
+			return incomingErr
+		}
 		return fmt.Errorf("save workflow %s: %w", id, err)
 	}
 	if f.Workflow.PreviewKind != "" {
 		return ErrWorkflowPreview
 	}
 	repairOrphanedImageSelections(f.Workflow.Nodes)
+	repaired := repairIncomingImageSelections(req.Nodes, f.Workflow.Nodes)
+	if err := normalizeImageNodes(req.Nodes); err != nil {
+		return domain.ImageStateStage(err, "incoming")
+	}
 	preserveCanvasNodes(&req, f.Workflow)
 	if err := validateGraph(req.Nodes, req.Edges); err != nil {
 		return err
@@ -446,7 +474,7 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) (resultErr e
 	// Server-owned history merges can change an otherwise valid empty draft.
 	// Validate the final aggregate before any definition/result writes.
 	if err := normalizeImageNodes(req.Nodes); err != nil {
-		return err
+		return domain.ImageStateStage(err, "merged")
 	}
 	if err := s.applyResultTextEdits(ctx, id, &req); err != nil {
 		return err
@@ -472,6 +500,7 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) (resultErr e
 	if err := s.storeDefinition(ctx, f); err != nil {
 		return fmt.Errorf("save workflow %s: %w", id, err)
 	}
+	*result = imageSelectionRepairs(req.Nodes, repaired)
 	return nil
 }
 

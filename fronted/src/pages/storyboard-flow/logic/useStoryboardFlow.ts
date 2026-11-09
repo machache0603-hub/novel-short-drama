@@ -21,6 +21,8 @@ import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
 import { createCanvasSaveSession, sameCanvasSaveSnapshot, type CanvasSaveSnapshot } from './canvasSaveSession'
+import { saveCanvasWithImageRecovery } from './canvasImageSave'
+import { imageSaveIssueHint, mergeSavedImageSelections } from './imageSelectionRepair'
 import { useCanvasLeaveGuard } from './useCanvasLeaveGuard'
 import { useCanvasBatch } from './useCanvasBatch'
 import type { VideoBatch } from '../../../api/videoBatch'
@@ -3506,19 +3508,31 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         return true
       }
       if (!session.canSubmit(snap, explicit)) return false
-      const payload = { ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) }
       try {
-        await saveWorkflow(wfId, payload)
+        const persisted = await saveCanvasWithImageRecovery(snap, {
+          save: snapshot => saveWorkflow(wfId, { ...snapshot, resultEdits: resultTextEdits(snapshot.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snapshot.nodes.some(current => current.id === node.id)).map(node => node.id) }),
+          read: async () => {
+            const detail = await getWorkflow(wfId, false, AbortSignal.timeout(10000))
+            if (detail.workflow.id !== wfId) throw new Error('画布状态已变化')
+            return detail.workflow.nodes
+          },
+          current: () => saveSessionRef.current === session && graphRef.current.nodes === snap.nodes,
+        })
         if (saveSessionRef.current !== session) return true
+        const next = mergeSavedImageSelections(graphRef.current.nodes, snap.nodes, persisted.nodes)
+        if (next !== graphRef.current.nodes) {
+          graphRef.current = { ...graphRef.current, nodes: next }
+          workflowGraph.syncNodes(next)
+        }
         session.succeeded()
-        lastSavedRef.current = snap
+        lastSavedRef.current = persisted
         savedSuccessfully(wfId)
         setWfList((prev) => prev.map((w) => w.id === wfId ? { ...w, name: snap.name, nodeCount: snap.nodes.length } : w))
         return true
       } catch (err) {
         if (saveSessionRef.current === session) {
           session.rejected(snap, err instanceof ApiError ? err.code : undefined)
-          reportSaveFailure(wfId, err)
+          reportSaveFailure(wfId, err, err instanceof ApiError && err.code === 60023 ? imageSaveIssueHint(snap.nodes) : '')
         } else showToast(`画布「${snap.name}」的修改未能保存`)
         return false
       }

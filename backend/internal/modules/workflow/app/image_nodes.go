@@ -18,19 +18,19 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 			switch n.ImageCategory {
 			case "", "character", "scene", "prop", "other":
 			default:
-				return domain.InvalidImage("category_invalid")
+				return invalidImageNode(*n, "category_invalid", "normalize")
 			}
 		}
 		if n.ImagePreset != nil {
 			if n.Role != roleImage {
 				n.ImagePreset = nil
 			} else if n.ImagePreset.ID == "" || len(n.ImagePreset.ID) > 120 || strings.TrimSpace(n.ImagePreset.Name) == "" || utf8.RuneCountInString(n.ImagePreset.Name) > 50 || strings.ContainsAny(n.ImagePreset.ID+n.ImagePreset.Name, "\r\n\x00") {
-				return domain.InvalidImage("preset_invalid")
+				return invalidImageNode(*n, "preset_invalid", "normalize")
 			}
 		}
 		if n.MediaDisplayOnly {
 			if n.Role != "input" || len(n.Attachments) != 1 || n.Attachments[0].AssetID == "" || (n.Attachments[0].Kind != "audio" && n.Attachments[0].Kind != "video") {
-				return domain.InvalidImage("attachment_invalid")
+				return invalidImageNode(*n, "attachment_invalid", "normalize")
 			}
 			n.IO = true
 			n.Model, n.Input, n.Instr, n.Instructions = "", "", "", ""
@@ -41,9 +41,9 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 		if len(n.ImageHistory) == 0 {
 			if len(n.Attachments) > 1 || (len(n.Attachments) == 1 && (n.Attachments[0].Kind != "img" || n.Attachments[0].AssetID == "")) || n.ImageCurrentID != "" {
 				if n.ImageCurrentID != "" {
-					return domain.InvalidImage("current_missing")
+					return invalidImageNode(*n, "current_missing", "normalize")
 				}
-				return domain.InvalidImage("attachment_invalid")
+				return invalidImageNode(*n, "attachment_invalid", "normalize")
 			}
 			continue
 		}
@@ -52,16 +52,16 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 		for j := range n.ImageHistory {
 			v := &n.ImageHistory[j]
 			if v.ID == "" {
-				return domain.InvalidImage("history_empty_id")
+				return invalidImageNode(*n, "history_empty_id", "normalize")
 			}
 			if seen[v.ID] {
-				return domain.InvalidImage("history_duplicate_id")
+				return invalidImageNode(*n, "history_duplicate_id", "normalize")
 			}
 			if v.Attachment.Kind != "img" || v.Attachment.AssetID == "" {
-				return domain.InvalidImage("attachment_invalid")
+				return invalidImageNode(*n, "attachment_invalid", "normalize")
 			}
 			if v.Source != "upload" && v.Source != "asset" && v.Source != "generated" {
-				return domain.InvalidImage("history_source_invalid")
+				return invalidImageNode(*n, "history_source_invalid", "normalize")
 			}
 			seen[v.ID] = true
 			if v.ID == n.ImageCurrentID {
@@ -69,7 +69,7 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 			}
 		}
 		if selected == nil {
-			return domain.InvalidImage("current_missing")
+			return invalidImageNode(*n, "current_missing", "normalize")
 		}
 		n.Attachments = []AttachmentDTO{selected.Attachment}
 	}

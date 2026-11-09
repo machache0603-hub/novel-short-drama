@@ -13,10 +13,11 @@ export function useCanvasSaveFeedback() {
     setSaveFailure('')
     setUnsavedReason('')
   }
-  function reportSaveFailure(workflowId: string, error: unknown) {
+  function reportSaveFailure(workflowId: string, error: unknown, detail = '') {
     if (episode.current.workflowId !== workflowId) return
-    const reason = error instanceof ApiError && error.code === 60023 ? IMAGE_SAVE_FAILURE
+    const base = error instanceof ApiError && error.code === 60023 ? IMAGE_SAVE_FAILURE
       : error instanceof Error && error.message ? `保存失败：${error.message}` : '保存失败，请稍后重试'
+    const reason = detail ? `${base}\n${detail}` : base
     setUnsavedReason(reason)
     if (!episode.current.failed) {
       episode.current.failed = true

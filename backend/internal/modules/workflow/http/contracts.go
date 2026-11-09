@@ -28,6 +28,7 @@ type Service interface {
 	RunOutputs(context.Context, string, string, []string) (map[string]domain.NodeRunDTO, error)
 	RunSummaries(context.Context, string) ([]domain.RunSummaryDTO, error)
 	Save(context.Context, string, domain.SaveReq) error
+	SaveCanvas(context.Context, string, domain.SaveReq) (domain.CanvasSaveResult, error)
 	StartRun(context.Context, string, string, string) (string, error)
 	RetryBrowserVideo(context.Context, string, string) (string, error)
 	RunStatus(context.Context, string, string) (domain.RunDTO, error)

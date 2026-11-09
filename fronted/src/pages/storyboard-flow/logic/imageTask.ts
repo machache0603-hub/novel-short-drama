@@ -1,5 +1,6 @@
 import type { FlowNode, NodeAttachment } from './types'
 import type { ApiImageVersion } from '../../../api/workflow'
+import { repairImageSelection } from './imageSelectionRepair'
 
 export function imageVersions(node: FlowNode): ApiImageVersion[] {
   if (node.imageHistory?.length) return node.imageHistory
@@ -20,10 +21,11 @@ export function adoptImage(node: FlowNode, id: string): Partial<FlowNode> {
 // Polling may finish after a user has selected an older image. Only a newly
 // received result may become current; an already-known generation must not
 // undo that selection when its editor is reopened or a request arrives late.
-export function generatedImagePatch(node: FlowNode, result: Pick<FlowNode, 'imageHistory' | 'imageCurrentId'>): Partial<FlowNode> | undefined {
-  if (!result.imageHistory?.length) return
+export function generatedImagePatch(node: FlowNode, result: Pick<FlowNode, 'imageHistory' | 'imageCurrentId' | 'imageGeneration'>): Partial<FlowNode> | undefined {
+  if (node.role !== 'image' || !result.imageHistory?.length) return
   const known = new Set(imageVersions(node).map(version => version.id))
-  if (result.imageHistory.every(version => known.has(version.id))) return
+  if (result.imageGeneration && node.imageGeneration && result.imageGeneration.id !== node.imageGeneration.id) return
+  if (result.imageHistory.every(version => known.has(version.id))) return repairImageSelection(node, { ...node, ...result })
   const imageHistory = [...new Map([...imageVersions(node), ...result.imageHistory].map(version => [version.id, version])).values()]
   const incoming = result.imageHistory.find(version => version.id === result.imageCurrentId)
   const selected = incoming && !known.has(incoming.id) ? incoming : currentImage(node) ?? incoming

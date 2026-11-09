@@ -61,11 +61,12 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 	if !h.decode(w, r, &req) {
 		return
 	}
-	if err := h.svc.Save(r.Context(), r.PathValue("id"), req); err != nil {
+	result, err := h.svc.SaveCanvas(r.Context(), r.PathValue("id"), req)
+	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, nil)
+	response.OK(w, result)
 }
 
 func (h *Handler) run(w http.ResponseWriter, r *http.Request) {

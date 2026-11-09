@@ -219,11 +219,14 @@ export function fetchNodeResult(id: string, nodeId: string, resultId: string, si
   return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(nodeId)}/results/${encodeURIComponent(resultId)}`, { signal, cache: 'no-store' })
 }
 
+export interface ApiImageSelectionRepair { nodeId: string; imageCurrentId: string; imageHistory: ApiImageVersion[]; attachments: ApiWfAttachment[] }
+export interface ApiCanvasSaveResult { imageRepairs?: ApiImageSelectionRepair[] }
+
 export function saveWorkflow(
   id: string,
   body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[]; groups?: ApiWfGroup[]; deletedNodeIds?: string[]; resultEdits?: { nodeId: string; resultId: string; before: string; output: string }[] },
 ) {
-  return request<null>(`/api/workflows/${encodeURIComponent(id)}`, {
+  return request<ApiCanvasSaveResult | null>(`/api/workflows/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(body),
   })

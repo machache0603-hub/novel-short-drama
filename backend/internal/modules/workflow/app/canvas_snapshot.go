@@ -1,7 +1,6 @@
 package app
 
 import (
-	"backend/internal/modules/workflow/domain"
 	"context"
 	"slices"
 )
@@ -74,7 +73,7 @@ func restoreImageSnapshots(incoming, stored []NodeDTO) error {
 			}
 			full, ok := versions[v.ID]
 			if !ok || full.Attachment.AssetID != v.Attachment.AssetID || full.SnapshotTruncated {
-				return domain.InvalidImage("snapshot_restore_mismatch")
+				return invalidImageNode(incoming[i], "snapshot_restore_mismatch", "snapshot_restore")
 			}
 			incoming[i].ImageHistory[j] = full
 		}

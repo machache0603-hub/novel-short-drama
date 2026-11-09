@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -134,6 +135,15 @@ func (s *service) recordCanvasSaveRejection(ctx context.Context, workflowID stri
 		CreatedAt: at, FinishedAt: at, Error: saveErr.Error(), InternalReason: reason,
 		Events: []domain.UsageEvent{{Time: at, Level: "info", Message: "画布保存未通过图片版本校验，未调用上游"}},
 	}}
+	if diagnostic := domain.ImageStateDiagnostic(saveErr); diagnostic != nil && diagnostic.NodeID != "" {
+		nodeID := diagnostic.NodeID
+		if len(nodeID) > 120 || strings.IndexFunc(nodeID, func(c rune) bool {
+			return c != '_' && c != '-' && (c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z')
+		}) >= 0 {
+			nodeID = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(nodeID)))
+		}
+		trace.r.Events = append(trace.r.Events, domain.UsageEvent{Time: at, Level: "warn", Message: fmt.Sprintf("图片版本诊断：节点=%s；阶段=%s；历史数=%d；有当前版本=%t；命中历史=%t", nodeID, diagnostic.Stage, diagnostic.HistoryCount, diagnostic.HasCurrent, diagnostic.CurrentInHistory)})
+	}
 	if reservation.skipped > 0 {
 		trace.r.Events = append(trace.r.Events, domain.UsageEvent{Time: at, Level: "warn", Message: fmt.Sprintf("期间另有 %d 次相同拒绝", reservation.skipped)})
 	}
