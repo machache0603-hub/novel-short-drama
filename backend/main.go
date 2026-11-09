@@ -419,6 +419,7 @@ func main() {
 	})
 	defer remoteMod.Service().Close()
 	workflowMod.SetUserValidator(userMod.RequireExistingUser)
+	workflowMod.SetBatchUserValidator(userMod.ActiveAPIUser)
 	walletMod, err := wallet.New(cfg.UserData, pool, userMod.RequireExistingUser, workflowMod.ResumableImageCharge)
 	if err != nil {
 		log.Fatal(err)

@@ -291,6 +291,7 @@ func (m *Module) SetBilling(b Billing) {
 	deliveryPriority := m.svc.resumeImageDeliveries()
 	m.svc.resumeImageSubmissions(deliveryPriority)
 	m.svc.resumeBrowserPool()
+	m.svc.resumeVideoBatches()
 }
 
 // ResumableImageCharge is consulted once during wallet startup reconciliation.

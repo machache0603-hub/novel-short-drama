@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import ts from 'typescript'
+
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../src/pages/storyboard-flow/logic'),require=createRequire(import.meta.url),cache=new Map()
+function load(path){
+  if(path.endsWith('.json'))return JSON.parse(readFileSync(path,'utf8'))
+  if(cache.has(path))return cache.get(path).exports
+  const module={exports:{}};cache.set(path,module)
+  const js=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  const localRequire=name=>{if(!name.startsWith('.'))return require(name);const base=resolve(dirname(path),name);return load([base,base+'.ts'].find(existsSync))}
+  new Function('require','module','exports',js)(localRequire,module,module.exports)
+  return module.exports
+}
+const {batchNames,parseBatchPrompts,createBatchNodes,batchNodeIssue,mergeBatchReferences,patchBatchSettings,batchHasResult,batchCost}=load(resolve(root,'canvasBatch.ts'))
+const config={count:100,start:'1',prefix:'',columns:5}
+const node={id:'video',title:'原任务',role:'video',x:0,y:0,model:'browser:fixture:seedance-2.0-fast',input:'提示词',video:{mode:'omni',durationSec:15,resolution:'720p',aspectRatio:'16:9'},attachments:[]}
+const model={ref:node.model,ready:true,protocol:'doubao-browser',defaultMode:'omni',modes:[{id:'omni',name:'全能参考',imageMin:0,imageMax:9,durationMin:5,durationMax:15,durationOptions:[5,10,15],durationDefault:15,resolutions:['720p'],aspectRatios:['16:9','9:16']}]}
+test('1 到 100、前缀补零及数量边界',()=>{
+  assert.deepEqual(batchNames(config),Array.from({length:100},(_,i)=>String(i+1)))
+  assert.deepEqual(batchNames({...config,count:3,start:'009',prefix:'镜头'}),['镜头009','镜头010','镜头011'])
+  for(const patch of [{count:101},{count:0},{count:1.5},{start:'1e2'},{start:'-1'},{start:'999999999'},{columns:0}])assert.throws(()=>batchNames({...config,...patch}))
+})
+test('逐行分隔保留中文、多行、正文中相同字符；空段不静默丢弃',()=>{
+  const parsed=parseBatchPrompts('\uFEFF第一段\r\n第二行 ===任务=== 正文\r\n===任务===\r\n第三行','===任务===')
+  assert.deepEqual(parsed,{prompts:['第一段\n第二行 ===任务=== 正文','第三行'],error:''})
+  for(const text of ['===任务===\n正文','正文\n===任务===','甲\n===任务===\n===任务===\n乙'])assert.match(parseBatchPrompts(text,'===任务===').error,/为空/)
+  assert.ok(parseBatchPrompts('正文','').error)
+})
+test('100 个普通视频块顺序映射、网格、不重叠旧块、引用对象相互独立',()=>{
+  let seq=0;const prompts=Array.from({length:100},(_,i)=>`第${i+1}项\n第二行`)
+  const template={...node,attachments:[{assetId:'as_fixture',kind:'img',name:'图.png'}]}
+  const result=createBatchNodes(config,template,[{...node,y:600}],prompts,()=>`batch-${++seq}`,100,100)
+  assert.equal(result.nodes.length,100);assert.equal(new Set(result.nodes.map(n=>n.id)).size,100)
+  assert.deepEqual(result.group.nodeIds,result.nodes.map(n=>n.id))
+  result.nodes.forEach((n,i)=>{assert.equal(n.role,'video');assert.equal(n.title,String(i+1));assert.equal(n.input,prompts[i]);assert.equal(n.videoInputOverride,prompts[i]);assert.ok(n.y>=920)})
+  assert.notEqual(result.nodes[0].video,result.nodes[1].video);assert.notEqual(result.nodes[0].attachments,result.nodes[1].attachments)
+  assert.throws(()=>createBatchNodes(config,node,[],['不足'],()=>'',0,0),/对齐数量/)
+  assert.throws(()=>createBatchNodes(config,node,[{...node,title:'50'}],[],()=>'',0,0),/已有名称/)
+})
+test('沿用模型能力检查时长、参考图及模型状态',()=>{
+  assert.equal(batchNodeIssue(node,model,[node],[]),'')
+  assert.match(batchNodeIssue({...node,video:{...node.video,durationSec:6}},model,[node],[]),/时长/)
+  assert.match(batchNodeIssue({...node,input:''},model,[node],[]),/提示词/)
+  assert.match(batchNodeIssue(node,{...model,ready:false},[node],[]),/可用/)
+  const many={...node,attachments:Array.from({length:10},(_,i)=>({assetId:String(i),kind:'img'}))}
+  assert.match(batchNodeIssue(many,model,[many],[]),/参考/)
+})
+test('统一参数和公共参考图不会覆盖提示词或已有素材；按资产去重',()=>{
+  const original={...node,attachments:[{assetId:'a',kind:'img',name:'a.png'}]},extra=[{assetId:'a',kind:'img'},{assetId:'b',kind:'img'}]
+  const updated=patchBatchSettings(mergeBatchReferences(original,extra),'another',{durationSec:10})
+  assert.equal(updated.input,node.input);assert.equal(updated.video.durationSec,10);assert.equal(updated.model,'another')
+  assert.deepEqual(updated.attachments.map(a=>a.assetId),['a','b']);assert.equal(original.attachments.length,1)
+})
+test('自动选择最新结果也是已完成任务，默认跳过；费用仅作汇总提示',()=>{
+  assert.equal(batchHasResult(node),false)
+  assert.equal(batchHasResult({...node,resultCurrentId:'',resultHistory:[{state:{status:'done',outputAssetId:'result'}}]}),true)
+  assert.equal(batchHasResult({...node,resultHistory:[{state:{status:'failed'}}]}),false)
+  assert.equal(batchCost([node,node],[model]),'预计本站费用 ¥0.00')
+  const charged={...model,protocol:'seedance',price:{mode:'per_second',min:'0.02',max:'0.04'}}
+  assert.equal(batchCost([node,node],[charged]),'预计本站费用 ¥0.60～¥1.20')
+})

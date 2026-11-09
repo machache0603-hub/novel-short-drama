@@ -22,6 +22,8 @@ import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
 import { createCanvasSaveSession, sameCanvasSaveSnapshot, type CanvasSaveSnapshot } from './canvasSaveSession'
 import { useCanvasLeaveGuard } from './useCanvasLeaveGuard'
+import { useCanvasBatch } from './useCanvasBatch'
+import type { VideoBatch } from '../../../api/videoBatch'
 import type { DragEvent, ChangeEvent } from 'react'
 import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
 import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
@@ -766,6 +768,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // applyDetail 把一份工作流详情装载到画布(初始载入/切换/新建共用)。
   // 上次运行仍是 running(比如运行中刷新了页面)时恢复轮询,进度不丢。
   function applyDetail(detail: ApiWorkflowDetail) {
+    batch.reset()
     saveSessionRef.current = createCanvasSaveSession(detail.workflow.id)
     resetSaveFailure(detail.workflow.id)
     setHistoryIndexed(!!detail.historyIndexed)
@@ -3853,13 +3856,67 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     setNodes(previous => [...previous, ...created])
     showToast('已添加到画布，可连接其他任务作为参考')
   }
+  function batchSeed():FlowNode {
+    let node:FlowNode={id:'',title:'',icon:ROLE_SEEDS.video.icon??'custom',io:ROLE_SEEDS.video.io??false,x:0,y:0,...settingsForNewTask(ROLE_SEEDS.video),instructions:'',instr:'',input:'',reads:[],writes:[],role:'video'}
+    if(taskDefaults.value)node=applyTaskDefaults(node,taskDefaults.value)
+    return node
+  }
+  function appendVideoBatch(created:FlowNode[],group:import('./types').FlowGroup){
+    created.forEach(n=>posRef.current.set(n.id,{x:n.x,y:n.y}))
+    setNodes(previous=>[...previous,...created]);setGroups(previous=>[...previous,group])
+    setMultiSelected(new Set(created.map(n=>n.id)));setSelected(null);setInputNodeId(null)
+    requestAnimationFrame(()=>focusTask(created[0].id))
+  }
+  const batchVisual=useRef<{workflowId:string;id:string;completed:string;loading:boolean}>({workflowId:'',id:'',completed:'',loading:false})
+  const acceptVideoBatch=useStableEvent((value:VideoBatch)=>{
+    if(!wfId||activeRunRef.current.workflowId!==wfId)return
+    if(batchVisual.current.workflowId!==wfId||batchVisual.current.id!==value.id)batchVisual.current={workflowId:wfId,id:value.id,completed:'',loading:false}
+    const ticket=batchVisual.current
+    const completed=value.items.filter(i=>i.status==='done'||i.status==='failed').map(i=>i.runId).join(',')
+    const running=value.items.find(i=>i.status==='running'&&i.runId)
+    if(running?.runId&&activeRunRef.current.runId!==running.runId){
+      activeRunRef.current={workflowId:wfId,runId:running.runId};setRunId(running.runId);setRunStatus('running')
+      setRunStates(previous=>({...previous,[running.nodeId]:{status:'queued',output:'',tokens:0,durationMs:0}}))
+      startPolling(wfId,running.runId,true)
+    }
+    if(!completed||ticket.completed===completed||ticket.loading)return
+    ticket.loading=true
+    const context=activeRunRef.current
+    const previousNodes=new Map(graphRef.current.nodes.map(n=>[n.id,n]))
+    const applied=new Set(ticket.completed.split(','))
+    void getWorkflow(wfId).then(detail=>{
+      if(activeRunRef.current.workflowId!==wfId||batchVisual.current!==ticket)return
+      const ids=new Set(value.items.filter(i=>(i.status==='done'||i.status==='failed')&&!applied.has(i.runId??'')).map(i=>i.nodeId))
+      const server=new Map(detail.workflow.nodes.filter(n=>ids.has(n.id)).map(n=>[n.id,n]))
+      const states=currentResultStates(detail.workflow.nodes,detail.lastRun?.states??{})
+      setRunStates(previous=>({...previous,...Object.fromEntries(Object.entries(states).filter(([id])=>ids.has(id)))}))
+      // 仅合并服务端产物；保留本地提示词、布局、参数、素材及其他节点。
+      workflowGraph.syncNodes(previous=>previous.map(n=>{
+        const remote=server.get(n.id)
+        return remote&&n.role==='video'&&n.resultCurrentId===previousNodes.get(n.id)?.resultCurrentId?{...n,resultCurrentId:remote.resultCurrentId,resultHistory:remote.resultHistory}:n
+      }))
+      ticket.completed=completed
+      if(activeRunRef.current===context&&!running&&detail.lastRun?.status!=='running')setRunStatus((detail.lastRun?.status??'idle') as RunStatus)
+    }).catch(()=>undefined).finally(()=>{ticket.loading=false})
+  })
+  const batchSelection=useMemo(()=>multiSelected.size?multiSelected:new Set(selected?[selected]:[]),[multiSelected,selected])
+  const batch=useCanvasBatch({workflowId:wfId,enabled:loaded&&!isAdminView()&&!statePreview,nodes,edges,groups,models:videoModels,selected:batchSelection,readGraph:workflowGraph.readGraph,seed:batchSeed,makeId:newNodeId,center:canvasCenterPosition,append:appendVideoBatch,update:setNodes,save:doSave,flush:flushEditorDrafts,onBatch:acceptVideoBatch,locate:focusTask})
   const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting }, historyIndexed)
   const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
   const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
   const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])
-  const nodeViews = useMemo(() => statePreview ? taskStatePreviewViews(liveNodeViews) : liveNodeViews, [statePreview, liveNodeViews])
+  const nodeViews = useMemo(() => {
+    if(statePreview)return taskStatePreviewViews(liveNodeViews)
+    if(!batch.locked||!batch.batch)return liveNodeViews
+    const waiting=batch.batch.items.filter(i=>i.status==='queued'),positions=new Map(waiting.map((i,index)=>[i.nodeId,index+1]))
+    return liveNodeViews.map(node=>{
+      const position=positions.get(node.id)
+      if(position)return {...node,runDisabled:true,statusCls:'stQueued' as const,statusText:'等待生成',submissionFeedback:{label:batch.batch?.status==='paused'?'批次已暂停':'批量排队中',message:`等待生成 · 第 ${position}/${waiting.length} 项`}}
+      return node.role==='video'?{...node,runDisabled:true}:node
+    })
+  }, [statePreview, liveNodeViews,batch.locked,batch.batch])
   const canvasGroups = useMemo(() => groupViews(groups, nodeViews), [groups, nodeViews])
   const foldedNodes = useMemo(() => collapsedGroupIndex(canvasGroups), [canvasGroups])
   const canvasNodeViews = useMemo(() => nodeViews.filter(node => !foldedNodes.has(node.id)), [nodeViews, foldedNodes])
@@ -3949,6 +4006,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const mentionActive = Math.min(mention?.active ?? 0, Math.max(mentionItems.length - 1, 0))
 
   return {
+    batch,
     saveFailure: isAdminView() || statePreview ? '' : saveFailure,
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,
     dismissSaveFailure, revealSaveFailure, retrySave, canvasLeave,

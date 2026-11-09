@@ -8,6 +8,9 @@ import (
 )
 
 type Service interface {
+	VideoBatch(context.Context, string) (*domain.VideoBatchDTO, error)
+	SubmitVideoBatch(context.Context, string, domain.VideoBatchRequest) (*domain.VideoBatchDTO, error)
+	ControlVideoBatch(context.Context, string, domain.VideoBatchAction) (*domain.VideoBatchDTO, error)
 	TaskDefaults(context.Context) (domain.TaskDefaultsDTO, error)
 	SaveTaskDefaults(context.Context, domain.TaskDefaultsDTO) (domain.TaskDefaultsDTO, error)
 	ImageModels(context.Context) (domain.ImageModelsDTO, error)
@@ -60,6 +63,9 @@ type TemplateReq = domain.TemplateReq
 func NewHandler(svc Service) *Handler { return &Handler{svc: svc} }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/workflows/{id}/video-batch", h.videoBatch)
+	mux.HandleFunc("POST /api/workflows/{id}/video-batch", h.submitVideoBatch)
+	mux.HandleFunc("POST /api/workflows/{id}/video-batch/control", h.controlVideoBatch)
 	mux.HandleFunc("GET /api/workflows/task-defaults", h.taskDefaults)
 	mux.HandleFunc("PUT /api/workflows/task-defaults", h.saveTaskDefaults)
 	mux.HandleFunc("GET /api/workflows/image-models", h.imageModels)

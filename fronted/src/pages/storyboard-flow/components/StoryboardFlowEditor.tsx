@@ -20,6 +20,7 @@ import RunCheckDialog from './RunCheckDialog'
 import FlowToast from './FlowToast'
 import CanvasSaveNotice from './CanvasSaveNotice'
 import CanvasLeaveDialog from './CanvasLeaveDialog'
+import CanvasBatchDialog from './CanvasBatchDialog'
 import FlowTopBar from './FlowTopBar'
 import TaskInstrDialog from './TaskInstrDialog'
 import ModelSettingsDialog from './ModelSettingsDialog'
@@ -37,7 +38,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
 
   return (
     <TaskCardFeedbackProvider workflowId={flow.wfId}><DownloadHistoryContext value={flow.downloads.history}><div className={styles.page}>
-      <div className={styles.interactive} inert={flow.canvasLeave.phase !== 'idle'}>
+      <div className={styles.interactive} inert={flow.canvasLeave.phase !== 'idle'||flow.batch.opened}>
       {flow.statePreview ? <TaskStatePreviewBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} /> : <FlowTopBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} />}
       {flow.browserVideoOpen && <BrowserVideoDialog onClose={flow.closeBrowserVideo} />}
       {flow.taskDefaultsOpen && <TaskDefaultsDialog key={userId} initialValue={flow.taskDefaultsValue} initialCatalog={flow.taskDefaultsCatalog} onCatalogLoaded={flow.loadedTaskDefaultsCatalog} onLoaded={flow.loadedTaskDefaults} onSaved={flow.savedTaskDefaults} onClose={flow.closeTaskDefaults} />}
@@ -168,6 +169,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.toast && <FlowToast message={flow.toast} />}
       {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} onRetry={flow.retrySave} saving={flow.saving} />}
       </div>
+      {flow.batch.opened&&<CanvasBatchDialog ui={flow.batch}/>}
       {flow.canvasLeave.showDialog && <CanvasLeaveDialog flow={flow} />}
     </div></DownloadHistoryContext></TaskCardFeedbackProvider>
   )

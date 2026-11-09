@@ -90,6 +90,13 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	if f.Workflow.PreviewKind != "" {
 		return "", ErrWorkflowPreview
 	}
+	if batchNodeAwaitingReview(f, from) { return "", batchError("此任务的原生成结果尚待核对，不能再次提交；可先处理其他任务") }
+	if batchBusy(f.VideoBatch) {
+		intent, _ := ctx.Value(batchRunKey{}).(batchRunIntent)
+		if intent.BatchID != f.VideoBatch.Batch.ID {
+			return "", batchError("当前画布正在处理批次，请先取消剩余任务并等待当前任务结束")
+		}
+	}
 	if len(f.Workflow.Nodes) == 0 {
 		return "", ErrEmptyFlow
 	}
@@ -157,7 +164,7 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	runCtx, cancel := context.WithCancel(baseCtx)
 	r := &liveRun{
 		admissions: admissions,
-		id:         "rn_" + randHex(6), wfID: id, ownerID: u.ID, status: "running",
+		id:         nextBatchRunID(ctx, "rn_"), wfID: id, ownerID: u.ID, status: "running",
 		startedAt: time.Now(), states: map[string]*NodeRunDTO{}, cancel: cancel,
 	}
 	if err := s.prepareRunUsage(ctx, f.Workflow, r, retained); err != nil {

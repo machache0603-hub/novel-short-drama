@@ -11,6 +11,7 @@ export default function FlowTopBar({ flow, theme, onToggleTheme }: FlowTopBarPro
   return <header className={styles.bar} aria-label="画布顶部工具栏" data-save-failed={!!flow.unsavedReason}>
     <div className={styles.wfSel}><FlowSelect aria-label="切换工作流" kind="workflow" value={flow.wfId} options={flow.workflowChoices} onChange={flow.onWfSelect} /></div>
     <span className={styles.state}>{flow.wfStateText}</span><span className={styles.flex} />
+    {flow.batch.enabled&&<button className={styles.btn} onClick={flow.batch.open} title={flow.batch.summary||'批量创建、导入提示词和生成视频'}>批量任务{flow.batch.locked?' · 处理中':''}</button>}
     {flow.unsavedReason && <button type="button" className={styles.unsaved} title={flow.unsavedReason} aria-label={`未保存：${flow.unsavedReason}`} onClick={flow.revealSaveFailure}>未保存</button>}
     <CanvasThemeToggle className={styles.themeSwitch} theme={theme} onToggleTheme={onToggleTheme} />
     <div className={styles.actionGroup}>

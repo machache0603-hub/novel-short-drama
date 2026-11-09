@@ -11,6 +11,8 @@ import (
 // WorkflowFile is the persisted aggregate for a workflow definition, memory pool,
 // current run and retained run history.
 type WorkflowFile struct {
+	VideoBatch         *VideoBatchRecord      `json:"videoBatch,omitempty"`
+	VideoBatchHistory  []domain.VideoBatchDTO `json:"videoBatchHistory,omitempty"`
 	DeletedNodeHistory []domain.NodeDTO       `json:"deletedNodeHistory,omitempty"`
 	RunSummaries       []domain.RunSummaryDTO `json:"runSummaries,omitempty"`
 	RunIDs             []string               `json:"runIds,omitempty"`
@@ -20,6 +22,11 @@ type WorkflowFile struct {
 	Memory             []domain.MemoryEntry   `json:"memory"`
 	LastRun            *domain.RunDTO         `json:"lastRun,omitempty"`
 	Runs               []domain.RunDTO        `json:"runs,omitempty"`
+}
+
+type VideoBatchRecord struct {
+	Batch        domain.VideoBatchDTO `json:"batch"`
+	Fingerprints map[string]string    `json:"fingerprints"`
 }
 
 // Keep the implementation files readable while the app package migrates to the

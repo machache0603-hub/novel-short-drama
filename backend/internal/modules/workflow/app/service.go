@@ -67,6 +67,9 @@ type Repository interface {
 
 // Service 工作流模块对外能力。
 type Service interface {
+	VideoBatch(context.Context, string) (*domain.VideoBatchDTO, error)
+	SubmitVideoBatch(context.Context, string, domain.VideoBatchRequest) (*domain.VideoBatchDTO, error)
+	ControlVideoBatch(context.Context, string, domain.VideoBatchAction) (*domain.VideoBatchDTO, error)
 	TaskDefaults(context.Context) (domain.TaskDefaultsDTO, error)
 	SaveTaskDefaults(context.Context, domain.TaskDefaultsDTO) (domain.TaskDefaultsDTO, error)
 	ConcurrencySettings(context.Context) (ConcurrencySettingsDTO, error)
@@ -108,6 +111,8 @@ type Service interface {
 }
 
 type service struct {
+	batchWorkers           sync.Map
+	batchUser              func(context.Context, int64) (ctxutil.User, error)
 	textMaxOutputTokens    int
 	browserHostMu          sync.Mutex
 	browserHost            *browserhost.Client

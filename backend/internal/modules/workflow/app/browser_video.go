@@ -318,7 +318,7 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 		return "", browserError("个人账号参数不受支持，请重新选择；实际可用参数仍须由网页核对")
 	}
 	node.Video = &params
-	id := "br_" + randHex(16)
+	id := nextBatchRunID(ctx, "br_")
 	states := map[string]*NodeRunDTO{}
 	for key, value := range retained {
 		v := value
