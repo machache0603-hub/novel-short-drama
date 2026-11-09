@@ -48,6 +48,10 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 			response.Error(w, err)
 			return
 		}
+		if err = m.svc.attachDeliveryReviews(r.Context(), out.List); err != nil {
+			response.Error(w, err)
+			return
+		}
 		response.OK(w, out)
 	})
 	mux.HandleFunc("GET /api/admin/usage-records/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +70,22 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 			response.Error(w, err)
 			return
 		}
-		response.OK(w, out)
+		items := []domain.UsageRecord{out}
+		if err = m.svc.attachDeliveryReviews(r.Context(), items); err != nil {
+			response.Error(w, err)
+			return
+		}
+		response.OK(w, items[0])
+	})
+	mux.HandleFunc("POST /api/admin/usage-records/{id}/image-delivery/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if !guard(w, r) {
+			return
+		}
+		if err := m.svc.reviewImageDelivery(r.Context(), r.PathValue("id"), r.PathValue("action")); err != nil {
+			response.Error(w, err)
+			return
+		}
+		response.OK(w, map[string]bool{"ok": true})
 	})
 }
 

@@ -9,7 +9,7 @@ import (
 var (
 	ErrInvalidRunScope       = errs.InvalidParam(60028, "请选择起始任务，仅支持运行当前任务或当前任务及下游")
 	ErrImageModelUnavailable = errs.InvalidParam(60022, "请选择管理员已启用的生图模型，或先上传图片")
-	ErrInvalidImage          = errs.InvalidParam(60023, "图片块必须只有一张当前图片，历史记录及当前版本必须有效")
+	ErrInvalidImage          = errs.InvalidParam(60023, "图片任务版本状态异常，请刷新画布；仍失败请联系客服并提供任务编号")
 	ErrInvalidGroups         = errs.InvalidParam(60021, "画布分组不合法:名称需为1–80字，任务必须存在且只能属于一个分组")
 	ErrNotFound              = errs.NotFound(60001, "工作流不存在")
 	ErrInvalidGraph          = errs.InvalidParam(60002, "工作流图不合法:存在环、重复节点或悬空连线")

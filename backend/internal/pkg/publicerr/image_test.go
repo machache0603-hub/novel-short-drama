@@ -27,7 +27,7 @@ func TestImageNoticeClassificationAndClosedMessages(t *testing.T) {
 			t.Fatal("private diagnostic leaked")
 		}
 	}
-	if len(imageCatalog.Notices) != 36 {
+	if len(imageCatalog.Notices) != 37 {
 		t.Fatal("missing approved cases", len(imageCatalog.Notices))
 	}
 	for code, notice := range imageCatalog.Notices {

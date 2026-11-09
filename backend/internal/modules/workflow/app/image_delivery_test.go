@@ -206,7 +206,7 @@ func TestImageDeliveryResumesAfterRestartAndPublishesOnce(t *testing.T) {
 	if err := s.storeDefinition(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	r := domain.ImageDelivery{ID: job, OwnerID: 1, WorkflowID: wf.Workflow.ID, NodeID: n.ID, Title: n.Title, Source: domain.ImageDeliverySource{Protocol: "xuetianai", URL: "https://cdn.example.com/original.png"}, Version: ImageVersionDTO{ID: job, Source: "generated", Prompt: "原始提示词"}}
+	r := domain.ImageDelivery{ValidationPolicy: 1, ID: job, OwnerID: 1, WorkflowID: wf.Workflow.ID, NodeID: n.ID, Title: n.Title, Source: domain.ImageDeliverySource{Protocol: "xuetianai", URL: "https://cdn.example.com/original.png"}, Version: ImageVersionDTO{ID: job, Source: "generated", Prompt: "原始提示词"}}
 	if err := s.imageDeliveries.Save(ctx, r); err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestImageDeliveryKeepsServerOriginalBeforeCanvasPublishAndRestart(t *testin
 	if err = s.storeDefinition(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	r := domain.ImageDelivery{ID: job, OwnerID: 1, WorkflowID: wf.Workflow.ID, NodeID: n.ID, RequestID: "original_request", Title: n.Title, Source: domain.ImageDeliverySource{Protocol: "xuetianai", URL: "https://cdn.example.com/expiring-original.png"}, Version: ImageVersionDTO{ID: job, Source: "generated", Prompt: "原始生成输入"}}
+	r := domain.ImageDelivery{ValidationPolicy: 1, ID: job, OwnerID: 1, WorkflowID: wf.Workflow.ID, NodeID: n.ID, RequestID: "original_request", Title: n.Title, Source: domain.ImageDeliverySource{Protocol: "xuetianai", URL: "https://cdn.example.com/expiring-original.png"}, Version: ImageVersionDTO{ID: job, Source: "generated", Prompt: "原始生成输入"}}
 	if err = s.imageDeliveries.Save(ctx, r); err != nil {
 		t.Fatal(err)
 	}

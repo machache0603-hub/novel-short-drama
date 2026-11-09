@@ -14,6 +14,7 @@
     "parameters": { "label": "生成参数不支持", "message": "当前模型不支持所选的比例、分辨率或质量组合，请调整参数后重试。", "doc": "image" },
     "reference_count": { "label": "参考图数量过多", "message": "参考图数量超过当前模型允许的上限，请减少参考图后重试。具体数量以本站当前模型提示为准。", "doc": "image" },
     "reference_size": { "label": "参考素材超过限制", "message": "参考素材的文件大小、总大小或像素数量超过当前限制，请根据页面提示压缩、缩小或减少参考图后重试。", "doc": "image" },
+    "image_state_invalid": { "label": "图片任务版本状态异常", "message": "图片任务版本状态异常，请刷新画布；仍失败请联系客服并提供任务编号" },
     "reference_invalid": { "label": "参考图片无法读取", "message": "部分参考图片无法读取，可能存在格式不支持或文件损坏。请重新导出为当前模型支持的格式后上传。", "doc": "image" },
     "reference_missing": { "label": "参考素材不可用", "message": "部分参考素材已被删除或无法访问，请移除不可用素材，重新选择后再发送。" },
     "model_missing": { "label": "请选择生图模型", "message": "当前任务尚未选择生图模型，请选择一个可用模型后再发送。" },
@@ -43,8 +44,9 @@
     "stopped": { "label": "任务已停止", "message": "本站已停止处理或等待本次任务。若生成请求已经发出，最终结果及费用仍以核对记录为准。", "tone": "status" },
     "unknown": { "label": "生成遇到异常", "message": "本次生成遇到暂未识别的异常，请联系本站客服并提供本站任务编号。重新提交前，请先确认原任务状态。", "doc": "errors" }
   },
-  "apiCodes": { "20009": "session", "60001": "node_changed", "60012": "node_changed", "60004": "duplicate", "60022": "model_unavailable", "60023": "reference_invalid", "60027": "model_unavailable", "140002": "balance", "140013": "billing_review" },
+  "apiCodes": { "20009": "session", "60001": "node_changed", "60012": "node_changed", "60004": "duplicate", "60022": "model_unavailable", "60023": "image_state_invalid", "60027": "model_unavailable", "140002": "balance", "140013": "billing_review" },
   "rules": [
+    { "code": "image_state_invalid", "pattern": "图片块必须只有一张当前图片，历史记录及当前版本必须有效" },
     { "code": "balance", "pattern": "^可用余额不足，请充值" },
     { "code": "billing_review", "pattern": "^有已结束任务的费用待核对|^本次任务费用待核对" },
     { "code": "session", "pattern": "^未登录或会话已过期$|^登录已过期$" },

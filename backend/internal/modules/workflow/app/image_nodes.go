@@ -1,6 +1,7 @@
 package app
 
 import (
+	"backend/internal/modules/workflow/domain"
 	"context"
 	"fmt"
 	"strings"
@@ -17,19 +18,19 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 			switch n.ImageCategory {
 			case "", "character", "scene", "prop", "other":
 			default:
-				return ErrInvalidImage
+				return domain.InvalidImage("category_invalid")
 			}
 		}
 		if n.ImagePreset != nil {
 			if n.Role != roleImage {
 				n.ImagePreset = nil
 			} else if n.ImagePreset.ID == "" || len(n.ImagePreset.ID) > 120 || strings.TrimSpace(n.ImagePreset.Name) == "" || utf8.RuneCountInString(n.ImagePreset.Name) > 50 || strings.ContainsAny(n.ImagePreset.ID+n.ImagePreset.Name, "\r\n\x00") {
-				return ErrInvalidImage
+				return domain.InvalidImage("preset_invalid")
 			}
 		}
 		if n.MediaDisplayOnly {
 			if n.Role != "input" || len(n.Attachments) != 1 || n.Attachments[0].AssetID == "" || (n.Attachments[0].Kind != "audio" && n.Attachments[0].Kind != "video") {
-				return ErrInvalidImage
+				return domain.InvalidImage("attachment_invalid")
 			}
 			n.IO = true
 			n.Model, n.Input, n.Instr, n.Instructions = "", "", "", ""
@@ -39,7 +40,10 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 		}
 		if len(n.ImageHistory) == 0 {
 			if len(n.Attachments) > 1 || (len(n.Attachments) == 1 && (n.Attachments[0].Kind != "img" || n.Attachments[0].AssetID == "")) || n.ImageCurrentID != "" {
-				return ErrInvalidImage
+				if n.ImageCurrentID != "" {
+					return domain.InvalidImage("current_missing")
+				}
+				return domain.InvalidImage("attachment_invalid")
 			}
 			continue
 		}
@@ -47,8 +51,17 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 		var selected *ImageVersionDTO
 		for j := range n.ImageHistory {
 			v := &n.ImageHistory[j]
-			if v.ID == "" || seen[v.ID] || v.Attachment.Kind != "img" || v.Attachment.AssetID == "" || (v.Source != "upload" && v.Source != "asset" && v.Source != "generated") {
-				return ErrInvalidImage
+			if v.ID == "" {
+				return domain.InvalidImage("history_empty_id")
+			}
+			if seen[v.ID] {
+				return domain.InvalidImage("history_duplicate_id")
+			}
+			if v.Attachment.Kind != "img" || v.Attachment.AssetID == "" {
+				return domain.InvalidImage("attachment_invalid")
+			}
+			if v.Source != "upload" && v.Source != "asset" && v.Source != "generated" {
+				return domain.InvalidImage("history_source_invalid")
 			}
 			seen[v.ID] = true
 			if v.ID == n.ImageCurrentID {
@@ -56,7 +69,7 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 			}
 		}
 		if selected == nil {
-			return ErrInvalidImage
+			return domain.InvalidImage("current_missing")
 		}
 		n.Attachments = []AttachmentDTO{selected.Attachment}
 	}
@@ -134,8 +147,11 @@ func (s *service) validateImageRun(ctx context.Context, wf WorkflowDTO, retained
 		if err != nil {
 			return fmt.Errorf("读取图片「%s」失败: %w", n.Title, err)
 		}
-		if !strings.HasPrefix(file.Mime, "image/") || len(file.Data) == 0 || len(file.Data) > 32<<20 {
-			return ErrInvalidImage
+		if len(file.Data) > 32<<20 {
+			return domain.InvalidImage("upstream_too_large")
+		}
+		if !strings.HasPrefix(file.Mime, "image/") || len(file.Data) == 0 {
+			return domain.InvalidImage("attachment_invalid")
 		}
 	}
 	return nil

@@ -66,7 +66,7 @@ test('preview definition is an owned idle graph without generated state, models 
   const noImage = views.find(n => n.id === 'preview_image-notice-result_no_image')
   assert.equal(noImage.imageFeedback.label, '模型未生成图片')
   assert.equal(noImage.imageFeedback.tone, 'error')
-  assert.equal(taskStateSections.find(section => section.key === 'image-notices').cases.length, 36)
+  assert.equal(taskStateSections.find(section => section.key === 'image-notices').cases.length, 37)
 })
 
 test('all six empty types, queues, pauses, decimal progress and saved results use real task feedback', () => {

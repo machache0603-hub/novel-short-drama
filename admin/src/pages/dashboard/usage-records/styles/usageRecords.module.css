@@ -87,3 +87,5 @@
 .timeline p { margin: 6px 0 0; line-height: 1.7; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 1120px) { .filters { grid-template-columns: repeat(3, minmax(0,1fr)); } .search { grid-column: span 2; } .filterActions { grid-column: span 1; } }
 @media (max-width: 700px) { .header { align-items: flex-start; flex-direction: column; } .filters { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 14px; } .search { grid-column: span 2; } .filterActions { grid-column: span 2; } .panelHeader, .pagination { padding: 12px 14px; } .panelHeader small { max-width: 150px; text-align: right; line-height: 1.6; } .detailBody { padding: 18px; } .detailHeader { padding: 16px 18px; } .facts { grid-template-columns: 1fr; gap: 15px; } .dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); } }
+.digest { overflow-wrap: anywhere; font-size: 12px; }
+.status[data-status='review_required'] { color: var(--color-warning, #986000); }

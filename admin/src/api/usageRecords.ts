@@ -40,6 +40,8 @@ export interface UsageRecord {
   usage?: UsageReceipt
   walletTracked: boolean
   historical?: boolean
+	internalReason?: string
+	imageDelivery?: { state: string; reason?: string; sha256?: string; failures: number; canRetry: boolean; canRefund: boolean }
   events?: { time: string; level: string; message: string }[]
   executionMode?: string
   progress?: { phase: string; label: string; percent?: number; updatedAt: string; queue?: { position: number; total: number } }
@@ -79,4 +81,8 @@ export function fetchUsageRecords(filters: UsageFilters, page: number, signal: A
 
 export function fetchUsageDetail(id: string, signal: AbortSignal) {
   return request<UsageRecord>(`/api/admin/usage-records/${encodeURIComponent(id)}`, { signal })
+}
+
+export function reviewImageDelivery(id: string, action: 'retry' | 'refund') {
+  return request<{ ok: boolean }>(`/api/admin/usage-records/${encodeURIComponent(id)}/image-delivery/${action}`, { method: 'POST' })
 }

@@ -257,6 +257,7 @@ func (t *usageTrace) finish(status string, err error, u *meter.Usage, wallet boo
 	t.r.DurationMs = time.Since(start).Milliseconds()
 	message, level := "请求已完成", "ok"
 	if err != nil {
+		t.r.InternalReason = domain.ImageInternalReason(err)
 		t.r.Error = cleanUsageText(err.Error(), t.secrets)
 		message = t.r.Error
 		level = "error"

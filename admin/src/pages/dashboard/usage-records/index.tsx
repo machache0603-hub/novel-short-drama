@@ -40,7 +40,7 @@ export default function UsageRecordsPage() {
         <footer className={styles.pagination}><span>第 {view.data?.page ?? 1} / {view.totalPages} 页 · 每页 20 条</span><div><button disabled={view.busy || !view.data || view.data.page <= 1} onClick={() => view.goPage((view.data?.page ?? 1) - 1)}>上一页</button><button disabled={view.busy || !view.data || view.data.page >= view.totalPages} onClick={() => view.goPage((view.data?.page ?? 1) + 1)}>下一页</button></div></footer>
       </section>
       <p className={styles.footnote}>覆盖文本、图片、视频及 AI 辅助请求。新请求独立保存执行日志；历史导入仅显示已有数据。金额为费用回执，实际收支以钱包流水为准。</p>
-      {view.selected && <UsageDetail record={view.detail} busy={view.detailBusy} error={view.detailError} copied={view.copied} checkedAt={view.checkedAt} setDialogEl={view.setDialogEl} onClose={view.closeDetail} onRefresh={view.refreshDetail} onCopy={view.copyID} />}
+      {view.selected && <UsageDetail record={view.detail} busy={view.detailBusy} error={view.detailError} copied={view.copied} checkedAt={view.checkedAt} setDialogEl={view.setDialogEl} onClose={view.closeDetail} onRefresh={view.refreshDetail} onCopy={view.copyID} actionBusy={view.actionBusy} refundConfirm={view.refundConfirm} onRetryDelivery={view.retryDelivery} onRefundDelivery={view.refundDelivery} onCancelRefund={view.cancelRefund} />}
     </div>
   )
 }

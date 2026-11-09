@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { fetchUsageDetail, fetchUsageRecords, type UsageFilters, type UsagePage, type UsageRecord } from '../../../../api/usageRecords'
+import { fetchUsageDetail, fetchUsageRecords, reviewImageDelivery, type UsageFilters, type UsagePage, type UsageRecord } from '../../../../api/usageRecords'
 
 const emptyFilters: UsageFilters = { query: '', userId: '', kind: '', status: '', from: '', to: '' }
 
@@ -23,6 +23,9 @@ export function useUsageRecords() {
   const automaticRef = useRef(true)
   const listPending = useRef(false)
   const detailPending = useRef(false)
+	const actionPending = useRef(false)
+	const [actionBusy, setActionBusy] = useState(false)
+	const [refundConfirm, setRefundConfirm] = useState(false)
 
   const load = useCallback(async (next: UsageFilters, page: number) => {
     listController.current?.abort()
@@ -88,7 +91,7 @@ export function useUsageRecords() {
   function refresh() { void load(applied.current.filters, applied.current.page) }
   function goPage(page: number) { void load(applied.current.filters, page) }
   function toggleAutomatic() { automaticRef.current = !automaticRef.current; setAutomatic(automaticRef.current) }
-  function openDetail(id: string) { detailID.current = id; setSelected(id); setDetail(null); setCopied(''); void loadDetail(id) }
+  function openDetail(id: string) { detailID.current = id; setSelected(id); setDetail(null); setCopied(''); setRefundConfirm(false); void loadDetail(id) }
   function closeDetail() { detailID.current = null; detailController.current?.abort(); setSelected(null); setDetail(null) }
   function refreshDetail() { if (detailID.current) void loadDetail(detailID.current) }
   function setDialogEl(el: HTMLDialogElement | null) { if (el && !el.open) el.showModal() }
@@ -96,7 +99,25 @@ export function useUsageRecords() {
     if (!detailID.current) return
     try { await navigator.clipboard.writeText(detailID.current); setCopied('已复制') } catch { setCopied('复制失败，请手动选择编号') }
   }
+	async function deliveryAction(action: 'retry' | 'refund') {
+		const id = detailID.current
+		if (!id || actionPending.current) return
+		if (action === 'refund' && !refundConfirm) { setRefundConfirm(true); return }
+		actionPending.current = true; setActionBusy(true); setDetailError('')
+		try {
+			await reviewImageDelivery(id, action)
+			setRefundConfirm(false)
+			if (detailID.current === id) await loadDetail(id)
+			await load(applied.current.filters, applied.current.page)
+		} catch (err) {
+			if (detailID.current === id) setDetailError(err instanceof Error ? err.message : '操作失败，请刷新核对原记录')
+		} finally { actionPending.current = false; setActionBusy(false) }
+	}
+	function retryDelivery() { void deliveryAction('retry') }
+	function refundDelivery() { void deliveryAction('refund') }
+	function cancelRefund() { setRefundConfirm(false) }
   return { filters, data, busy, error, automatic, updated, checkedAt, selected, detail, detailBusy, detailError, copied,
+		actionBusy, refundConfirm, retryDelivery, refundDelivery, cancelRefund,
     totalPages: Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 20))),
     changeFilter, search, reset, refresh, goPage, toggleAutomatic, openDetail, closeDetail, refreshDetail, setDialogEl, copyID }
 }

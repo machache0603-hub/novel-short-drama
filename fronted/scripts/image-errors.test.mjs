@@ -33,8 +33,8 @@ test('backend and browser classify the same historical and local errors',()=>{
   assert.equal(image.imageErrorCode('','constructor'), undefined)
 })
 
-test('all 36 messages render complete text, with only applicable official URLs',()=>{
-  assert.equal(Object.keys(catalog.notices).length,36)
+test('all 37 messages render complete text, with only applicable official URLs',()=>{
+  assert.equal(Object.keys(catalog.notices).length,37)
   for(const [code,item] of Object.entries(catalog.notices)){
     assert.equal(image.imageErrorCode(item.message),code)
     const props=image.imageErrorNotice(code,'route-image:b/gpt-image-2')

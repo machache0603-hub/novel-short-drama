@@ -43,6 +43,7 @@ func (s *service) waitImageDelivery(ctx context.Context, attempt int, failures .
 
 func (s *service) checkpointImageDelivery(parent context.Context, r *domain.ImageDelivery, trace *usageTrace) error {
 	ctx := s.deliveryContext(parent)
+	r.ValidationPolicy = 1
 	// Persist the upstream result before ending generation. A failed local write
 	// is retried while the URL is held in memory, without another generation POST.
 	for attempt := 1; ; attempt++ {
@@ -70,8 +71,8 @@ func (s *service) checkpointImageDelivery(parent context.Context, r *domain.Imag
 	return nil
 }
 
-func (s *service) launchImageDelivery(parent context.Context, r domain.ImageDelivery, trace *usageTrace) {
-	s.startImageBackground(func() { s.runImageDelivery(s.deliveryContext(parent), r, trace) })
+func (s *service) launchImageDelivery(parent context.Context, r domain.ImageDelivery, trace *usageTrace) bool {
+	return s.startImageBackground(func() { s.runImageDelivery(s.deliveryContext(parent), r, trace) })
 }
 
 // Serialize worker registration with shutdown. A handoff arriving after close
@@ -103,8 +104,14 @@ func (s *service) resumeImageDeliveries() map[string]bool {
 		priority[r.ID] = true
 	}
 	for _, r := range items {
+		if r.Resolution == "refunded" {
+			continue
+		}
 		key := imageJobKey{userID: r.OwnerID, workflowID: r.WorkflowID, nodeID: r.NodeID}
 		if _, loaded := s.imageJobs.LoadOrStore(key, r.ID); loaded {
+			continue
+		}
+		if r.NeedsReview() {
 			continue
 		}
 		ctx := ctxutil.WithCurrentUser(s.imageDeliveryCtx, ctxutil.User{ID: r.OwnerID})
@@ -134,8 +141,14 @@ func (s *service) resumeImageDeliveries() map[string]bool {
 }
 
 func (s *service) runImageDelivery(ctx context.Context, r domain.ImageDelivery, trace *usageTrace) {
+	unlock := s.lockImageRecovery(r.ID)
+	defer unlock()
 	key := imageJobKey{userID: r.OwnerID, workflowID: r.WorkflowID, nodeID: r.NodeID}
-	defer s.imageJobs.CompareAndDelete(key, r.ID)
+	defer func() {
+		if !r.ReviewRequired {
+			s.imageJobs.CompareAndDelete(key, r.ID)
+		}
+	}()
 	var cache *filedownload.Cache
 	if s.imageDownloadCacheRoot != "" && r.Source.Inline == "" {
 		var err error
@@ -184,6 +197,7 @@ func (s *service) runImageDelivery(ctx context.Context, r domain.ImageDelivery, 
 					if err != nil {
 						return err
 					}
+					r.InvalidSHA256, r.InvalidCount, r.InvalidReason = "", 0, ""
 				}
 				s.updateImagePhase(ctx, r.WorkflowID, r.NodeID, r.ID, "saving")
 				if s.assetSink == nil {
@@ -225,11 +239,25 @@ func (s *service) runImageDelivery(ctx context.Context, r domain.ImageDelivery, 
 			return
 		}
 		r.LastError = cleanUsageText(err.Error(), []string{r.Source.Credential})
+		if trackImageValidation(&r, err) {
+			// The decision must be durable before the worker stops. Never refund
+			// or submit another generation as a consequence of file validation.
+			for s.imageDeliveries.Save(ctx, r) != nil {
+				if !s.waitImageDelivery(ctx, r.Attempts) {
+					return
+				}
+			}
+			s.markImageDeliveryReview(ctx, r, trace)
+			return
+		}
+		if e := s.imageDeliveries.Save(ctx, r); e != nil {
+			trace.event("warn", "保存图片取回诊断失败，等待重试")
+		}
 		noticePhase := "downloading"
 		if len(media.Data) > 0 || r.Attachment != nil {
 			noticePhase = "saving"
 		}
-		s.updateImageNotice(ctx, r.WorkflowID, r.NodeID, r.ID, publicerr.ImagePendingCode(r.LastError, noticePhase, true))
+		s.updateImageNotice(ctx, r.WorkflowID, r.NodeID, r.ID, publicerr.ImagePendingCode(err.Error(), noticePhase, true))
 		trace.event("warn", "图片已生成，下载或保存暂未完成，将自动重试："+r.LastError)
 		// Keep the last completed milestone while retrying. The diagnostic belongs
 		// in the admin trace; local delivery is still part of generation for users.
@@ -241,7 +269,7 @@ func (s *service) runImageDelivery(ctx context.Context, r domain.ImageDelivery, 
 
 func (s *service) publishImageDelivery(ctx context.Context, r domain.ImageDelivery) error {
 	if r.Attachment == nil {
-		return ErrInvalidImage
+		return domain.InvalidImage("attachment_invalid")
 	}
 	updateCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

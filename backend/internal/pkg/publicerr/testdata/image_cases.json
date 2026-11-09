@@ -1,4 +1,6 @@
 [
+  {"raw":"图片块必须只有一张当前图片，历史记录及当前版本必须有效", "want":"image_state_invalid"},
+  {"raw":"private internal reason", "businessCode":60023, "want":"image_state_invalid"},
   {"raw":"HTTP 403 unsafe https://secret.example/key=sk-private", "want":"content"},
   {"raw":"[image_moderation_input] moderation_blocked", "want":"content_input"},
   {"raw":"[image_moderation_output] moderation_blocked", "want":"content_output"},

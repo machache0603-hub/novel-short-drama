@@ -17,42 +17,59 @@ const maxImagePixels int64 = 32 * 1024 * 1024
 // has no standard-library decoder, so its RIFF payload and chunk boundaries are
 // checked without introducing transcoding or a new dependency.
 func ValidateImage(data []byte) (mime, ext string, err error) {
-	invalid := &Error{Code: "图片内容损坏或不完整"}
-	if len(data) == 0 || int64(len(data)) > MaxBytes {
-		return "", "", invalid
+	if int64(len(data)) > MaxBytes {
+		return "", "", invalidImage(data, "too_large", "byte limit exceeded")
+	}
+	if len(data) == 0 {
+		return "", "", invalidImage(data, "decode_failed", "empty payload")
 	}
 	mime = http.DetectContentType(data)
 	ext = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}[mime]
 	if ext == "" {
-		return "", "", invalid
+		return "", "", invalidImage(data, "unsupported_format", "supported formats: PNG/JPEG/GIF/WebP")
 	}
 	if ext == "webp" {
 		if !validWebP(data) {
-			return "", "", invalid
+			return "", "", invalidImage(data, "decode_failed", "invalid WebP chunk structure")
 		}
 		return mime, ext, nil
 	}
 	config, _, decodeErr := image.DecodeConfig(bytes.NewReader(data))
-	if decodeErr != nil || config.Width <= 0 || config.Height <= 0 || int64(config.Width) > maxImagePixels/int64(config.Height) {
-		return "", "", invalid
+	if decodeErr != nil {
+		return "", "", invalidImage(data, "decode_failed", decodeErr.Error())
+	}
+	if config.Width <= 0 || config.Height <= 0 {
+		return "", "", invalidImage(data, "decode_failed", "invalid dimensions")
+	}
+	if int64(config.Width) > maxImagePixels/int64(config.Height) {
+		return "", "", invalidImage(data, "too_large", "pixel limit exceeded")
 	}
 	if ext == "gif" {
 		// DecodeAll allocates each frame. Bound the entire animation before
 		// decoding, so a small compressed payload cannot expand without limit.
-		if !boundedGIF(data) {
-			return "", "", invalid
+		limited := false
+		if !boundedGIFLimit(data, &limited) {
+			if limited {
+				return "", "", invalidImage(data, "too_large", "GIF frame/pixel limit exceeded")
+			}
+			return "", "", invalidImage(data, "decode_failed", "invalid GIF frame structure")
 		}
 		_, decodeErr = gif.DecodeAll(bytes.NewReader(data))
 	} else {
 		_, _, decodeErr = image.Decode(bytes.NewReader(data))
 	}
 	if decodeErr != nil {
-		return "", "", invalid
+		return "", "", invalidImage(data, "decode_failed", decodeErr.Error())
 	}
 	return mime, ext, nil
 }
 
 func boundedGIF(data []byte) bool {
+	limited := false
+	return boundedGIFLimit(data, &limited)
+}
+
+func boundedGIFLimit(data []byte, limited *bool) bool {
 	if len(data) < 13 || (string(data[:6]) != "GIF87a" && string(data[:6]) != "GIF89a") {
 		return false
 	}
@@ -97,7 +114,11 @@ func boundedGIF(data []byte) bool {
 			height := int64(binary.LittleEndian.Uint16(data[offset+6 : offset+8]))
 			pixels += width * height
 			frames++
-			if width == 0 || height == 0 || pixels > maxImagePixels || frames > 1024 {
+			if pixels > maxImagePixels || frames > 1024 {
+				*limited = true
+				return false
+			}
+			if width == 0 || height == 0 {
 				return false
 			}
 			packed := data[offset+8]

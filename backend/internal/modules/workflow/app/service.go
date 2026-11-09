@@ -126,6 +126,7 @@ type service struct {
 	imageDeliveryWG        sync.WaitGroup
 	imageDeliveryLifecycle sync.Mutex
 	imageDeliveryClosing   bool
+	imageRecoveryLocks     sync.Map
 	imageDownload          func(context.Context, domain.ImageDeliverySource) (imagegen.MediaDTO, error)
 	imageDeliveryDelay     time.Duration
 	imageDownloadSlots     chan struct{}
@@ -397,10 +398,18 @@ func migrateGlobalInstr(wf *WorkflowDTO) bool {
 	return true
 }
 
-func (s *service) Save(ctx context.Context, id string, req SaveReq) error {
+func (s *service) Save(ctx context.Context, id string, req SaveReq) (resultErr error) {
 	if _, err := workflowUser(ctx); err != nil {
 		return err
 	}
+	defer func() {
+		if domain.ImageInternalReason(resultErr) != "" {
+			trace, err := s.beginUsage(ctx, "workflow", "画布图片版本校验", "", id, "", "")
+			if err == nil {
+				trace.finish("rejected", resultErr, nil, false)
+			}
+		}
+	}()
 	if strings.TrimSpace(req.Name) == "" {
 		return ErrEmptyName
 	}

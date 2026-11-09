@@ -212,7 +212,7 @@ func TestImageSubmissionStartupProtectsUsageAndWalletReconciliation(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := domain.ImageSubmission{Delivery: domain.ImageDelivery{ID: "img_restart", OwnerID: 1, UsageID: "ur_restart"}, Submission: contract.ImageTaskSubmission{Base: "https://images.example.com", Credential: "secret", IdempotencyKey: "restart-key", Body: []byte(`{"model":"gpt-image-2"}`), TaskID: "imgtask_restart"}}
+	r := domain.ImageSubmission{Delivery: domain.ImageDelivery{ValidationPolicy: 1, ID: "img_restart", OwnerID: 1, UsageID: "ur_restart"}, Submission: contract.ImageTaskSubmission{Base: "https://images.example.com", Credential: "secret", IdempotencyKey: "restart-key", Body: []byte(`{"model":"gpt-image-2"}`), TaskID: "imgtask_restart"}}
 	if err = store.Save(ctx, r); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func seedSubmission(t *testing.T, s *service, taskID string) domain.ImageSubmiss
 		t.Fatal(err)
 	}
 	r := domain.ImageSubmission{
-		Delivery:   domain.ImageDelivery{ID: "img_saved", OwnerID: 1, WorkflowID: wf, NodeID: node, Title: "人物 · 林天", Version: ImageVersionDTO{ID: "img_saved", Source: "generated", Prompt: "original prompt", Model: "route-image:gpt-image-2"}},
+		Delivery:   domain.ImageDelivery{ValidationPolicy: 1, ID: "img_saved", OwnerID: 1, WorkflowID: wf, NodeID: node, Title: "人物 · 林天", Version: ImageVersionDTO{ID: "img_saved", Source: "generated", Prompt: "original prompt", Model: "route-image:gpt-image-2"}},
 		Submission: contract.ImageTaskSubmission{Base: "https://images.example.com", Credential: "original-secret", IdempotencyKey: "saved-key", Body: []byte("{ \"prompt\":\"original prompt\",\"model\":\"gpt-image-2\" }"), TaskID: taskID},
 		Price:      &domain.ImageSubmissionPrice{Mode: "per_request", UnitPrice: "0.25"},
 	}

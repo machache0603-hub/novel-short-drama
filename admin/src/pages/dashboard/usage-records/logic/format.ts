@@ -14,13 +14,14 @@ export const usageStatuses = [
   { value: 'skipped', label: '已跳过' },
 ]
 export function kindLabel(kind: string) { return usageKinds.find(item => item.value === kind)?.label ?? kind }
-export function statusLabel(status: string) { return usageStatuses.find(item => item.value === status)?.label ?? status }
+export function statusLabel(status: string) { return status === 'review_required' ? '需管理员核对' : usageStatuses.find(item => item.value === status)?.label ?? status }
 export function usageTime(value?: string) {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 export function usageDuration(record: UsageRecord) {
+	if (record.status === 'review_required') return '待核对'
   if (record.status === 'paused') return '已暂停'
   if (record.status === 'queued') return '等待执行'
   if (record.status === 'running') return '执行中'
