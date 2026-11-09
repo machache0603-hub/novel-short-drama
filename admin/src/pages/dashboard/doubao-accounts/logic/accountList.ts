@@ -1,4 +1,5 @@
 import type { PoolAccount } from '../../../../api/browserPool'
+import { accountEnableIssue } from './poolConfiguration'
 
 export const statusOptions = [
   { value: 'removing', label: '正在删除' }, { value: '', label: '全部' }, { value: 'valid', label: '登录可用' },
@@ -51,6 +52,8 @@ export function accountRow(account: PoolAccount) {
   const status = accountStatus(account)
   return {
     ...account, statusKey: status,
+    enableIssue: accountEnableIssue(account),
+    blockedLabel: ({ quota_exhausted: '网页额度不足，次日重新核验', login: '需要登录', verification: '需要完成网页验证', model_access: '账号缺少型号权限' } as Record<string, string>)[account.blockedReason ?? ''] ?? '',
     modelLabel: account.models.map(model => model === 'seedance-2.0-fast' ? '2.0 Fast' : '2.0').join(' / '),
     quotaLabel: `${account.remaining} / ${account.dailyLimit} 次`,
     quotaDetail: `已提交 ${account.submitted} · 预占 ${account.reserved}`,

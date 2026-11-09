@@ -39,9 +39,11 @@ const pool = { enabled: false, concurrency: 1, revision: 1, prices: {}, timezone
 ] }
 let deletionMode = 'success', deleteRequests = 0
 let settingsWrites = 0, accountWrites = 0, cookieWrites = 0, cookieReads = 0, cookieChecks = 0
+let configurationConflict = false
 const fakeCookie = [{ name: 'sessionid', value: 'qa-only-not-a-real-secret', domain: '.doubao.com', path: '/', secure: true, httpOnly: true }]
 const cookieState = new Map()
 const validSession = { revision: 1, source: 'cookie', status: 'valid', cookieCount: 1, updatedAt: Date.now(), checkedAt: Date.now(), expiresAt: 0, checkRequested: false, nextCheckAt: Date.now() + 1800000 }
+pool.accounts.forEach((account, index) => Object.assign(account, { hosted: true, hostProvisioned: true, hostSession: { ...validSession, status: index ? 'expired' : 'valid' }, statistics: { succeeded30Days: 8, succeededToday: 1 } }))
 const cloudID = 'a'.repeat(24)
 let cloudCreates = 0, remoteCloses = 0
 const remoteTrace = []
@@ -53,6 +55,7 @@ await page.route('**/api/**', async route => {
   else if (url.pathname === '/api/admin/stats') data = { users: { total: 1, active: 1, disabled: 0, admins: 1 } }
   else if (url.pathname === '/api/admin/stats/trend') data = { list: [] }
   else if (url.pathname === '/api/admin/users') data = { list: [], total: 0, page: 1, pageSize: 20 }
+  else if (url.pathname === '/api/admin/image-providers') data = { list: [], models: [] }
   else if (url.pathname === '/api/admin/browser-video-pool/host') data = { enabled: true, ready: true, maxActive: 1, profiles: cloudCreates ? [{ id: cloudID, state: 'running' }] : [] }
   else if (url.pathname === '/api/admin/browser-video-pool/host/cookies/import') {
     data = request.postDataJSON().accounts.map((item, index) => {
@@ -77,9 +80,13 @@ await page.route('**/api/**', async route => {
   else if (url.pathname === '/api/admin/browser-video-pool') {
     if (method === 'PUT') { const value = request.postDataJSON(); assert.equal(value.revision, pool.revision); Object.assign(pool, value, { revision: pool.revision + 1 }); settingsWrites++ }
     data = pool
-  } else if (url.pathname === '/api/admin/browser-video-pool/accounts/a' && method === 'PUT') {
+  } else if (url.pathname.startsWith('/api/admin/browser-video-pool/accounts/') && method === 'PUT') {
+    if (configurationConflict) { expectedConflictMessages++; return route.fulfill({ status: 409, json: { code: 60030, message: '账号配置已变化，请重新读取后再试' } }) }
     const value = request.postDataJSON(); assert.equal(value.revision, pool.revision); assert.equal(value.id, undefined)
-    Object.assign(pool.accounts[0], value); pool.revision++; accountWrites++; data = pool
+    Object.assign(pool.accounts.find(account => account.id === url.pathname.split('/').at(-1)), value); pool.revision++; accountWrites++; data = pool
+  } else if (url.pathname.startsWith('/api/admin/browser-video-pool/accounts/') && url.pathname.endsWith('/resume')) {
+    delete pool.accounts.find(account => account.id === url.pathname.split('/').at(-2)).blockedReason
+    pool.revision++; data = pool
   } else if (url.pathname.startsWith('/api/admin/browser-video-pool/accounts/') && method === 'DELETE') {
     deleteRequests++
     const id = decodeURIComponent(url.pathname.split('/').at(-1))
@@ -89,32 +96,97 @@ await page.route('**/api/**', async route => {
     pool.revision++; data = pool
   } else if (url.pathname === '/api/admin/browser-video-pool/pairing') data = { code: 'pool.fixture-not-a-real-token', expiresAt: new Date(Date.now() + 300000).toISOString() }
   else { errors.push(`unexpected API ${method} ${url.pathname}`); return route.fulfill({ status: 404, json: { code: 1, message: 'unexpected fixture request' } }) }
+  // 与真实服务一致：配置写入只返回池摘要，历史统计由列表读取补齐。
+  if (method === 'PUT' || url.pathname.endsWith('/resume')) {
+    data = structuredClone(data)
+    for (const account of data.accounts) delete account.statistics
+    delete data.statisticsSince; delete data.statisticsUntil; delete data.statisticsError; delete data.unattributedSuccesses
+  }
   await route.fulfill({ json: { code: 0, data } })
 })
 try {
   await page.goto(`${testURL}#/account-settings/doubao-pool`)
   assert.equal(await page.title(), '漫剧造梦场 · 管理工作站')
-  await page.getByRole('heading', { name: '网站豆包账号池', exact: true }).waitFor()
+  await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
+  assert.ok(page.url().endsWith('#/doubao-accounts'), '旧账号设置链接重定向到统一页面')
+  const out = path.resolve(process.env.QA_SCREENSHOTS || path.join(os.tmpdir(), 'doubao-cookie-qa'))
+  await mkdir(out, { recursive: true })
+  await page.getByRole('button', { name: '账号池设置', exact: true }).click()
+  const poolDialog = page.getByRole('dialog', { name: '账号池设置', exact: true })
   await page.getByLabel('Seedance 2.0 · 元 / 次', { exact: true }).fill('2.5')
   await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).fill('1.2')
   await page.getByLabel('向网站用户开放账号池').check()
   await page.getByRole('button', { name: '保存设置', exact: true }).click()
   await page.getByRole('status').filter({ hasText: '新任务使用新价格' }).waitFor()
   assert.equal(settingsWrites, 1); assert.equal(pool.prices['seedance-2.0-fast'], '1.2')
+  await page.getByRole('button', { name: '账号池设置', exact: true }).click()
   await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).fill('1.3')
-  await page.getByRole('article').filter({ hasText: '账号一' }).getByRole('button', { name: '设置账号' }).click()
+  // 后台轮询不能覆盖当前输入；外部配置改变后须明确读取新版本。
+  pool.concurrency = 2; pool.revision++
+  await page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/admin/browser-video-pool', { timeout: 15000 })
+  assert.equal(await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).inputValue(), '1.3')
+  await poolDialog.getByRole('button', { name: '保存设置', exact: true }).click()
+  await poolDialog.getByRole('alert').filter({ hasText: '账号池配置已变化' }).waitFor()
+  assert.equal(settingsWrites, 1, '发现版本冲突时不覆盖新配置')
+  await poolDialog.getByRole('button', { name: '读取最新设置', exact: true }).click()
+  await poolDialog.getByRole('status').filter({ hasText: '已读取最新设置' }).waitFor()
+  assert.equal(await page.getByLabel('同时生成数', { exact: true }).inputValue(), '2')
+  await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).fill('1.3')
+  await page.screenshot({ path: path.join(out, 'pool-settings-desktop.png'), fullPage: false })
+  await poolDialog.getByRole('button', { name: '保存设置', exact: true }).click()
+  await poolDialog.waitFor({ state: 'hidden' })
+  assert.equal(settingsWrites, 2); assert.equal(pool.prices['seedance-2.0-fast'], '1.3')
+  const accountOne = page.getByRole('row').filter({ hasText: '账号一' })
+  await accountOne.getByRole('button', { name: '设置账号', exact: true }).click()
+  const accountDialog = page.getByRole('dialog', { name: '设置账号', exact: true })
   await page.getByLabel('本站每日上限', { exact: true }).fill('5')
+  await page.getByLabel('优先级', { exact: true }).fill('4')
+  await accountDialog.getByLabel('Seedance 2.0', { exact: true }).check()
+  await page.screenshot({ path: path.join(out, 'account-settings-desktop.png'), fullPage: false })
   await page.getByRole('button', { name: '保存账号', exact: true }).click()
   await page.getByRole('status').filter({ hasText: '账号设置已保存' }).waitFor()
   assert.equal(accountWrites, 1); assert.equal(pool.accounts[0].dailyLimit, 5)
-  assert.equal(await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).inputValue(), '1.3', '账号保存保留未保存的价格输入')
-  await page.getByRole('button', { name: '保存设置', exact: true }).click()
-  await page.getByRole('status').filter({ hasText: '新任务使用新价格' }).waitFor()
-  assert.equal(settingsWrites, 2); assert.equal(pool.prices['seedance-2.0-fast'], '1.3')
+  assert.equal(pool.accounts[0].priority, 4); assert.equal(pool.accounts[0].models.length, 2)
+  assert.equal(pool.accounts[0].submitted, 1, '修改额度不清零已提交次数')
+  const accountSwitch = accountOne.getByRole('switch', { name: '启用账号：账号一', exact: true })
+  await accountSwitch.click()
+  await page.getByRole('status').filter({ hasText: '账号“账号一”已停用' }).waitFor()
+  assert.equal(await accountSwitch.getAttribute('aria-checked'), 'false')
+  await accountSwitch.click()
+  await page.getByRole('status').filter({ hasText: '账号“账号一”已启用' }).waitFor()
+  assert.equal(await accountSwitch.getAttribute('aria-checked'), 'true')
+  assert.equal(accountWrites, 3); assert.equal(pool.accounts[0].dailyLimit, 5); assert.equal(pool.accounts[0].priority, 4)
+  assert.match(await accountOne.textContent(), /8 个/)
+  assert.match(await accountOne.textContent(), /今日成功 1 个/, '配置写入不使历史统计闪成不可用')
+  const accountTwo = page.getByRole('row').filter({ hasText: '账号二' })
+  assert.ok(await accountTwo.getByRole('switch').isDisabled(), '登录失效不能启用')
+  await accountTwo.getByRole('button', { name: '设置账号', exact: true }).click()
+  assert.ok(await accountDialog.getByLabel('启用该账号').isDisabled())
+  await accountDialog.getByLabel('本站每日上限', { exact: true }).fill('6')
+  await accountDialog.getByRole('button', { name: '保存账号', exact: true }).click()
+  await accountDialog.waitFor({ state: 'hidden' })
+  assert.equal(pool.accounts[1].dailyLimit, 6); assert.equal(pool.accounts[1].enabled, false)
+  await accountOne.getByRole('button', { name: '设置账号', exact: true }).click()
+  await accountDialog.getByLabel('账号名称', { exact: true }).fill('冲突中的未保存名称')
+  configurationConflict = true
+  await accountDialog.getByRole('button', { name: '保存账号', exact: true }).click()
+  await accountDialog.getByRole('alert').filter({ hasText: '账号配置已变化' }).waitFor()
+  assert.equal(await accountDialog.getByLabel('账号名称', { exact: true }).inputValue(), '冲突中的未保存名称')
+  assert.equal(pool.accounts[0].name, '账号一', '失败不乐观修改列表或丢失表单')
+  configurationConflict = false
+  await accountDialog.getByRole('button', { name: '取消', exact: true }).click()
+  pool.accounts[0].blockedReason = 'model_access'
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await accountOne.getByText('账号缺少型号权限', { exact: true }).waitFor()
+  await accountOne.getByRole('button', { name: '更多操作：账号一', exact: true }).click()
+  await page.getByRole('button', { name: '恢复调度', exact: true }).click()
+  await page.getByRole('status').filter({ hasText: '已恢复调度' }).waitFor()
+  assert.equal(pool.accounts[0].blockedReason, undefined)
+  assert.equal(pool.accounts[0].submitted, 1, '恢复调度保留已提交计数')
   assert.equal(await page.getByRole('button', { name: '添加电脑账号', exact: true }).count(), 0)
-  const out = path.resolve(process.env.QA_SCREENSHOTS || path.join(os.tmpdir(), 'doubao-cookie-qa'))
-  await mkdir(out, { recursive: true })
-  assert.equal(await page.getByRole('button', { name: '导入 Cookie', exact: true }).count(), 0, '账号池只管理额度与调度')
+  assert.equal(await page.getByRole('button', { name: '导入 Cookie', exact: true }).count(), 1, '配置与 Cookie 导入同页管理')
+  // 后续导入回归使用独立的空号池夹具。
+  pool.accounts = []; pool.revision++
   await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).click()
   await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
   assert.ok(page.url().endsWith('#/doubao-accounts'))
@@ -129,7 +201,7 @@ try {
   assert.equal(await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).getAttribute('aria-current'), 'true', '旧地址仍打开同一账号页')
   await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).click()
   assert.ok(page.url().endsWith('#/doubao-accounts'))
-  assert.equal(await page.getByRole('button', { name: '设置账号', exact: true }).count(), 0, '账号参数操作保持原位置')
+  assert.equal(await page.getByRole('button', { name: '设置账号', exact: true }).count(), 0, '空列表没有账号行操作')
   await page.getByRole('button', { name: '导入 Cookie', exact: true }).click()
   const form = page.getByRole('region', { name: 'Cookie 导入编辑' })
   await form.getByLabel('账号名称', { exact: true }).fill('Cookie 测试账号')
@@ -164,15 +236,16 @@ try {
   assert.equal(await page.evaluate(() => Object.values(localStorage).some(v => /qa-only-not-a-real-secret|qa-new-cookie/.test(v))), false)
   await page.getByRole('button', { name: '导入 Cookie', exact: true }).click()
   await form.getByLabel('Cookie 内容', { exact: true }).fill('sessionid=qa-unsaved-navigation')
-  await page.locator('header').getByRole('link', { name: '账号池设置', exact: true }).click()
-  await page.getByRole('heading', { name: '网站豆包账号池', exact: true }).waitFor()
+  await page.getByRole('button', { name: '账号池设置', exact: true }).click()
+  await poolDialog.waitFor()
   assert.equal(await page.getByLabel('Seedance 2.0 Fast · 元 / 次', { exact: true }).inputValue(), '1.3')
-  await page.goBack()
+  assert.ok(page.url().endsWith('#/doubao-accounts'), '打开设置不离开账号管理')
+  await poolDialog.getByRole('button', { name: '取消', exact: true }).click()
+  assert.equal(await form.getByLabel('Cookie 内容', { exact: true }).inputValue(), 'sessionid=qa-unsaved-navigation', '同页设置不丢失 Cookie 草稿')
+  await page.getByRole('complementary').getByRole('button', { name: '用户管理', exact: true }).click()
+  await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).click()
   await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
   assert.equal(await form.count(), 0, '切页卸载 Cookie 编辑内容')
-  await page.goForward()
-  await page.getByRole('link', { name: '打开豆包账号管理', exact: true }).click()
-  await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
   await page.getByRole('button', { name: '远程登录添加', exact: true }).click()
   await page.getByLabel('云端账号名称', { exact: true }).fill('云端测试账号')
   websocket.on('connection', ws => {
@@ -330,6 +403,7 @@ try {
   fixtures[0].deleteBlockedReason = '该账号仍有暂停任务'
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await page.getByLabel('搜索账号', { exact: true }).fill('fixture-001')
+  await rows.locator('button:disabled').filter({ hasText: /^删除$/ }).waitFor()
   assert.ok(await rows.getByRole('button', { name: '删除', exact: true }).isDisabled())
   delete fixtures[0].deleteBlockedReason
   pool.statisticsError = '生成统计暂时无法读取，请刷新重试'; const stats = fixtures[0].statistics; delete fixtures[0].statistics
@@ -358,7 +432,7 @@ try {
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: '导入说明', exact: true }).click()
-  await page.getByText('新账号默认停用，检查通过后到账号池设置中启用。', { exact: false }).waitFor()
+  await page.getByText('新账号默认停用，检查通过后用该行启停开关启用', { exact: false }).waitFor()
   await page.getByRole('button', { name: '导入说明', exact: true }).click()
   // 关闭旧导入反馈，仅为截图展示正常列表；无业务请求。
   await page.getByRole('button', { name: '导入 Cookie', exact: true }).click()
@@ -447,9 +521,35 @@ try {
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: path.join(out, 'admin-cookie-mobile.png'), fullPage: false })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '窄屏不溢出')
+  // 新设置弹窗适配明暗主题和窄屏，取消不写任何配置。
+  const writesBeforeDialogs = settingsWrites + accountWrites
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme })
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.getByRole('button', { name: '账号池设置', exact: true }).click()
+      await poolDialog.waitFor()
+      const bounds = await poolDialog.boundingBox()
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= 844)
+      await poolDialog.getByLabel('同时生成数', { exact: true }).fill('3')
+      await page.screenshot({ path: path.join(out, `pool-settings-${colorScheme}-${width}.png`), fullPage: false })
+      await poolDialog.getByRole('button', { name: '取消', exact: true }).click()
+      await page.getByRole('button', { name: '设置账号', exact: true }).first().click()
+      await accountDialog.getByLabel('账号名称', { exact: true }).fill('取消不会保存')
+      const accountBounds = await accountDialog.boundingBox()
+      assert.ok(accountBounds.x >= 0 && accountBounds.x + accountBounds.width <= width && accountBounds.y >= 0 && accountBounds.y + accountBounds.height <= 844)
+      await page.screenshot({ path: path.join(out, `account-settings-${colorScheme}-${width}.png`), fullPage: false })
+      await page.keyboard.press('Escape')
+      await accountDialog.waitFor({ state: 'hidden' })
+    }
+  }
+  assert.equal(settingsWrites + accountWrites, writesBeforeDialogs)
+  await page.getByRole('complementary').getByRole('button', { name: '账号设置', exact: true }).click()
+  assert.deepEqual(await page.getByRole('navigation', { name: '账号设置分类' }).getByRole('button').allTextContents(), ['文本服务商', '图片服务商', '视频服务商'], '账号设置不再提供豆包号池分类')
+  assert.equal(await page.getByRole('button', { name: '账号池设置', exact: true }).count(), 0)
   assert.equal(await page.locator('vite-error-overlay').count(), 0)
   assert.deepEqual(errors, [])
-  console.log('PASS: per-account quota and 30-day success statistics, unavailable state, delete cancel/Escape/conflict/pending/retry/completion and busy protection; fixed viewport with 0/10/20/50 rows, 100 accounts, internal scrolling, sticky header and stable pagination; account table, 30 accounts pagination, combined filters, empty/reset, page-size, refresh preservation, shrinking list, all-accounts check, popover/Escape, no Cookie prefetch, light/dark/mobile; existing sidebar/routing, pricing separation, draft preservation, single/batch import, partial failure, edit/check, remote login handshake and close. No browser errors or real generation.')
+  console.log('PASS: unified account management with legacy redirect and three provider tabs; same-page pool pricing/concurrency and account settings, direct enable/disable, invalid-login protection, revision conflicts and draft preservation, resume scheduling and modal light/dark/mobile; quota and statistics, delete conflict/pending/retry, fixed 0/10/20/50 rows and 100 accounts, filtering/pagination, no Cookie prefetch, single/batch import/edit/check, remote login handshake/cursor/close. No browser errors or real generation.')
 } catch (error) {
   console.error(JSON.stringify({ errors, remoteTrace, dialogs: await page.getByRole('dialog').allTextContents() }))
   throw error
