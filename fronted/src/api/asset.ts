@@ -1,6 +1,6 @@
 // asset 模块接口封装,对应后端 /api/assets/*。
 import { request } from './http'
-import { adminViewAPIPath } from '../utils/adminView'
+import { adminViewAPIPath, isAdminView } from '../utils/adminView'
 import { mediaCacheSessionReady } from '../utils/mediaCache'
 
 export type AssetKind = 'img' | 'audio' | 'video' | 'doc'
@@ -155,23 +155,24 @@ export function assetDownloadUrl(id: string, filename: string): string {
   return `${assetRawUrl(id)}?${new URLSearchParams({ download: '1', filename })}`
 }
 
-// Keep authenticated binary requests in the API layer. The save UI consumes the
-// response stream and never holds a whole generated video in a Blob.
-export async function openAssetContent(id: string, signal: AbortSignal, probe = false, expected: { mime?: string; name?: string; kind?: string } = {}): Promise<Response> {
+// Check authorization/type before browser download. Admin view permits only
+// GET, so retain its one-byte probe; normal downloads need only HEAD headers.
+export async function prepareAssetDownload(id: string, signal: AbortSignal, expected: { mime?: string; name?: string; kind?: string } = {}): Promise<string> {
+  const adminView = isAdminView()
   const response = await fetch(assetRawUrl(id), {
-    credentials: 'include', redirect: 'error', cache: 'no-store', signal, headers: { 'X-Media-Bypass': '1', ...(!probe ? { 'X-Media-Identity': '1' } : { Range: 'bytes=0-0' }) },
+    method: adminView ? 'GET' : 'HEAD', credentials: 'include', redirect: 'error', cache: 'no-store', signal, headers: { 'X-Media-Bypass': '1', ...(adminView ? { Range: 'bytes=0-0' } : {}) },
   })
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
     throw new Error(response.status === 401 || response.status === 403 ? '无权读取此文件，请重新登录后重试' : `文件读取失败（HTTP ${response.status}）`)
   }
-  if (!response.body) throw new Error('浏览器未返回文件内容，请重试')
   const receivedType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
   const expectedHtml = /^(text\/html|application\/xhtml\+xml)$/i.test(expected.mime?.split(';')[0].trim() ?? '') || /\.(html?|xhtml)$/i.test(expected.name ?? '')
   const expectedBinary = /^(image|video|audio)\//i.test(expected.mime ?? '') || ['img', 'image', 'video', 'audio'].includes(expected.kind ?? '') || /\.(png|jpe?g|webp|gif|bmp|tiff?|avif|svg|mp4|webm|mov|mkv|mp3|wav|ogg|m4a|aac|flac|pdf)$/i.test(expected.name ?? '') || expected.mime === 'application/pdf'
   if ((/^(text\/html|application\/xhtml\+xml)$/.test(receivedType) && !expectedHtml) || (expectedBinary && /application\/(?:[a-z0-9.-]+\+)?json/.test(receivedType))) {
-    await response.body.cancel().catch(() => undefined)
+    await response.body?.cancel().catch(() => undefined)
     throw new Error('文件服务返回了错误页面，请重试')
   }
-  return response
+  await response.body?.cancel().catch(() => undefined)
+  return response.headers.get('X-Asset-Version') ?? ''
 }

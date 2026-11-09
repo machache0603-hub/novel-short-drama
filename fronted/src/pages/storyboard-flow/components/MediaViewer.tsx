@@ -17,14 +17,14 @@ export default function MediaViewer({ node, onClose, onEdit, onDownload, downloa
         <DownloadBadge assetId={active.assetId} placement="viewer" />
         <img ref={setPreviewEl} className={styles.fullImage} src={imageSource} alt={active.name} decoding="async" draggable={false} />
         <button className={styles.originalImage} onClick={viewOriginal} disabled={original}>{original ? '当前原图' : '查看原图'}</button>
-        <button className={styles.saveImage} onClick={() => onDownload(active)} disabled={downloadBusy?.(active.assetId)} aria-label="图片另存为">另存为…</button>
+        <button className={styles.saveImage} onClick={() => onDownload(active)} disabled={downloadBusy?.(active.assetId)} aria-label="下载图片">下载图片</button>
         <div className={styles.localImage}><LocalMediaLink assetId={active.assetId} /></div>
         <button className={styles.closeImage} onClick={onClose} aria-label="关闭媒体预览" autoFocus>✕</button>
         {total > 1 && <nav className={styles.imageNavigation} aria-label="图片切换"><button onClick={previous} disabled={position <= 1} aria-label="查看上一项">上一项</button><span>{position} / {total}</span><button onClick={next} disabled={position >= total} aria-label="查看下一项">下一项</button></nav>}
       </> : <div className={styles.content}>
         <header className={styles.head}>
           <strong>{node.title}</strong>
-          {active && <button onClick={() => onDownload(active)} disabled={downloadBusy?.(active.assetId)} aria-label="素材另存为">另存为…</button>}
+          {active && <button onClick={() => onDownload(active)} disabled={downloadBusy?.(active.assetId)} aria-label="下载素材">下载素材</button>}
           {active && <LocalMediaLink assetId={active.assetId} />}
           {!(node.imageDisplayOnly || node.mediaDisplayOnly) && <button onClick={onEdit}>编辑</button>}
           <button onClick={onClose} aria-label="关闭媒体预览" autoFocus>✕</button>

@@ -135,7 +135,7 @@ export default function FlowContextMenu({
           <button role="menuitem" onClick={onRename}><FlowIcon name="custom" />重命名</button>
           <button role="menuitem" onClick={onViewMedia} disabled={!canViewMedia}><FlowIcon name="image" />预览素材</button>
           <button role="menuitem" onClick={onDuplicate}><FlowIcon name="custom" />复制副本</button>
-          <button role="menuitem" onClick={onDownloadImage} disabled={!canDownloadMedia || downloadBusy}><FlowIcon name="output" />素材另存为…</button>
+          <button role="menuitem" onClick={onDownloadImage} disabled={!canDownloadMedia || downloadBusy}><FlowIcon name="output" />下载素材</button>
           <div className={styles.sep} />
           <button role="menuitem" className={styles.danger} onClick={onDelete}><IconTrash />删除素材</button>
         </>
@@ -151,7 +151,7 @@ export default function FlowContextMenu({
             <FlowIcon name="custom" />
             {menu.nodeRole === 'image' ? '编辑图片' : '编辑视频（输入 / 参数）'}
           </button>
-          <button role="menuitem" onClick={onDownloadImage} disabled={!canDownloadMedia || downloadBusy}><FlowIcon name="output" />素材另存为…</button>
+          <button role="menuitem" onClick={onDownloadImage} disabled={!canDownloadMedia || downloadBusy}><FlowIcon name="output" />下载素材</button>
           {menu.nodeRole === 'video' && <>
             <div className={styles.sep} />
             <button role="menuitem" onClick={onRunNode} disabled={!canRun} title="在当前视频块生成并保留已有结果，仅运行当前任务；可能产生模型费用">

@@ -42,8 +42,3 @@ export async function mediaCacheCommand<T = boolean>(type: string, values: Recor
     navigator.serviceWorker.controller!.postMessage({ type,...values }, [channel.port2])
   })
 }
-export async function rememberSavedMedia(assetId: string, handle: FileSystemFileHandle, response: Response) {
-  if (isAdminView()) return false
-  try { return await mediaCacheCommand('bind', { assetId, handle, version: response.headers.get('X-Asset-Version'), sha256: response.headers.get('X-Asset-SHA256') }) }
-  catch { return false }
-}

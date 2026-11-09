@@ -299,7 +299,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const [videoModelSaving, setVideoModelSaving] = useState(false)
   const videoModelSavingRef = useRef(false)
   const [toast, setToast] = useState<string | null>(null)
-  const downloads = useCanvasDownloads()
   const { menu: ctxMenu, setMenu: setCtxMenu, setMenuEl: setCtxMenuEl, onMenuKeyDown } = useFlowContextMenu()
   const [aiDialog, setAiDialog] = useState<AiDialogState | null>(null)
   const [aiPrompt, setAiPrompt] = useState('')
@@ -340,6 +339,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     window.clearTimeout(toastTimerRef.current)
     toastTimerRef.current = window.setTimeout(() => setToast(null), TOAST_MS)
   }, [])
+  const downloads = useCanvasDownloads(showToast)
 
   const canvasUploads = useCanvasUploads({
     dir: ATTACH_DIR,

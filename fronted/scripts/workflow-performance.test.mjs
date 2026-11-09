@@ -408,7 +408,7 @@ test('图片参考汇总保留全部选择和直连图片，去重且不暗中�
 })
 
 test('素材另存为保留中文和真实格式，净化文件名但不修改资产', () => {
-  const { saveFileName, savePickerOptions } = logic('canvasSaveFile')
+  const { saveFileName } = logic('canvasSaveFile')
   const image = { assetId: 'private/image', name: '原始图片.PNG', mime: 'image/png' }
   assert.equal(saveFileName(image, '剧照'), '剧照.PNG')
   assert.equal(saveFileName(image, '新名称.png'), '新名称.png')
@@ -416,16 +416,15 @@ test('素材另存为保留中文和真实格式，净化文件名但不修改�
   assert.equal(saveFileName(image, 'CON'), '_CON.PNG')
   assert.equal(saveFileName({ name: '镜头 · 生成结果', mime: 'video/mp4' }), '镜头 · 生成结果.mp4')
   assert.equal(saveFileName({ name: '合法.json', mime: 'application/json' }), '合法.json')
-  assert.deepEqual(savePickerOptions(image), { id: 'canvas-media', suggestedName: '原始图片.PNG', types: [{ description: '素材文件', accept: { 'image/png': ['.PNG'] } }] })
   assert.equal(image.name, '原始图片.PNG')
 })
 
 test('视频另存为使用当前任务名及原格式，改名立即生效且不改写资产或历史名称', () => {
-  const { taskMediaSaveTarget, savePickerOptions } = logic('canvasSaveFile')
+  const { taskMediaSaveTarget, saveFileName } = logic('canvasSaveFile')
   const node = { role: 'video', title: '35' }
   const result = { assetId: 'video-1', name: '旧任务 · 生成结果', mime: 'video/mp4' }
   const before = structuredClone(result)
-  assert.equal(savePickerOptions(taskMediaSaveTarget(result, node)).suggestedName, '35.mp4')
+  assert.equal(saveFileName(taskMediaSaveTarget(result, node)), '35.mp4')
   node.title = '镜头 35.1'
   assert.equal(taskMediaSaveTarget(result, node).name, '镜头 35.1.mp4')
   assert.equal(taskMediaSaveTarget({ ...result, name: '原视频.webm', mime: 'video/webm' }, node).name, '镜头 35.1.webm')
@@ -455,75 +454,14 @@ test('视频版本对比分别使用所属任务当前名称，不加入生成�
   assert.deepEqual({ nodes, states }, before)
 })
 
-test('素材流式保存按块写入且只有完整成功才提交文件', async () => {
-  const { writeAssetStream } = logic('canvasSaveFile')
-  const events = [], chunks = [new Uint8Array([1, 2]), new Uint8Array([3])]
-  const body = new ReadableStream({ start(controller) { chunks.forEach(chunk => controller.enqueue(chunk)); controller.close() } })
-  const handle = { createWritable: async () => new WritableStream({ write(chunk) { events.push([...chunk]) }, close() { events.push('closed') }, abort() { events.push('aborted') } }) }
-  await writeAssetStream(new Response(body), handle, new AbortController().signal)
-  assert.deepEqual(events, [[1, 2], [3], 'closed'])
-})
-
-test('素材下载中断、空内容和取消不会提交部分文件', async () => {
-  const { writeAssetStream } = logic('canvasSaveFile')
-  for (const scenario of ['source-failure', 'empty', 'cancel']) {
-    const events = [], controller = new AbortController()
-    let reads = 0
-    const response = new Response(new ReadableStream({ pull(source) {
-      if (scenario === 'empty') { source.close(); return }
-      if (reads++ === 0) source.enqueue(new Uint8Array([1]))
-      else if (scenario === 'source-failure') source.error(new Error('网络中断'))
-    } }))
-    const handle = { createWritable: async () => new WritableStream({ write() { events.push('write'); if (scenario === 'cancel') controller.abort() }, close() { events.push('closed') }, abort() { events.push('aborted') } }) }
-    await assert.rejects(writeAssetStream(response, handle, controller.signal))
-    assert.ok(events.includes('aborted'), scenario)
-    assert.ok(!events.includes('closed'), scenario)
-  }
-  let created = false
-  const controller = new AbortController(); controller.abort()
-  await assert.rejects(writeAssetStream(new Response('existing content'), { createWritable() { created = true } }, controller.signal), { name: 'AbortError' })
-  assert.equal(created, false)
-})
-
-test('本地文件写入失败不会关闭提交原文件，媒体目标保留MIME与资产身份', async () => {
-  const { writeAssetStream } = logic('canvasSaveFile')
-  let closed = false
-  const handle = { createWritable: async () => new WritableStream({ write() { throw new Error('磁盘空间不足') }, close() { closed = true } }) }
-  await assert.rejects(writeAssetStream(new Response('data'), handle, new AbortController().signal), /磁盘空间不足/)
-  assert.equal(closed, false)
+test('媒体下载目标保留 MIME 与资产身份', () => {
   const { nodeMediaItems } = logic('nodeMedia')
   const media = nodeMediaItems({ id: 'video', title: '镜头', role: 'video' }, { outputAssetId: 'v-1', outputMime: 'video/mp4' })[0]
   assert.equal(media.assetId, 'v-1'); assert.equal(media.mime, 'video/mp4')
 })
 
-test('最后一块等待写入时取消也不会提前关闭提交文件', async () => {
-  const { writeAssetStream } = logic('canvasSaveFile')
-  const controller = new AbortController()
-  let release, began, closed = false, aborted = false
-  const started = new Promise(resolve => { began = resolve })
-  const handle = { createWritable: async () => new WritableStream({ write() { began(); return new Promise(resolve => { release = resolve }) }, close() { closed = true }, abort() { aborted = true } }) }
-  const saving = writeAssetStream(new Response('last block'), handle, controller.signal)
-  const rejection = assert.rejects(saving, { name: 'AbortError' })
-  await started
-  controller.abort()
-  release()
-  await rejection
-  assert.equal(closed, false)
-  assert.equal(aborted, true)
-})
-
-test('素材响应声明长度不符时中止保存，压缩传输不误比较解压字节数', async () => {
-  const { writeAssetStream } = logic('canvasSaveFile')
-  let closed = false, aborted = false
-  const handle = { createWritable: async () => new WritableStream({ close() { closed = true }, abort() { aborted = true } }) }
-  await assert.rejects(writeAssetStream(new Response('abc', { headers: { 'Content-Length': '8' } }), handle, new AbortController().signal), /下载不完整/)
-  assert.equal(closed, false); assert.equal(aborted, true)
-  await writeAssetStream(new Response('abc', { headers: { 'Content-Length': '8', 'Content-Encoding': 'gzip' } }), handle, new AbortController().signal)
-  assert.equal(closed, true)
-})
-
-test('素材另存请求保留鉴权和管理员查看路径，错误页拒绝但合法JSON和HTML文档可下载', async () => {
-  const { openAssetContent, assetDownloadUrl } = load(resolve(root, 'src/api/asset.ts'))
+test('浏览器下载先用 HEAD 核验鉴权和管理员查看路径，拒绝错误页且不读取媒体正文', async () => {
+  const { prepareAssetDownload, assetDownloadUrl } = load(resolve(root, 'src/api/asset.ts'))
   const originalFetch = globalThis.fetch, originalWindow = globalThis.window
   const signal = new AbortController().signal
   try {
@@ -531,22 +469,29 @@ test('素材另存请求保留鉴权和管理员查看路径，错误页拒绝�
     globalThis.fetch = async (url, options) => {
       assert.equal(url, '/api/admin/users/42/view/assets/image%2F1/raw')
       assert.equal(options.credentials, 'include'); assert.equal(options.redirect, 'error')
-      assert.equal(options.headers.Range, 'bytes=0-0')
-      return new Response('image', { headers: { 'Content-Type': 'image/png' } })
+      assert.equal(options.method, 'GET'); assert.equal(options.headers.Range, 'bytes=0-0')
+      return new Response(null, { headers: { 'Content-Type': 'image/png', 'X-Asset-Version': 'version-one' } })
     }
-    await openAssetContent('image/1', signal, true, { name: '图.png' })
+    assert.equal(await prepareAssetDownload('image/1', signal, { name: '图.png' }), 'version-one')
     const url = new URL(assetDownloadUrl('image/1', '中文名称.png'), 'https://local.example')
     assert.equal(url.pathname, '/api/admin/users/42/view/assets/image%2F1/raw')
     assert.equal(url.searchParams.get('filename'), '中文名称.png')
+    globalThis.window.location.search = ''
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, '/api/assets/image%2F1/raw')
+      assert.equal(options.method, 'HEAD'); assert.equal(options.headers.Range, undefined)
+      return new Response(null, { headers: { 'Content-Type': 'image/png', 'X-Asset-Version': 'version-two' } })
+    }
+    assert.equal(await prepareAssetDownload('image/1', signal, { name: '图.png' }), 'version-two')
     globalThis.fetch = async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } })
-    for (const target of [{ name: '图.png' }, { kind: 'video' }, { mime: 'audio/wav' }]) await assert.rejects(openAssetContent('1', signal, false, target), /错误页面/)
-    await openAssetContent('1', signal, false, { name: '合法.json', mime: 'application/json' })
+    for (const target of [{ name: '图.png' }, { kind: 'video' }, { mime: 'audio/wav' }]) await assert.rejects(prepareAssetDownload('1', signal, target), /错误页面/)
+    await prepareAssetDownload('1', signal, { name: '合法.json', mime: 'application/json' })
     globalThis.fetch = async () => new Response('<html>login</html>', { headers: { 'Content-Type': 'text/html' } })
-    await assert.rejects(openAssetContent('1', signal), /错误页面/)
-    await assert.rejects(openAssetContent('1', signal, false, { mime: 'application/pdf' }), /错误页面/)
-    await openAssetContent('1', signal, false, { name: '网页.html', mime: 'text/html' })
+    await assert.rejects(prepareAssetDownload('1', signal), /错误页面/)
+    await assert.rejects(prepareAssetDownload('1', signal, { mime: 'application/pdf' }), /错误页面/)
+    await prepareAssetDownload('1', signal, { name: '网页.html', mime: 'text/html' })
     globalThis.fetch = async () => new Response('{}', { status: 403 })
-    await assert.rejects(openAssetContent('1', signal), /无权读取/)
+    await assert.rejects(prepareAssetDownload('1', signal), /无权读取/)
   } finally { globalThis.fetch = originalFetch; if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow }
 })
 

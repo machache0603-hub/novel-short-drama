@@ -24,7 +24,6 @@ import ModelSettingsDialog from './ModelSettingsDialog'
 import NodeSettingsPanel from './NodeSettingsPanel'
 import MediaViewer from './MediaViewer'
 import NodeResultsPanel from './NodeResultsPanel'
-import CanvasSaveStatus from './CanvasSaveStatus'
 import { useStoryboardFlow } from '../logic/useStoryboardFlow'
 import styles from '../styles/flow.module.css'
 import { DownloadHistoryContext } from '../logic/downloadHistory'
@@ -164,7 +163,6 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.comparisonNodeId && <VideoComparisonDialog key={flow.wfId + flow.comparisonNodeId} nodes={flow.nodes} edges={flow.comparisonEdges} states={flow.comparisonStates} sourceId={flow.comparisonNodeId} onClose={flow.closeVideoComparison} onPrefer={flow.adoptVideo} onDownload={flow.downloads.start} downloadBusy={flow.downloads.isBusy} />}
       {flow.runCheck && <RunCheckDialog check={flow.runCheck} onClose={flow.closeRunCheck} onRefresh={flow.refreshRunCheck} onRun={flow.runAfterCheck} onLocate={flow.locateRunIssue} running={flow.runStatus === 'running'} />}
       {flow.toast && <FlowToast message={flow.toast} />}
-      <CanvasSaveStatus downloads={flow.downloads} />
     </div></DownloadHistoryContext></TaskCardFeedbackProvider>
   )
 }

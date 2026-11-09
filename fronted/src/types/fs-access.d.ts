@@ -2,11 +2,6 @@
 // 仅 Chrome / Edge 桌面版支持,运行时需先做特性检测。
 
 interface Window {
-  showSaveFilePicker?(options?: {
-    id?: string
-    suggestedName?: string
-    types?: { description?: string; accept: Record<string, string[]> }[]
-  }): Promise<FileSystemFileHandle>
   showDirectoryPicker(options?: {
     mode?: 'read' | 'readwrite'
     id?: string

@@ -26,39 +26,3 @@ export function saveFileName(target: CanvasSaveTarget, proposed = target.name) {
   if (!name.toLowerCase().endsWith(extension.toLowerCase())) name += extension
   return name
 }
-
-export function savePickerOptions(target: CanvasSaveTarget) {
-  const name = saveFileName(target), extension = name.match(/\.[a-z0-9]{1,16}$/i)?.[0]
-  const mime = target.mime?.split(';')[0].trim()
-  return { id: 'canvas-media', suggestedName: name,
-    ...(extension && mime && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(mime) ? { types: [{ description: '素材文件', accept: { [mime]: [extension] } }] } : {}),
-  }
-}
-
-// No bytes are committed until close; a read/write failure aborts the temporary
-// stream instead of replacing an existing file with a partial download.
-export async function writeAssetStream(response: Response, handle: FileSystemFileHandle, signal: AbortSignal) {
-  if (!response.ok || !response.body) throw new Error('文件内容不可读取')
-  let writable: FileSystemWritableFileStream | undefined
-  try {
-    signal.throwIfAborted()
-    writable = await handle.createWritable()
-    signal.throwIfAborted()
-    let size = 0
-    const length = response.headers.get('content-length'), encoding = response.headers.get('content-encoding')
-    const expectedSize = length && /^\d+$/.test(length) && (!encoding || encoding === 'identity') ? Number(length) : undefined
-    const checked = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) { size += chunk.byteLength; controller.enqueue(chunk) },
-      flush() { if (!size) throw new Error('文件内容为空，请重试'); if (expectedSize !== undefined && Number.isSafeInteger(expectedSize) && size !== expectedSize) throw new Error('文件下载不完整，请重试') },
-    }))
-    // Keep commit separate: pipeTo may otherwise queue close while the final
-    // write is still pending, making a late user cancellation unable to abort.
-    await checked.pipeTo(writable, { signal, preventClose: true })
-    signal.throwIfAborted()
-    await writable.close()
-  } catch (error) {
-    await writable?.abort(error).catch(() => undefined)
-    await response.body.cancel().catch(() => undefined)
-    throw error
-  }
-}
