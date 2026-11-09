@@ -5,11 +5,10 @@ import { generateKeyPairSync } from 'node:crypto'
 import { chromium } from 'playwright'
 import { privateJSON } from './store.mjs'
 import { Sessions } from './sessions.mjs'
-import { inspectLoginDOM } from './cookies.mjs'
+import { bounded, checkLogin, isDoubaoPage } from './login-check.mjs'
 import { DesktopDisplay, stopProcess } from './desktop.mjs'
 
 const failure = code => Object.assign(new Error(code), { code })
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 export async function prepareExtension(cfg) {
   const dir = path.join(cfg.dataDir, 'extension')
@@ -38,7 +37,7 @@ export class BrowserRuntime {
     try { await Promise.all([chromium.executablePath(), '/usr/bin/Xvfb', '/usr/bin/x11vnc', '/usr/bin/xauth', '/usr/bin/openbox'].map(p => access(p))); return true }
     catch { return false }
   }
-  async start(id, config) {
+  async start(id, config, { checkOnly = false, deadline = Infinity } = {}) {
     if (this.active?.id === id && this.active.context) return this.active
     await this.stop()
     const text = await readFile('/proc/meminfo', 'utf8')
@@ -50,26 +49,27 @@ export class BrowserRuntime {
       running.wm = spawn('/usr/bin/openbox', ['--sm-disable'], { env, stdio: 'ignore' })
       running.wm.on('error', () => {})
       const session = await this.sessions.load(id)
+      if (Date.now() >= deadline) throw failure('check_timeout')
       running.context = await chromium.launchPersistentContext(path.join(this.store.directory(id), session.revision ? `browser-${session.revision}` : 'browser'), {
-        channel: 'chromium', headless: false, chromiumSandbox: true, viewport: null, timeout: 35000, env,
+        channel: 'chromium', headless: false, chromiumSandbox: true, viewport: null, timeout: Math.max(1, Math.min(35000, deadline - Date.now())), env,
         ignoreDefaultArgs: ['--disable-extensions'],
-        args: [`--disable-extensions-except=${this.extension}`, `--load-extension=${this.extension}`, '--no-first-run', '--no-default-browser-check', '--window-size=1366,900', '--window-position=0,0', '--disable-dev-shm-usage', '--restore-last-session'],
+        args: [`--disable-extensions-except=${this.extension}`, `--load-extension=${this.extension}`, '--no-first-run', '--no-default-browser-check', '--window-size=1366,900', '--window-position=0,0', '--disable-dev-shm-usage', ...(checkOnly ? [] : ['--restore-last-session'])],
       })
       running.context.on('close', () => { if (this.active === running && !running.stopping) { this.error.set(id, 'browser_closed'); void this.stop() } })
       if (session.source === 'cookie' && !session.applied) {
-        await running.context.addCookies(session.cookies.filter(c => c.expires === undefined || c.expires > Date.now() / 1000))
+        await bounded(() => running.context.addCookies(session.cookies.filter(c => c.expires === undefined || c.expires > Date.now() / 1000)), Math.min(5000, deadline - Date.now()))
         session.applied = true
         await this.sessions.save(id, session)
       }
-      const worker = running.context.serviceWorkers().find(w => w.url().endsWith('/background.js')) || await running.context.waitForEvent('serviceworker', { timeout: 10000 })
+      const worker = running.context.serviceWorkers().find(w => w.url().endsWith('/background.js')) || await running.context.waitForEvent('serviceworker', { timeout: Math.max(1, Math.min(10000, deadline - Date.now())) })
       running.extensionID = new URL(worker.url()).host
-      await worker.evaluate(async config => {
+      await bounded(() => worker.evaluate(async config => {
         await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
         await chrome.storage.local.set({ config })
         await chrome.alarms.create('video-queue', { when: Date.now() + 2000, periodInMinutes: 0.5 })
-      }, config)
+      }, config), Math.min(5000, deadline - Date.now()))
       this.error.delete(id)
-      if (!running.context.pages().some(p => p.url().startsWith('https://www.doubao.com/'))) {
+      if (!checkOnly && !running.context.pages().some(isDoubaoPage)) {
         const page = running.context.pages().find(p => p.url() === 'about:blank') || await running.context.newPage()
         // Loading a slow website does not block management or cause recreation.
         void page.goto('https://www.doubao.com/chat', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
@@ -106,34 +106,21 @@ export class BrowserRuntime {
     for (const ws of a.clients) ws.terminate()
     await a.screen.close()
   }
-  async checkSession(id) {
+  async checkSession(id, options) {
     const active = this.active
     if (active?.id !== id || !active.context) throw failure('missing')
-    const page = await active.context.newPage()
-    let status = 'unknown'
-    try {
-      const response = await page.goto('https://www.doubao.com/chat', { waitUntil: 'domcontentloaded', timeout: 20000 })
-      if (response && response.status() >= 500) status = 'network_error'
-      else {
-        let previous = ''
-        for (let n = 0; n < 24; n++) {
-          const current = await page.evaluate(inspectLoginDOM)
-          if (current !== 'unknown' && current === previous) { status = current; break }
-          previous = current
-          await pause(500)
-        }
-      }
-    } catch { status = 'network_error' }
-    finally { await page.close().catch(() => {}) }
-    const cookies = (await active.context.cookies()).filter(c => ['doubao.com', '.doubao.com', 'www.doubao.com', '.www.doubao.com'].includes(c.domain))
-    return { status, cookies }
+    return checkLogin(active.context, options)
   }
   async navigate(kind) {
     const a = this.active
     if (!a?.context) throw failure('missing')
     const prefix = kind === 'extension' ? `chrome-extension://${a.extensionID}/popup.html` : 'https://www.doubao.com/'
-    let page = a.context.pages().find(p => p.url().startsWith(prefix))
-    if (!page) { page = await a.context.newPage(); await page.goto(kind === 'extension' ? prefix : 'https://www.doubao.com/chat', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {}) }
+    let page = a.context.pages().find(kind === 'extension' ? p => p.url().startsWith(prefix) : isDoubaoPage)
+    if (!page) {
+      // 首页可能仍在重定向；复用启动时的空白页，不再额外打开一份豆包。
+      page = (kind === 'doubao' && a.context.pages().find(p => p.url() === 'about:blank')) || await a.context.newPage()
+      await page.goto(kind === 'extension' ? prefix : 'https://www.doubao.com/chat', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {})
+    }
     await page.bringToFront()
     return page
   }

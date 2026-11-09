@@ -7,6 +7,7 @@ import net from 'node:net'
 import { ProfileStore } from '../store.mjs'
 import { BrowserRuntime, prepareExtension } from '../runtime.mjs'
 import { Sessions } from '../sessions.mjs'
+import { isDoubaoPage } from '../login-check.mjs'
 import { createSupervisor } from '../server.mjs'
 import WebSocket from 'ws'
 
@@ -35,11 +36,15 @@ const call = async (action, body = {}) => {
 let report
 try {
   assert.equal(await runtime.ready(), true)
+  const coldCheck = await call('check-now')
+  assert.equal(coldCheck.session.status, 'expired')
+  assert.equal(runtime.active, null, '冷启动检查完成后回收浏览器')
   const opened = await call('open', { owner: 1 })
-  const active = runtime.active
+  let active = runtime.active
+  assert.equal(active.context.pages().filter(isDoubaoPage).length, 1, '远程打开复用已有豆包页面，兼容重定向')
   assert.equal((await sessions.load(id)).applied, true)
-  const cookieCheck = await runtime.checkSession(id)
-  assert.equal(cookieCheck.status, 'expired')
+  const blockedCheck = await fetch(`${api}/profiles/${id}/check-now`, { method: 'POST' })
+  assert.equal(blockedCheck.status, 409, '远程管理期间不能绕过租约执行检查')
   const greeting = await new Promise((resolve, reject) => {
     const s = net.connect({ path: active.vncSocket })
     s.setTimeout(5000, () => { s.destroy(); reject(new Error('VNC timeout')) })
@@ -57,24 +62,26 @@ try {
   await assert.rejects(stat(socket), { code: 'ENOENT' })
   assert.equal((await sessions.load(id)).checkRequested, true)
   assert.equal((await call('check-now')).session.status, 'expired', 'login check still runs after VNC closes')
+  const cleanupRecycledBrowser = runtime.active === null
   await call('open', { owner: 1 })
+  active = runtime.active
   assert.notEqual(active.screen.vnc.pid, vnc.pid)
   now += 91000
   for (let i = 0; i < 100 && active.screen.vnc; i++) await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal(active.screen.vnc, null, 'lease expiry stops the real VNC child')
   assert.equal(runtime.active, active)
-  const page = active.context.pages().find(p => p.url().startsWith('https://www.doubao.com/')) || active.context.pages()[0]
+  const page = active.context.pages().find(isDoubaoPage) || active.context.pages()[0]
   await page.waitForLoadState('domcontentloaded', { timeout: 45000 }).catch(() => {})
   await page.waitForFunction(() => /登录|手机号|验证码/.test(document.body?.innerText || ''), { timeout: 30000 })
   const visible = await page.locator('body').innerText()
   await page.screenshot({ path: path.join(root, 'doubao-login.png') })
   await page.evaluate(() => localStorage.setItem('mojian-host-smoke', 'preserved'))
-  report = { cookieCheck: cookieCheck.status, ready: true, title: await page.title(), doubaoPage: page.url().startsWith('https://www.doubao.com/'), showsLogin: /登录|手机号|验证码/.test(visible), bodyLength: visible.length, vnc: greeting.trim(), unixWebSocketBridge: true, closeStopsVNC: true, expiryStopsVNC: true, checkAfterClose: true, extension: Boolean(active.extensionID) }
+  report = { cookieCheck: coldCheck.session.status, ready: true, title: await page.title(), doubaoPage: isDoubaoPage(page), showsLogin: /登录|手机号|验证码/.test(visible), bodyLength: visible.length, vnc: greeting.trim(), unixWebSocketBridge: true, closeStopsVNC: true, expiryStopsVNC: true, checkAfterClose: true, checkBlockedByLease: true, coldCheckReleasesBrowser: true, extension: Boolean(active.extensionID) }
   assert.equal(report.showsLogin, true)
   await runtime.stop()
   const restored = await runtime.start(id, config)
-  const second = restored.context.pages().find(p => p.url().startsWith('https://www.doubao.com/')) || await restored.context.newPage()
-  if (!second.url().startsWith('https://www.doubao.com/')) await second.goto('https://www.doubao.com/chat', { waitUntil: 'domcontentloaded' })
+  const second = restored.context.pages().find(isDoubaoPage) || await restored.context.newPage()
+  if (!isDoubaoPage(second)) await second.goto('https://www.doubao.com/chat', { waitUntil: 'domcontentloaded' })
   await second.waitForLoadState('domcontentloaded')
   report.persisted = await second.evaluate(() => localStorage.getItem('mojian-host-smoke')) === 'preserved'
   assert.equal(report.persisted, true)
@@ -84,6 +91,13 @@ try {
   await popup.waitForFunction(() => document.querySelector('h1')?.textContent.includes('网站豆包账号池连接'))
   assert.match(await popup.locator('h1').innerText(), /网站豆包账号池连接/)
   report.poolExtension = true
+  report.cleanupRecycledBrowser = cleanupRecycledBrowser
+  await runtime.stop()
+  const checkOnly = await runtime.start(id, config, { checkOnly: true, deadline: Date.now() + 55000 })
+  assert.equal(checkOnly.context.pages().length, 1, '检查启动不能恢复之前的多个标签页')
+  assert.equal(checkOnly.context.pages()[0].url(), 'about:blank', '检查启动不额外打开首页')
+  assert.equal((await runtime.checkSession(id)).status, 'expired')
+  report.checkOnlyDoesNotRestoreTabs = true
   await writeFile(path.join(root, 'report.json'), JSON.stringify(report), { mode: 0o600 })
   console.log(JSON.stringify(report))
 } catch (e) {

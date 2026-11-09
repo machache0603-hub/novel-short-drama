@@ -39,6 +39,7 @@ export class Leases {
 export async function createSupervisor(cfg, runtime, store, { now = Date.now, sweepInterval = 1000 } = {}) {
   const leases = new Leases(now)
   const sessions = new Sessions(store)
+  await sessions.recoverChecks()
   let sequence = Promise.resolve()
   const serial = fn => { const next = sequence.then(fn, fn); sequence = next.catch(() => {}); return next }
   const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -110,10 +111,26 @@ export async function createSupervisor(cfg, runtime, store, { now = Date.now, sw
           if ([...leases.items.keys()].some(key => leases.get(key))) throw invalid('busy')
           const config = connection(await store.load(id), id, cfg.origin)
           await sessions.checking(id)
-          let result
-          try { await runtime.start(id, config); result = await runtime.checkSession(id) }
-          catch { result = { status: 'network_error' } }
-          return { session: await sessions.finish(id, result.status, result.cookies) }
+          const startedForCheck = runtime.active?.id !== id || !runtime.active?.context
+          const deadline = Date.now() + 55000
+          let failed = false
+          try {
+            await runtime.start(id, config, { checkOnly: true, deadline })
+            const result = await runtime.checkSession(id, { timeoutMs: Math.max(1, deadline - Date.now()) })
+            failed = result.status === 'network_error' || result.recycleBrowser === true
+            // 只记录固定阶段码，不记录账号、Cookie、URL 或网页原始异常。
+            if (result.status === 'network_error') console.warn('login_check_failed', result.reason || 'browser', Date.now() - (deadline - 55000))
+            if (result.recycleBrowser) console.warn('login_check_cleanup_failed', result.cleanupReason)
+            return { session: await sessions.finish(id, result.status, result.cookies) }
+          } catch {
+            failed = true
+            // 包含浏览器 Cookie 回写校验异常，不让最后的持久状态停在 checking。
+            return { session: await sessions.finish(id, 'network_error') }
+          } finally {
+            // 冷启动检查后回收；超时/通信异常也回收空闲浏览器，避免后续检查继续卡死。
+            // 能到达此处须无管理租约，网站调度另外保证无已派发任务。
+            if ((startedForCheck || failed) && runtime.active?.id === id) await runtime.stop()
+          }
         }
         if (action === 'keepalive') { leases.refresh(id, value.owner, value.sessionId); return }
         if (action === 'close') {

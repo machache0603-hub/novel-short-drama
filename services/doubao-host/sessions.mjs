@@ -52,6 +52,15 @@ export class Sessions {
     s.checkRequested = true
     return this.save(id, s)
   }
+  async recoverChecks() {
+    for (const id of await this.store.list()) {
+      const session = await this.load(id)
+      if (session.status !== 'checking') continue
+      // 进程重启后旧检查已不存在；保留原 Cookie，重新排队一次只读检查。
+      session.status = 'network_error'; session.checkRequested = true; session.nextCheckAt = 0
+      await this.save(id, session)
+    }
+  }
   async checking(id) {
     const s = await this.load(id)
     s.status = 'checking'; s.checkRequested = false; s.nextCheckAt = Date.now() + 120000
