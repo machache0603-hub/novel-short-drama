@@ -18,6 +18,7 @@ import InputSourcesDialog from './InputSourcesDialog'
 import VideoComparisonDialog from './VideoComparisonDialog'
 import RunCheckDialog from './RunCheckDialog'
 import FlowToast from './FlowToast'
+import CanvasSaveNotice from './CanvasSaveNotice'
 import FlowTopBar from './FlowTopBar'
 import TaskInstrDialog from './TaskInstrDialog'
 import ModelSettingsDialog from './ModelSettingsDialog'
@@ -163,6 +164,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.comparisonNodeId && <VideoComparisonDialog key={flow.wfId + flow.comparisonNodeId} nodes={flow.nodes} edges={flow.comparisonEdges} states={flow.comparisonStates} sourceId={flow.comparisonNodeId} onClose={flow.closeVideoComparison} onPrefer={flow.adoptVideo} onDownload={flow.downloads.start} downloadBusy={flow.downloads.isBusy} />}
       {flow.runCheck && <RunCheckDialog check={flow.runCheck} onClose={flow.closeRunCheck} onRefresh={flow.refreshRunCheck} onRun={flow.runAfterCheck} onLocate={flow.locateRunIssue} running={flow.runStatus === 'running'} />}
       {flow.toast && <FlowToast message={flow.toast} />}
+      {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} />}
     </div></DownloadHistoryContext></TaskCardFeedbackProvider>
   )
 }

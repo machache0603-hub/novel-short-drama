@@ -940,3 +940,5 @@ PostgreSQL 的 `0005c_add_user_referral` 在管理员初始化前执行；JSON �
 2026-11-09 扩展 0.1.23：适配窄屏和折叠菜单，输入框就绪与参数控件就绪分别判断。根据原生 ARIA 关联定位 Portal 菜单，支持 DIV 参数入口、菜单动画和控件重挂载；窄侧栏优先展开同一画布的页面内全屏视图，避免菜单被外层聊天焦点关闭。保留原视频节点、提示词和提交记录。回归见 extensions/tests/video-controls.browser.mjs；任务 53 的 Fast / 16:9 / 15 秒准备核验通过，未触发生成。0.1.22 的 focused:false 无法保证 Windows 完全不弹出窗口。
 
 2026-11-09 无图失败补充：共享 image_notices.json 新增 result_no_image，匹配 no usable image / no image data / invalid_upstream_response / returned no image 时，还须满足 image-tasks 驱动仅在上游 failed 生成的错误前缀；前后端共同执行 requiresPattern。成功缺图、查询异常、成品损坏继续原 result_missing / 下载恢复流程，不改任务和账务。GPT Image 才附官方图片文档。匿名生产排查、历史快照缺失边界及钱包/同期对照统计见 docs/image-task-errors.md；不记录账号、提示词或文件名，不发起真实生成。
+
+2026-11-09 保存校验审计去重：仅 Save 的“画布图片版本校验”按用户、工作流和内部原因码限流，60 秒内最多落盘一条 rejected 终态，下一条事件汇总“期间另有 N 次相同拒绝”。service 内存缓存最多 4096 键，LRU 淘汰、空闲 10 分钟惰性清理，重启/淘汰清除未汇总次数；落盘失败保留计数且不改变原错误。其他使用记录、生成、计费及历史数据不受影响，无新增配置/迁移。用户端自动保存 60023 使用持续可关闭提示明确保存失败，同轮异常关闭后不重复弹出，保存成功或重载后复位；失败保留当前页面草稿及离开保护，不自动刷新。范围、回归结果与既有测试失败对照见 docs/image-task-errors.md。

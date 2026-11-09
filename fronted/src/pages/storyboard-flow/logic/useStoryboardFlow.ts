@@ -19,6 +19,7 @@ import { controlImageGeneration as controlImageGenerationRequest, getImageGenera
 import { createImageGenerationRequestGate } from './imageGenerationControl'
 import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
+import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
 import type { DragEvent, ChangeEvent } from 'react'
 import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
 import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
@@ -324,6 +325,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const overlayDownRef = useRef(false)
   const cancelPollRef = useRef<() => void>(() => {})
   const toastTimerRef = useRef(0)
+  const { saveFailure, resetSaveFailure, reportSaveFailure, savedSuccessfully, dismissSaveFailure } = useCanvasSaveFeedback()
 
   useEffect(() => {
     edgesRef.current = edges
@@ -761,6 +763,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // applyDetail 把一份工作流详情装载到画布(初始载入/切换/新建共用)。
   // 上次运行仍是 running(比如运行中刷新了页面)时恢复轮询,进度不丢。
   function applyDetail(detail: ApiWorkflowDetail) {
+    resetSaveFailure(detail.workflow.id)
     setHistoryIndexed(!!detail.historyIndexed)
     canvasUploads.reset()
     canvasUploadTarget.current = null
@@ -3493,10 +3496,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       try {
         await saveWorkflow(wfId, { ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) })
         lastSavedRef.current = snap
+        savedSuccessfully(wfId)
         setWfList((prev) => prev.map((w) => w.id === wfId ? { ...w, name: snap.name, nodeCount: snap.nodes.length } : w))
         return true
       } catch (err) {
-        showToast(errMsg(err, '保存失败'))
+        if (viewportRef.current.workflowId === wfId && !reportSaveFailure(wfId, err)) showToast(errMsg(err, '保存失败'))
         return false
       }
     }
@@ -3914,6 +3918,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const mentionActive = Math.min(mention?.active ?? 0, Math.max(mentionItems.length - 1, 0))
 
   return {
+    saveFailure, dismissSaveFailure,
     browserVideoOpen, openBrowserVideo, closeBrowserVideo,
     taskDefaultsOpen, openTaskDefaults, closeTaskDefaults, savedTaskDefaults, loadedTaskDefaults: taskDefaults.accept, canSetTaskDefaults: !!userId && !isAdminView(),
     taskDefaultsValue: taskDefaults.value, loadedTaskDefaultsCatalog: taskDefaults.acceptCatalog,

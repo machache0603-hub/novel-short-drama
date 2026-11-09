@@ -133,6 +133,7 @@ type service struct {
 	imageDownloadCacheRoot string
 	resumableImageCharges  map[string]int64
 	usage                  *repository.UsageStore
+	canvasSaveUsage        canvasSaveUsageLimiter
 	concurrencyMu          sync.Mutex
 	concurrencyStore       concurrencyRepository
 	concurrencyDefaults    ConcurrencySettingsDTO
@@ -403,12 +404,7 @@ func (s *service) Save(ctx context.Context, id string, req SaveReq) (resultErr e
 		return err
 	}
 	defer func() {
-		if domain.ImageInternalReason(resultErr) != "" {
-			trace, err := s.beginUsage(ctx, "workflow", "画布图片版本校验", "", id, "", "")
-			if err == nil {
-				trace.finish("rejected", resultErr, nil, false)
-			}
-		}
+		s.recordCanvasSaveRejection(ctx, id, resultErr)
 	}()
 	if strings.TrimSpace(req.Name) == "" {
 		return ErrEmptyName
