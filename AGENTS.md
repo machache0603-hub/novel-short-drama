@@ -68,6 +68,8 @@
 
 远程桌面由 `desktop.mjs` 管理：每次启动创建 0700 临时目录、0600 Xauthority 和 VNC socket；随机 X Cookie 通过 xauth stdin 写入，Xvfb 使用 -auth，客户端通过 XAUTHORITY 连接。x11vnc 0.9.16 使用 -unixsock 并同时关闭 IPv4/IPv6 RFB 端口，不使用不存在的 -unixsockonly；本地授权依赖文件权限，不抵御 root 或同服务用户被攻破。关窗、90 秒租约过期和打开失败都停止 VNC、移除 socket，保留浏览器；关窗/过期排队检查登录。每秒串行清理失效租约，旧窗口不能停止新租约，WebSocket 逐次检查资格。请求体 Buffer 累计限 300KiB 后一次 UTF-8 解码。Linux 真实屏幕/进程与浏览器测试见 services/doubao-host/tests/，不触发生成。管理员只读查看 iframe 使用 allow-scripts allow-same-origin allow-forms allow-downloads 沙箱，不允许顶层跳转或弹窗；“查看资产库 / 查看画布”在原 iframe 内切换，关闭继续撤销代看授权。无新配置或迁移。
 
+2026-11-10 远程登录光标：触控兼容电脑的 noVNC 软件光标及拖拽捕获层放入所属原生模态框，避免 body 层被遮挡后鼠标消失或松开事件丢失。`logic/remoteCursor.ts` 仅适配锁定的 noVNC 1.7.0 当前实例，保留热点、屏幕缩放坐标与原生鼠标分支；断线、关窗和拖拽中断释放捕获、清理光标，远端断线后清除连接引用。升级 noVNC 须复跑 `admin/scripts/browser-pool.browser.mjs`（默认含触控能力）及桌面/窄屏光标验证。仅后台前端变更，Cookie、租约、任务、扩展和托管浏览器无需迁移或重启，无真实生成验收，详见 docs/doubao-host.md。
+
 Cookie 到期秒数允许小数并原样传给浏览器；返回网站的 expiresAt / updatedAt / checkedAt / nextCheckAt 摘要统一为安全整数毫秒，读取旧 session.json 和幂等回执时同样规范化，避免一个账号让整个池状态解码失败。
 
 每个导入/替换触发只读登录检查，新账号默认停用，检查通过才可启用。有效、过期、验证、网络异常和未知分别显示；未知/网络异常不判作过期，不派发新任务。有效状态空闲时每 30 分钟检查、超过 35 分钟不能领取新任务，网络 5 分钟、未知 15 分钟、过期/验证 6 小时后复查，支持手动排队。关闭远程登录窗口自动检查。网站后端保存检查摘要、Cookie 版本及原画布缓存；更换 Cookie 清除该连接旧画布、重建浏览器目录，保留配额和历史。未结束任务/管理窗口阻止替换。原始 Cookie 不进 OSS 或公开备份。

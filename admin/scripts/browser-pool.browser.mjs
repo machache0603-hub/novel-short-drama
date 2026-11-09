@@ -20,17 +20,19 @@ const fixture = http.createServer(async (req, res) => {
       assert.equal(response.status, 200)
       res.end(Buffer.from(await response.arrayBuffer()))
     } else res.end(await readFile(file))
-  } catch { res.writeHead(404); res.end() }
+  } catch (error) { console.error('静态资源读取失败', relative, error.message); res.writeHead(404); res.end() }
 })
 const websocket = new WebSocketServer({ server: fixture })
 await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve))
 const testURL = `http://127.0.0.1:${fixture.address().port}/admin/`
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
-const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } })
+// 有触控能力的电脑仍会使用鼠标；默认覆盖 noVNC 软件光标与原生模态框的组合。
+const touchDevice = process.env.QA_REMOTE_TOUCH !== '0'
+const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, hasTouch: touchDevice })
 const errors = []
 let expectedConflictMessages = 0
 page.on('pageerror', error => errors.push(error.message))
-page.on('console', message => { if (expectedConflictMessages && message.text().includes('409 (Conflict)')) { expectedConflictMessages--; return } if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text()) })
+page.on('console', message => { if (expectedConflictMessages && message.text().includes('409 (Conflict)')) { expectedConflictMessages--; return } if (message.type() === 'error' || message.type() === 'warning') errors.push(`${message.text()} ${message.location().url}`.trim()) })
 const pool = { enabled: false, concurrency: 1, revision: 1, prices: {}, timezone: 'Asia/Shanghai', nextReset: '2026-11-08T00:00:00+08:00', queued: 3, active: 1, accounts: [
   { id: 'a', name: '账号一', enabled: true, dailyLimit: 3, priority: 1, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '可用', submitted: 1, reserved: 0, remaining: 2, canvasCache: { url: 'https://www.doubao.com/chat/123', revision: 1 } },
   { id: 'b', name: '账号二', enabled: false, dailyLimit: 2, priority: 2, models: ['seedance-2.0-fast'], lastSeen: new Date().toISOString(), online: true, status: '已停用', submitted: 2, reserved: 0, remaining: 0, canvasCache: { url: '', revision: 0 } },
@@ -195,10 +197,38 @@ try {
   await page.getByRole('dialog', { name: '云端账号：云端测试账号' }).waitFor()
   await page.getByText('已连接。请在下方豆包网页完成登录', { exact: false }).waitFor()
   assert.equal(cloudCreates, 1)
+  const remoteDialog = page.getByRole('dialog', { name: '云端账号：云端测试账号' })
+  const remoteScreen = remoteDialog.locator('canvas').first()
+  const remoteBounds = await remoteScreen.boundingBox()
+  assert.ok(remoteBounds && remoteBounds.width > 100 && remoteBounds.height > 100)
+  await page.mouse.move(remoteBounds.x + remoteBounds.width / 2, remoteBounds.y + remoteBounds.height / 2)
+  if (touchDevice) {
+    assert.equal(await remoteScreen.evaluate(el => el.style.cursor), 'none')
+    await page.waitForFunction(() => {
+      const dialog = document.querySelector('dialog[open]')
+      const cursor = dialog?.querySelector(':scope > canvas')
+      return dialog?.matches(':modal') && cursor?.width > 0 && getComputedStyle(cursor).visibility === 'visible'
+    })
+    assert.equal(await page.locator('body > canvas').count(), 0, '软件光标在弹窗顶层，不能藏在 body 中')
+    const pointerPassesThrough = await remoteScreen.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === el
+    })
+    assert.ok(pointerPassesThrough, '光标不能拦截远程点击')
+  }
   await page.screenshot({ path: path.join(out, 'admin-host-login-desktop.png'), fullPage: false })
+  await remoteScreen.click({ position: { x: remoteBounds.width / 2, y: remoteBounds.height / 2 } })
+  await page.waitForFunction(() => document.captureElement === null)
+  await page.mouse.down()
+  await page.mouse.move(remoteBounds.x + remoteBounds.width / 2 + 20, remoteBounds.y + remoteBounds.height / 2 + 20, { steps: 3 })
+  await page.mouse.up()
+  await page.waitForFunction(() => document.captureElement === null)
+  assert.ok(remoteTrace.some(event => event.prefix.startsWith('0501')), '点击和拖拽传给远程桌面')
   await page.getByRole('button', { name: '连接检查 / 继续任务' }).click()
+  if (touchDevice) assert.equal(await remoteDialog.locator(':scope > canvas').evaluate(el => getComputedStyle(el).visibility), 'hidden', '移到工具栏后隐藏远程光标')
   await page.getByRole('button', { name: '关闭登录窗口' }).click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('body > canvas, dialog > canvas').count(), 0, '关闭远程窗口后清理光标')
   await page.getByRole('row').filter({ hasText: '云端测试账号' }).waitFor()
   await page.waitForFunction(() => document.querySelectorAll('tbody tr').length >= 3)
   assert.ok(remoteCloses >= 1)

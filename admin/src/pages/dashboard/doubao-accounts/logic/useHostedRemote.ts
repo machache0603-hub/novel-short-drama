@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type RFB from '@novnc/novnc'
 import { hostedAccountAction, hostedDesktopURL } from '../../../../api/browserHost'
+import { containRemoteCursor } from './remoteCursor'
 
 export function useHostedRemote(id: string, sessionId: string, onClose: () => void) {
   const [message, setMessage] = useState('正在连接云端浏览器…')
@@ -15,10 +16,14 @@ export function useHostedRemote(id: string, sessionId: string, onClose: () => vo
       if (generation !== epoch.current) return
       const rfb = new RFB(el, hostedDesktopURL(id), { shared: true, wsProtocols: ['binary', `mojian.${sessionId}`] })
       connection.current = rfb
+      containRemoteCursor(rfb, el)
       rfb.scaleViewport = true; rfb.resizeSession = false; rfb.showDotCursor = true
       rfb.qualityLevel = 6; rfb.compressionLevel = 2
       rfb.addEventListener('connect', () => { if (generation === epoch.current) setMessage('已连接。请在下方豆包网页完成登录，完成后关闭此窗口并启用账号。') })
-      rfb.addEventListener('disconnect', () => { if (generation === epoch.current) setMessage('远程连接已断开，请关闭此窗口后重新打开。登录状态会保留。') })
+      rfb.addEventListener('disconnect', () => {
+        if (connection.current === rfb) connection.current = null
+        if (generation === epoch.current) setMessage('远程连接已断开，请关闭此窗口后重新打开。登录状态会保留。')
+      })
       rfb.addEventListener('securityfailure', () => { if (generation === epoch.current) setMessage('远程连接未通过验证，请重新打开窗口。') })
     }).catch(() => { if (generation === epoch.current) setMessage('远程窗口加载失败，请关闭后重试。') })
   }, [id, sessionId])
