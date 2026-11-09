@@ -50,7 +50,7 @@ import { useCanvasPainting } from './useCanvasPainting'
 import { useStableEvent } from './useStableEvent'
 import type { EdgeActionEvent } from './useEdgeLine'
 import { buildNodeViews, assembleAutomaticInput, assembleEffectiveInput } from './nodeViews'
-import { buildCanvasSearchTitles } from './canvasSearch'
+import { createCanvasSearchSource } from './canvasSearchSource'
 import { loadCanvasSearchIndex } from './canvasSearchDetails'
 import { canEditConnectedText, hasTextUpstream, editableInputPatch, hasVideoInputOverride, inputPatch, standaloneInput } from './taskInput'
 import { usePointerDrag } from '../../../hooks/usePointerDrag'
@@ -3820,11 +3820,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     showToast('已添加到画布，可连接其他任务作为参考')
   }
   const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting }, historyIndexed)
-  const canvasSearchIndex = useMemo(() => {
-    // 连线/运行正文变化同样使搜索索引失效，但不在首屏扫描全部长提示词。
-    void upstreamIdsByNode; void runStates
-    return buildCanvasSearchTitles(nodes)
-  }, [nodes, upstreamIdsByNode, runStates])
+  const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
+  const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
   const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])

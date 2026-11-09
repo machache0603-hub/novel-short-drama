@@ -13,6 +13,7 @@ let readWorkflow = async () => { throw new Error('Unexpected workflow read') }
 let readOutputs = async () => { throw new Error('Unexpected output read') }
 function load(path) {
   if (cache.has(path)) return cache.get(path).exports
+  if (path.endsWith('.json')) return JSON.parse(readFileSync(path, 'utf8'))
   const module = { exports: {} }; cache.set(path, module)
   const js = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const localRequire = name => {
@@ -30,6 +31,7 @@ function load(path) {
 }
 const { buildCanvasSearchIndex, searchCanvas } = load(resolve(root, 'canvasSearch.ts'))
 const { loadCanvasSearchIndex } = load(resolve(root, 'canvasSearchDetails.ts'))
+const { createCanvasSearchSource } = load(resolve(root, 'canvasSearchSource.ts'))
 const node = (id, role = 'image', extra = {}) => ({ id, role, title: id, icon: 'image', io: false, x: 0, y: 0, model: '', instructions: '', instr: '', input: '', reads: [], writes: [], ...extra })
 const index = (nodes, edges = [], runStates = {}) => {
   const upstream = new Map()
@@ -48,6 +50,55 @@ function loadIndex(nodes, upstream, states = {}, runId = 'run-current', workflow
 }
 const state = (output, extra = {}) => ({ status: 'done', output, tokens: 0, durationMs: 0, ...extra })
 function resetReads() { workflowReads = []; outputReads = [] }
+
+test('进度、排队、费用和位置变化保留同一搜索索引及完整正文缓存身份', () => {
+  const select = createCanvasSearchSource()
+  const nodes = freeze([node('source', 'work'), node('target', 'video'), node('image', 'image', { image: { prompt: '营地全景' } })])
+  const upstream = new Map([['target', ['source']]])
+  const states = freeze({ source: state('摘要', { outputTruncated: true, generationId: 'g1' }), target: state('', { status: 'running' }) })
+  const first = select('wf', nodes, upstream, states, 'run')
+  for (let i = 0; i < 60; i++) {
+    const moved = nodes.map(n => ({ ...n, x: i, y: i, imageGeneration: { id: 'img1', status: 'running', progress: i } }))
+    const progress = { ...states, target: { ...states.target, status: i === 59 ? 'done' : 'running', durationMs: i * 1000, videoProgress: { progress: i }, queue: { position: i }, usage: { actualCost: '0.3' } } }
+    assert.equal(select('wf', moved, new Map([['target', ['source']]]), progress, 'run'), first)
+  }
+})
+
+test('正文、名称、指令、引用及结果版本变更必须更新搜索，不能复用旧正文', () => {
+  const attachment = image('asset-1', '营地')
+  const original = freeze([node('source', 'image', { attachments: [attachment], imageCurrentId: 'img1', imageHistory: [{ id: 'img1', attachment }] }),
+    node('target', 'video', { videoInputOverride: '营地全景', image: { prompt: '图片正文', references: [attachment] }, resultHistory: [{ id: 'r1', runId: 'run', state: state('结果') }] })])
+  const changes = [
+    { title: '新标题' }, { role: 'work' }, { input: '新正文' }, { instr: '旧正文更新' }, { instructions: '新指令' }, { videoInputOverride: '' },
+    { resultCurrentId: 'r1' }, { imageCurrentId: 'img2' }, { mediaDisplayOnly: true },
+    { image: { ...original[1].image, prompt: '新图片正文' } }, { image: { ...original[1].image, references: [{ ...attachment, name: '新参考名' }] } },
+    { attachments: [{ ...attachment, assetId: 'new' }] }, { imageHistory: [{ id: 'img2', attachment }] },
+    { resultHistory: [{ id: 'r1', runId: 'run', state: state('新结果') }] },
+    { resultHistory: [{ id: 'r1', runId: 'run', editBase: '', state: state('结果') }] },
+  ]
+  for (const change of changes) {
+    const select = createCanvasSearchSource(), first = select('wf', original, new Map(), {}, 'run')
+    assert.notEqual(select('wf', [original[0], { ...original[1], ...change }], new Map(), {}, 'run'), first, JSON.stringify(change))
+  }
+})
+
+test('全文输出与读取身份变化、连线、增删重排及跨画布独立失效', () => {
+  const nodes = [node('source', 'work'), node('target', 'video')], upstream = new Map([['target', ['source']]])
+  const states = { source: state('摘要', { outputTruncated: true, generationId: 'g1', outputAssetId: 'asset' }) }
+  const changes = [
+    ['other', nodes, upstream, states, 'run'], ['wf', nodes, upstream, states, 'other-run'],
+    ['wf', nodes, new Map(), states, 'run'], ['wf', [...nodes].reverse(), upstream, states, 'run'],
+    ['wf', nodes.slice(0, 1), upstream, states, 'run'], ['wf', [...nodes, node('new')], upstream, states, 'run'],
+    ...[{ output: '摘要 完整正文' }, { outputTruncated: false }, { generationId: 'g2' }, { outputAssetId: 'new' }].map(patch => ['wf', nodes, upstream, { source: { ...states.source, ...patch } }, 'run']),
+  ]
+  for (const args of changes) {
+    const select = createCanvasSearchSource(), first = select('wf', nodes, upstream, states, 'run')
+    assert.notEqual(select(...args), first)
+  }
+  const select = createCanvasSearchSource(), first = select('wf', nodes, upstream, states, 'run')
+  assert.equal(select('wf', structuredClone(nodes), structuredClone(upstream), structuredClone(states), 'run'), first)
+  assert.notEqual(createCanvasSearchSource()('wf', nodes, upstream, states, 'run'), first)
+})
 
 test('名称与完整提示词搜索不受卡片摘要长度限制，所有命中保持节点顺序', () => {
   const nodes = [

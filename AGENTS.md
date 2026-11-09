@@ -942,3 +942,5 @@ PostgreSQL 的 `0005c_add_user_referral` 在管理员初始化前执行；JSON �
 2026-11-09 无图失败补充：共享 image_notices.json 新增 result_no_image，匹配 no usable image / no image data / invalid_upstream_response / returned no image 时，还须满足 image-tasks 驱动仅在上游 failed 生成的错误前缀；前后端共同执行 requiresPattern。成功缺图、查询异常、成品损坏继续原 result_missing / 下载恢复流程，不改任务和账务。GPT Image 才附官方图片文档。匿名生产排查、历史快照缺失边界及钱包/同期对照统计见 docs/image-task-errors.md；不记录账号、提示词或文件名，不发起真实生成。
 
 2026-11-09 保存校验审计去重：仅 Save 的“画布图片版本校验”按用户、工作流和内部原因码限流，60 秒内最多落盘一条 rejected 终态，下一条事件汇总“期间另有 N 次相同拒绝”。service 内存缓存最多 4096 键，LRU 淘汰、空闲 10 分钟惰性清理，重启/淘汰清除未汇总次数；落盘失败保留计数且不改变原错误。其他使用记录、生成、计费及历史数据不受影响，无新增配置/迁移。用户端自动保存 60023 使用持续可关闭提示明确保存失败，同轮异常关闭后不重复弹出，保存成功或重载后复位；失败保留当前页面草稿及离开保护，不自动刷新。范围、回归结果与既有测试失败对照见 docs/image-task-errors.md。
+
+2026-11-09 搜索闪烁修复：`canvasSearchSource.ts` 按当前名称、正文、引用、连线及采用版本/上游输出维护单份搜索源。进度、排队、费用、坐标和选择变化不使全文搜索缓存失效，避免结果反复退回名称索引、闪烁高亮及重复读取全文；真实内容与运行/画布身份变化仍重新索引，首屏继续只索引名称。视频实时进度和生成流程不变。`canvas-search.test.mjs` 覆盖进度稳定、内容更新、版本与画布隔离；JSON 夹具加载按实际格式解析。
