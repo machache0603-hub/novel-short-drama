@@ -20,6 +20,8 @@ import { createImageGenerationRequestGate } from './imageGenerationControl'
 import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
+import { createCanvasSaveSession } from './canvasSaveSession'
+import { useCanvasLeaveGuard } from './useCanvasLeaveGuard'
 import type { DragEvent, ChangeEvent } from 'react'
 import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
 import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
@@ -245,6 +247,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const [wfList, setWfList] = useState<ApiWfListItem[]>([])
   const lastSavedRef = useRef<{ name: string; nodes: FlowNode[]; edges: FlowEdge[]; groups: import('./types').FlowGroup[] } | null>(null)
   const saveInFlightRef = useRef<Promise<boolean> | null>(null)
+  const saveSessionRef = useRef(createCanvasSaveSession(''))
   const runStartPendingRef = useRef(false)
   const graphRef = useRef<{ nodes: FlowNode[]; edges: FlowEdge[] }>({ nodes: [], edges: [] })
   const modelPreferences = useRef(createTaskModelPreferences())
@@ -325,7 +328,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const overlayDownRef = useRef(false)
   const cancelPollRef = useRef<() => void>(() => {})
   const toastTimerRef = useRef(0)
-  const { saveFailure, resetSaveFailure, reportSaveFailure, savedSuccessfully, dismissSaveFailure } = useCanvasSaveFeedback()
+  const { saveFailure, unsavedReason, revealSaveFailure, resetSaveFailure, reportSaveFailure, savedSuccessfully, dismissSaveFailure } = useCanvasSaveFeedback()
 
   useEffect(() => {
     edgesRef.current = edges
@@ -763,6 +766,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // applyDetail 把一份工作流详情装载到画布(初始载入/切换/新建共用)。
   // 上次运行仍是 running(比如运行中刷新了页面)时恢复轮询,进度不丢。
   function applyDetail(detail: ApiWorkflowDetail) {
+    saveSessionRef.current = createCanvasSaveSession(detail.workflow.id)
     resetSaveFailure(detail.workflow.id)
     setHistoryIndexed(!!detail.historyIndexed)
     canvasUploads.reset()
@@ -892,12 +896,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       showToast('运行中不能切换工作流,可先停止')
       return
     }
-    await doSave() // 切走前静默保存当前改动
-    try {
-      applyDetail(await getCanvasSnapshot(id, userId))
-    } catch (err) {
-      showToast(errMsg(err, '切换工作流失败'))
-    }
+    canvasLeave.request(async () => {
+      try { applyDetail(await getCanvasSnapshot(id, userId)) }
+      catch (err) { showToast(errMsg(err, '切换工作流失败')) }
+    })
   }
 
   async function createNewWorkflow() {
@@ -905,18 +907,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       showToast('运行中不能新建工作流,可先停止')
       return
     }
-    await doSave()
-    try {
-      const detail = await createWorkflow(DEFAULT_WORKFLOW_NAME)
-      setWfList((prev) => [
-        { id: detail.workflow.id, name: detail.workflow.name, nodeCount: 0, updatedAt: detail.workflow.updatedAt },
-        ...prev,
-      ])
-      applyDetail(detail)
-      showToast('已新建工作流,可在顶栏直接改名')
-    } catch (err) {
-      showToast(errMsg(err, '新建工作流失败'))
-    }
+    canvasLeave.request(async () => {
+      try {
+        const detail = await createWorkflow(DEFAULT_WORKFLOW_NAME)
+        setWfList((prev) => [
+          { id: detail.workflow.id, name: detail.workflow.name, nodeCount: 0, updatedAt: detail.workflow.updatedAt },
+          ...prev,
+        ])
+        applyDetail(detail)
+        showToast('已新建工作流,可在顶栏直接改名')
+      } catch (err) {
+        showToast(errMsg(err, '新建工作流失败'))
+      }
+    })
   }
 
   function onWfSelect(id: string) {
@@ -3481,26 +3484,40 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   /* ---------- 保存 / 运行 / 停止 ---------- */
 
-  async function doSave(flushDrafts = true) {
-    if (!wfId || statePreview) return false
+  async function doSave(flushDrafts = true, explicit = true) {
+    if (!wfId || isAdminView() || statePreview) return false
+    const session = saveSessionRef.current
+    if (session.workflowId !== wfId) return false
     const snap = { name: wfName, nodes: flushDrafts ? flushEditorDrafts() : graphRef.current.nodes, edges: graphRef.current.edges, groups: workflowGraph.readGraph().groups }
     const saved = lastSavedRef.current
     if (!saveInFlightRef.current && saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
+      savedSuccessfully(wfId)
       return true
     }
+    if (!explicit && !saveInFlightRef.current && !session.canSubmit(JSON.stringify({ ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) }), false)) return false
     const persist = async () => {
+      if (saveSessionRef.current !== session) return false
       const saved = lastSavedRef.current
       if (saved?.name === snap.name && saved.nodes === snap.nodes && saved.edges === snap.edges && saved.groups === snap.groups) {
+        savedSuccessfully(wfId)
         return true
       }
+      const payload = { ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) }
+      const signature = JSON.stringify(payload)
+      if (!session.canSubmit(signature, explicit)) return false
       try {
-        await saveWorkflow(wfId, { ...snap, resultEdits: resultTextEdits(snap.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snap.nodes.some(current => current.id === node.id)).map(node => node.id) })
+        await saveWorkflow(wfId, payload)
+        if (saveSessionRef.current !== session) return true
+        session.succeeded()
         lastSavedRef.current = snap
         savedSuccessfully(wfId)
         setWfList((prev) => prev.map((w) => w.id === wfId ? { ...w, name: snap.name, nodeCount: snap.nodes.length } : w))
         return true
       } catch (err) {
-        if (viewportRef.current.workflowId === wfId && !reportSaveFailure(wfId, err)) showToast(errMsg(err, '保存失败'))
+        if (saveSessionRef.current === session) {
+          session.rejected(signature, err instanceof ApiError ? err.code : undefined)
+          reportSaveFailure(wfId, err)
+        } else showToast(`画布「${snap.name}」的修改未能保存`)
         return false
       }
     }
@@ -3516,13 +3533,31 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   useEffect(() => {
     graphRef.current = { nodes, edges }
     autosaveRef.current = {
-      dirty: () => !statePreview && loaded && lastSavedRef.current !== null &&
+      dirty: () => !statePreview && !isAdminView() && loaded && lastSavedRef.current !== null &&
         (editorDirtyRef.current.size > 0 || lastSavedRef.current.name !== wfName || lastSavedRef.current.nodes !== nodes || lastSavedRef.current.edges !== edges || lastSavedRef.current.groups !== groups),
       save: () => {
-        if (!saving) void doSave()
+        if (!saving && canvasLeave.phase === 'idle') void doSave(true, false)
       },
     }
   })
+
+  const saveBeforeLeave = useStableEvent(async () => {
+    if (!loaded || !wfId || statePreview || isAdminView()) return true
+    // 保存队列串行；等待期间仍可能有上传/草稿提交，退出前再次检查。
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (referenceUploadRef.current || taskImageUploadsRef.current || canvasUploads.isBusy()) {
+        reportSaveFailure(wfId, new Error('素材仍在上传，请等待完成后重试保存'))
+        return false
+      }
+      if (!await doSave()) return false
+      await new Promise<void>(resolve => window.setTimeout(resolve, 0))
+      if (!autosaveRef.current.dirty()) return true
+    }
+    reportSaveFailure(wfId, new Error('画布仍有新的修改，请重试保存'))
+    return false
+  })
+  const canvasLeave = useCanvasLeaveGuard(saveBeforeLeave)
+  function retrySave() { revealSaveFailure(); void doSave() }
 
   // 自动保存:定时对比快照,有改动即静默落盘;关闭/刷新页面时若有未保存改动给出提醒
   useEffect(() => {
@@ -3530,7 +3565,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       autosaveRef.current.save()
     }, AUTOSAVE_MS)
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (autosaveRef.current.dirty()) e.preventDefault()
+      if (autosaveRef.current.dirty()) { e.preventDefault(); e.returnValue = '' }
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => {
@@ -3915,7 +3950,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const mentionActive = Math.min(mention?.active ?? 0, Math.max(mentionItems.length - 1, 0))
 
   return {
-    saveFailure, dismissSaveFailure,
+    saveFailure: isAdminView() || statePreview ? '' : saveFailure,
+    unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,
+    dismissSaveFailure, revealSaveFailure, retrySave, canvasLeave,
     browserVideoOpen, openBrowserVideo, closeBrowserVideo,
     taskDefaultsOpen, openTaskDefaults, closeTaskDefaults, savedTaskDefaults, loadedTaskDefaults: taskDefaults.accept, canSetTaskDefaults: !!userId && !isAdminView(),
     taskDefaultsValue: taskDefaults.value, loadedTaskDefaultsCatalog: taskDefaults.acceptCatalog,

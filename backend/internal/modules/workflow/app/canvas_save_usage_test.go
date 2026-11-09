@@ -144,6 +144,61 @@ func TestCanvasSaveUsageWindowBoundary(t *testing.T) {
 	}
 }
 
+func TestCanvasSaveUsageProgressiveWindowsAndIdleReset(t *testing.T) {
+	now := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
+	l := canvasSaveUsageLimiter{now: func() time.Time { return now }}
+	key := saveUsageTestKey(0)
+	l.take(key)
+	for _, minutes := range []int{1, 5, 15, 60, 60} {
+		for minute := 1; minute <= minutes; minute++ {
+			now = now.Add(time.Minute)
+			r, allowed := l.take(key)
+			if allowed != (minute == minutes) {
+				t.Fatalf("窗口 %d 分钟，第 %d 分钟放行=%v", minutes, minute, allowed)
+			}
+			if allowed && r.skipped != uint64(minutes-1) {
+				t.Fatalf("窗口内次数丢失: %d", r.skipped)
+			}
+		}
+	}
+	now = now.Add(time.Minute)
+	l.take(key) // 尚未汇总的拒绝在空闲重置时仍应带入。
+	now = now.Add(canvasSaveUsageTTL)
+	if r, ok := l.take(key); !ok || r.skipped != 1 || r.entry.level != 0 {
+		t.Fatal("空闲后没有恢复一分钟窗口或丢失计数")
+	}
+	now = now.Add(time.Minute)
+	if _, ok := l.take(key); !ok {
+		t.Fatal("重置后仍使用旧的长窗口")
+	}
+}
+
+func TestCanvasSaveUsageBackoffPreservesSaveError(t *testing.T) {
+	s := newTestService(t)
+	enableUsage(t, s)
+	now := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
+	s.canvasSaveUsage.now = func() time.Time { return now }
+	for minute := 0; minute <= 81; minute++ {
+		assertImageSaveError(t, s.Save(testWorkflowContext(), "wf_a", invalidCanvasSave()))
+		now = now.Add(time.Minute)
+	}
+	rows := usageList(t, s)
+	if len(rows) != 5 {
+		t.Fatalf("应只在第 0/1/6/21/81 分钟写入: %d", len(rows))
+	}
+	full, err := s.usage.Get(context.Background(), rows[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, event := range full.Events {
+		found = found || event.Message == "期间另有 59 次相同拒绝"
+	}
+	if !found {
+		t.Fatal("最长窗口拒绝汇总丢失")
+	}
+}
+
 func TestCanvasSaveUsageConcurrentRejections(t *testing.T) {
 	s := newTestService(t)
 	enableUsage(t, s)

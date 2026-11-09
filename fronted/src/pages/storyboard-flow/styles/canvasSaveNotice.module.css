@@ -20,6 +20,9 @@
   line-height: 1.6;
 }
 .notice p { margin: 0 0 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; margin-left: auto; }
+@media (max-width: 900px) { .notice { top: 104px; max-height: calc(100dvh - 116px); overflow: auto; } }
+@media (max-width: 600px) { .notice { flex-wrap: wrap; } }
 .notice small { color: var(--ink-2); font-size: 12px; }
 .notice button {
   flex-shrink: 0;

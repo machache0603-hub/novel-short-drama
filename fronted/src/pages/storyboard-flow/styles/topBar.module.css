@@ -11,6 +11,21 @@
   flex: none;
 }
 
+.unsaved {
+  flex-shrink: 0;
+  border: 1px solid var(--ink-2);
+  border-radius: 6px;
+  padding: 3px 8px;
+  color: var(--ink);
+  background: var(--surface-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.unsaved::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #d78470; }
+.unsaved:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
+.bar[data-save-failed=true] { z-index: 40; }
+
 .name {
   font-size: 13.5px;
   font-weight: 600;

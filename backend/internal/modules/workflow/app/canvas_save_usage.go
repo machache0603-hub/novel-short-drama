@@ -17,6 +17,8 @@ const (
 	canvasSaveUsageLimit  = 4096
 )
 
+var canvasSaveUsageWindows = [...]time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
+
 type canvasSaveUsageKey struct {
 	userID     int64
 	workflowID [32]byte // 不在限流缓存中保留客户端可能提交的长路径。
@@ -27,6 +29,7 @@ type canvasSaveUsageEntry struct {
 	key                   canvasSaveUsageKey
 	lastAttempt, lastSeen time.Time
 	skipped               uint64
+	level                 int
 	position              *list.Element
 }
 
@@ -57,6 +60,13 @@ func (l *canvasSaveUsageLimiter) take(key canvasSaveUsageKey) (canvasSaveUsageRe
 	if l.now != nil {
 		now = l.now()
 	}
+	// 当前键空闲后重置退避，但把尚未写出的次数带到本次记录。
+	entry := l.entries[key]
+	idle := entry != nil && now.Sub(entry.lastSeen) >= canvasSaveUsageTTL
+	if entry != nil {
+		entry.lastSeen = now
+		l.order.MoveToBack(entry.position)
+	}
 	for first := l.order.Front(); first != nil; first = l.order.Front() {
 		entry := first.Value.(*canvasSaveUsageEntry)
 		if now.Sub(entry.lastSeen) < canvasSaveUsageTTL {
@@ -64,13 +74,15 @@ func (l *canvasSaveUsageLimiter) take(key canvasSaveUsageKey) (canvasSaveUsageRe
 		}
 		l.remove(entry)
 	}
-	entry := l.entries[key]
 	if entry != nil {
-		entry.lastSeen = now
-		l.order.MoveToBack(entry.position)
-		if now.Sub(entry.lastAttempt) < canvasSaveUsageWindow {
+		if !idle && now.Sub(entry.lastAttempt) < canvasSaveUsageWindows[entry.level] {
 			entry.skipped = addSkipped(entry.skipped, 1)
 			return canvasSaveUsageReservation{}, false
+		}
+		if idle {
+			entry.level = 0
+		} else if entry.level < len(canvasSaveUsageWindows)-1 {
+			entry.level++
 		}
 	} else {
 		if l.entries == nil {
