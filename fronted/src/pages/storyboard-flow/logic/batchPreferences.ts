@@ -8,9 +8,11 @@ export interface BatchPromptPreferences {
 }
 export interface BatchPreferences extends BatchCreation {
   modelRef: string; params: VideoParams; referenceIds: string[]; rules: BatchPromptPreferences
+  // 豆包整批：画布成片达到该数量后停止自动重试；0 为不自动重试。
+  retryTarget: number
 }
 export const defaultPromptPreferences = (): BatchPromptPreferences => ({ mode:'manual',expression:'===任务===',samples:'',boundary:'separator',ignoreCase:false,normalizeWidth:false,ignoreMarkdown:false })
-export const defaultBatchPreferences = (): BatchPreferences => ({ count:100,start:'1',prefix:'',columns:5,modelRef:'',params:{},referenceIds:[],rules:defaultPromptPreferences() })
+export const defaultBatchPreferences = (): BatchPreferences => ({ count:100,start:'1',prefix:'',columns:5,modelRef:'',params:{},referenceIds:[],rules:defaultPromptPreferences(),retryTarget:1 })
 const parameterKeys = ['mode','durationSec','resolution','aspectRatio','seed','generateAudio','cameraMovement','firstFrameAssetId','lastFrameAssetId'] as const
 export function inferBatchPreferences(nodes: FlowNode[]): BatchPreferences {
   const value=defaultBatchPreferences(), tasks=nodes.filter(n=>n.role==='video'&&!n.mediaDisplayOnly)
@@ -28,6 +30,7 @@ function normalize(raw: unknown, fallback: BatchPreferences): BatchPreferences {
   const r=raw as Partial<BatchPreferences>, value={...fallback}
   if(Number.isInteger(r.count)&&r.count!>=0&&r.count!<=100)value.count=r.count!
   if(Number.isInteger(r.columns)&&r.columns!>=0&&r.columns!<=10)value.columns=r.columns!
+  if(Number.isInteger(r.retryTarget)&&r.retryTarget!>=0&&r.retryTarget!<=100)value.retryTarget=r.retryTarget!
   if(typeof r.start==='string'&&/^\d{0,9}$/.test(r.start))value.start=r.start
   if(typeof r.prefix==='string'&&r.prefix.length<=40)value.prefix=r.prefix
   if(typeof r.modelRef==='string'&&r.modelRef.length<=500)value.modelRef=r.modelRef

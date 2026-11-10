@@ -120,10 +120,14 @@ export async function nativeReferencePage(command, payload) {
         const size = { width: meta.width, height: meta.height }
         const image = { uri: source.uri, url: fileURL, width: String(meta.width), height: String(meta.height), format: meta.mime.slice(6) }
         const preview = { ...image, url: meta.preview }
-        const target = current.projection.document.itemsById[nodeId].transform
-        const point = { x: target.x - meta.width - 160, y: target.y + index * (meta.height + 80) }
+        const owner = current.projection.document.itemsById[nodeId], target = owner.transform
+        let point = { x: target.x - meta.width - 160, y: target.y + index * (meta.height + 80) }, direction = 'backward'
+        // 整批网格：参考图统一排在网格上方一行，底边对齐，从左向右找空位。
+        let grid
+        try { grid = job.batch?.layout === true ? JSON.parse(owner.ext?.mojian_cell_v1) : null } catch { grid = null }
+        if (grid && Number.isFinite(grid.ox) && Number.isFinite(grid.oy)) { point = { x: grid.ox, y: grid.oy - 480 - meta.height }; direction = 'forward' }
         plan.request = { key: current.env.runtime.key, requestId: `mojian-reference:${marker}`, size, selectionMode: 'preserve', persistence: 'immediate',
-          placement: { viewportCenter: point, viewportZoom: current.projection.viewport.zoom, intent: { anchor: { type: 'world-point', point, alignment: 'top-left' }, collision: { type: 'avoid-overlap', search: { type: 'axis', axis: 'horizontal', direction: 'backward' } }, scope: { type: 'root' } } },
+          placement: { viewportCenter: point, viewportZoom: current.projection.viewport.zoom, intent: { anchor: { type: 'world-point', point, alignment: 'top-left' }, collision: { type: 'avoid-overlap', search: { type: 'axis', axis: 'horizontal', direction } }, scope: { type: 'root' } } },
           draft: { kind: 'image', title: ref.name || `参考图${index + 1}`, status: 'ready', createdBy: 'user', ext: { [extKey]: marker, [sourceKey]: JSON.stringify({ uri: source.uri, sha256: meta.sha256, ownerHash }) },
             asset: { id: source.uri, kind: 'image', uri: source.uri, status: 'success', generatedBy: 'user_post', meta: { naturalWidth: meta.width, naturalHeight: meta.height, mime: meta.mime }, ext: {}, imageMeta: { thumb: preview, preview, original: image, originalRaw: image, downloadUrl: fileURL } } } }
         return { ok: true, plan }

@@ -145,3 +145,18 @@ test('自动选择最新结果也是已完成任务，默认跳过；费用仅�
   const charged={...model,protocol:'seedance',price:{mode:'per_second',min:'0.02',max:'0.04'}}
   assert.equal(batchCost([node,node],[charged]),'预计本站费用 ¥0.60～¥1.20')
 })
+
+test('成片目标默认 1、按分组记忆并拒绝越界值；汇总显示累计自动重试次数',()=>{
+ const values=new Map(),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}
+ let store=createBatchPreferenceStore(1,'wf','retry',defaultBatchPreferences(),storage)
+ assert.equal(store.snapshot().value.retryTarget,1)
+ store.patch({retryTarget:5})
+ assert.equal(createBatchPreferenceStore(1,'wf','retry',defaultBatchPreferences(),storage).snapshot().value.retryTarget,5)
+ store.patch({retryTarget:0})
+ assert.equal(createBatchPreferenceStore(1,'wf','retry',defaultBatchPreferences(),storage).snapshot().value.retryTarget,0)
+ store.patch({retryTarget:101})
+ assert.equal(createBatchPreferenceStore(1,'wf','retry',defaultBatchPreferences(),storage).snapshot().value.retryTarget,1)
+ const batch={id:'b',mode:'doubao_prepare_all',status:'running',version:1,createdAt:'',retryTarget:1,items:[{nodeId:'a',title:'a',status:'running',prepared:true,verified:true,submitted:true,retries:3},{nodeId:'b',title:'b',status:'running',prepared:true,verified:true,submitted:true,retries:2}]}
+ assert.match(batchSummary(batch),/已发送 2.*自动重试 5 次/)
+ assert.doesNotMatch(batchSummary({...batch,items:batch.items.map(i=>({...i,retries:0}))}),/自动重试/)
+})

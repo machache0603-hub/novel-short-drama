@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.35'
+  const version = '0.1.36'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()

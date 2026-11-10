@@ -40,11 +40,34 @@ export async function videoNodePage(command, payload) {
       if (n && (n.kind !== 'video' || !n.editor || n.createdBy !== 'ai' || !n.id || n.asset && (n.asset.kind !== 'video' || n.asset.status !== 'init' || n.asset.uri))) fail('node_creation_unconfirmed')
       return n
     }
+    // 整批网格：按本站下发的行列，在现有内容下方用统一间距排列；原点写入节点标记，
+    // 后续节点只读取同批标记，不受视口、手动拖动或创建顺序影响。
+    const batchKey = 'mojian_batch_v1', cellKey = 'mojian_cell_v1'
+    const cellOf = shape => shape === 'landscape' ? { width: 2560, height: 1440 } : shape === 'portrait' ? { width: 1440, height: 2560 } : { width: 2560, height: 2560 }
+    async function planCell() {
+      const b = job.batch
+      if (b?.layout !== true) return null
+      const row = b.row || 0, col = b.col || 0
+      if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0 || row > 100 || col > 100) fail('controls_not_ready')
+      const batchMark = await hash(JSON.stringify(['batch', ownerHash, canvasId, b.id]))
+      const items = Object.values(context().projection.document.itemsById)
+      let origin
+      for (const n of items) {
+        if (n.ext?.[batchKey] !== batchMark) continue
+        try { const saved = JSON.parse(n.ext[cellKey]); if (Number.isFinite(saved.ox) && Number.isFinite(saved.oy)) { origin = { x: saved.ox, y: saved.oy }; break } } catch { /* 标记损坏的节点不参与定位 */ }
+      }
+      if (!origin) {
+        const boxes = items.map(n => n.transform).filter(t => t && [t.x, t.y, t.width, t.height].every(Number.isFinite))
+        origin = boxes.length ? { x: Math.min(...boxes.map(t => t.x)), y: Math.max(...boxes.map(t => t.y + t.height)) + 960 + (b.refs ? 4400 : 0) } : { x: 0, y: 0 }
+      }
+      return { batchMark, row, col, shape: b.shape || 'square', ox: origin.x, oy: origin.y }
+    }
     const found = find()
     if (command === 'inspect') return { ok: true, canvasId, nativeCreation: true, found: !!found }
     if (command === 'plan-node') {
       if (found) return { ok: true, nodeId: found.id }
-      return { ok: true, plan: { marker, ownerHash, canvasId, epoch: ctx.epoch, requestId: `mojian-video:${marker}` } }
+      const cell = await planCell()
+      return { ok: true, plan: { marker, ownerHash, canvasId, epoch: ctx.epoch, requestId: `mojian-video:${marker}`, ...(cell ? { cell } : {}) } }
     }
     if (!['create-planned-node', 'recover-planned-node'].includes(command) || !plan || plan.marker !== marker || plan.ownerHash !== ownerHash || plan.canvasId !== canvasId || plan.requestId !== `mojian-video:${marker}`) fail('node_creation_unconfirmed')
     if (found) return { ok: true, nodeId: found.id }
@@ -54,9 +77,19 @@ export async function videoNodePage(command, payload) {
     if (!Number.isFinite(viewport.zoom) || viewport.zoom <= 0 || !Number.isFinite(size.width) || !Number.isFinite(size.height)) fail('controls_not_ready')
     const point = { x: (size.width / 2 - viewport.x) / viewport.zoom, y: (size.height / 2 - viewport.y) / viewport.zoom }
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) fail('controls_not_ready')
+    const cell = plan.cell
+    if (cell && (job.batch?.layout !== true || cell.row !== (job.batch.row || 0) || cell.col !== (job.batch.col || 0) || ![cell.ox, cell.oy].every(Number.isFinite) || typeof cell.batchMark !== 'string')) fail('node_creation_unconfirmed')
+    let placed = point, collision = { type: 'avoid-overlap', search: { type: 'axis', axis: 'horizontal', direction: 'forward' } }, ext = { [markerKey]: marker }
+    if (cell) {
+      // 改画幅时网页以节点中心缩放，所以按单元格中心落点，最终仍居中在格内。
+      const box = cellOf(cell.shape)
+      placed = { x: cell.ox + cell.col * (box.width + 320) + box.width / 2, y: cell.oy + cell.row * (box.height + 480) + box.height / 2 }
+      collision = { type: 'allow-overlap' }
+      ext = { ...ext, [batchKey]: cell.batchMark, [cellKey]: JSON.stringify({ r: cell.row, c: cell.col, ox: cell.ox, oy: cell.oy, s: cell.shape }) }
+    }
     const request = { key: ctx.env.runtime.key, requestId: plan.requestId, size: { width: 2048, height: 2048 }, selectionMode: 'replace', persistence: 'immediate',
-      placement: { viewportCenter: point, viewportZoom: viewport.zoom, intent: { anchor: { type: 'world-point', point, alignment: 'center' }, collision: { type: 'avoid-overlap', search: { type: 'axis', axis: 'horizontal', direction: 'forward' } }, scope: { type: 'root' } } },
-      draft: { kind: 'video', editor: true, title: job.title || '视频', status: 'ready', createdBy: 'ai', asset: { id: '', kind: 'video', uri: '', status: 'init', ext: {} }, ext: { [markerKey]: marker } } }
+      placement: { viewportCenter: placed, viewportZoom: viewport.zoom, intent: { anchor: { type: 'world-point', point: placed, alignment: 'center' }, collision, scope: { type: 'root' } } },
+      draft: { kind: 'video', editor: true, title: job.title || '视频', status: 'ready', createdBy: 'ai', asset: { id: '', kind: 'video', uri: '', status: 'init', ext: {} }, ext } }
     context()
     dispatched = true
     const result = ctx.env.runtime.itemCreation.create(request)

@@ -15,6 +15,8 @@ export async function advanceVideoPreparation(job, initial, io) {
     return result
   }
   if (local.intent) return local
+  // 整批同刻提交：本项核对通过后只登记就绪，由后台与同批其他项一起发出。
+  if (io.holdSubmit && io.holdReady?.(local)) return local
   await io.confirmActive()
   if (!local.canvasNodeId) {
     if (job.retryOf) {
@@ -130,6 +132,11 @@ export async function advanceVideoPreparation(job, initial, io) {
     if (job.batch.command === 'prepare') { await io.report('prepared'); return local }
     if (job.batch.command === 'verify') { await io.report('verified'); return local }
     if (job.batch.command !== 'submit') return local
+    if (io.holdSubmit) {
+      await io.holdSubmit(local)
+      await save({ submitReady: Date.now(), submitResume: job.batch.resume || 0 })
+      return local
+    }
   }
   if (job.retryOf) {
     const verified = await io.verifyRetryNode({ job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL })

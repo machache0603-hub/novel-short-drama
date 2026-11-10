@@ -16,6 +16,7 @@ var browserPreparationSteps = map[string]string{
 	"check-task": "核对任务状态", "save-checkpoint": "保存任务进度", "check-canvas": "核对画布", "create-node": "创建视频节点", "recover-node": "恢复原视频节点",
 	"configure": "设置视频参数", "select-video-node": "展开视频输入框", "check-video-parameters": "核对视频参数", "select-video-model": "选择视频模型", "model-access": "核对模型权限",
 	"open-video-parameters": "打开视频参数", "select-video-ratio": "设置画幅", "select-video-duration": "设置时长", "verify-video-parameters": "核对视频参数", "prepare-prompt": "填写提示词", "verify": "核对提交内容", "commit": "提交视频请求",
+	"submit-all": "整批同时提交",
 }
 
 func validBrowserPreparation(p *domain.BrowserVideoPreparation, references int) bool {

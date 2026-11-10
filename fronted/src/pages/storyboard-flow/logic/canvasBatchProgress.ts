@@ -13,8 +13,8 @@ export function batchSummary(batch:VideoBatch){
   const completed=batch.items.filter(i=>i.status==='done').length
   if(batch.mode==='doubao_prepare_all'){
     const remaining=batch.items.filter(i=>i.status!=='cancelled'),cancelled=batch.items.length-remaining.length
-    const attention=remaining.filter(i=>['attention','review'].includes(i.status)).length
-    return `准备 ${remaining.filter(i=>i.prepared).length}/${remaining.length} · 核对 ${remaining.filter(i=>i.verified).length} · 已发送 ${count('submitted')} · 完成 ${completed}${attention?` · 待处理 ${attention}`:''}${cancelled?` · 已取消 ${cancelled}`:''}`
+    const attention=remaining.filter(i=>['attention','review'].includes(i.status)).length,retries=batch.items.reduce((sum,i)=>sum+(i.retries||0),0)
+    return `准备 ${remaining.filter(i=>i.prepared).length}/${remaining.length} · 核对 ${remaining.filter(i=>i.verified).length} · 已发送 ${count('submitted')} · 完成 ${completed}${attention?` · 待处理 ${attention}`:''}${cancelled?` · 已取消 ${cancelled}`:''}${retries?` · 自动重试 ${retries} 次`:''}`
   }
   return `完成 ${completed}/${batch.items.length} · 等待 ${batch.items.filter(i=>i.status==='queued').length} · 失败 ${batch.items.filter(i=>i.status==='failed').length}`
 }

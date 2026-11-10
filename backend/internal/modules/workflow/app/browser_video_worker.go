@@ -312,11 +312,24 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if event.ErrorCode == "content_review" && j.RetryOf != "" && (j.Target == nil || j.Target.GenerationKey == j.RetryGenerationKey) {
 		return browserError("仍是上次审核结果，请继续检查原视频节点")
 	}
+	retried := false
+	if event.Retries != 0 {
+		// 只接受已提交批次任务在原节点的累计重试次数，且只增不减。
+		if j.Batch == nil || j.Batch.RetryTarget <= 0 || !j.SubmissionStarted || event.Retries < 0 || event.Retries > batchRetryLimit || event.Phase != "accepted" && event.Phase != "generating" && event.Phase != "attention" {
+			return browserError("无效的自动重试记录")
+		}
+		if event.Retries > j.Batch.Retries {
+			j.Batch.Retries, retried = event.Retries, true
+			if event.Phase == "generating" && event.GenerationPercent == nil {
+				j.GenerationPercent = nil
+			}
+		}
+	}
 	if event.GenerationPercent != nil {
 		if event.Phase != "generating" || !validBrowserPercent(event.GenerationPercent) {
 			return browserError("无效的视频生成进度")
 		}
-		if j.Phase == "generating" && j.GenerationPercent != nil && *j.GenerationPercent == *event.GenerationPercent {
+		if !retried && j.Phase == "generating" && j.GenerationPercent != nil && *j.GenerationPercent == *event.GenerationPercent {
 			return nil
 		}
 		value := *event.GenerationPercent
@@ -383,6 +396,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	}
 	if st.VideoProgress != nil && (j.Phase == "preparing" || j.Phase == "attention") {
 		st.VideoProgress.Label = browserPreparationLabel(*j)
+	}
+	if label := browserRetryLabel(*j); st.VideoProgress != nil && label != "" {
+		st.VideoProgress.Label = label
 	}
 	if j.Phase == "failed" {
 		st.Status = "failed"

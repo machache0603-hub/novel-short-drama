@@ -30,9 +30,9 @@ export function useCanvasBatch(options:Options){
   const byId=useMemo(()=>new Map(options.nodes.map(n=>[n.id,n])),[options.nodes])
   const groupNodes=(options.groups.find(g=>g.id===groupId)?.nodeIds??[]).flatMap(id=>{const node=byId.get(id);return node?[node]:[]})
   const preferences=useBatchPreferences(options.userId,options.workflowId,groupId,groupNodes,options.enabled)
-  const {count,start,prefix,columns,modelRef,params}=preferences.value
+  const {count,start,prefix,columns,modelRef,params,retryTarget}=preferences.value
   const referenceIds=new Set(preferences.value.referenceIds)
-  const setCount=(count:number)=>preferences.patch({count}),setStart=(start:string)=>preferences.patch({start}),setPrefix=(prefix:string)=>preferences.patch({prefix}),setColumns=(columns:number)=>preferences.patch({columns})
+  const setCount=(count:number)=>preferences.patch({count}),setStart=(start:string)=>preferences.patch({start}),setPrefix=(prefix:string)=>preferences.patch({prefix}),setColumns=(columns:number)=>preferences.patch({columns}),setRetryTarget=(value:number)=>{preferences.patch({retryTarget:Number.isFinite(value)?Math.min(100,Math.max(0,Math.trunc(value))):1});setConfirm(false)}
   const [regenerate,setRegenerate]=useState(false),[confirm,setConfirm]=useState(false)
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('')
   const importer=useBatchPromptImport(`${options.workflowId}:${groupId}`,opened,()=>{setFailure('');setMessage('');setConfirm(false)},{value:preferences.value.rules,patch:patch=>preferences.patch(previous=>({...previous,rules:{...previous.rules,...patch}}))})
@@ -41,7 +41,7 @@ export function useCanvasBatch(options:Options){
   const [syncError,setSyncError]=useState('')
   const [controlError,setControlError]=useState(''),controlIntent=useRef<BatchControlIntent|null>(null)
   const [stored,setStored]=useState<{workflowId:string;batch:VideoBatch|null}>({workflowId:'',batch:null})
-  const epoch=useRef(0),working=useRef(false),submission=useRef<{workflowId:string;id:string;ids:string[];regenerate:boolean;previousId:string;mode:string}|null>(null)
+  const epoch=useRef(0),working=useRef(false),submission=useRef<{workflowId:string;id:string;ids:string[];regenerate:boolean;previousId:string;mode:string;retryTarget:number}|null>(null)
   const revision=useRef(0),confirmed=useRef<{workflowId:string;batch:VideoBatch|null}>({workflowId:'',batch:null})
   const latest=useStableEvent(()=>options)
   const accept=useStableEvent((data:VideoBatch|null,wf:string)=>{
@@ -162,9 +162,9 @@ export function useCanvasBatch(options:Options){
       if(ticket!==epoch.current||latest().workflowId!==wf)return
       const ids=pending.map(n=>n.id)
       // 响应不明确时保留同一提交意图；再次点击复用编号，刷新先核对服务端批次。
-      if(!submission.current||submission.current.workflowId!==wf||submission.current.ids.join()!==ids.join()||submission.current.regenerate!==regenerate||submission.current.mode!==execution.mode)submission.current={workflowId:wf,id:crypto.randomUUID(),ids,regenerate,previousId:batch?.id??'',mode:execution.mode}
+      if(!submission.current||submission.current.workflowId!==wf||submission.current.ids.join()!==ids.join()||submission.current.regenerate!==regenerate||submission.current.mode!==execution.mode||submission.current.retryTarget!==retryTarget)submission.current={workflowId:wf,id:crypto.randomUUID(),ids,regenerate,previousId:batch?.id??'',mode:execution.mode,retryTarget}
       const intent=submission.current
-      const result=await submitVideoBatch(wf,intent.id,intent.ids,intent.regenerate,intent.previousId,intent.mode)
+      const result=await submitVideoBatch(wf,intent.id,intent.ids,intent.regenerate,intent.previousId,intent.mode,intent.retryTarget)
       if(ticket===epoch.current){accept(result,wf);setConfirm(false);setMessage(intent.mode?'已开始整批准备，全部核对完成后自动发送':'批次已加入队列，将按列表顺序生成')}
     }catch(error){if(ticket===epoch.current)setFailure(errMsg(error,'批次提交结果待确认，请刷新批次状态后检查，勿重新生成'))}finally{revision.current++;working.current=false;setBusy(false)}
   }
@@ -187,7 +187,7 @@ export function useCanvasBatch(options:Options){
     creationError,names,parsed,create,groupId,selectGroup,groups:options.groups.filter(g=>g.nodeIds.some(id=>byId.get(id)?.role==='video')),rows,chosenCount:chosen.length,toggleNode,selectAll:()=>setUnchecked(new Set()),clearSelection:()=>setUnchecked(new Set(targets.map(n=>n.id))),
     modelRef,chooseModel,params,editParams,modelChoices:options.models.map(m=>({value:m.ref,label:videoModelSelectLabels(m).label,badge:videoModelSelectLabels(m).badge,disabled:m.ready===false})),mode,modes,
     references:references.map(r=>({...r,selected:referenceIds.has(r.nodeId)})),toggleReference,applyReferences,applySettings,importPrompts,readFile,
-    regenerate,setRegenerate,confirm,cancelConfirm:()=>setConfirm(false),review,submit,pendingCount:pending.length,issues,estimate,busy,message,failure:failure||controlError||syncError,preferenceError:preferences.error,resetSettings,loaded,locked,batch,summary,statusLabels,control,stopItem,locate:(id:string)=>{if(!working.current){setOpened(false);options.locate(id)}},
+    retryTarget,setRetryTarget,regenerate,setRegenerate,confirm,cancelConfirm:()=>setConfirm(false),review,submit,pendingCount:pending.length,issues,estimate,busy,message,failure:failure||controlError||syncError,preferenceError:preferences.error,resetSettings,loaded,locked,batch,summary,statusLabels,control,stopItem,locate:(id:string)=>{if(!working.current){setOpened(false);options.locate(id)}},
   }
 }
 export type CanvasBatchController=ReturnType<typeof useCanvasBatch>

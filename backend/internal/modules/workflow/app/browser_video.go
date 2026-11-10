@@ -365,7 +365,8 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: browserVideoProgress("queued", nil), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
 	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
 	if intent, ok := ctx.Value(batchRunKey{}).(batchRunIntent); ok && intent.PrepareAll {
-		j.Batch = &domain.BrowserVideoBatch{ID: intent.BatchID, Order: intent.Order, Command: "prepare", SourceHash: videoBatchFingerprint(f.Workflow, node.ID, nil)}
+		j.Batch = &domain.BrowserVideoBatch{ID: intent.BatchID, Order: intent.Order, Command: "prepare", SourceHash: videoBatchFingerprint(f.Workflow, node.ID, nil),
+			Layout: intent.Layout, Row: intent.Cell.Row, Col: intent.Cell.Col, Shape: intent.Shape, Refs: intent.Refs, RetryTarget: intent.RetryTarget}
 	}
 	j.PromptParts = browserPromptParts(req)
 	if storeOwner == 0 {
@@ -428,6 +429,9 @@ func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) Run
 		}
 		if j.Phase == "downloading" {
 			st.VideoProgress.Label = browserDeliveryLabel(j)
+		}
+		if label := browserRetryLabel(j); label != "" {
+			st.VideoProgress.Label = label
 		}
 	}
 	if j.Phase == "queued" {
@@ -547,6 +551,8 @@ var browserMessages = map[string]string{
 	"parameters":                "网页未提供所选参数，已停止自动提交，请在网页核对",
 	"page_changed":              "暂未确认豆包画布控件，请在扩展打开执行窗口核对后继续检查，原任务已保留",
 	"uncertain":                 "提交结果待确认，请在原网页核对；系统不会自动重复生成",
+	"retry_unavailable":         "未能确认豆包画布的重新生成组件，自动重试已暂停；请在原网页处理后继续检查",
+	"retry_stalled":             "自动重试多次未被豆包受理，本项已暂停；请在原网页核对账号状态后继续检查",
 	"node_creation_unconfirmed": "视频节点创建结果待核对，尚未提交生成；请保留原画布后继续检查",
 	"download":                  "视频已生成，回传失败；请在扩展中重试回传，无需重新生成",
 	"download_timeout":          "成片传输长时间没有进展，已暂停；请在扩展中继续检查，只恢复回传，不会重新生成",

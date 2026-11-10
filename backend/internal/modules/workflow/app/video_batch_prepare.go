@@ -113,6 +113,7 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			return false, ErrUnauthorized
 		}
 		item.Prepared, item.Verified, item.Submitted = j.Batch.Prepared, j.Batch.Verified, j.SubmissionStarted
+		item.Retries = j.Batch.Retries
 		item.Progress = browserJobRun(j, state).States[j.NodeID].VideoProgress
 		item.Message = ""
 		switch {
@@ -188,7 +189,11 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			if e = s.storeDefinition(ctx, f); e != nil {
 				return true, e
 			}
-			intent := batchRunIntent{BatchID: r.Batch.ID, RunID: item.RunID, PrepareAll: true, Order: i}
+			intent := batchRunIntent{BatchID: r.Batch.ID, RunID: item.RunID, PrepareAll: true, Order: i, RetryTarget: r.Batch.RetryTarget}
+			if cell, ok := batchGrid(f.Workflow, r.Batch.Items)[item.NodeID]; ok {
+				intent.Layout, intent.Cell = true, cell
+				intent.Shape, intent.Refs = batchShape(f.Workflow, r.Batch.Items), batchUsesReferences(f.Workflow, r.Batch.Items)
+			}
 			_, e = s.startRunLocked(context.WithValue(ctx, batchRunKey{}, intent), f.Workflow.ID, n.ID, "single")
 			if e != nil && !errors.Is(e, ErrAlreadyRun) {
 				r.Batch.Status, r.Batch.Message = "paused", "任务「"+item.Title+"」准备受理失败，请检查模型、素材或余额后继续"
@@ -312,6 +317,11 @@ func (s *service) cancelPreparedJobs(ctx context.Context, f workflowFile, owner 
 		j := &state.Jobs[i]
 		if !batchOwnsJob(f, *j) || browserTerminal(*j) {
 			continue
+		}
+		// 取消后已提交项只继续跟踪原结果，不再自动重试。
+		if f.VideoBatch.Batch.Status == "cancelled" && j.Batch.RetryTarget != 0 {
+			j.Batch.RetryTarget = 0
+			j.Revision++
 		}
 		// 整批取消只停止未提交项；单项明确结束可停止本站等待。
 		if !batchItemStopRequested(f, j.NodeID) && (f.VideoBatch.Batch.Status != "cancelled" || j.SubmissionStarted) {

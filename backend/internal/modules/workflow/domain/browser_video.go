@@ -29,6 +29,20 @@ type BrowserVideoBatch struct {
 	LastClaim  int64  `json:"lastClaim,omitempty"`
 	SourceHash string `json:"sourceHash,omitempty"`
 	Resume     uint64 `json:"resume,omitempty"`
+	// 本站画布上的行列，扩展按统一间距在豆包画布排成同样的网格。
+	Layout bool   `json:"layout,omitempty"`
+	Row    int    `json:"row,omitempty"`
+	Col    int    `json:"col,omitempty"`
+	Shape  string `json:"shape,omitempty"`
+	Refs   bool   `json:"refs,omitempty"`
+	// 持久：整批成片目标与本项已自动重试次数；目标为 0 时不自动重试。
+	RetryTarget int `json:"retryTarget,omitempty"`
+	Retries     int `json:"retries,omitempty"`
+	// 仅在领取/查询回执中计算，不代表持久状态。
+	Retry     bool     `json:"retry,omitempty"`
+	RetryLeft int      `json:"retryLeft,omitempty"`
+	RetryJobs []string `json:"retryJobs,omitempty"`
+	Peers     []string `json:"peers,omitempty"`
 }
 
 func WithBrowserNativeReferences(ctx context.Context) context.Context {
@@ -248,6 +262,8 @@ type BrowserVideoEvent struct {
 	ErrorCode         string                   `json:"errorCode,omitempty"`
 	Preparation       *BrowserVideoPreparation `json:"preparation,omitempty"`
 	Delivery          *BrowserVideoDelivery    `json:"delivery,omitempty"`
+	// 原节点自动重试的累计次数，只增不减。
+	Retries int `json:"retries,omitempty"`
 }
 
 // Only fixed stages and byte counts cross the browser boundary. URLs and

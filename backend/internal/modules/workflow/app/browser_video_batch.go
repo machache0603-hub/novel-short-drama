@@ -165,6 +165,10 @@ func browserWorkerJob(j domain.BrowserVideoJob, state domain.BrowserVideoState, 
 		batch := *j.Batch
 		batch.SourceHash = ""
 		batch.LastClaim = 0
+		batch.RetryJobs = batchRetryJobs(state, j, device)
+		batch.Retry = slices.Contains(batch.RetryJobs, j.ID)
+		batch.RetryLeft = batchRetryLeft(state, j)
+		batch.Peers = batchSubmitPeers(state, j, device)
 		j.Batch = &batch
 		// 本批该账号已有节点时固定其原画布，不能被连接缓存的后来变动带走。
 		for _, other := range state.Jobs {

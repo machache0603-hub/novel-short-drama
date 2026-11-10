@@ -76,3 +76,5 @@
 @media(prefers-reduced-motion:reduce) { .modeTabs button,.previewTabs button { transition:none; } }
 @media(max-width:760px) { .importPreview { max-height:420px; flex:none; } }
 @media(max-width:760px) { .overlay { padding:8px; } .dialog { height:96dvh; border-radius:12px; } .header { padding:14px; } .body { display:block; overflow:auto; } .config { overflow:visible; border-right:0; padding:14px; } .preview { padding:14px; } .tableWrap { max-height:340px; flex:none; } .queue { max-height:280px; } .footer { padding:12px 14px; } .submitRow { align-items:stretch; flex-direction:column; } }
+.dialog .retryTarget { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:13px; }
+.dialog .retryTarget input { width:72px; padding:6px 8px; }

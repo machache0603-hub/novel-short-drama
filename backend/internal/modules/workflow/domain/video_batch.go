@@ -12,6 +12,8 @@ type VideoBatchDTO struct {
 	Version   uint64           `json:"version"`
 	CreatedAt string           `json:"createdAt"`
 	Items     []VideoBatchItem `json:"items"`
+	// 豆包整批：画布成片达到该数量前，失败项自动在原节点重试；0 表示不自动重试。
+	RetryTarget int `json:"retryTarget,omitempty"`
 }
 
 type VideoBatchItem struct {
@@ -25,6 +27,7 @@ type VideoBatchItem struct {
 	Status        string                     `json:"status"`
 	RunID         string                     `json:"runId,omitempty"`
 	Message       string                     `json:"message,omitempty"`
+	Retries       int                        `json:"retries,omitempty"`
 }
 
 type VideoBatchRequest struct {
@@ -33,6 +36,8 @@ type VideoBatchRequest struct {
 	PreviousID string   `json:"previousId,omitempty"`
 	NodeIDs    []string `json:"nodeIds"`
 	Regenerate bool     `json:"regenerate,omitempty"`
+	// 缺省按 1 处理；显式 0 关闭自动重试。
+	RetryTarget *int `json:"retryTarget,omitempty"`
 }
 
 type VideoBatchAction struct {

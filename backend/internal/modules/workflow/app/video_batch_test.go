@@ -332,7 +332,9 @@ func TestVideoBatchSerial100ResultsSurviveHistoryLimit(t *testing.T) {
 		t.Fatal(e)
 	}
 	submitBatch(t, s, ctx, wf, req)
-	deadline := time.Now().Add(45 * time.Second)
+	// 100 项逐一保存完整历史；race 插桩在低核 Linux 上约需 50 秒。
+	// 留出调度余量，仍检查全部完成、顺序、产物和重复提交保护。
+	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		advanceBatch(t, s, ctx, wf)
 		if readBatch(t, s, ctx, wf).Status == "done" {

@@ -1,5 +1,20 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-11：整批网格排版、同刻提交与原节点自动重试（20261111-batch-grid / 0.1.36，已上线）
+
+- 本次发布 backend、用户端及个人/托管扩展 0.1.36。功能和兼容边界见 [canvas-batch.md](canvas-batch.md)、[doubao-browser.md](doubao-browser.md)：新批次按网格创建原节点，同账号获准名单就绪后在一次页面调用内提交；成片目标默认 1、0 关闭，失败在可核验的原节点按规则自动重试。旧批次没有成片目标，不因升级启用重试；未知提交仍只核对原节点。无数据库迁移、新配置或 .env 变量。
+- Linux 最终源码 `go vet ./...`、`go test ./...`、`go build ./...` 全部通过；完整 `go test -race ./internal/modules/workflow/app ./internal/modules/workflow/repository -run "Prepared|VideoBatch|BrowserPool|BatchGrid|BatchRetry|BatchSubmitPeers" -count=1` 通过（app 75.789 秒，无竞态报告）。发布二进制另用 `go build -trimpath -o server .` 构建。
+- 发布前发现原 `TestVideoBatchSerial100ResultsSurviveHistoryLimit` 的固定 45 秒时限不足：原样本版完整 race 完成 84/100 超时，隔离基线 `34ab421` 单独同测完成 93/100 超时，本版把测试临时数据换到 tmpfs 后仍为 93/100。仅把该测试上限改为 90 秒，保留 100 项完成、顺序、每节点产物与防重复提交全部断言；未改生产逻辑。随后重新执行最终源码全量 Go 检查及完整 race，通过；不是跳过失败用例。
+- Linux 扩展 `node --test tests/*.test.mjs` **150/150**、托管服务 `node --test tests/*.test.mjs` **23/23** 通过，无跳过。扩展现有全部 **12 个** `*.browser.mjs` 通过，含 video-node-adapter、canvas-adapter、retry-node-page、会话恢复、素材转发、控件与任务窗口。Browser 插件不可用，使用项目已有 Playwright 和已安装 Chromium，隔离临时资料、非 root 执行并启用 Chromium sandbox，不连接真实账号。
+- Linux 用户端 `npm ci`、`npm run lint`、`npm run build` 通过；`node --test scripts/canvas-batch.test.mjs scripts/batch-prompt-rules.test.mjs` **23/23**。`canvas-batch.browser.mjs` **22 组**交互通过，页面/控制台异常 0；补充成片目标默认 1、改值进入请求、刷新/分组记忆及显式重置的断言。人工查看明暗/390px 截图，底部目标和操作按钮可见。验收均使用隔离业务 API，两个提交仅为夹具计数，不是真实生成。初次新增断言在尚未创建任务时查找目标控件，修正到创建视频组之后再核验，未改页面业务代码。
+- 07:54:55（UTC+8）统一切换网站到 `/var/www/DreamFactoryOfAnimation/releases/20261111-batch-grid`，前版 `releases/20261111-batch-recovery`；后端 PID `2690311`，SHA256 `fa5bb495d8b07c963c86f8dd2b71de00e0cd358a88376d2c6fae5fcf0ed026fb`。用户端及 ZIP **40 份**公网资源逐份摘要一致，94 份后台文件保持，保留历史哈希资源。短时限制新写请求，排空与切换共 49.5 秒；服务恢复后原 Nginx 配置逐字恢复。
+- 托管切换到 `/opt/dreamfactory-browser/releases/20261111-batch-grid-0136`，PID `2690903`，Unix socket ready。源目录、私有执行副本及 `hosted-worker-0.1.36.js` 校验一致，扩展固定身份和 Cookie/资料保持。ZIP SHA256 `cb507e83d86090cf3bbfd70a9ce8558f4199e296693533267bfb9ace8d5412ce`，共 40 份扩展文件。本机原目录 `D:\home\plugins\doubao-browser` 同步，原 0.1.35 文件已备份；用户确认 Chrome 重新加载并显示 **0.1.36**。
+- 切换前、排空后、后端和托管重启后均检查无活动生成及 running/dispatching 批次。部署时现存批次已 done，99 份浏览器记录（59 stopped、30 failed、10 done）全部原样保持；20 张画布、3 笔暂停图片、1 笔待核对、4 笔旧取回状态一致，13 份取回/提交/钱包/用量文件摘要不变。没有恢复或重提旧任务，没有发起真实生成或自动重试做验收。
+- 备份 `/var/backups/dreamfactory/20261111-batch-grid`（856 份元数据及原配置）、`/var/backups/dreamfactory/20261111-batch-host-0136`；源码摘要、完整测试日志、隔离截图、部署脚本及回执位于服务器 `/tmp/novel-batch-grid-0136` 和本机同名 Temp 目录。个人旧版文件保存在该本机目录的 `local-extension-0.1.35`。凭据、Cookie、提示词和素材地址不写入此文档或 Git。
+- 回滚须先核对无活动生成，暂停新写请求后，把网站 current 切回 `releases/20261111-batch-recovery`，托管 current 切回 `releases/20261111-batch-recovery-0135`，分别重启并验证健康与私有扩展副本；个人扩展覆盖备份再重新加载 0.1.35。后端/用户端/下载 ZIP/托管/个人一起回退，旧版忽略新增 JSON 字段；不还原用户元数据、不自动继续任务。同刻提交及原节点自动重试尚未经过真实生成验证，首批由用户用小批次人工盯看。
+
+- 上线后再次用公网实际静态资源配合隔离业务 API 重跑 `canvas-batch.browser.mjs`，22 组全部通过，页面/控制台异常 0；成片目标与原批次控制、设置记忆、导入、明暗/窄屏验收一致，未调用生产业务写接口。
+
 ### 2026-11-11：批次节点恢复与并行处理（20261111-batch-recovery / 0.1.35，已上线）
 
 - 原批次 70–81 共 12 项全部尚未提交生成：70 已准备，71 在旧 create/recover 节点阶段不确定，其余排队。旧版过早保存创建意图、恢复依赖临时 Map，并误用提交不确定提示。新原生节点计划和持久标记、明确未创建回执、逐项故障隔离与并发处理见 [doubao-browser.md](doubao-browser.md)。旧无标记的 71 不自动清空或重建；没有恢复/重提本批。

@@ -26,6 +26,11 @@ type batchRunIntent struct {
 	BatchID, RunID string
 	PrepareAll     bool
 	Order          int
+	Layout         bool
+	Cell           batchCell
+	Shape          string
+	Refs           bool
+	RetryTarget    int
 }
 
 func nextBatchRunID(ctx context.Context, prefix string) string {
@@ -222,6 +227,15 @@ func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.Vi
 	if req.Mode == browserBatchMode {
 		record.Batch.Phase = "preparing"
 		record.BrowserOwner = u.ID
+		record.Batch.RetryTarget = 1
+		if req.RetryTarget != nil {
+			if *req.RetryTarget < 0 || *req.RetryTarget > 100 {
+				return nil, batchError("目标成功数请填写 0～100，0 表示不自动重试")
+			}
+			record.Batch.RetryTarget = *req.RetryTarget
+		}
+	} else if req.RetryTarget != nil && *req.RetryTarget != 0 {
+		return nil, batchError("自动重试仅支持豆包整批任务")
 	}
 	batchSource := ""
 	poolDemand := map[string]int{}

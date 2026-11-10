@@ -20,6 +20,8 @@ import { videoRetryPage } from './retry-node-page.js'
 import { nextRecovery, recoveryDelay } from './automatic-recovery.js'
 import { switchCheckpoint, pruneBatchCheckpoints } from './batch-checkpoints.js'
 import { videoNodePage } from './video-node-page.js'
+import { batchPage } from './batch-page.js'
+import { holdsSubmit, holdFresh, retryCodes, submitGroup, syncRetry } from './batch-control.js'
 
 let working = false
 let canvasTimer
@@ -147,6 +149,34 @@ async function retryPageCall(tabId, command, payload) {
   if (command === 'restore') await prepareTaskTab(tab, payload.job)
   const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoRetryPage, args: [command, payload] }))
   return result?.[0]?.result
+}
+async function batchPageCall(tabId, command, payload) {
+  const tab = await chrome.tabs.get(tabId)
+  if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', command)
+  await preparePageRuntime(tabId)
+  const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: batchPage, args: [command, payload] }), 60000)
+  return result?.[0]?.result
+}
+// 同批各项的检查点分别保存；当前任务写实时 local，其余写各自的检查点。
+function batchIO(config, job) {
+  return {
+    read: () => storage.get(['local', 'batchCheckpoints', 'retryWatch']),
+    page: batchPageCall,
+    readJob: peer => api(config, `/jobs/${encodeURIComponent(peer.id)}`, {}, 'GET', peer),
+    report: (peer, phase, extra) => report(config, peer, phase, extra),
+    setWatch: retryWatch => storage.set({ retryWatch }),
+    async write(entries) {
+      const { local, batchCheckpoints } = await storage.get(['local', 'batchCheckpoints'])
+      const checkpoints = { ...batchCheckpoints }
+      let current = local
+      for (const entry of entries) {
+        const own = !!job && entry.local.jobId === job.id && current?.jobId === job.id
+        if (own) current = { ...current, ...entry.local }
+        if (checkpoints[entry.key]) checkpoints[entry.key] = { ...checkpoints[entry.key], local: own ? current : entry.local }
+      }
+      await storage.set({ local: current, batchCheckpoints: checkpoints })
+    },
+  }
 }
 async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0) {
   await stopProgressWatch(local)
@@ -303,6 +333,7 @@ async function tick() {
     const switched = switchCheckpoint(snapshot, job, previousEnded)
     await storage.set({ ...switched, lastSync: Date.now(), connectionError: '' })
     if (!job) {
+      await syncRetry(null, batchIO(config, null)).catch(() => {})
       await stopProgressWatch(stored)
       if (stored?.transfer) {
         const current = await inspectTransfer().catch(() => null)
@@ -316,7 +347,11 @@ async function tick() {
       }
       return
     }
+    // 页面内监视器在原节点即时重试；这里每轮续期名单并上报累计次数。
+    let retryNodes = null
+    try { retryNodes = await syncRetry(job, batchIO(config, job)) } catch { /* 页面未就绪时下一轮再同步 */ }
     let local = switched.local
+    if (retryNodes) local = (await storage.get('local')).local || local
     const action = actionFor(job, local)
     if (action === 'reconcile') {
       local = { ...local, intent: true, sessionURL: job.sessionUrl || '' }
@@ -374,7 +409,18 @@ async function tick() {
           releaseReference: async () => { await referenceRequest('clear').catch(() => {}) },
           confirmActive, progress,
           report: (phase, extra) => report(config, job, phase, extra),
+          ...(holdsSubmit(job) ? {
+            holdReady: current => holdFresh(job, current),
+            holdSubmit: async current => {
+              const checked = await batchPageCall(current.tabId, 'submit-check', { canvasURL: current.canvasSessionURL, entries: [{ jobId: job.id, attempt: job.attempt || 0, nodeId: current.canvasNodeId }] })
+              if (!checked?.ok) throw preparationError(['login', 'verification', 'page_changed', 'uncertain'].includes(checked?.code) ? checked.code : 'controls_not_ready', 'submit-all')
+            },
+          } : {}),
         })
+        if (holdsSubmit(job) && holdFresh(job, local) && !local.intent) {
+          const outcome = await submitGroup(job, batchIO(config, job))
+          if (outcome !== 'wait') local = (await storage.get('local')).local
+        }
         if (local.automaticRecovery) {
           const latest = (await storage.get('local')).local
           await saveLocal({ ...latest, automaticRecovery: null })
@@ -389,6 +435,8 @@ async function tick() {
       return
     }
     if (action === 'observe') {
+      // 自动重试已交回人工的项保持暂停，显式继续后才恢复。
+      if (job.phase === 'attention' && retryCodes.includes(job.errorCode) && !local.resumeDelivery) return
       if (job.phase === 'attention' && [...downloadErrors, 'download_permission'].includes(job.errorCode) && !local.resumeDelivery && !local.transfer && !local.transferring) {
         await pauseTransfer(config, job, local, job.errorCode); return
       }
@@ -443,6 +491,19 @@ async function tick() {
       }
       if (observed.accepted && local.errorCode && !local.downloadPermission) {
         local = { ...local, errorCode: '', errorStep: '' }; await saveLocal(local)
+      }
+      if (observed.failed && job.batch?.retryTarget > 0 && local.canvasNodeId) {
+        if (job.phase === 'attention' && retryCodes.includes(job.errorCode)) {
+          // 用户显式继续：恢复为已受理，下一轮重新交给页面监视器在原节点重试。
+          await report(config, job, 'accepted', { sessionUrl: local.sessionURL })
+          await saveLocal({ ...local, errorCode: '', errorStep: '', resumeDelivery: false }); return
+        }
+        if (job.batch.retry && observed.failureReason !== 'quota_exhausted') {
+          const watched = retryNodes?.[local.canvasNodeId]
+          if (!watched) return // 监视器状态未知，下一轮再核对，不提前判失败
+          if (watched.unavailable || watched.stalled) { await failAttention(config, job, local, watched.unavailable ? 'retry_unavailable' : 'retry_stalled', 'retry-node'); return }
+          if (!watched.manual) return // 页面内正在原节点重试
+        }
       }
       if (observed.failed) {
         await stopProgressWatch(local)
@@ -521,7 +582,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         if (pending) throw new Error('请先完成或停止当前任务，再连接其他网站')
       }
       const paired = await api({ origin }, '/pair', { code: message.code, name: message.name })
-      await storage.set({ config: { origin, ...paired }, local: null, currentJob: null, batchCheckpoints: {}, canvasCreation: null, canvasMode: 'auto', canvasURL: '' }); void tick(); return { ok: true }
+      await storage.set({ config: { origin, ...paired }, local: null, currentJob: null, batchCheckpoints: {}, retryWatch: null, canvasCreation: null, canvasMode: 'auto', canvasURL: '' }); void tick(); return { ok: true }
     }
     if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL', 'canvasCreation', 'canvasMode']); return { origin: config?.origin, scope: config?.scope, job: currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } }
     if (message.type === 'open-page') return openTaskPage()
