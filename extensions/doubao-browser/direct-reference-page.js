@@ -2,11 +2,8 @@
 export async function directReferencePage(command, payload) {
   try {
     if (location.href !== payload.canvasURL || !/^https:\/\/www\.doubao\.com\/chat\/\d+$/.test(location.href)) throw new Error('page_changed')
-    const chunks = globalThis.__LOADABLE_LOADED_CHUNKS__
-    if (!Array.isArray(chunks)) throw new Error('direct_reference_adapter')
-    let require
-    chunks.push([[`mojian-direct-${crypto.randomUUID()}`], {}, r => { require = r }])
-    if (!require) throw new Error('direct_reference_adapter')
+    const pageRuntime = globalThis.__mojianPageRuntimeV1.get()
+    const { require, accountOf } = pageRuntime
     // Bundle module IDs change between Doubao releases. Resolve the resource
     // service by its two required capabilities, never by a minified ID.
     function resourceAPI() {
@@ -33,7 +30,7 @@ export async function directReferencePage(command, payload) {
       return resolved.api
     }
     const api = resourceAPI()
-    const owner = require('NE').a()
+    const owner = accountOf()
     if (!owner || typeof api?.ResourceRegister !== 'function') throw new Error('direct_reference_adapter')
     const state = globalThis.__mojianDirectReferences ||= { records: new Map() }
     const key = `${payload.job.id}:${payload.nodeId}:${payload.index}`
@@ -86,7 +83,7 @@ export async function directReferencePage(command, payload) {
       return result.Result
     }
     function context() {
-      if (location.href !== payload.canvasURL || require('NE').a() !== owner) throw new Error('page_changed')
+      if (location.href !== payload.canvasURL || accountOf() !== owner) throw new Error('page_changed')
       const surfaces = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(e => e.getClientRects().length)
       if (surfaces.length !== 1) throw new Error('direct_reference_adapter')
       const nodes = [...surfaces[0].querySelectorAll('.react-flow__node[data-id]')].filter(e => e.dataset.id === payload.nodeId)
@@ -125,7 +122,10 @@ export async function directReferencePage(command, payload) {
     if (record && (record.owner !== owner || record.sha256 !== payload.meta.sha256)) throw new Error('uncertain')
     if (command === 'prepare') {
       if (!record) {
-        const uploader = await (await require('M0').a('attachmentUploadStoreService')).getUploader('image')
+        const service = await pageRuntime.resolve('service')('attachmentUploadStoreService')
+        if (typeof service?.getUploader !== 'function') throw new Error('direct_reference_adapter')
+        const uploader = await service.getUploader('image')
+        if (accountOf() !== owner || location.href !== payload.canvasURL) throw new Error('page_changed')
         const ownerHash = await sha(String(owner))
         const saved = payload.savedTicket
         if (saved) {
@@ -162,7 +162,7 @@ export async function directReferencePage(command, payload) {
       if (payload.job.referenceMode !== 'canvas-v1' || !record.result) throw new Error('direct_reference_upload')
       context()
       if (!record.resourceId) {
-        const result = await api.ResourceRegister({ tenant_id: '5', scene_id: '148', resource_list: [{ uri: record.uri, resource_type: require('ev').a.Image, meta: { image_meta: { data: { md5: payload.meta.md5, identifier: record.id }, parse_extra: {}, image_info: { width: payload.meta.width, height: payload.meta.height, format: payload.meta.mime.slice(6), size: payload.meta.size, md5: payload.meta.md5, file_name: name } } } }] })
+        const result = await api.ResourceRegister({ tenant_id: '5', scene_id: '148', resource_list: [{ uri: record.uri, resource_type: pageRuntime.resolve('resourceType').Image, meta: { image_meta: { data: { md5: payload.meta.md5, identifier: record.id }, parse_extra: {}, image_info: { width: payload.meta.width, height: payload.meta.height, format: payload.meta.mime.slice(6), size: payload.meta.size, md5: payload.meta.md5, file_name: name } } } }] })
         if (Number(result.code) !== 0 || !result.data?.[record.uri]?.resource_id) throw new Error('direct_reference_upload')
         record.resourceId = result.data[record.uri].resource_id
       }
@@ -174,7 +174,7 @@ export async function directReferencePage(command, payload) {
       const { runtime, params, attachments } = context()
       const existing = attachments.filter(a => a.fileName === name)
       if (existing.length > 1 || attachments.length !== payload.index + existing.length) throw new Error('uncertain')
-      const store = require('ge').c('attachmentUploadStore')
+      const store = pageRuntime.resolve('store')('attachmentUploadStore')
       let attachment = existing[0]
       if (attachment && store.getState().preprocessTaskMap[attachment.localKey]?.key !== record.uri) throw new Error('uncertain')
       if (!attachment) {
@@ -186,12 +186,12 @@ export async function directReferencePage(command, payload) {
       const localKey = attachment.localKey
       const update = fields => store.setState(s => ({ ...s, preprocessTaskMap: { ...s.preprocessTaskMap, [localKey]: { ...s.preprocessTaskMap[localKey], ...fields } } }))
       update({ loading: true, md5: payload.meta.md5, uploadResult: { ImageUri: record.uri, ImageWidth: payload.meta.width, ImageHeight: payload.meta.height } })
-      const result = await api.ResourceRegister({ tenant_id: '5', scene_id: '148', resource_list: [{ uri: record.uri, resource_type: require('ev').a.Image, meta: { image_meta: { data: { md5: payload.meta.md5, identifier: localKey }, parse_extra: {}, image_info: { width: payload.meta.width, height: payload.meta.height, format: payload.meta.mime.slice(6), size: payload.meta.size, md5: payload.meta.md5, file_name: name } } } }] })
+      const result = await api.ResourceRegister({ tenant_id: '5', scene_id: '148', resource_list: [{ uri: record.uri, resource_type: pageRuntime.resolve('resourceType').Image, meta: { image_meta: { data: { md5: payload.meta.md5, identifier: localKey }, parse_extra: {}, image_info: { width: payload.meta.width, height: payload.meta.height, format: payload.meta.mime.slice(6), size: payload.meta.size, md5: payload.meta.md5, file_name: name } } } }] })
       if (Number(result.code) !== 0 || !result.data?.[record.uri]?.resource_id) throw new Error('direct_reference_upload')
-      if (owner !== require('NE').a() || location.href !== payload.canvasURL) throw new Error('uncertain')
+      if (owner !== accountOf() || location.href !== payload.canvasURL) throw new Error('uncertain')
       context()
       update({ loading: false, failed: false, percent: 100 })
-      const nativeStates = require('Dl').attachmentStatesSelector(runtime.actions.getAttachments(params), store.getState())
+      const nativeStates = pageRuntime.resolve('attachmentStates')(runtime.actions.getAttachments(params), store.getState())
       const ready = nativeStates.find(item => item.localKey === localKey)
       if (!ready || ready.fileKey !== record.uri || ready.status !== 'Normal' || ready.uploadPercent !== 100 || ready.size !== payload.meta.size) throw new Error('direct_reference_adapter')
       record.bound = true

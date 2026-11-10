@@ -11,12 +11,7 @@ export async function canvasSessionPage(payload) {
   }
   try {
     guard()
-    const chunks = globalThis.__LOADABLE_LOADED_CHUNKS__
-    if (!Array.isArray(chunks)) return waiting
-    let require
-    chunks.push([[`mojian-session-${crypto.randomUUID()}`], {}, r => { require = r }])
-    // 复用上传适配器已经核验的账号读取接口；接口变化不能判作会话删除。
-    const accountOf = require?.('NE')?.a
+    const { require, accountOf } = globalThis.__mojianPageRuntimeV1.get()
     if (typeof accountOf !== 'function') return waiting
     const account = accountOf()
     if (!account) return waiting

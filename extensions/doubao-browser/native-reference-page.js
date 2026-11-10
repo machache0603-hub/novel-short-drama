@@ -5,10 +5,7 @@ export async function nativeReferencePage(command, payload) {
   try {
     const { job, nodeId, canvasURL } = payload
     if (job?.referenceMode !== 'canvas-v1' || !nodeId || location.href !== canvasURL || !/^https:\/\/www\.doubao\.com\/chat\/\d+$/.test(canvasURL)) fail('page_changed')
-    const chunks = globalThis.__LOADABLE_LOADED_CHUNKS__
-    if (!Array.isArray(chunks)) fail()
-    let require
-    chunks.push([[`mojian-native-${crypto.randomUUID()}`], {}, r => { require = r }])
+    const { require, accountOf } = globalThis.__mojianPageRuntimeV1.get()
     // Keep the same capability contract as direct-reference-page.js. The
     // registration service also resolves uploaded image URLs for the canvas.
     function resourceAPI() {
@@ -34,7 +31,7 @@ export async function nativeReferencePage(command, payload) {
       cache.set(require, resolved)
       return resolved.api
     }
-    const account = require?.('NE')?.a()
+    const account = accountOf()
     if (!account) fail('login')
     const hash = async value => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(v => v.toString(16).padStart(2, '0')).join('')
     const ownerHash = await hash(String(account))
@@ -44,7 +41,7 @@ export async function nativeReferencePage(command, payload) {
     const extKey = 'mojian_reference_v1'
     const sourceKey = 'mojian_reference_source_v1'
     function context() {
-      if (location.href !== canvasURL || require('NE').a() !== account) fail('page_changed')
+      if (location.href !== canvasURL || accountOf() !== account) fail('page_changed')
       const surfaces = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible)
       if (surfaces.length !== 1) fail('controls_not_ready')
       const surface = surfaces[0]

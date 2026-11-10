@@ -2,13 +2,15 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { canvasSessionPage } from '../doubao-browser/canvas-session-page.js'
+import { installPageRuntime } from '../doubao-browser/page-runtime.js'
+import { accountFactory } from './page-runtime-fixture.mjs'
 import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation } from '../doubao-browser/canvas-selection.js'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: true })
 const adapter = await readFile(new URL('../doubao-browser/canvas-adapter.js', import.meta.url), 'utf8')
 const broken = 'https://www.doubao.com/chat/12345678901234567', usable = 'https://www.doubao.com/chat/23456789012345678'
 try {
-  for (const pinned of [false, true]) {
+  for (const runtime of ['__LOADABLE_LOADED_CHUNKS__', 'rspackChunkapp_flow_chat']) for (const reason of ['missing', 'unreadable']) for (const pinned of [false, true]) {
     const context = await browser.newContext()
     await context.route('https://www.doubao.com/**', route => {
       const ready = route.request().url() === usable
@@ -22,11 +24,12 @@ try {
           window.chrome={runtime:{id:'fixture',onMessage:{addListener(fn){window.listener=fn}}}};
           window.apiCalls=[];window.clicks=0;document.addEventListener('click',()=>window.clicks++);
           window.clock=1000;Date.now=()=>window.clock;
-          const metadata=async(body,options)=>{window.apiCalls.push({kind:'metadata',body,options});return {code:0,data:{conversation_info:{conversation_id:body.conversation_id}}}};
+          const metadata=async(body,options)=>{window.apiCalls.push({kind:'metadata',body,options});return ${reason === 'missing' ? '{code:712017001}' : '{code:0,data:{conversation_info:{conversation_id:body.conversation_id}}}'};};
           const chain=async(body,options)=>{window.apiCalls.push({kind:'chain',body,options});return {code:712017004}};
-          const require=id=>id==='NE'?{a:()=> 'fixture-account'}:id==='metadata'?{x:metadata}:{renamed:chain};
-          require.m={metadata:function(){return {url:"/im/conversation/info",uplinkKey:'get_conv_info_uplink_body',downlinkKey:'get_conv_info_downlink_body'}},chain:function(){return {url:"/im/chain/single",uplinkKey:'pull_singe_chain_uplink_body',downlinkKey:'pull_singe_chain_downlink_body'}}};
-          window.__LOADABLE_LOADED_CHUNKS__=[];window.__LOADABLE_LOADED_CHUNKS__.push=entry=>entry[2](require);
+          const store={getState:()=>({userInfo:{user_id_str:'fixture-account'}})};
+          const require=id=>id==='new-account'?{renamed:()=>store.getState().userInfo.user_id_str}:id==='metadata'?{x:metadata}:{renamed:chain};
+          require.m={'new-account':${accountFactory.toString()},metadata:function(){return {url:"/im/conversation/info",uplinkKey:'get_conv_info_uplink_body',downlinkKey:'get_conv_info_downlink_body'}},chain:function(){return {url:"/im/chain/single",uplinkKey:'pull_singe_chain_uplink_body',downlinkKey:'pull_singe_chain_downlink_body'}}};
+          window.${runtime}=[];window.${runtime}.push=entry=>entry[2](require);
         </script>` })
     })
     let sequence = 1, now = 1000, state = pinned ? startPinnedCanvasPreparation({ id: 'original', target: { canvasUrl: broken, nodeId: 'owned-node' } }, null, 'original-preparation') : startCanvasPreparation('original', null, broken, 'original-preparation')
@@ -61,6 +64,7 @@ try {
           })
         }
         if (result.checkSession) {
+          await page.evaluate(installPageRuntime)
           const checked = await page.evaluate(canvasSessionPage, { sessionURL: payload.sessionURL })
           if (checked.unavailable || !checked.ok) return checked
         }
@@ -85,5 +89,5 @@ try {
     }
     await context.close()
   }
-  console.log('PASS: blank cached conversation → two explicit chain rejections → modern sidebar → verified canvas; pinned node stays put, drafts preserved, no creation or video submission')
+  console.log('PASS: 8 scenarios: old/rspack runtime × missing/unreadable session × free/pinned canvas; stale cache skipped only when unbound, original nodes/drafts preserved, no creation or video submission')
 } finally { await browser.close() }

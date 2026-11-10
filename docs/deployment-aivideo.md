@@ -1,5 +1,14 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-11：豆包新版运行时兼容（0.1.33，已上线）
+
+- 02:55（UTC+8）仅更新个人扩展下载 ZIP 和云端扩展；个人原目录 `D:\home\plugins\doubao-browser` 的 36 份文件校验一致，用户确认重新加载 0.1.33。原因和兼容边界见 [doubao-browser.md](doubao-browser.md)：失效缓存会话与新版运行时/模块编号变化使批次首项一直核验超时。
+- 123 项扩展单测、托管版本单测、8 个恢复浏览器场景和原画布入口/任务衔接/视频节点回归通过。真实新旧网页只读验证账号、服务能力和会话状态，没有上传或生成。没有用户端或后台页面代码、后端业务、配置、数据库迁移变更。
+- 云端版本目录 `/opt/dreamfactory-browser/releases/20261111-doubao-runtime-0133`，原目录 `20261110-doubao-batch-0132` 保留。托管服务重启后 PID `2660365`，Unix socket 状态 ready，派生扩展版本 0.1.33、worker 为 `hosted-worker-0.1.33.js`，扩展公钥身份与原版一致。网站 API PID `2654171` 及二进制摘要保持。
+- 公网 `/extensions/doubao-browser.zip` SHA256 为 `b442de40558be6b88cad0bbd0d5d825083c95287e88973d42dc48ecdac2217be`；其余 2109 份网站文件、用户端入口、管理后台及配置摘要不变。发布前确认无实际活动生成、无未完成号池任务或有效管理窗口。
+- 原个人批次仍是 1 项 attention、11 项 queued，12 项均未提交；批次与任务检查点发布前后 SHA256 一致：`d8e119d1ffd30896817a27e6c6e00216be9509d5bc35d5f6762430936028dd8d`。未恢复、重提、取消原任务或改变账务。
+- 备份：`/var/backups/dreamfactory/20261111-doubao-runtime-0133/`；原 ZIP 与发布前元数据保留。回滚需先复核没有活动生成/管理租约，再把托管 current 原子指回 `releases/20261110-doubao-batch-0132` 并只重启 `dreamfactory-browser`，恢复备份 ZIP；个人扩展覆盖原版后重载。回滚不清除检查点或自动继续任务。部署脚本与结果在 `/tmp/novel-doubao-runtime-0133/`。
+
 ### 2026-11-11：群像与未匹配主体人工选图（20261111-reference-manual，已上线）
 
 - 代码提交 `2c2b8e6`，已推送 main。角色/场景/道具介绍中未匹配主体与文字群像仍列出，须指定图片或明确跳过；全部画布图可搜索、资产库单选先暂存，确认后一起写正文、附件或连线。保留原名、评级、时间及造型依据，显式文件名继续按原规则替换；一次撤销、保存刷新和重复匹配幂等。详见 [reference-matching.md](reference-matching.md)。

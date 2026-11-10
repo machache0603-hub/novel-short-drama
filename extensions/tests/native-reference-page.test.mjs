@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { webcrypto, createHash } from 'node:crypto'
 import { nativeReferencePage } from '../doubao-browser/native-reference-page.js'
+import { installPageRuntime } from '../doubao-browser/page-runtime.js'
+import { accountFactory, accountExports } from './page-runtime-fixture.mjs'
 
 const sha = text => createHash('sha256').update(text).digest('hex')
 function fixture(count = 1) {
@@ -29,12 +31,14 @@ function fixture(count = 1) {
   const resource = { dataset: { canvasOpenResourceId: 'video:video', canvasGenerationState: 'pending' } }
   const node = { dataset: { id: 'video' }, querySelector: s => s === '[data-canvas-open-resource-id]' ? resource : null }
   const surface = { getClientRects: () => [1], querySelectorAll: s => s.startsWith('[data-canvas-generation-composer') ? [composer] : [node], __reactFiber$test: { dependencies: { firstContext: { memoizedValue: env } } } }
-  const modules = { NE: { a: () => account }, MMT: { H: { ResourceRegister() {}, GetFileURL: async () => { urlReads++; return { data: { file_urls: [{ main_url: 'https://image.example/original.png' }] } } } } } }
+  const modules = { account: accountExports(() => account), MMT: { H: { ResourceRegister() {}, GetFileURL: async () => { urlReads++; return { data: { file_urls: [{ main_url: 'https://image.example/original.png' }] } } } } } }
   const require = id => { if (!modules[id]) throw new TypeError('unknown module'); return modules[id] }
-  require.m = { MMT: function resourceModule() { return { ResourceRegister() {}, GetFileURL() {} } } }
+  require.m = { account: accountFactory, MMT: function resourceModule() { return { ResourceRegister() {}, GetFileURL() {} } } }
   const chunks = []; chunks.push = entry => entry[2](require)
   const sandbox = { document: { querySelectorAll: () => [surface] }, location: { href: 'https://www.doubao.com/chat/123' }, __LOADABLE_LOADED_CHUNKS__: chunks, crypto: webcrypto, TextEncoder, setTimeout }
-  const run = vm.runInNewContext(`(${nativeReferencePage.toString()})`, sandbox)
+  vm.createContext(sandbox)
+  vm.runInContext(`(${installPageRuntime.toString()})()`, sandbox)
+  const run = vm.runInContext(`(${nativeReferencePage.toString()})`, sandbox)
   const job = { id: 'job', referenceMode: 'canvas-v1', references: Array.from({ length: count }, (_, i) => ({ assetId: 'asset-' + i, name: '同名.png', mime: 'image/png', sha256: sha('image-' + i) })), promptParts: [{ text: '😀引用：' }, { assetId: 'asset-0' }, { text: '\n重复：' }, { assetId: 'asset-0' }, { text: '，手写【图片1】 & <tag>。' }] }
   const payload = i => ({ job, nodeId: 'video', canvasURL: sandbox.location.href, index: i, meta: { sha256: job.references[i].sha256, width: 640, height: 480, mime: 'image/png', preview: 'data:image/jpeg;base64,dGVzdA==' }, resource: { resourceId: 'resource-' + i, uri: 'service/image-' + i, ownerHash: sha(account), sha256: job.references[i].sha256 } })
   const bind = async i => {
@@ -49,6 +53,9 @@ function fixture(count = 1) {
 
 test('native canvas references use the renamed resource service after upload registration', async () => {
   const f = fixture(4)
+  f.sandbox.rspackChunkapp_flow_chat = f.sandbox.__LOADABLE_LOADED_CHUNKS__
+  delete f.sandbox.__LOADABLE_LOADED_CHUNKS__
+  f.modules.NE = { HelmetTitle: () => assert.fail('old account ID must not run') }
   f.modules.bl = { renamed: f.modules.MMT.H }; f.require.m.bl = f.require.m.MMT
   delete f.modules.MMT; delete f.require.m.MMT
   const bindings = []

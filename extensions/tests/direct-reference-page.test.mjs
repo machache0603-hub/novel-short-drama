@@ -4,6 +4,8 @@ import vm from 'node:vm'
 import { webcrypto } from 'node:crypto'
 import { directReferencePage } from '../doubao-browser/direct-reference-page.js'
 import { preparationStatus } from '../doubao-browser/preparation-status.js'
+import { installPageRuntime } from '../doubao-browser/page-runtime.js'
+import { accountFactory, accountExports, serviceFactory, serviceExports, resourceTypeFactory, resourceType } from './page-runtime-fixture.mjs'
 
 function fixture(host, uri = 'service/reference.png') {
   let requests = 0
@@ -13,9 +15,9 @@ function fixture(host, uri = 'service/reference.png') {
   const node = { dataset: { id: 'node' }, querySelector: selector => selector === '[data-canvas-open-resource-id]' ? { dataset: { canvasGenerationState: 'pending' } } : null }
   const surface = { getClientRects: () => [1], querySelectorAll: selector => selector.startsWith('.react-flow__node') ? [node] : [composer] }
   const uploader = { tokenExpired: false, stsToken: { AccessKeyId: 'test-id', SecretAccessKey: 'test-secret', SessionToken: 'test-session' }, authToken: { service_id: 'test-service' }, client: { config: { region: 'test-region' } } }
-  const modules = { MMT: { H: { ResourceRegister() {}, GetFileURL() {} } }, NE: { a: () => 'account-one' }, M0: { a: async () => ({ getUploader: async () => uploader }) } }
+  const modules = { MMT: { H: { ResourceRegister() {}, GetFileURL() {} } }, account: accountExports(() => 'account-one'), service: serviceExports(async () => ({ getUploader: async () => uploader })), resourceType: { renamed: resourceType } }
   const require = id => { if (!modules[id]) throw new TypeError('unknown module'); return modules[id] }
-  require.m = { MMT: function resourceModule() { return { ResourceRegister() {}, GetFileURL() {} } } }
+  require.m = { account: accountFactory, service: serviceFactory, resourceType: resourceTypeFactory, MMT: function resourceModule() { return { ResourceRegister() {}, GetFileURL() {} } } }
   const chunks = []
   chunks.push = entry => entry[2](require)
   const sandbox = {
@@ -27,7 +29,9 @@ function fixture(host, uri = 'service/reference.png') {
       return { ok: true, json: async () => ({ Result: { UploadAddress: { StoreInfos: [{ StoreUri: uri, Auth: 'single-file-auth' }], UploadHosts: [host], SessionKey: 'one-upload-session' } } }) }
     },
   }
-  const run = vm.runInNewContext(`(${directReferencePage.toString()})`, sandbox)
+  vm.createContext(sandbox)
+  vm.runInContext(`(${installPageRuntime.toString()})()`, sandbox)
+  const run = vm.runInContext(`(${directReferencePage.toString()})`, sandbox)
   const payload = { canvasURL: sandbox.location.href, nodeId: 'node', index: 0, job: { id: 'job' }, meta: { sha256: 'same-image', mime: 'image/png', size: 1024 } }
   return { run, payload, sandbox, modules, require, runtime, get requests() { return requests } }
 }
@@ -78,12 +82,17 @@ test('resource service cache revalidates changed module factories and restores t
 test('native registration commits the existing upload without adding an attachment or returning credentials', async () => {
   const f = fixture('tos-d-x-lf.snssdk.com')
   f.payload.job.referenceMode = 'canvas-v1'
-  f.modules.ev = { a: { Image: 1 } }
+  f.sandbox.rspackChunkapp_flow_chat = f.sandbox.__LOADABLE_LOADED_CHUNKS__
+  delete f.sandbox.__LOADABLE_LOADED_CHUNKS__
+  f.modules.NE = { HelmetTitle: () => assert.fail('old ID is unrelated') }
+  f.modules.M0 = { a: Symbol('unrelated') }
+  f.modules.ev = { a: () => assert.fail('old enum ID must not run') }
   f.runtime.actions.addAttachmentDirectly = () => assert.fail('native mode must not add an ordinary attachment')
   let registrations = 0
   f.modules.MMT.H.ResourceRegister = async request => {
     registrations++
     assert.equal(request.resource_list[0].uri, 'service/reference.png')
+    assert.equal(request.resource_list[0].resource_type, resourceType.Image)
     return { code: 0, data: { 'service/reference.png': { resource_id: 'registered' } } }
   }
   const prepared = await f.run('prepare', f.payload)

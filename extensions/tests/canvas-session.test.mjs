@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { randomUUID } from 'node:crypto'
 import { canvasSessionPage } from '../doubao-browser/canvas-session-page.js'
+import { installPageRuntime } from '../doubao-browser/page-runtime.js'
+import { accountFactory, accountExports } from './page-runtime-fixture.mjs'
 
 const url = 'https://www.doubao.com/chat/38452514383369474'
 function metadataFactory() { return { url: "/im/conversation/info", uplinkKey: 'get_conv_info_uplink_body', downlinkKey: 'get_conv_info_downlink_body' } }
@@ -13,8 +15,9 @@ function harness(response = { code: 712017001 }, options = {}) {
   const api = async (...args) => { requests.push(args); return typeof env.response === 'function' ? env.response() : env.response }
   const exports = { renamedExport: api }
   const chainExports = { renamedChain: async (...args) => { chainRequests.push(args); return typeof env.chain === 'function' ? env.chain() : env.chain } }
-  const require = id => id === 'NE' ? { a: () => env.account } : id === 'changedChainID' ? chainExports : exports
-  require.m = { changedBuildID: metadataFactory, changedChainID: chainFactory }
+  const identity = accountExports(() => env.account)
+  const require = id => id === 'changedAccountID' ? identity : id === 'changedChainID' ? chainExports : exports
+  require.m = { changedAccountID: accountFactory, changedBuildID: metadataFactory, changedChainID: chainFactory }
   if (options.ambiguous) exports.otherFunction = () => assert.fail('ambiguous API must not run')
   if (options.ambiguousChain) chainExports.otherFunction = () => assert.fail('ambiguous chain API must not run')
   const element = { getClientRects: () => [1], getAttribute: () => '', innerText: '登录' }
@@ -23,8 +26,9 @@ function harness(response = { code: 712017001 }, options = {}) {
     Date: { now: () => env.now }, setTimeout: (fn, delay) => setTimeout(fn, Math.min(delay, 10)), clearTimeout,
     getComputedStyle: () => ({ visibility: 'visible' }),
     document: { querySelectorAll: selector => selector.includes('captcha') ? (env.captcha ? [element] : []) : selector.includes('send_message') ? (env.messages ? [element] : []) : (env.login ? [element] : []) },
-    __LOADABLE_LOADED_CHUNKS__: Object.assign([], { push: entry => entry[2](require) }),
+    [options.rspack ? 'rspackChunkapp_flow_chat' : '__LOADABLE_LOADED_CHUNKS__']: Object.assign([], { push: entry => entry[2](require) }),
   })
+  vm.runInContext(`(${installPageRuntime.toString()})()`, context)
   const probe = vm.runInContext(`(${canvasSessionPage.toString()})`, context)
   return { requests, chainRequests, env, context, require, call: async (sessionURL = url) => JSON.parse(JSON.stringify(await probe({ sessionURL }))) }
 }
@@ -87,8 +91,15 @@ test('concurrent/repeated probes share a bounded cache and revalidate after expi
   await h.call(); assert.equal(h.requests.length, 2)
   h.env.account = 'two'
   await h.call(); assert.equal(h.requests.length, 3)
-  h.require.m = { anotherBuild: metadataFactory }
+  h.require.m = { changedAccountID: accountFactory, anotherBuild: metadataFactory }
   await h.call(); assert.equal(h.requests.length, 4)
+})
+
+test('new rspack page and renamed account module can reject the stale canvas without generating', async () => {
+  const h = harness({ code: 712017001 }, { rspack: true })
+  assert.deepEqual(await h.call(), { ok: true, unavailable: true, reason: 'session_missing' })
+  assert.equal(h.requests.length, 1)
+  assert.equal(h.chainRequests.length, 0)
 })
 
 test('已存在的空白会话连续两次明确拒绝消息读取，才判断当前不可读取', async () => {

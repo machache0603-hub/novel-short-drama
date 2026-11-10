@@ -19,12 +19,13 @@ test('native verification accepts only the pinned top-level extension sender and
   const message = { type: 'verify-native-references', jobId: job.id, nodeId: 'video', canvasURL: url, job: { promptParts: [{ text: 'untrusted' }] }, bindings: [{ itemId: 'foreign' }] }
   const send = (m = message, s = sender) => new Promise(resolve => { if (listener(m, s, resolve) === false) resolve(false) })
   assert.equal((await send()).ok, true)
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].world, 'MAIN')
-  assert.equal(calls[0].func.name, 'nativeReferencePage')
-  assert.equal(calls[0].args[0], 'verify-prompt')
-  assert.deepEqual(calls[0].args[1].job, job)
-  assert.deepEqual(calls[0].args[1].bindings, local.nativeReferences)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].func.name, 'installPageRuntime')
+  for (const call of calls) { assert.equal(call.world, 'MAIN'); assert.equal(call.target.tabId, 7) }
+  assert.equal(calls[1].func.name, 'nativeReferencePage')
+  assert.equal(calls[1].args[0], 'verify-prompt')
+  assert.deepEqual(calls[1].args[1].job, job)
+  assert.deepEqual(calls[1].args[1].bindings, local.nativeReferences)
   for (const patch of [{ id: 'other' }, { tab: { id: 8 } }, { frameId: 1 }, { url: 'https://www.doubao.com/chat/456' }, { tab: undefined }]) {
     assert.notEqual((await send(message, { ...sender, ...patch }))?.ok, true)
   }
@@ -34,5 +35,5 @@ test('native verification accepts only the pinned top-level extension sender and
   job.attempt = 2
   job.phase = 'generating'
   assert.equal((await send()).ok, false)
-  assert.equal(calls.length, 1, 'untrusted requests never reach the page')
+  assert.equal(calls.length, 2, 'untrusted requests never reach the page, including runtime preparation')
 })

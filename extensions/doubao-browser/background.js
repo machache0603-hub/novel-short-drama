@@ -4,6 +4,7 @@ import { canvasPending } from './canvas-creation.js'
 import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation, resumeCanvasPreparation } from './canvas-selection.js'
 import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
 import { canvasSessionPage } from './canvas-session-page.js'
+import { installPageRuntime } from './page-runtime.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab, prepareTaskTab } from './task-tab.js'
 import { preparationTabs, createExecutionTab, executionTabs, retryExecutionWindow, pageReply } from './task-window.js'
@@ -33,6 +34,7 @@ const api = async (config, path, body = {}, method = 'POST', job) => {
   return envelope.data
 }
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra }, 'POST', job)
+const preparePageRuntime = tabId => pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: installPageRuntime }))
 async function canvasCall(job, tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('page_changed')
@@ -45,6 +47,7 @@ async function canvasCall(job, tabId, command, payload) {
   }
   const result = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload }))
   if (command === 'probe-canvas' && result.ok && result.checkSession) {
+    await preparePageRuntime(tabId)
     const replies = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: canvasSessionPage, args: [{ sessionURL: payload.sessionURL }] }))
     const checked = replies?.[0]?.result
     if (checked?.unavailable || checked?.ok === false) return checked
@@ -116,6 +119,7 @@ async function nodeCall(tabId, command, payload) {
 async function nativeReferenceCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', 'direct-bind')
+  await preparePageRuntime(tabId)
   const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: nativeReferencePage, args: [command, payload] }), 45000)
   return result?.[0]?.result
 }
@@ -127,6 +131,7 @@ async function verifyNativeReferences(message, sender) {
 async function directReferenceCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', `direct-${command}`, payload.index + 1)
+  await preparePageRuntime(tabId)
   const results = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: directReferencePage, args: [command, payload] }), 120000)
   return results[0]?.result
 }
