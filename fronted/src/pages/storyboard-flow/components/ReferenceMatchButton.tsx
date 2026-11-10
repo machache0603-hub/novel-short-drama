@@ -14,7 +14,7 @@ export default function ReferenceMatchButton({ flow, nodeId, disabled }: Props) 
     {!ui.plan && ui.error && <TaskCardFeedbackPortal nodeId={nodeId}><TaskCardNotice label="参考图匹配失败" message={ui.error} tone="error" priority={2} /></TaskCardFeedbackPortal>}
     {ui.plan && <dialog ref={setDialogEl} className={styles.dialog} aria-label="核对参考图" onKeyDown={ui.onKeyDown} onCancel={ui.onCancel} onClick={ui.stopPropagation} onMouseDown={ui.stopPropagation}>
       <header><h2>核对参考图</h2><button type="button" aria-label="关闭参考图匹配" onClick={ui.close}>×</button></header>
-      <p>{ui.plan.structured ? '根据角色、场景、道具介绍查找名称一致或相近的参考图。' : '根据明确文件名查找相近图片，正文中的完整名称也可匹配。'}模糊匹配和同名图片需手动点选。请核对图片与版本，点击底部确认后才替换。</p>
+      <p>{ui.plan.structured ? '根据角色、场景、道具介绍查找参考图；没有文件名时，保留介绍中的名称并在后面插入引用。' : '根据明确文件名查找相近图片，文件名后可直接接中文说明。正文中的完整名称也可匹配。'}模糊匹配和同名图片需手动点选，点击底部确认后才应用。</p>
       <div className={styles.searchBar}>
         <input type="search" aria-label="搜索参考图" placeholder="搜索对应名称或图片名称…" value={ui.query} onChange={event => ui.setQuery(event.target.value)} />
         <button type="button" disabled={!ui.query} onClick={ui.clearSearch}>清空搜索</button>
@@ -36,14 +36,15 @@ export default function ReferenceMatchButton({ flow, nodeId, disabled }: Props) 
             <small>{row.retained ? '已保留对应关系' : row.reason || (row.matched ? '正文中找到该名称' : '正文未匹配，可修改名称并手动勾选')}{row.chosen?.sourceId && !row.chosen.connected ? ' · 确认后自动连线' : ''}</small>
             {row.chosen && row.chosen.fileName !== row.chosen.title && <small className={styles.fileName}>图片文件：{row.chosen.fileName}</small>}
             {row.replacementCount > 0 && <small>将替换正文中 {row.replacementCount} 处文件名</small>}
+            {row.insertionCount > 0 && <small>将在 {row.insertionCount} 处介绍名称后插入引用，原名保留</small>}
           </div>
         </section>)}
       </div>
       {ui.error && <p role="alert" className={styles.error}>{ui.error}</p>}
       {ui.conflict && <p role="alert" className={styles.error}>“{ui.conflict}”对应多张参考图，请只勾选其中一项。</p>}
       {ui.pendingCount > 0 && <p role="status" className={styles.pending}>还有 {ui.pendingCount} 项待选图，请核对后点选候选图片，或取消勾选该项。</p>}
-      {ui.replacementCount > 0 && <details className={styles.replacementPreview}><summary>查看替换后的正文（{ui.replacementCount} 处）</summary><pre>{ui.previewText}</pre></details>}
-      <p className={styles.note}>确认后替换正文中 {ui.replacementCount} 处图片文件名为 @ 引用，并在开头添加“@参考图 对应名称，”说明。普通人物叙述、未匹配文件名与已有连线保留；图片数量与大小仍受模型限制。</p>
+      {ui.changeCount > 0 && <details className={styles.replacementPreview}><summary>查看替换后的正文（{ui.changeCount} 处）</summary><pre>{ui.previewSegments.map((segment, index) => segment.kind ? <mark key={index} title={segment.kind === 'name' ? '保留原名，在此插入参考图' : '完整文件名替换为参考图'}>{segment.text}</mark> : segment.text)}</pre></details>}
+      <p className={styles.note}>确认后替换 {ui.replacementCount} 处文件名，在 {ui.insertionCount} 处介绍名称后插入 @ 引用，并保留开头的参考图对应说明。普通叙述、仅声音角色及已有引用不改；图片数量与大小仍受模型限制。</p>
       <footer><span>已勾选 {ui.count} 项<small className={styles.hiddenCount}>{ui.hiddenSelectedCount > 0 ? `含搜索隐藏的 ${ui.hiddenSelectedCount} 项` : ''}</small></span><button type="button" onClick={ui.close}>取消</button><button type="button" disabled={!ui.count || !!ui.pendingCount || !!ui.conflict || disabled || !flow.canDisconnectReferences} onClick={ui.confirm}>确认匹配并替换</button></footer>
     </dialog>}
   </>

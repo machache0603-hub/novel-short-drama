@@ -3,12 +3,12 @@ import type { FlowNode } from './types'
 import { currentImage } from './imageTask'
 import { connectCanvasNodes } from './canvasConnections'
 import { editableInputPatch, hasTextUpstream } from './taskInput'
-import { explicitReferenceFilenames, findReferenceFilenames, replaceReferenceFilenames } from './referenceMatchText'
+import { explicitReferenceFilenames, findReferenceFilenames, replaceReferenceText, type ReferenceNameAnchor } from './referenceMatchText'
 import { scriptReferences } from './referenceMatchScope'
 import { referenceSuggestions } from './referenceMatchSuggestions'
 
 export interface MatchCandidate { key: string; assetId: string; sourceId?: string; title: string; name: string; fileName: string; connected: boolean; blocked?: string; matchReason?: string }
-export interface MatchRow { name: string; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string; fuzzy?: boolean; originalName?: string }
+export interface MatchRow { name: string; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string; fuzzy?: boolean; originalName?: string; nameAnchors?: ReferenceNameAnchor[] }
 export interface ReferenceMatchPlan { targetId: string; prompt: string; rows: MatchRow[]; structured?: boolean }
 
 export function referenceName(title: string) {
@@ -36,13 +36,15 @@ function filenameBinding(candidate: MatchCandidate, name = candidate.name) {
 }
 
 export function previewReferenceReplacement(plan: ReferenceMatchPlan) {
+  const names: (ReferenceNameAnchor & { key: string; token: string })[] = []
   const bindings = plan.rows.filter(row => row.enabled).flatMap(row => {
     const candidate = row.candidates.find(item => item.key === row.selected)
     if (!candidate) return []
     const binding = filenameBinding(candidate, row.name)
+    for (const anchor of row.nameAnchors ?? []) names.push({ ...anchor, key: binding.key, token: binding.token })
     return [{ ...binding, names: [...binding.names, ...row.filenames ?? []] }]
   })
-  return replaceReferenceFilenames(bodyWithoutMapping(plan.prompt), bindings)
+  return replaceReferenceText(bodyWithoutMapping(plan.prompt), bindings, names)
 }
 
 export function referenceCandidates(graph: EditableGraph, targetId: string): MatchCandidate[] {
@@ -76,7 +78,7 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
       const available = choices.filter(candidate => !candidate.blocked)
       const saved = suggestion.exact ? available.find(candidate => previous.has(candidate.key)) : undefined
       return { name: saved ? previous.get(saved.key)! : referenceName(reference.name) || choices[0]?.name || '参考图', candidates: choices,
-        filenames: reference.filenames, matched: true, retained: !!saved, enabled: available.length > 0,
+        filenames: reference.filenames, nameAnchors: reference.nameAnchors, matched: true, retained: !!saved, enabled: available.length > 0,
         selected: saved?.key ?? (suggestion.exact && available.length === 1 ? available[0].key : ''),
         fuzzy: choices.length > 0 && !suggestion.exact, originalName: reference.filenames[0] || reference.name,
         reason: !choices.length ? '介绍中指定的参考图未找到，请核对图片名称' : !suggestion.exact ? '名称相近，请核对图片后点选；不会自动采用' : '已匹配介绍中指定的参考图' }

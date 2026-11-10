@@ -22,12 +22,125 @@ function load(path) {
 }
 
 const { prepareReferenceMatch, applyReferenceMatch, previewReferenceReplacement } = load(resolve(root, 'referenceMatch.ts'))
+const { explicitReferenceFilenames, findReferenceFilenames } = load(resolve(root, 'referenceMatchText.ts'))
 const image = (assetId, name = assetId + '.png') => ({ assetId, name, kind: 'img', mime: 'image/png' })
 const node = (id, role, extra = {}) => ({ id, role, title: id, icon: 'image', io: false, x: 0, y: 0, model: '', instructions: '隐藏指令', instr: '', input: '', reads: [], writes: [], ...extra })
 const source = (id, title) => node(id, 'image', { title, attachments: [image(id)] })
 const graph = (nodes, edges = []) => ({ nodes, edges, groups: [] })
 const get = (g, id) => g.nodes.find(n => n.id === id)
 const storyboard = readFileSync(resolve(root, '../../../../scripts/fixtures/reference-storyboard.txt'), 'utf8')
+
+test('文件名后紧接中文说明：完整匹配并仅替换文件名，保留视角和动作', () => {
+  const filename = '林间空地全景四视图.png'
+  const input = `镜头1（0-3.6秒）\n视角依据：${filename}左下侧视图的枝干、近侧岩石；机位：树间枝桠外侧略高于人肩。\n音效：树皮抓擦、枝叶摇晃。`
+  const g = graph([source('scene', filename), node('t', 'video', { input })])
+  const plan = prepareReferenceMatch(g, 't', input), preview = previewReferenceReplacement(plan)
+  assert.equal(plan.rows[0].selected, 'node:scene')
+  assert.equal(preview.fileCount, 1); assert.equal(preview.nameCount, 0)
+  assert.equal(explicitReferenceFilenames(input)[0].text, filename)
+  assert.equal(preview.text, input.replace(filename, '{{图片:scene:林间空地全景四视图.png}}'))
+  assert.equal(get(applyReferenceMatch(g, plan), 't').input.split('\n').slice(1).join('\n'), preview.text)
+  assert.equal(get(g, 't').input, input)
+})
+
+test('连写的模糊文件名与介绍区共用提取和替换规则，仍需人工选图', () => {
+  for (const input of ['视角依据：林间空地全景四视图.png左下侧视图。', '【场景设定】\n参考图：林间空地全景四视图.png左下侧视图。\n【分镜脚本】\n林间空地全景四视图.png的岩石。']) {
+    const g = graph([source('scene', '场景 林间空地 全景四视图'), node('t', 'video', { input })])
+    const plan = prepareReferenceMatch(g, 't', input), row = plan.rows[0]
+    assert.equal(row.fuzzy, true); assert.equal(row.selected, '')
+    assert.equal(previewReferenceReplacement(plan).count, 0)
+    assert.throws(() => applyReferenceMatch(g, plan), /选择一张/)
+    row.selected = 'node:scene'
+    assert.equal(previewReferenceReplacement(plan).text, input.replaceAll('林间空地全景四视图.png', '{{图片:scene:场景 林间空地 全景四视图}}'))
+  }
+})
+
+test('支持多种扩展名后接中文，不截断长文件名、备份后缀、英文续写或路径', () => {
+  const valid = ['林壮.png的侧面', '林壮.JPG左侧', '林壮.jpeg右侧', '林壮.webp正面', '林壮.gif上方', '林壮.avif下方', '林壮.png[左侧]', '林壮.png（左侧）', '林壮.png左侧3.6秒']
+  const invalid = ['小林壮.png的侧面', '林壮.png.bak', '林壮.pngBack', '林壮.png2', 'folder/林壮.png左侧', 'https://example.com/林壮.png的侧面', '{{图片:old:林壮.png}}']
+  const prompt = [...valid, ...invalid, '林壮.png备份.jpg右侧'].join('\n')
+  const hits = findReferenceFilenames(prompt, [{ key: 'short', names: ['林壮'] }, { key: 'long', names: ['林壮.png备份'] }])
+  assert.equal(hits.length, valid.length + 1)
+  assert.deepEqual(hits.at(-1).keys, ['long'])
+  assert.equal(explicitReferenceFilenames('林壮.png备份.jpg右侧')[0].text, '林壮.png备份.jpg')
+  assert.equal(explicitReferenceFilenames('林壮.png.bak').length, 0)
+})
+
+test('角色介绍按用户示例保留原名并插入真实引用，四足大地吼人工选择大地吼，旁白不插图', () => {
+  const input = '【角色介绍】\n林壮（A级）：0秒；伏在巨兽头部眼侧，左手扣鳞缝，右手倒握骨尖长矛发动致命刺击。\n四足大地吼（G级）：0秒；成年四足鳞甲巨兽，眼部成为攻击目标；遭受眼部重创。\n旁白（仅声音）：0.8秒；解释探索队矛尖已由石制换成骨制及其优缺点。'
+  const g = graph([source('actor', '人物 林壮'), source('beast', '大地吼'), source('narrator', '旁白'), node('t', 'video', { input })])
+  const original = structuredClone(g), plan = prepareReferenceMatch(g, 't', input)
+  const actor = plan.rows.find(row => row.originalName === '林壮'), beast = plan.rows.find(row => row.originalName === '四足大地吼')
+  assert.equal(actor.selected, 'node:actor'); assert.equal(beast.fuzzy, true); assert.equal(beast.selected, '')
+  assert.equal(plan.rows.find(row => row.name === '旁白').enabled, false)
+  assert.throws(() => applyReferenceMatch(g, plan), /选择一张/)
+  beast.selected = 'node:beast'
+  const preview = previewReferenceReplacement(plan)
+  assert.equal(preview.fileCount, 0); assert.equal(preview.nameCount, 2)
+  const expected = input.replace('林壮（', '林壮{{图片:actor:人物 林壮}}（').replace('四足大地吼（', '四足大地吼{{图片:beast:大地吼}}（')
+  assert.equal(preview.text, expected)
+  const next = applyReferenceMatch(g, plan)
+  assert.deepEqual(g, original)
+  assert.equal(get(next, 't').input.split('\n').slice(1).join('\n'), expected)
+  assert.deepEqual(next.edges.map(edge => edge.from), ['actor', 'beast'])
+  const persisted = JSON.parse(JSON.stringify(next)), repeated = prepareReferenceMatch(persisted, 't', get(persisted, 't').input)
+  assert.equal(previewReferenceReplacement(repeated).count, 0)
+  assert.deepEqual(applyReferenceMatch(persisted, repeated), persisted)
+})
+
+test('无扩展名插入只定位介绍名称，保留评级、空格、换行和分镜正文，重复条目逐处插入', () => {
+  const input = '【角色介绍】\r\n  1. 林壮 (A级)：0秒；林壮握矛。\r\n林壮（B级）：另一个镜头。\r\n【道具介绍】\r\n- 骨矛：保留原样。\r\n【分镜脚本】\r\n林壮举起骨矛，林壮.png左下侧视图为依据。'
+  const g = graph([source('actor', '人物 林壮'), source('spear', '道具 骨矛'), node('t', 'video', { input })])
+  const plan = prepareReferenceMatch(g, 't', input), preview = previewReferenceReplacement(plan)
+  assert.equal(preview.nameCount, 3); assert.equal(preview.fileCount, 1)
+  assert.equal(preview.text, input.replace('林壮 (', '林壮{{图片:actor:人物 林壮}} (').replace('林壮（', '林壮{{图片:actor:人物 林壮}}（').replace('骨矛：', '骨矛{{图片:spear:道具 骨矛}}：').replace('林壮.png', '{{图片:actor:人物 林壮}}'))
+  const next = applyReferenceMatch(g, plan)
+  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', get(next, 't').input)), next)
+})
+
+test('同名裸名需要核对且取消不插入，附件使用资产引用，普通叙述不添加标签', () => {
+  const input = '【角色介绍】\n林壮：0秒；向前移动。\n【分镜脚本】\n林壮走来。'
+  const g = graph([source('a', '林壮'), source('b', '林壮'), node('t', 'video', { input })])
+  const plan = prepareReferenceMatch(g, 't', input), row = plan.rows[0]
+  assert.equal(row.selected, ''); assert.equal(previewReferenceReplacement(plan).count, 0)
+  row.selected = 'node:b'; row.enabled = false
+  assert.equal(previewReferenceReplacement(plan).text, input)
+  row.enabled = true
+  assert.equal(previewReferenceReplacement(plan).text, input.replace('林壮：', '林壮{{图片:b:林壮}}：'))
+  const own = graph([node('t', 'video', { input, attachments: [image('owned', '林壮.png')] })])
+  assert.equal(previewReferenceReplacement(prepareReferenceMatch(own, 't', input)).text, input.replace('林壮：', '林壮{{参考图:owned}}：'))
+  assert.equal(previewReferenceReplacement(prepareReferenceMatch(g, 't', '林壮走来。')).count, 0)
+})
+
+test('仅声音、画外音和旁白均跳过，人物正文提到旁白不影响其介绍引用', () => {
+  const input = '【角色介绍】\n老者（仅声音）：0秒。\n解说：说明情况。\n林强（画外音）：1秒。\n林壮：听到旁白的声音。\n【分镜脚本】\n林强出声。'
+  const g = graph(['老者', '解说', '林强', '林壮'].map((name, i) => source('p' + i, '人物 ' + name)).concat(node('t', 'video')))
+  const plan = prepareReferenceMatch(g, 't', input)
+  assert.deepEqual(plan.rows.filter(row => row.enabled).map(row => row.selected), ['node:p3'])
+  assert.equal(previewReferenceReplacement(plan).text, input.replace('林壮：', '林壮{{图片:p3:人物 林壮}}：'))
+})
+
+test('裸名引用格式化后仍幂等，原稳定引用失效时不重新猜选相似图片', () => {
+  const { formatTaskInput } = load(resolve(root, 'formatTaskInput.ts'))
+  const g = graph([source('a', '人物 林壮'), source('b', '人物 林壮 新造型'), node('t', 'video')])
+  const input = '【角色介绍】\n林壮（A级）：0秒；左手扶树。\n【分镜脚本】\n林壮向前。'
+  const next = applyReferenceMatch(g, prepareReferenceMatch(g, 't', input)), formatted = formatTaskInput(get(next, 't').input)
+  const plan = prepareReferenceMatch(next, 't', formatted)
+  assert.equal(previewReferenceReplacement(plan).count, 0)
+  assert.equal(get(applyReferenceMatch(next, plan), 't').input, formatted)
+  const missing = { ...next, nodes: next.nodes.filter(node => node.id !== 'a') }
+  assert.equal(prepareReferenceMatch(missing, 't', formatted).rows.filter(row => row.enabled).length, 0)
+})
+
+test('场景名称也保留原名插引用，明确跨行文件名仍优先且不重复加在人物名后', () => {
+  const input = '【场景设定】\n场景名称：林间空地；树木环绕。\n【角色介绍】\n林壮（A级）：0秒；\n独立造型参考：林壮夜间.png左侧视角。'
+  const g = graph([source('scene', '场景 林间空地'), source('actor', '人物 林壮'), source('night', '人物 林壮夜间'), node('t', 'video')])
+  const plan = prepareReferenceMatch(g, 't', input), preview = previewReferenceReplacement(plan)
+  assert.equal(preview.nameCount, 1); assert.equal(preview.fileCount, 1)
+  assert.equal(preview.text, input.replace('林间空地；', '林间空地{{图片:scene:场景 林间空地}}；').replace('林壮夜间.png', '{{图片:night:人物 林壮夜间}}'))
+  const next = applyReferenceMatch(g, plan)
+  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', get(next, 't').input)), next)
+})
 
 test('模糊匹配空格与分隔符差异，必须手动选图和最终确认才替换原文件名', () => {
   const input = '【角色介绍】\n林昭：造型参考：林昭-古装.png。\n【分镜脚本】\n林昭-古装.png 从门口走来，林昭保持沉默。'

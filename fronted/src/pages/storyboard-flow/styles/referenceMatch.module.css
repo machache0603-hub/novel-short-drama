@@ -46,6 +46,7 @@
 .replacementPreview { flex-shrink: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 12px; }
 .replacementPreview summary { cursor: pointer; color: var(--ink-2); }
 .replacementPreview pre { max-height: min(160px, 20dvh); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; font: inherit; }
+.replacementPreview mark { padding: 1px 4px; margin: 0 2px; border-radius: 4px; background: var(--surface-2); color: var(--ink); outline: 1px solid var(--line); box-decoration-break: clone; }
 .error, .dialog .error { color: #db625b; font-size: 12px; }
 @media (max-width: 1099px) { .dialog { width: min(900px, calc(100vw - 32px)); } .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 739px) { .dialog { width: min(520px, calc(100vw - 24px)); padding: 14px; } .rows { grid-template-columns: minmax(0, 1fr); gap: 10px; } .row { padding: 10px; } .dialog footer { gap: 6px; } }
