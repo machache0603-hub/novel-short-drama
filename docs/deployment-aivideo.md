@@ -1,5 +1,13 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-10：参考来源悬浮子菜单与动效（20261110-reference-hover，已上线）
+
+- 用户端 @ 菜单的画布/资产库来源支持悬浮侧边预览，默认右侧、边缘反向、窄屏同层返回；参考图点击后插入，资产库原搜索/多选弹窗保留。增加短暂悬浮确认、斜向移动保护、菜单与弹窗入场缓动、子菜单移出淡出及减少动态效果适配。资产图片预览按需读取首个分页，取消/切来源隔离迟到响应；详见 [canvas-mentions.md](canvas-mentions.md)。
+- lint/build 与引用/资产选择 5 项单测通过；`composer-mentions.browser.mjs` 的原 14 组加 7 组新交互通过，覆盖 1440px 明暗主题、390px 窄屏、长列表固定操作栏、键盘、边缘定位、鼠标斜向通道、失败重试和取消请求。新增固定栏断言首次在动画中间帧取样，已等待动画结束后再比较；截图查看终态。Browser plugin 不可用，使用现有 Playwright 和隔离 API；未提交真实生成，没有读取生产素材。本轮未重跑完整工作流套件。
+- 2026-11-10T03:53:33Z（北京时间 11 月 10 日 11:53）发布前两次确认无活动生成，仅更新 `releases/20261110-image-selection-repair/web` 的用户端哈希资源和 HTML，保留旧文件与 current 链接。39 份公网文件 SHA256 与本地一致；入口 `index-BxSEvep3.js`，画布 `storyboard-flow-DiFGVD-L.js` / `storyboard-flow-Dc7qwahT.css`，HTML SHA256 `d8aacf609f758a776020db326e02e484a15f76c36addd56b15d048a090b7641a`。
+- 发布前后后端 PID 2606237、托管 PID 2641549 及后端摘要不变；管理端/扩展 94 份文件与生产配置保持，服务重启为 0，没有恢复或重提旧任务，无迁移。部署脚本/回执在 `/tmp/novel-reference-hover-20261110`；旧 HTML 备份 `/var/backups/dreamfactory/20261110-reference-hover/index.html`，回滚只需原子恢复入口，不删哈希资源或重启服务。
+- 上线后使用公网实际静态资源配隔离 API 再次通过全部 21 组交互，页面和控制台错误为 0。本机 `Temp/novel-reference-hover-20261110` 保留截图和验证证据；源码、功能说明、AGENTS/CLAUDE 同步。
+
 ### 2026-11-10：画布参考选择器美化（20261110-reference-style，已上线）
 
 - 美化 @ 菜单、从画布选择和资产库弹窗：统一明暗主题、SVG、文字层次及选中态；来源与操作区固定，素材独立滚动；画布两列缩略图，资产库完整比例预览、勾选和固定确认栏。保留引用插入及生成流程，详情见 [canvas-mentions.md](canvas-mentions.md)。

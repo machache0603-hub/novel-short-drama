@@ -56,7 +56,7 @@ export function createAssetPickerData(api = { list: listAssetPage, tree: fetchAs
   return {
     subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } },
     snapshot: () => state,
-    open: (kind: PickerKind) => { reset({ open: true, dir: '*', q: '', kind }); void loadTree() },
+    open: (kind: PickerKind, q = '') => { reset({ open: true, dir: '*', q, kind }); void loadTree() },
     close,
     changeDir: (dir: string) => reset({ dir }),
     changeQuery: (q: string) => reset({ q }, true),

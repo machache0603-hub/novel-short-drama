@@ -67,4 +67,8 @@
   .controls { padding:0 20px 12px; }
   .foot { padding:10px 20px; }
 }
-@media (prefers-reduced-motion:reduce) { .item,.btn,.search,.dirSel { transition:none; } }
+@keyframes pickerReveal { from { opacity:0; transform:translateY(8px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
+@keyframes overlayReveal { from { opacity:0; } to { opacity:1; } }
+.overlay { animation:overlayReveal 160ms ease-out both; }
+.modal { animation:pickerReveal 220ms cubic-bezier(.16,1,.3,1) both; }
+@media (prefers-reduced-motion:reduce) { .overlay,.modal { animation:none; } .item,.btn,.search,.dirSel { transition:none; } }

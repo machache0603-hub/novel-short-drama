@@ -7,6 +7,7 @@ import { resolve, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as pause } from 'node:timers/promises'
 import { chromium } from '../../services/doubao-host/node_modules/playwright/index.mjs'
+import { verifyReferenceHover } from './reference-menu-hover.checks.mjs'
 
 const root = fileURLToPath(new URL('../dist', import.meta.url)), id = 'wf_mentions', owner = 99894
 const artifacts = process.argv.find(arg => arg.startsWith('--artifacts='))?.slice(12)
@@ -23,7 +24,7 @@ let workflow = { id, name: '引用菜单验收', updatedAt: '2026-11-10T00:00:00
   node('target', '视频任务', 'video', 600, 200, { model: 'browser:seedance-2.0-fast', video: { mode: 'omni', aspectRatio: '16:9', resolution: '720p', durationSec: 10 }, videoInputOverride: '原提示词' }),
   node('image-target', '图片任务', 'image', 1000, 480, { model: 'image:gpt', image: { prompt: '图片原文', resolution: '1K', aspectRatio: '1:1' }, attachments: [image('result', '已有成图.png')] }),
 ], edges: [{ from: 'linked', to: 'target' }], groups: [] }
-const errors = [], saves = [], checks = [], assetQueries = []
+const errors = [], consoleErrors = [], saves = [], checks = [], assetQueries = []
 const preview = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="144" viewBox="0 0 256 144"><rect width="256" height="144" fill="#465c68"/><circle cx="190" cy="40" r="18" fill="#efcd85"/><path d="M0 144 78 38 150 144M100 144 180 72 256 144" fill="#879d8d"/></svg>'
 const server = createServer(async (req, res) => {
   try {
@@ -75,6 +76,7 @@ await context.addInitScript(({ id, owner }) => {
 }, { id, owner })
 const page = await context.newPage(); page.setDefaultTimeout(10000)
 page.on('pageerror', error => errors.push(error.message))
+page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()) })
 const editor = () => page.getByRole('textbox', { name: '任务输入内容', exact: true })
 const menu = () => page.locator('[data-reference-mention]')
 const option = text => menu().getByRole('option', { name: new RegExp(text) })
@@ -93,7 +95,7 @@ try {
   checks.push('canvas image inserts an atomic chip at the middle caret, preserving surrounding text')
   await mention('@'); await option('从画布选择').click()
   assert.equal(await option('空图片').count(), 0)
-  await option('连线人物').click()
+  await menu().locator('[data-reference-submenu="canvas"]').getByRole('option', { name: /连线人物/ }).click()
   checks.push('canvas excludes empty images; existing linked image is reused')
   await editor().fill('首行'); await editor().press('End'); await editor().press('Enter'); await page.keyboard.insertText('@')
   await menu().waitFor(); await option('从资产库选择').click()
@@ -170,6 +172,7 @@ try {
   const box = await menu().boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 391 && box.y >= 0 && box.y + box.height <= 845)
   if (artifacts) await page.screenshot({ path: resolve(artifacts, 'mentions-narrow.png') })
   checks.push('keyboard navigation, dark/light and narrow viewport menu fit')
+  await verifyReferenceHover({ page, menu, editor, mention, picker, openEditor, until, checks, artifacts, library })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(base + '/?adminView=99894#/storyboard-flow'); await page.locator('[data-node-id="target"]').waitFor()
   await page.locator('[data-node-id="target"]').click()
@@ -177,7 +180,8 @@ try {
   assert.equal(await menu().count(), 0)
   checks.push('read-only administrator view has no editable reference menu')
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ checks, realGeneration: 0, errors }, null, 2))
+  assert.deepEqual(consoleErrors, [])
+  console.log(JSON.stringify({ checks, realGeneration: 0, errors, consoleErrors }, null, 2))
 } catch (error) {
   if (artifacts) await page.screenshot({ path: resolve(artifacts, 'failure.png') })
   throw error
