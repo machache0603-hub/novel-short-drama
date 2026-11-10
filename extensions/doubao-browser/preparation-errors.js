@@ -7,3 +7,4 @@ export function preparationError(code, step, referenceNumber = 0) {
 export function preparationFailure(error) {
   return { code: preparationCodes.has(error?.message) ? error.message : 'connection', step: error?.step || '', referenceNumber: error?.referenceNumber || 0 }
 }
+preparationCodes.add('node_creation_unconfirmed')

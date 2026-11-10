@@ -482,6 +482,12 @@ func validPoolAttempt(ctx context.Context, j domain.BrowserVideoJob) bool {
 }
 
 func browserJobMessage(j domain.BrowserVideoJob) string {
+	if j.ErrorCode == "node_creation_unconfirmed" || j.ErrorCode == "uncertain" && !j.SubmissionStarted && j.SessionURL == "" && j.Preparation != nil && slices.Contains([]string{"create-node", "recover-node", "create-planned-node", "recover-planned-node"}, j.Preparation.Step) {
+		if j.Pool {
+			return "网站账号池视频节点创建结果待核对，尚未提交生成；请联系管理员检查原画布"
+		}
+		return browserMessages["node_creation_unconfirmed"]
+	}
 	if !j.Pool {
 		return browserMessages[j.ErrorCode]
 	}

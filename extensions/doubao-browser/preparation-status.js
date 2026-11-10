@@ -1,4 +1,5 @@
 const notices = {
+  node_creation_unconfirmed: '视频节点创建结果待核对，尚未提交生成；请保留原画布后继续检查',
   direct_reference_adapter: '素材上传准备失败，无需手动授权，请保留原页面后继续检查', direct_reference_auth: '本次素材上传授权未确认，请检查个人账号页面', direct_reference_upload: '服务器素材上传结果待核对，未通过本机重新上传',
   reference_download: '参考图读取失败，请检查网络后继续', reference_timeout: '参考图读取超时，请检查网络后继续',
   reference_size: '参考图超过本站单张 30MiB 限额', reference_decode: '参考图无法解码，请检查图片文件',
@@ -12,7 +13,8 @@ const notices = {
 const stages = { 'read-reference': '读取参考图', 'decode-reference': '检查参考图文件', 'transfer-reference': '传输参考图', 'upload-reference': '上传参考图', 'check-reference': '确认参考图上传', 'direct-metadata': '服务器检查素材', 'direct-prepare': '准备素材上传', 'direct-upload': '服务器直传素材', 'direct-commit': '确认素材上传', 'direct-bind': '关联任务参考图' }
 export function preparationStatus(local, job) {
   const p = local?.preparation || job?.preparation
-  const message = notices[local?.errorCode] || (!local?.errorCode && stages[p?.step])
+  if ((local?.errorCode || job?.errorCode) === 'uncertain' && !local?.intent && !job?.submissionStarted && ['create-node', 'recover-node'].includes(p?.step)) return notices.node_creation_unconfirmed
+  const message = notices[local?.errorCode || job?.errorCode] || (!local?.errorCode && stages[p?.step])
   if (!message) return ''
   const prefix = p?.referenceNumber ? `第 ${p.referenceNumber}/${job.references?.length || p.referenceNumber} 张参考图 · ` : ''
   const bytes = !local?.errorCode && p?.receivedBytes ? `（已读取 ${(p.receivedBytes / 1048576).toFixed(1)} MB${p.totalBytes ? ` / ${(p.totalBytes / 1048576).toFixed(1)} MB` : ''}）` : ''

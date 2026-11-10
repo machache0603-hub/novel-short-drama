@@ -41,35 +41,43 @@ export async function advanceDirectReference(job, initial, io) {
       if (direct.meta.sha256 !== ref.sha256) throw preparationError('uncertain', 'direct-metadata', index + 1)
       const found = await native('find-image')
       if (found.binding) {
+        if (io.transferOnly) {
+          await save({ directReference: { ...local.directReference, ready: true, binding: found.binding } })
+          return local
+        }
         await saveBinding(found.binding)
         await save({ referenceIndex: index + 1, directReference: null, uploadIntent: null })
         await io.release?.({ job, canvasURL: local.canvasSessionURL, nodeId: local.canvasNodeId, index, meta: direct.meta })
         return local
       }
     }
-    await progress('direct-prepare')
-    // 页面刷新后只恢复同一授权和对象，绝不另开一次上传。
-    const prepared = await page('prepare', { savedTicket: direct.ticket })
-    if (!direct.ticket) await save({ directReference: { ...direct, ticket: prepared.ticket } })
-    await progress('direct-upload')
-    await io.confirmActive()
-    let status = await io.api(`${path}/direct-upload`, undefined, 'GET')
-    const ticket = local.directReference.ticket
-    if (status.phase === 'none') {
-      const { id, url, authorization, sha256 } = ticket
-      status = await io.api(`${path}/direct-upload`, { id, url, authorization, sha256 }, 'PUT')
+    if (!direct.ready) {
+      await progress('direct-prepare')
+      // 页面刷新后只恢复同一授权和对象，绝不另开一次上传。
+      const prepared = await page('prepare', { savedTicket: direct.ticket })
+      if (!direct.ticket) await save({ directReference: { ...direct, ticket: prepared.ticket } })
+      await progress('direct-upload')
+      await io.confirmActive()
+      let status = await io.api(`${path}/direct-upload`, undefined, 'GET')
+      const ticket = local.directReference.ticket
+      if (status.phase === 'none') {
+        const { id, url, authorization, sha256 } = ticket
+        status = await io.api(`${path}/direct-upload`, { id, url, authorization, sha256 }, 'PUT')
+      }
+      if (status.id !== ticket.id || status.sha256 !== direct.meta.sha256) throw preparationError('uncertain', 'direct-upload', index + 1)
+      if (['waiting', 'uploading'].includes(status.phase)) return local
+      if (!['uploaded', 'uncertain'].includes(status.phase)) throw preparationError('direct_reference_upload', 'direct-upload', index + 1)
+      // 上传回执丢失时只尝试确认原对象。确认失败即暂停，不再次传图。
+      await progress('direct-commit')
+      await page('commit')
+      const registered = job.referenceMode === 'canvas-v1' ? await page('register') : null
+      await save({ directReference: { ...local.directReference, ready: true, resource: registered?.resource } })
     }
-    if (status.id !== ticket.id || status.sha256 !== direct.meta.sha256) throw preparationError('uncertain', 'direct-upload', index + 1)
-    if (['waiting', 'uploading'].includes(status.phase)) return local
-    if (!['uploaded', 'uncertain'].includes(status.phase)) throw preparationError('direct_reference_upload', 'direct-upload', index + 1)
-    // 上传回执丢失时只尝试确认原对象。确认失败即暂停，不再次传图。
-    await progress('direct-commit')
-    await page('commit')
+    if (io.transferOnly) return local
     await progress('direct-bind')
     if (job.referenceMode === 'canvas-v1') {
       if (!local.directReference.nativePlan) {
-        const registered = await page('register')
-        const planned = await native('plan-image', { resource: registered.resource })
+        const planned = await native('plan-image', { resource: local.directReference.resource })
         await save({ directReference: { ...local.directReference, nativePlan: planned.plan } })
       }
       const bound = await native('bind-image', { plan: local.directReference.nativePlan })
@@ -79,9 +87,10 @@ export async function advanceDirectReference(job, initial, io) {
       await io.checkReference(index, local)
     }
     await save({ referenceIndex: index + 1, directReference: null, uploadIntent: null })
-    await io.release?.({ job, canvasURL: local.canvasSessionURL, nodeId: local.canvasNodeId, index, meta: direct.meta, ticketId: ticket.id })
+    await io.release?.({ job, canvasURL: local.canvasSessionURL, nodeId: local.canvasNodeId, index, meta: direct.meta, ticketId: direct.ticket?.id })
     return local
   } catch (error) {
+    if (error.code === 60045) throw error
     if (!error.step) throw preparationError('direct_reference_upload', 'direct-upload', index + 1)
     throw error
   }

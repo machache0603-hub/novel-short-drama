@@ -71,7 +71,9 @@ export async function nativeReferencePage(command, payload) {
       if (!state.epochs.has(env.binding)) state.epochs.set(env.binding, crypto.randomUUID())
       return { c, editor, service, controller, env, projection, epoch: state.epochs.get(env.binding) }
     }
-    const markerFor = (index, sha256) => hash(JSON.stringify([job.id, job.attempt || 0, nodeId, index, job.references[index]?.assetId, sha256]))
+    const legacyMarkerFor = (index, sha256) => hash(JSON.stringify([job.id, job.attempt || 0, nodeId, index, job.references[index]?.assetId, sha256]))
+    // 仅同批、同豆包账号、同画布、同资产版本共享；旧任务已有标记仍可核验。
+    const markerFor = (index, sha256) => job.batch ? hash(JSON.stringify(['batch', ownerHash, context().service.canvasId, job.batch.id, job.references[index]?.assetId, sha256])) : legacyMarkerFor(index, sha256)
     function findItem(ctx, marker) {
       const matches = Object.values(ctx.projection.document.itemsById).filter(item => item.ext?.[extKey] === marker)
       if (matches.length > 1) fail('uncertain')
@@ -93,9 +95,12 @@ export async function nativeReferencePage(command, payload) {
     if (['find-image', 'plan-image', 'bind-image'].includes(command)) {
       const { index, meta } = payload, ref = job.references[index]
       if (!ref || !meta || ref.sha256 !== meta.sha256 || !/^[a-f0-9]{64}$/.test(meta.sha256) || !['image/jpeg', 'image/png', 'image/webp'].includes(meta.mime) || !Number.isInteger(meta.width) || !Number.isInteger(meta.height) || meta.width <= 0 || meta.height <= 0 || meta.width * meta.height > 40000000) fail('uncertain')
-      const marker = await markerFor(index, meta.sha256)
+      const sharedMarker = await markerFor(index, meta.sha256), legacyMarker = await legacyMarkerFor(index, meta.sha256)
+      let marker = command === 'bind-image' ? payload.plan?.marker : sharedMarker
+      if (![sharedMarker, legacyMarker].includes(marker)) fail('uncertain')
       let current = context(), existing = findItem(current, marker)
       if (command === 'find-image') {
+        if (!existing && legacyMarker !== marker) { marker = legacyMarker; existing = findItem(current, marker) }
         if (!existing) return { ok: true }
         const binding = imageBinding(current, existing, { marker, assetId: ref.assetId, sha256: meta.sha256, uri: existing.asset?.uri, width: meta.width, height: meta.height })
         await current.service.ensureItemPersisted()
@@ -146,7 +151,7 @@ export async function nativeReferencePage(command, payload) {
       const result = []
       for (let i = 0; i < count; i++) {
         const binding = bindings[i], ref = job.references[i]
-        if (!binding || binding.assetId !== ref.assetId || binding.sha256 !== ref.sha256 || binding.ownerHash !== ownerHash || binding.canvasId !== current.service.canvasId || binding.marker !== await markerFor(i, ref.sha256)) fail('uncertain')
+        if (!binding || binding.assetId !== ref.assetId || binding.sha256 !== ref.sha256 || binding.ownerHash !== ownerHash || binding.canvasId !== current.service.canvasId || ![await markerFor(i, ref.sha256), await legacyMarkerFor(i, ref.sha256)].includes(binding.marker)) fail('uncertain')
         const item = findItem(context(), binding.marker)
         validateItem(item, binding)
         result.push({ itemId: item.id, kind: 'image', uri: binding.uri, title: item.title || ref.name || `参考图${i + 1}`, previewUrl: item.asset.imageMeta?.thumb?.url || item.asset.imageMeta?.preview?.url, width: binding.width, height: binding.height })

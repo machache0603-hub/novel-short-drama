@@ -141,3 +141,7 @@ BROWSER_HOST_DATA=/var/lib/dreamfactory-browser
 ### 独立后台域名（2026-11-08）
 
 `ADMIN_ORIGIN` 用于管理员远程桌面/WebSocket 来源校验；`BROWSER_HOST_ORIGIN` 继续填写用户站，供服务器内扩展领取和回传任务。不要将后者改为后台子域名，否则账号池不能访问用户任务接口。原账号、Cookie、配对和服务器浏览器不需要迁移或重新登录。
+
+## 2026-11-11：批次恢复兼容 0.1.35
+
+托管扩展与个人包共用原生视频节点创建、每素材独立检查点和双路直传逻辑。网站池的全池并发和单个受控浏览器约束保留；共享编辑器逐项操作，已受理的任务独立观察，成片下载不独占发送队列。只有相同批次/账号/画布/资产版本允许素材复用。管理员登录、实际额度用完、验证或权限异常继续阻止新发送；不重新派发提交不明任务。发布时校验源目录和派生 `hosted-worker-0.1.35.js`，保留扩展 ID、Cookie 与任务检查点。详见 [doubao-browser.md](doubao-browser.md) 和 [deployment-aivideo.md](deployment-aivideo.md)。

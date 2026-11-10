@@ -7,6 +7,32 @@ import { installPageRuntime } from '../doubao-browser/page-runtime.js'
 import { accountFactory, accountExports } from './page-runtime-fixture.mjs'
 
 const sha = text => createHash('sha256').update(text).digest('hex')
+
+test('升级后的批次能恢复旧素材计划和原绑定，不重新上传或创建', async () => {
+  const f = fixture(), p = f.payload(0), { plan } = await f.run('plan-image', p)
+  f.job.batch = { id: 'legacy-batch' }
+  const bound = await f.run('bind-image', { ...f.payload(0), plan })
+  assert.equal(bound.ok, true)
+  f.resetRuntime()
+  const found = await f.run('find-image', f.payload(0))
+  assert.equal(found.binding.itemId, bound.binding.itemId)
+  assert.equal((await f.run('verify-reference', { ...f.payload(0), bindings: [bound.binding] })).ok, true)
+  assert.equal(f.created, 1); assert.equal(f.urlReads, 1)
+})
+
+test('同批同账号同画布的相同资产复用，其他批次不共享标记', async () => {
+  const f = fixture()
+  f.job.batch = { id: 'batch-one' }
+  const first = await f.bind(0)
+  f.job.id = 'second-job'
+  const found = await f.run('find-image', f.payload(0))
+  assert.equal(found.binding.itemId, first.binding.itemId)
+  assert.equal((await f.run('verify-reference', { ...f.payload(0), bindings: [found.binding] })).ok, true)
+  assert.equal(f.created, 1); assert.equal(f.urlReads, 1)
+  f.job.batch.id = 'batch-two'
+  assert.equal((await f.run('find-image', f.payload(0))).binding, undefined)
+  assert.equal((await f.run('verify-reference', { ...f.payload(0), bindings: [found.binding] })).ok, false)
+})
 function fixture(count = 1) {
   let account = 'account-one', created = 0, urlReads = 0, persisted = 0
   let document = { type: 'doc', content: [{ type: 'paragraph', content: [] }] }

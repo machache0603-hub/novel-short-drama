@@ -21,6 +21,21 @@ const {batchExecution,batchNodeViews,batchSummary,batchTracksRuns,batchFailureSt
 const {createBatchPreferenceStore,inferBatchPreferences,defaultBatchPreferences}=load(resolve(root,'batchPreferences.ts'))
 const {batchControlConfirmed,reconcileBatchControl}=load(resolve(root,'canvasBatchControl.ts'))
 const config={count:100,start:'1',prefix:'',columns:5}
+
+test('单项准备故障只标记本项，已准备与排队项保留真实状态',()=>{
+ const items=[{nodeId:'70',status:'prepared',prepared:true},{nodeId:'71',status:'attention',message:'视频节点创建结果待核对，尚未提交生成'},{nodeId:'72',status:'queued'}]
+ for(const status of ['running','paused']){
+  const batch={id:'b',mode:'doubao_prepare_all',status,items,message:'任务71需要处理'}
+  const views=batchNodeViews(items.map(i=>({id:i.nodeId,role:'video'})),batch,true)
+  assert.equal(views[0].submissionFeedback.label,'已准备，等待整批核对')
+  assert.equal(views[1].submissionFeedback.label,'准备需要处理')
+  assert.equal(views[2].submissionFeedback.label,'等待准备')
+  assert.match(views[1].submissionFeedback.message,/尚未提交生成/)
+  assert.ok(!views[0].submissionFeedback.message.includes('任务71'))
+  assert.ok(!views[2].submissionFeedback.message.includes('任务71'))
+  assert.match(batchSummary(batch),/待处理 1/)
+ }
+})
 const node={id:'video',title:'原任务',role:'video',x:0,y:0,model:'browser:fixture:seedance-2.0-fast',input:'提示词',video:{mode:'omni',durationSec:15,resolution:'720p',aspectRatio:'16:9'},attachments:[]}
 const model={ref:node.model,ready:true,protocol:'doubao-browser',defaultMode:'omni',modes:[{id:'omni',name:'全能参考',imageMin:0,imageMax:9,durationMin:5,durationMax:15,durationOptions:[5,10,15],durationDefault:15,resolutions:['720p'],aspectRatios:['16:9','9:16']}]}
 test('批量设置按用户、画布与分组恢复，创建复制配置，重置不改原节点',()=>{
@@ -81,7 +96,7 @@ test('豆包批次准备/核对/发送分别显示，进度只属于对应节点
  assert.ok(batchExecution([node,{...node,model:'browser:another:seedance-2.0-fast'}]).issue)
  const batch={mode:'doubao_prepare_all',status:'running',items:[{nodeId:'a',status:'prepared',prepared:true},{nodeId:'b',status:'running',prepared:true,verified:true,submitted:true,progress:{phase:'generating',kind:'browser',progress:46}}]}
  const views=batchNodeViews([{id:'a',role:'video'},{id:'b',role:'video'},{id:'text',role:'work'}],batch,true)
- assert.equal(views[0].submissionFeedback.label,'已准备，等待整批');assert.equal(views[1].videoProgress,46);assert.equal(views[2].videoProgress,undefined)
+ assert.equal(views[0].submissionFeedback.label,'已准备，等待整批核对');assert.equal(views[1].videoProgress,46);assert.equal(views[2].videoProgress,undefined)
  assert.match(batchSummary(batch),/准备 2\/2.*已发送 1/)
  const old=batchNodeViews([{id:'b',role:'video',videoProgress:26}],{...batch,mode:''},true)
  assert.equal(old[0].videoProgress,26)

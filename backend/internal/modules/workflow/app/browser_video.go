@@ -267,7 +267,9 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	}
 	for _, j := range state.Jobs {
 		if browserJobOwner(storeOwner, j) == u.ID && j.WorkflowID == f.Workflow.ID && browserPending(j) {
-			if samePreparingBatch(ctx, j, node.ID) { continue }
+			if samePreparingBatch(ctx, j, node.ID) {
+				continue
+			}
 			return "", ErrAlreadyRun
 		}
 	}
@@ -507,7 +509,9 @@ func (s *service) browserActive(ctx context.Context, wf string, nodeIDs ...strin
 		return false, err
 	}
 	return slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
-		if samePreparingBatch(ctx, j, "") { return false }
+		if samePreparingBatch(ctx, j, "") {
+			return false
+		}
 		return (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) && (len(nodeIDs) == 0 || slices.Contains(nodeIDs, j.NodeID))
 	}), nil
 }
@@ -518,36 +522,37 @@ func validBrowserSession(raw string) bool {
 }
 
 var browserMessages = map[string]string{
-	"quota_exhausted":          "当前账号额度已用完，等待恢复",
-	"model_access":             "当前账号没有所选型号的使用权限",
-	"pool_billing":             "本站余额或计费状态异常，本次任务未提交，请检查余额后重试",
-	"reference_download":       "参考图读取失败，请检查网络后继续；不会重新生成视频",
-	"reference_timeout":        "参考图读取超时，请检查网络后继续",
-	"reference_size":           "参考图文件超过本站单张 30MiB 限额，请调整素材后重试",
-	"reference_decode":         "参考图无法解码，请检查图片文件后重试",
-	"reference_transfer":       "参考图分块传输未完成，可继续检查原节点",
-	"reference_upload":         "尚未确认参考图上传完成，请在原节点核对后继续检查",
-	"direct_reference_adapter": "素材上传准备失败，无需手动授权，请保留原页面后继续检查",
-	"direct_reference_auth":    "本次素材上传授权未确认，请检查个人账号页面",
-	"direct_reference_upload":  "服务器素材上传结果待核对，未通过本机重新上传",
-	"editor_not_ready":         "豆包画布输入框尚未就绪，请在扩展点击“打开执行窗口”，待输入框加载后再点击“继续检查”",
-	"controls_not_ready":       "豆包画布控件尚未就绪，请在扩展打开执行窗口核对后继续检查，原任务已保留",
-	"execution_window":         "执行窗口已关闭或无法确认，请在扩展点击“打开执行窗口”后继续检查，原任务已保留",
-	"window_minimized":         "执行窗口已最小化，当前步骤需要打开新页面，请在扩展点击“打开执行窗口”后继续检查",
-	"page_connection":          "扩展与任务页面通信中断，请打开原页面后继续检查",
-	"preparation_storage":      "浏览器未能保存准备进度，请检查浏览器存储空间后继续",
-	"connection":               "网站连接暂时中断，请检查网络后继续",
-	"canvas_adapter":           "画布已就绪，但视频节点提交与回传尚未接通，任务已暂停",
-	"login":                    "请在豆包网页完成登录，再在浏览器扩展中继续任务",
-	"verification":             "请在豆包网页完成验证，再在浏览器扩展中继续任务",
-	"parameters":               "网页未提供所选参数，已停止自动提交，请在网页核对",
-	"page_changed":             "暂未确认豆包画布控件，请在扩展打开执行窗口核对后继续检查，原任务已保留",
-	"uncertain":                "提交结果待确认，请在原网页核对；系统不会自动重复生成",
-	"download":                 "视频已生成，回传失败；请在扩展中重试回传，无需重新生成",
-	"download_timeout":         "成片传输长时间没有进展，已暂停；请在扩展中继续检查，只恢复回传，不会重新生成",
-	"download_permission":      "成片等待下载授权；请打开浏览器扩展，点击“允许视频下载”后继续，无需重新生成",
-	"result_parameters":        "成片时长、画幅或分辨率与请求不一致，已暂停回传，请核对原视频",
-	"generation":               "个人账号视频生成失败，请在原网页查看任务",
-	"content_review":           "审核不通过，请检查提示词和参考素材后重试",
-	"disconnected":             "浏览器暂时离线，等待重新连接",
+	"quota_exhausted":           "当前账号额度已用完，等待恢复",
+	"model_access":              "当前账号没有所选型号的使用权限",
+	"pool_billing":              "本站余额或计费状态异常，本次任务未提交，请检查余额后重试",
+	"reference_download":        "参考图读取失败，请检查网络后继续；不会重新生成视频",
+	"reference_timeout":         "参考图读取超时，请检查网络后继续",
+	"reference_size":            "参考图文件超过本站单张 30MiB 限额，请调整素材后重试",
+	"reference_decode":          "参考图无法解码，请检查图片文件后重试",
+	"reference_transfer":        "参考图分块传输未完成，可继续检查原节点",
+	"reference_upload":          "尚未确认参考图上传完成，请在原节点核对后继续检查",
+	"direct_reference_adapter":  "素材上传准备失败，无需手动授权，请保留原页面后继续检查",
+	"direct_reference_auth":     "本次素材上传授权未确认，请检查个人账号页面",
+	"direct_reference_upload":   "服务器素材上传结果待核对，未通过本机重新上传",
+	"editor_not_ready":          "豆包画布输入框尚未就绪，请在扩展点击“打开执行窗口”，待输入框加载后再点击“继续检查”",
+	"controls_not_ready":        "豆包画布控件尚未就绪，请在扩展打开执行窗口核对后继续检查，原任务已保留",
+	"execution_window":          "执行窗口已关闭或无法确认，请在扩展点击“打开执行窗口”后继续检查，原任务已保留",
+	"window_minimized":          "执行窗口已最小化，当前步骤需要打开新页面，请在扩展点击“打开执行窗口”后继续检查",
+	"page_connection":           "扩展与任务页面通信中断，请打开原页面后继续检查",
+	"preparation_storage":       "浏览器未能保存准备进度，请检查浏览器存储空间后继续",
+	"connection":                "网站连接暂时中断，请检查网络后继续",
+	"canvas_adapter":            "画布已就绪，但视频节点提交与回传尚未接通，任务已暂停",
+	"login":                     "请在豆包网页完成登录，再在浏览器扩展中继续任务",
+	"verification":              "请在豆包网页完成验证，再在浏览器扩展中继续任务",
+	"parameters":                "网页未提供所选参数，已停止自动提交，请在网页核对",
+	"page_changed":              "暂未确认豆包画布控件，请在扩展打开执行窗口核对后继续检查，原任务已保留",
+	"uncertain":                 "提交结果待确认，请在原网页核对；系统不会自动重复生成",
+	"node_creation_unconfirmed": "视频节点创建结果待核对，尚未提交生成；请保留原画布后继续检查",
+	"download":                  "视频已生成，回传失败；请在扩展中重试回传，无需重新生成",
+	"download_timeout":          "成片传输长时间没有进展，已暂停；请在扩展中继续检查，只恢复回传，不会重新生成",
+	"download_permission":       "成片等待下载授权；请打开浏览器扩展，点击“允许视频下载”后继续，无需重新生成",
+	"result_parameters":         "成片时长、画幅或分辨率与请求不一致，已暂停回传，请核对原视频",
+	"generation":                "个人账号视频生成失败，请在原网页查看任务",
+	"content_review":            "审核不通过，请检查提示词和参考素材后重试",
+	"disconnected":              "浏览器暂时离线，等待重新连接",
 }

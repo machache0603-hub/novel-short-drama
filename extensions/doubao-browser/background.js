@@ -12,13 +12,14 @@ import { preparationCodes, preparationFailure, preparationError } from './prepar
 import { referenceRequest } from './reference-client.js'
 import { inspectTransfer, startTransfer, transferRequest } from './video-transfer-client.js'
 import { sameTransfer, transferDelivery, transferFailure, TRANSFER_TARGET } from './video-transfer-state.js'
-import { advanceDirectReference } from './direct-reference.js'
+import { advanceBatchReferences } from './reference-batch.js'
 import { directReferencePage } from './direct-reference-page.js'
 import { nativeReferencePage } from './native-reference-page.js'
 import { canWatchProgress, validProgressSignal } from './progress-watch.js'
 import { videoRetryPage } from './retry-node-page.js'
 import { nextRecovery, recoveryDelay } from './automatic-recovery.js'
 import { switchCheckpoint, pruneBatchCheckpoints } from './batch-checkpoints.js'
+import { videoNodePage } from './video-node-page.js'
 
 let working = false
 let canvasTimer
@@ -103,6 +104,11 @@ async function tabCall(tabId, command, payload) {
 async function nodeCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
+  if (['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command)) {
+    await preparePageRuntime(tabId)
+    const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: [command, payload] }))
+    return result?.[0]?.result
+  }
   if (!['observe', 'watch-progress', 'unwatch-progress', 'recover-node', 'stage-reference', 'append-reference', 'check-reference'].includes(command)) await prepareTaskTab(tab, payload.job)
   await pageReply(chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] }))
   if (payload.job?.referenceMode === 'canvas-v1' && ['prepare-prompt', 'check-reference'].includes(command)) {
@@ -236,6 +242,7 @@ async function pauseTransfer(config, job, local, code) {
 async function syncTransfer(config, job, local) {
   let current
   try { current = await inspectTransfer() } catch { /* Missing listeners are not active transfers. */ }
+  if (!sameTransfer(local.transfer, current) && ['done', 'error'].includes(local.transfer?.state)) current = local.transfer
   if (!sameTransfer(local.transfer, current)) { await pauseTransfer(config, job, local, 'download'); return }
   const failure = transferFailure(current)
   if (failure) {
@@ -251,6 +258,17 @@ async function syncTransfer(config, job, local) {
   }
 }
 async function download(config, job, local) {
+  const active = await inspectTransfer()
+  if (active?.state === 'active') {
+    if (active.jobId !== job.id || (active.attempt || 0) !== (job.attempt || 0)) return
+    await syncTransfer(config, job, { ...local, transfer: active }); return
+  }
+  // 单个传输槽可以复用，但先保留上一项的终态回执，不能把轮转误判为失联。
+  if (active && active.jobId !== job.id && ['done', 'error'].includes(active.state)) {
+    const { batchCheckpoints } = await storage.get('batchCheckpoints')
+    const key = `${active.jobId}:${active.attempt || 0}`, saved = batchCheckpoints?.[key]
+    if (sameTransfer(saved?.local?.transfer, active)) await storage.set({ batchCheckpoints: { ...batchCheckpoints, [key]: { ...saved, local: { ...saved.local, transfer: active } } } })
+  }
   const permission = mediaOrigin(local.videoURL)
   if (!await chrome.permissions.contains({ origins: [permission] })) {
     await pauseTransfer(config, job, { ...local, downloadPermission: permission }, 'download_permission'); return
@@ -258,6 +276,7 @@ async function download(config, job, local) {
   const transfer = { jobId: job.id, attempt: job.attempt, transferId: crypto.randomUUID() }
   const next = { ...local, transfer, downloadPermission: null, errorCode: '', transferring: false, resumeDelivery: false }
   await saveLocal(next)
+  if (!['downloading', 'saving'].includes(job.phase)) await report(config, job, 'downloading')
   try {
     const receipt = await startTransfer({ ...transfer, config, videoURL: local.videoURL, params: job.params })
     await syncTransfer(config, job, { ...next, transfer: receipt })
@@ -339,11 +358,12 @@ async function tick() {
         // 清理旧版完整图片缓存；新版不再启动原图读取和分块传输。
         if (await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
         local = await advanceVideoPreparation(job, local, {
+          plannedNodes: true,
           save: savePreparation,
           restoreRetryNode: payload => retryPageCall(local.tabId, 'restore', payload),
           verifyRetryNode: payload => retryPageCall(local.tabId, 'verify', payload),
           call: (command, payload) => nodeCall(local.tabId, command, payload),
-          directReference: next => advanceDirectReference(job, next, {
+          directReference: next => advanceBatchReferences(job, next, {
             save: savePreparation, progress, confirmActive,
             api: (path, body, method) => api(config, path, body, method, job),
             page: (command, payload) => directReferenceCall(next.tabId, command, payload),
@@ -438,7 +458,6 @@ async function tick() {
       if (observed.videoURL) {
         await stopProgressWatch(local)
         local.videoURL = observed.videoURL; await saveLocal(local)
-        if (!['downloading', 'saving'].includes(job.phase)) await report(config, job, 'downloading')
         await download(config, job, local)
       } else if (observed.generating && ['accepted', 'generating'].includes(job.phase)) {
         const percent = observed.generationPercent
@@ -454,7 +473,7 @@ async function tick() {
   finally {
     try {
       const { config, currentJob, canvasCreation, local } = await storage.get(['config', 'currentJob', 'canvasCreation', 'local'])
-      if (config?.token && currentJob && !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local))) {
+      if (config?.token && currentJob && (currentJob.batch || !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local)))) {
         clearTimeout(canvasTimer)
         const delay = local?.automaticRecovery ? Math.max(1000, recoveryDelay(local)) : currentJob.phase === 'preparing' ? Math.max(1000, (canvasCreation?.probeRetryAt || 0) - Date.now(), (canvasCreation?.recovery?.nextAt || 0) - Date.now()) : currentJob.batch ? 1000 : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000
         canvasTimer = setTimeout(() => { void tick() }, progressPending && !local?.automaticRecovery ? 150 : delay)
@@ -489,8 +508,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('')) || ['transfer', 'reference-transfer', TRANSFER_TARGET].includes(message.target)) return false
   const run = async () => {
     if (message.type === 'video-transfer-changed') {
-      const { local } = await storage.get('local')
-      if (sameTransfer(local?.transfer, message)) { progressPending = true; if (!working) void tick() }
+      const { local, batchCheckpoints } = await storage.get(['local', 'batchCheckpoints'])
+      if (sameTransfer(local?.transfer, message) || Object.values(batchCheckpoints || {}).some(v => sameTransfer(v.local?.transfer, message))) { progressPending = true; if (!working) void tick() }
       return { ok: true }
     }
     if (message.type === 'pair') {

@@ -1,6 +1,6 @@
 import { request } from './http'
 
-export interface VideoBatchItem { nodeId: string; title: string; status: 'queued' | 'dispatching' | 'preparing' | 'prepared' | 'verified' | 'submitting' | 'running' | 'done' | 'failed' | 'cancelled' | 'review'; runId?: string; message?: string; prepared?:boolean; verified?:boolean; submitted?:boolean; stopRequested?:boolean; progress?:{phase:string;progress:number;kind:string;label?:string} }
+export interface VideoBatchItem { nodeId: string; title: string; status: 'queued' | 'dispatching' | 'preparing' | 'prepared' | 'verified' | 'submitting' | 'running' | 'done' | 'failed' | 'cancelled' | 'review' | 'attention'; runId?: string; message?: string; prepared?:boolean; verified?:boolean; submitted?:boolean; stopRequested?:boolean; progress?:{phase:string;progress:number;kind:string;label?:string} }
 export interface VideoBatch { id: string; mode?:string; phase?:string; status: 'running' | 'paused' | 'done' | 'cancelled'; version: number; createdAt: string; message?: string; items: VideoBatchItem[] }
 const endpoint = (id: string) => `/api/workflows/${encodeURIComponent(id)}/video-batch`
 export const getVideoBatch = (id: string, signal?:AbortSignal) => request<VideoBatch | null>(endpoint(id),{signal})

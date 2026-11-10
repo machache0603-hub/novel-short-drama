@@ -11,7 +11,7 @@ export async function advanceVideoPreparation(job, initial, io) {
     let result
     try { result = await io.call(command, { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, ...extra }) }
     catch (error) { if (!error.step) error.step = command; if (extra.index !== undefined) error.referenceNumber = extra.index + 1; if (!preparationCodes.has(error.message)) throw preparationError('page_connection', command, extra.index + 1 || 0); throw error }
-    if (!result?.ok) { const error = new Error(result?.code || 'page_changed'); error.step = result?.step || command; error.referenceNumber = extra.index + 1 || 0; error.safeToRetryUpload = result?.uploadDispatched === false; throw error }
+    if (!result?.ok) { const error = new Error(result?.code || 'page_changed'); error.step = result?.step || command; error.referenceNumber = extra.index + 1 || 0; error.safeToRetryUpload = result?.uploadDispatched === false; error.nodeCreationDispatched = result?.nodeCreationDispatched; throw error }
     return result
   }
   if (local.intent) return local
@@ -30,13 +30,26 @@ export async function advanceVideoPreparation(job, initial, io) {
       return local
     }
     if (local.nodeCreateIntent) {
-      const recovered = await call('recover-node')
+      const recovered = await call(local.nodePlan ? 'recover-planned-node' : 'recover-node', { plan: local.nodePlan })
+      if (recovered.notCreated) { await save({ nodeCreateIntent: false }); return local }
       await save({ canvasNodeId: recovered.nodeId, videoStep: 'parameters', referenceIndex: 0 })
       return local
     }
     await call('check-canvas')
+    if (io.plannedNodes) {
+      const planned = await call('plan-node')
+      if (planned.nodeId) { await save({ canvasNodeId: planned.nodeId, videoStep: 'parameters', referenceIndex: 0 }); return local }
+      if (!planned.plan) throw preparationError('controls_not_ready', 'plan-node')
+      await save({ nodePlan: planned.plan })
+    }
     await save({ nodeCreateIntent: true })
-    const created = await call('create-node')
+    let created
+    try { created = await call(local.nodePlan ? 'create-planned-node' : 'create-node', { plan: local.nodePlan }) }
+    catch (error) {
+      // 只有收到明确的“尚未执行创建”回执才撤销意图，通信超时不清空。
+      if (error.nodeCreationDispatched === false) await save({ nodeCreateIntent: false, nodePlan: null })
+      throw error
+    }
     await save({ canvasNodeId: created.nodeId, videoStep: 'parameters', referenceIndex: 0 })
     return local
   }

@@ -6,7 +6,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   const values = {}; let listener, alarm; let job = null; let submits = 0, downloads = 0, hasDocument = false
   let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0, canvasSubmitted = false, openedTabs = 0
   let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false, nodeFailureCode = 'content_review'
-  const phases = []
+  const phases = [], batchJobs = new Map()
   let tabActive = false, activations = 0
   let executionAnchor, windowCreates = 0
   let canvasPaneOpen = true, canvasReopens = 0
@@ -34,6 +34,10 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     permissions: { contains: async () => downloadAllowed },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async ({ func, args }) => {
+      if (func?.name === 'videoNodePage') {
+        if (args[0] === 'plan-node') return [{ result: { ok: true, plan: { marker: 'fixture' } } }]
+        return [{ result: await chrome.tabs.sendMessage(1, { channel: 'mojian-video-node-v1', command: args[0] === 'create-planned-node' ? 'create-node' : 'recover-node', payload: args[1] }) }]
+      }
       if (func?.name === 'canvasSessionPage') {
         assert.equal(args[0].sessionURL, missingURL); sessionChecks++
         return [{ result: sessionWaits-- > 0 ? { ok: true, waiting: true } : { ok: true, unavailable: true, reason: sessionReason } }]
@@ -86,6 +90,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     if (job?.pool && !path.endsWith('/claim')) assert.equal(init.headers['X-Browser-Job-Attempt'], String(job.attempt))
     if (path.endsWith('/pair')) data = { token: 'test-token', deviceId: 'one' }
     else if (path.endsWith('/claim')) { if (job?.phase === 'queued') job.phase = 'preparing'; data = job ? { ...job, canvasCache: cache } : null }
+    else if (init.method === 'GET' && path.includes('/jobs/')) data = batchJobs.get(path.split('/').at(-1)) || job
     else if (path.endsWith('/canvas')) {
       assert.equal(init.method, 'PUT')
       const request = JSON.parse(init.body)
@@ -416,6 +421,27 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(cache.url, recoveredURL)
   assert.equal(canvasSubmits, poolCanvases)
   assert.equal(nodeCreates, poolNodes + 1); assert.equal(submits, poolSends + 1)
+  // 成片下载与其他节点的发送并行；完成后转交下载槽不会抹掉前一项回执。
+  const batchDownloads = downloads, batchSends = submits
+  transferState = null; nodeFailure = false; downloadAllowed = true
+  const first = { id: 'batch-download-one', phase: 'accepted', submissionStarted: true, sessionUrl: recoveredURL, references: [], params: { durationSec: 15 }, batch: { id: 'download-batch', command: 'wait' } }
+  const second = { ...first, id: 'batch-download-two' }
+  const sending = { ...first, id: 'batch-send-three', phase: 'preparing', submissionStarted: false, sessionUrl: undefined, prompt: 'fixture', batch: { ...first.batch, command: 'submit' } }
+  for (const j of [first, second, sending]) batchJobs.set(j.id, j)
+  values.currentJob = first; values.local = { jobId: first.id, intent: true, sessionURL: recoveredURL, tabId: 1 }; values.batchCheckpoints = {}
+  job = first; await tick(); assert.equal(downloads, batchDownloads + 1)
+  job = second
+  values.batchCheckpoints[`${second.id}:0`] = { batchId: first.batch.id, local: { jobId: second.id, intent: true, sessionURL: recoveredURL, tabId: 1 } }
+  await tick(); assert.equal(downloads, batchDownloads + 1); assert.equal(job.phase, 'accepted')
+  values.batchCheckpoints[`${sending.id}:0`] = { batchId: first.batch.id, local: { jobId: sending.id, tabId: 1, canvasNodeId: 'send-node', canvasSessionURL: recoveredURL, videoStep: 'submit', nameVerified: true, targetReported: true } }
+  job = sending
+  for (let i = 0; i < 20; i++) await tick()
+  assert.equal(submits, batchSends + 1, '下载未结束也能发送下一个已核对节点')
+  assert.equal(downloads, batchDownloads + 1)
+  transferState.state = 'done'
+  job = second; await tick(); assert.equal(downloads, batchDownloads + 2)
+  assert.equal(values.batchCheckpoints[`${first.id}:0`].local.transfer.state, 'done')
+  job = first; await tick(); assert.equal(values.local.returned, true); assert.equal(values.local.errorCode, '')
   job = null
   await tick()
   // A message originating in a provider tab cannot change site credentials.

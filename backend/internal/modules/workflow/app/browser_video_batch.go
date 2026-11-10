@@ -55,7 +55,7 @@ func batchPoolCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJ
 			continue
 		}
 		busy := slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
-			return j.DeviceID == d.ID && browserPending(j) && (!browserBatchSame(j, job) || j.Phase != "prepared" && j.Phase != "verified")
+			return j.DeviceID == d.ID && browserPending(j) && (!browserBatchSame(j, job) || j.Phase != "prepared" && j.Phase != "verified" && !(j.Phase == "attention" && batchLocalPreparationFailure(j)))
 		})
 		if !busy {
 			return d.ID
@@ -85,7 +85,7 @@ func batchSubmitCapacity(state domain.BrowserVideoState, j domain.BrowserVideoJo
 	return count < max(1, state.Pool.Concurrency)
 }
 
-// 普通任务保持原领取规则。批次只切换已经持久确认的节点，正在点击/回传时保持原任务。
+// 普通任务保持原领取规则。批次正在提交时保持原任务，其余步骤按持久检查点轮转。
 func claimPreparedBrowser(ctx context.Context, state *domain.BrowserVideoState, owner int64, device string) (int, bool, error) {
 	for _, j := range state.Jobs {
 		if j.DeviceID == device && j.Batch == nil && !browserTerminal(j) && j.Phase != "queued" {
@@ -110,14 +110,18 @@ func claimPreparedBrowser(ctx context.Context, state *domain.BrowserVideoState, 
 		}
 		p := 100
 		switch {
-		case j.Phase == "submitting" || j.Phase == "downloading" || j.Phase == "saving":
+		case j.Phase == "submitting":
 			p = 0
 		case j.Phase == "preparing" && j.Batch.Command != "wait" && (j.Batch.Command != "submit" || batchSubmitCapacity(*state, j)):
 			p = 1
 		case j.Phase == "queued" && j.Batch.Command == "prepare":
 			p = 2
-		case j.SubmissionStarted && slices.Contains([]string{"accepted", "generating", "attention"}, j.Phase):
+		case j.SubmissionStarted && slices.Contains([]string{"accepted", "generating", "attention", "downloading", "saving"}, j.Phase):
 			p = 3
+			// 定期轮到已发送任务；成片下载不再独占领取，其他节点可继续发送。
+			if time.Now().UnixNano()-j.Batch.LastClaim >= int64(10*time.Second) {
+				p = 1
+			}
 		}
 		if p < priority || p == priority && p < 100 && j.Batch.LastClaim < oldest {
 			selected, priority, oldest = i, p, j.Batch.LastClaim

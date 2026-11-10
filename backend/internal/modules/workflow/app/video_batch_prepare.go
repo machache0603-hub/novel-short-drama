@@ -13,6 +13,11 @@ import (
 
 const browserBatchMode = "doubao_prepare_all"
 
+// 节点或素材的局部问题不阻止其他项准备；账号、窗口及持久化故障仍暂停整批。
+func batchLocalPreparationFailure(j domain.BrowserVideoJob) bool {
+	return !j.SubmissionStarted && j.SessionURL == "" && slices.Contains([]string{"node_creation_unconfirmed", "uncertain", "parameters", "reference_size", "reference_decode", "reference_upload", "direct_reference_upload"}, j.ErrorCode)
+}
+
 func samePreparingBatch(ctx context.Context, j domain.BrowserVideoJob, node string) bool {
 	i, ok := ctx.Value(batchRunKey{}).(batchRunIntent)
 	return ok && i.PrepareAll && j.Batch != nil && j.Batch.ID == i.BatchID && (node == "" || j.NodeID != node)
@@ -126,11 +131,11 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 		case j.Phase == "stopped":
 			item.Status = "cancelled"
 		case j.Phase == "attention":
-			item.Status, item.Message = "preparing", browserJobMessage(j)
+			item.Status, item.Message = "attention", browserJobMessage(j)
 			if j.SubmissionStarted {
 				item.Status = "review"
 			}
-			if r.Batch.Status == "running" {
+			if r.Batch.Status == "running" && !(r.Batch.Phase == "preparing" && batchLocalPreparationFailure(j)) && !j.SubmissionStarted {
 				r.Batch.Status, r.Batch.Message = "paused", "任务「"+item.Title+"」需要处理："+item.Message
 			}
 		case j.Phase == "prepared":
@@ -145,6 +150,15 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			item.Status = "submitting"
 		default:
 			item.Status = "running"
+		}
+	}
+	if r.Batch.Status == "running" && r.Batch.Phase == "preparing" && slices.ContainsFunc(r.Batch.Items, func(i domain.VideoBatchItem) bool { return i.Status == "attention" }) {
+		if slices.ContainsFunc(r.Batch.Items, func(i domain.VideoBatchItem) bool {
+			return slices.Contains([]string{"queued", "dispatching", "preparing"}, i.Status)
+		}) {
+			r.Batch.Message = "有任务准备需要处理，其余任务继续准备；整批核对完成前不会发送生成"
+		} else {
+			r.Batch.Status, r.Batch.Message = "paused", "其余任务已准备，有任务仍需处理；请检查对应任务后继续，或取消该项"
 		}
 	}
 	if r.Batch.Status == "running" {
@@ -259,7 +273,7 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			continue
 		}
 		command := "wait"
-		if r.Batch.Status == "running" {
+		if r.Batch.Status == "running" && j.Phase != "attention" {
 			switch r.Batch.Phase {
 			case "preparing":
 				if !j.Batch.Prepared {

@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.32'
+  const version = '0.1.35'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()
@@ -269,8 +269,12 @@
     const s = guard(payload)
     if (payload.job.retryOf || payload.job.target || created.has(jobKey(payload.job))) throw new Error('uncertain')
     const old = new Set(nodes().map(el => el.dataset.id))
-    created.set(jobKey(payload.job), '')
-    await click(one([...s.querySelectorAll('[data-canvas-bottom-toolbar] button[aria-label="视频生成"]')].filter(visible)))
+    const record = { phase: 'planned' }
+    created.set(jobKey(payload.job), record)
+    await click(() => one([...s.querySelectorAll('[data-canvas-bottom-toolbar] button[aria-label="视频生成"]')].filter(visible)), () => {
+      record.phase = 'dispatched'
+      payload.creationEvidence.dispatched = true
+    })
     const c = await waitFor(() => {
       const list = [...s.querySelectorAll('[data-canvas-generation-composer="video"]')].filter(el => visible(el) && !old.has(el.dataset.canvasGenerationItemId))
       if (list.length !== 1) return null
@@ -286,8 +290,10 @@
   }
   async function recoverNode(payload) {
     guard(payload)
-    const id = created.get(jobKey(payload.job))
-    if (!id || !untouched(id)) throw new Error('uncertain')
+    const record = created.get(jobKey(payload.job))
+    if (record?.phase === 'planned') { created.delete(jobKey(payload.job)); return { ok: true, notCreated: true } }
+    const id = typeof record === 'string' ? record : ''
+    if (!id || !untouched(id)) throw new Error('node_creation_unconfirmed')
     return { ok: true, nodeId: id }
   }
   async function configure(payload) {
@@ -629,9 +635,12 @@
   const listener = (message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command
-    const uploadEvidence = { dispatched: false }
+    const uploadEvidence = { dispatched: false }, creationEvidence = { dispatched: false }
     // 个人执行窗口不抢焦点；按实际控件是否就绪判断，不能用页面隐藏判失败。
-    Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence })).then(reply).catch(error => reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), code: ['quota_exhausted', 'model_access', 'login', 'verification', 'parameters', 'uncertain', 'editor_not_ready', 'controls_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' }))
+    Promise.resolve().then(() => handlers[message.command]({ ...message.payload, uploadEvidence, creationEvidence })).then(reply).catch(error => {
+      if (message.command === 'create-node' && !creationEvidence.dispatched && created.get(jobKey(message.payload.job))?.phase === 'planned') created.delete(jobKey(message.payload.job))
+      reply({ ok: false, step, ...(message.command === 'upload-reference' ? { uploadDispatched: uploadEvidence.dispatched } : {}), ...(message.command === 'create-node' ? { nodeCreationDispatched: creationEvidence.dispatched } : {}), code: ['quota_exhausted', 'model_access', 'login', 'verification', 'parameters', 'uncertain', 'node_creation_unconfirmed', 'editor_not_ready', 'controls_not_ready', 'reference_transfer', 'reference_size', 'reference_upload'].includes(error.message) ? error.message : step === 'open-reference-upload' ? 'reference_upload' : 'page_changed' })
+    })
     return true
   }
   globalThis.mojianVideoNodeAdapter = { version, listener, created, committed, staged, stopWatching }
