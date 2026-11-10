@@ -7,7 +7,32 @@ export async function directReferencePage(command, payload) {
     let require
     chunks.push([[`mojian-direct-${crypto.randomUUID()}`], {}, r => { require = r }])
     if (!require) throw new Error('direct_reference_adapter')
-    const api = require('MMT').H
+    // Bundle module IDs change between Doubao releases. Resolve the resource
+    // service by its two required capabilities, never by a minified ID.
+    function resourceAPI() {
+      const valid = value => value && typeof value.ResourceRegister === 'function' && typeof value.GetFileURL === 'function'
+      const cache = globalThis.__mojianResourceAPIV1 ||= new WeakMap()
+      const saved = cache.get(require)
+      if (saved && require.m?.[saved.id] === saved.factory && valid(saved.api)) return saved.api
+      const modules = Object.entries(require.m || {})
+      if (modules.length > 20000) throw new Error('direct_reference_adapter')
+      const candidates = modules.filter(([, factory]) => {
+        const source = Function.prototype.toString.call(factory)
+        return source.includes('ResourceRegister') && source.includes('GetFileURL')
+      })
+      if (!candidates.length || candidates.length > 16) throw new Error('direct_reference_adapter')
+      const matches = new Map()
+      for (const [id, factory] of candidates) {
+        const exports = require(id), values = [exports, ...Object.values(exports || {})]
+        if (values.length > 200) throw new Error('direct_reference_adapter')
+        for (const api of values) if (valid(api)) matches.set(api, { id, factory, api })
+      }
+      if (matches.size !== 1) throw new Error('direct_reference_adapter')
+      const resolved = [...matches.values()][0]
+      cache.set(require, resolved)
+      return resolved.api
+    }
+    const api = resourceAPI()
     const owner = require('NE').a()
     if (!owner || typeof api?.ResourceRegister !== 'function') throw new Error('direct_reference_adapter')
     const state = globalThis.__mojianDirectReferences ||= { records: new Map() }

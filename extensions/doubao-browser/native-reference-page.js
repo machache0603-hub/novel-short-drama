@@ -9,6 +9,31 @@ export async function nativeReferencePage(command, payload) {
     if (!Array.isArray(chunks)) fail()
     let require
     chunks.push([[`mojian-native-${crypto.randomUUID()}`], {}, r => { require = r }])
+    // Keep the same capability contract as direct-reference-page.js. The
+    // registration service also resolves uploaded image URLs for the canvas.
+    function resourceAPI() {
+      const valid = value => value && typeof value.ResourceRegister === 'function' && typeof value.GetFileURL === 'function'
+      const cache = globalThis.__mojianResourceAPIV1 ||= new WeakMap()
+      const saved = cache.get(require)
+      if (saved && require.m?.[saved.id] === saved.factory && valid(saved.api)) return saved.api
+      const modules = Object.entries(require.m || {})
+      if (modules.length > 20000) fail()
+      const candidates = modules.filter(([, factory]) => {
+        const source = Function.prototype.toString.call(factory)
+        return source.includes('ResourceRegister') && source.includes('GetFileURL')
+      })
+      if (!candidates.length || candidates.length > 16) fail()
+      const matches = new Map()
+      for (const [id, factory] of candidates) {
+        const exports = require(id), values = [exports, ...Object.values(exports || {})]
+        if (values.length > 200) fail()
+        for (const api of values) if (valid(api)) matches.set(api, { id, factory, api })
+      }
+      if (matches.size !== 1) fail()
+      const resolved = [...matches.values()][0]
+      cache.set(require, resolved)
+      return resolved.api
+    }
     const account = require?.('NE')?.a()
     if (!account) fail('login')
     const hash = async value => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(v => v.toString(16).padStart(2, '0')).join('')
@@ -86,7 +111,7 @@ export async function nativeReferencePage(command, payload) {
         const plan = { marker, ownerHash, canvasId: current.service.canvasId, epoch: current.epoch, assetId: ref.assetId, sha256: meta.sha256, uri: source.uri, width: meta.width, height: meta.height }
         if (existing) return { ok: true, plan }
         if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(meta.preview) || meta.preview.length > 150000) fail()
-        const result = await require('MMT').H.GetFileURL({ uris: [source.uri], type: 'image', format: meta.mime.slice(6), expire_second: 3600 })
+        const result = await resourceAPI().GetFileURL({ uris: [source.uri], type: 'image', format: meta.mime.slice(6), expire_second: 3600 })
         const fileURL = result?.data?.file_urls?.[0]?.main_url || result?.data?.file_urls?.[0]?.back_url
         if (typeof fileURL !== 'string' || !fileURL.startsWith('https://')) fail('direct_reference_upload')
         current = context()

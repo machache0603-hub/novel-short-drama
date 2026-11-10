@@ -29,8 +29,10 @@ function fixture(count = 1) {
   const resource = { dataset: { canvasOpenResourceId: 'video:video', canvasGenerationState: 'pending' } }
   const node = { dataset: { id: 'video' }, querySelector: s => s === '[data-canvas-open-resource-id]' ? resource : null }
   const surface = { getClientRects: () => [1], querySelectorAll: s => s.startsWith('[data-canvas-generation-composer') ? [composer] : [node], __reactFiber$test: { dependencies: { firstContext: { memoizedValue: env } } } }
-  const modules = { NE: { a: () => account }, MMT: { H: { GetFileURL: async () => { urlReads++; return { data: { file_urls: [{ main_url: 'https://image.example/original.png' }] } } } } } }
-  const chunks = []; chunks.push = entry => entry[2](id => modules[id])
+  const modules = { NE: { a: () => account }, MMT: { H: { ResourceRegister() {}, GetFileURL: async () => { urlReads++; return { data: { file_urls: [{ main_url: 'https://image.example/original.png' }] } } } } } }
+  const require = id => { if (!modules[id]) throw new TypeError('unknown module'); return modules[id] }
+  require.m = { MMT: function resourceModule() { return { ResourceRegister() {}, GetFileURL() {} } } }
+  const chunks = []; chunks.push = entry => entry[2](require)
   const sandbox = { document: { querySelectorAll: () => [surface] }, location: { href: 'https://www.doubao.com/chat/123' }, __LOADABLE_LOADED_CHUNKS__: chunks, crypto: webcrypto, TextEncoder, setTimeout }
   const run = vm.runInNewContext(`(${nativeReferencePage.toString()})`, sandbox)
   const job = { id: 'job', referenceMode: 'canvas-v1', references: Array.from({ length: count }, (_, i) => ({ assetId: 'asset-' + i, name: '同名.png', mime: 'image/png', sha256: sha('image-' + i) })), promptParts: [{ text: '😀引用：' }, { assetId: 'asset-0' }, { text: '\n重复：' }, { assetId: 'asset-0' }, { text: '，手写【图片1】 & <tag>。' }] }
@@ -42,8 +44,30 @@ function fixture(count = 1) {
     assert.equal(result.ok, true, JSON.stringify(result))
     return { binding: result.binding, plan: planned.plan }
   }
-  return { run, job, payload, bind, sandbox, projection, resource, controller, resetRuntime: () => { env.binding = { getProjectionState: () => projection } }, get document() { return document }, set document(v) { document = v }, get draft() { return draft }, set draft(v) { draft = v }, get created() { return created }, get urlReads() { return urlReads }, get persisted() { return persisted }, changeAccount: () => { account = 'other' } }
+  return { run, job, payload, bind, sandbox, modules, require, projection, resource, controller, resetRuntime: () => { env.binding = { getProjectionState: () => projection } }, get document() { return document }, set document(v) { document = v }, get draft() { return draft }, set draft(v) { draft = v }, get created() { return created }, get urlReads() { return urlReads }, get persisted() { return persisted }, changeAccount: () => { account = 'other' } }
 }
+
+test('native canvas references use the renamed resource service after upload registration', async () => {
+  const f = fixture(4)
+  f.modules.bl = { renamed: f.modules.MMT.H }; f.require.m.bl = f.require.m.MMT
+  delete f.modules.MMT; delete f.require.m.MMT
+  const bindings = []
+  for (let i = 0; i < 4; i++) bindings.push((await f.bind(i)).binding)
+  assert.equal((await f.run('prepare-prompt', { ...f.payload(0), bindings })).ok, true)
+  assert.equal((await f.run('verify-prompt', { ...f.payload(0), bindings })).ok, true)
+  assert.equal(f.urlReads, 4)
+  assert.equal(f.created, 4)
+})
+
+test('ambiguous resource services cannot create a canvas image', async () => {
+  const f = fixture()
+  f.require.m.other = f.require.m.MMT
+  f.modules.other = { api: { ResourceRegister() {}, GetFileURL() {} } }
+  const result = await f.run('plan-image', f.payload(0))
+  assert.equal(result.code, 'direct_reference_adapter')
+  assert.equal(f.urlReads, 0)
+  assert.equal(f.created, 0)
+})
 
 test('native references preserve repeated positions, names and literal text; unmentioned selections become chips', async () => {
   const f = fixture(2), a = await f.bind(0), b = await f.bind(1)

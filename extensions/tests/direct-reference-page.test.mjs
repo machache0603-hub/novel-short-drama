@@ -13,9 +13,11 @@ function fixture(host, uri = 'service/reference.png') {
   const node = { dataset: { id: 'node' }, querySelector: selector => selector === '[data-canvas-open-resource-id]' ? { dataset: { canvasGenerationState: 'pending' } } : null }
   const surface = { getClientRects: () => [1], querySelectorAll: selector => selector.startsWith('.react-flow__node') ? [node] : [composer] }
   const uploader = { tokenExpired: false, stsToken: { AccessKeyId: 'test-id', SecretAccessKey: 'test-secret', SessionToken: 'test-session' }, authToken: { service_id: 'test-service' }, client: { config: { region: 'test-region' } } }
-  const modules = { MMT: { H: { ResourceRegister() {} } }, NE: { a: () => 'account-one' }, M0: { a: async () => ({ getUploader: async () => uploader }) } }
+  const modules = { MMT: { H: { ResourceRegister() {}, GetFileURL() {} } }, NE: { a: () => 'account-one' }, M0: { a: async () => ({ getUploader: async () => uploader }) } }
+  const require = id => { if (!modules[id]) throw new TypeError('unknown module'); return modules[id] }
+  require.m = { MMT: function resourceModule() { return { ResourceRegister() {}, GetFileURL() {} } } }
   const chunks = []
-  chunks.push = entry => entry[2](id => modules[id])
+  chunks.push = entry => entry[2](require)
   const sandbox = {
     location: { href: 'https://www.doubao.com/chat/123' }, document: { querySelectorAll: () => [surface] },
     __LOADABLE_LOADED_CHUNKS__: chunks, crypto: webcrypto, TextEncoder, URL, AbortSignal,
@@ -27,8 +29,51 @@ function fixture(host, uri = 'service/reference.png') {
   }
   const run = vm.runInNewContext(`(${directReferencePage.toString()})`, sandbox)
   const payload = { canvasURL: sandbox.location.href, nodeId: 'node', index: 0, job: { id: 'job' }, meta: { sha256: 'same-image', mime: 'image/png', size: 1024 } }
-  return { run, payload, sandbox, modules, runtime, get requests() { return requests } }
+  return { run, payload, sandbox, modules, require, runtime, get requests() { return requests } }
 }
+
+for (const id of ['bl', 'future-resource-module']) {
+  test(`resource API discovers ${id} without the old bundle ID or export name`, async () => {
+    const f = fixture('tos-d-x-lf.snssdk.com')
+    f.modules[id] = { renamed: f.modules.MMT.H }
+    f.require.m[id] = f.require.m.MMT
+    delete f.modules.MMT; delete f.require.m.MMT
+    const result = await f.run('prepare', f.payload)
+    assert.equal(result.ok, true)
+    assert.equal(f.requests, 1)
+  })
+}
+
+test('resource API refuses absent, incomplete or ambiguous services before applying an upload', async () => {
+  for (const mode of ['missing', 'incomplete', 'ambiguous']) {
+    const f = fixture('tos-d-x-lf.snssdk.com')
+    if (mode === 'missing') delete f.require.m.MMT
+    if (mode === 'incomplete') delete f.modules.MMT.H.GetFileURL
+    if (mode === 'ambiguous') {
+      f.require.m.another = f.require.m.MMT
+      f.modules.another = { api: { ResourceRegister() {}, GetFileURL() {} } }
+    }
+    const result = await f.run('prepare', f.payload)
+    assert.equal(result.code, 'direct_reference_adapter', mode)
+    assert.equal(result.ticket, undefined)
+    assert.equal(f.requests, 0)
+  }
+})
+
+test('resource service cache revalidates changed module factories and restores the original ticket', async () => {
+  const f = fixture('tos-d-x-lf.snssdk.com')
+  const first = await f.run('prepare', f.payload)
+  assert.equal(first.ok, true)
+  const api = f.modules.MMT.H
+  f.require.m.replacement = f.require.m.MMT
+  f.modules.replacement = { api }
+  delete f.require.m.MMT; delete f.modules.MMT
+  f.sandbox.__mojianDirectReferences.records.clear()
+  const restored = await f.run('prepare', { ...f.payload, savedTicket: first.ticket })
+  assert.equal(restored.ok, true)
+  assert.equal(restored.ticket.id, first.ticket.id)
+  assert.equal(f.requests, 1)
+})
 
 test('native registration commits the existing upload without adding an attachment or returning credentials', async () => {
   const f = fixture('tos-d-x-lf.snssdk.com')
