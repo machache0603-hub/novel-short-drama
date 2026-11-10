@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,11 +47,22 @@ func safeRunID(id string) bool {
 }
 
 func (r *fsRepository) LoadDefinition(ctx context.Context, id string) (workflowFile, error) {
-	return r.loadForOwner(ctx, id)
+	f, err := r.loadForOwner(ctx, id)
+	if err == nil && f.TrashedAt != "" {
+		return workflowFile{}, ErrNotFound
+	}
+	return f, err
 }
 
 func (r *fsRepository) StoreDefinition(ctx context.Context, f workflowFile) error {
-	if !safeRunID(f.Workflow.ID) {
+	unlock := r.writeLocks.Lock(r.ownerID(ctx))
+	defer unlock()
+	if !safeRunID(f.Workflow.ID) || f.TrashedAt != "" {
+		return ErrNotFound
+	}
+	if existing, err := r.loadForOwner(ctx, f.Workflow.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	} else if existing.TrashedAt != "" {
 		return ErrNotFound
 	}
 	// 兼容旧文件：先持久化全部历史，再原子替换定义；中断可安全重试。

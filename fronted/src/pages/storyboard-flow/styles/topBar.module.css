@@ -25,6 +25,7 @@
 .unsaved::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #d78470; }
 .unsaved:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
 .bar[data-save-failed=true] { z-index: 40; }
+.bar:has([data-canvas-menu]) { z-index: 45; }
 
 .name {
   font-size: 13.5px;

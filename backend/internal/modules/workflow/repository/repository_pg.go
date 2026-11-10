@@ -36,7 +36,7 @@ func (r *pgRepository) ownerID(ctx context.Context) int64 {
 }
 
 func (r *pgRepository) List(ctx context.Context) ([]workflowFile, error) {
-	rows, err := r.pool.Query(ctx, `SELECT data FROM workflows WHERE user_id = $1 ORDER BY updated_at DESC`, r.ownerID(ctx))
+	rows, err := r.pool.Query(ctx, `SELECT data FROM workflows WHERE user_id = $1 AND COALESCE(data->>'trashedAt', '') = '' ORDER BY updated_at DESC`, r.ownerID(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list workflows: %w", err)
 	}
@@ -60,6 +60,14 @@ func (r *pgRepository) List(ctx context.Context) ([]workflowFile, error) {
 }
 
 func (r *pgRepository) LoadDefinition(ctx context.Context, id string) (workflowFile, error) {
+	f, err := r.LoadIncludingTrash(ctx, id)
+	if err == nil && f.TrashedAt != "" {
+		return workflowFile{}, ErrNotFound
+	}
+	return f, err
+}
+
+func (r *pgRepository) LoadIncludingTrash(ctx context.Context, id string) (workflowFile, error) {
 	var data []byte
 	err := database.QuerierFrom(ctx, r.pool).QueryRow(ctx, `SELECT data FROM workflows WHERE user_id = $1 AND wf_id = $2`, r.ownerID(ctx), id).Scan(&data)
 	if err != nil {
@@ -77,18 +85,25 @@ func (r *pgRepository) LoadDefinition(ctx context.Context, id string) (workflowF
 }
 
 func (r *pgRepository) StoreDefinition(ctx context.Context, f workflowFile) error {
+	if f.TrashedAt != "" {
+		return ErrNotFound
+	}
 	f.LastRun, f.Runs = nil, nil
 	f.OwnerID = r.ownerID(ctx)
 	data, err := json.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("marshal workflow %s: %w", f.Workflow.ID, err)
 	}
-	_, err = database.QuerierFrom(ctx, r.pool).Exec(ctx,
+	tag, err := database.QuerierFrom(ctx, r.pool).Exec(ctx,
 		`INSERT INTO workflows (user_id, wf_id, name, data) VALUES ($1, $2, $3, $4)
-			 ON CONFLICT (user_id, wf_id) DO UPDATE SET name = $3, data = $4, updated_at = now()`,
+			 ON CONFLICT (user_id, wf_id) DO UPDATE SET name = $3, data = $4, updated_at = now()
+			 WHERE COALESCE(workflows.data->>'trashedAt', '') = ''`,
 		r.ownerID(ctx), f.Workflow.ID, f.Workflow.Name, data)
 	if err != nil {
 		return fmt.Errorf("store workflow %s: %w", f.Workflow.ID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

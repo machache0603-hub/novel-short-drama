@@ -11,6 +11,7 @@ import (
 // WorkflowFile is the persisted aggregate for a workflow definition, memory pool,
 // current run and retained run history.
 type WorkflowFile struct {
+	TrashedAt          string                 `json:"trashedAt,omitempty"`
 	VideoBatch         *VideoBatchRecord      `json:"videoBatch,omitempty"`
 	VideoBatchHistory  []domain.VideoBatchDTO `json:"videoBatchHistory,omitempty"`
 	DeletedNodeHistory []domain.NodeDTO       `json:"deletedNodeHistory,omitempty"`
@@ -25,7 +26,7 @@ type WorkflowFile struct {
 }
 
 type VideoBatchRecord struct {
-	BrowserOwner int64 `json:"browserOwner,omitempty"`
+	BrowserOwner int64                `json:"browserOwner,omitempty"`
 	Batch        domain.VideoBatchDTO `json:"batch"`
 	Fingerprints map[string]string    `json:"fingerprints"`
 }
@@ -45,6 +46,14 @@ type DefinitionRepository interface {
 	StoreDefinition(context.Context, WorkflowFile) error
 	Summaries(context.Context) ([]domain.WorkflowListItem, error)
 	LoadRun(context.Context, string, string) (domain.RunDTO, error)
+}
+
+// Trash operations preserve the definition and all run archives. Normal reads
+// and writes never expose or overwrite a trashed definition.
+type TrashRepository interface {
+	LoadIncludingTrash(context.Context, string) (WorkflowFile, error)
+	TrashedSummaries(context.Context) ([]domain.TrashedWorkflow, error)
+	SetTrashed(context.Context, string, string) error
 }
 
 const MaxRunHistory = 10

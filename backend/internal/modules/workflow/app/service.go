@@ -68,6 +68,9 @@ type Repository interface {
 
 // Service 工作流模块对外能力。
 type Service interface {
+	TrashedWorkflows(context.Context) ([]domain.TrashedWorkflow, error)
+	TrashWorkflow(context.Context, string) error
+	RestoreWorkflow(context.Context, string) (domain.WorkflowListItem, error)
 	VideoBatch(context.Context, string) (*domain.VideoBatchDTO, error)
 	SubmitVideoBatch(context.Context, string, domain.VideoBatchRequest) (*domain.VideoBatchDTO, error)
 	ControlVideoBatch(context.Context, string, domain.VideoBatchAction) (*domain.VideoBatchDTO, error)

@@ -94,9 +94,15 @@ async function edit(text) {
   await editor.fill(text)
 }
 async function tick() { await page.clock.fastForward(4100); await pause(150) }
-async function select(name) { await page.getByRole('combobox', { name: '切换工作流', exact: true }).click(); await page.getByRole('option', { name, exact: true }).click() }
-async function atCanvas(name) { await until(async () => (await page.getByRole('combobox', { name: '切换工作流', exact: true }).innerText()).includes(name)) }
-async function canvasLocked() { return page.getByRole('combobox', { name: '切换工作流', exact: true, includeHidden: true }).evaluate(el => !!el.closest('[inert]')) }
+async function select(name) {
+  await page.getByRole('button', { name: '切换工作流', exact: true }).click()
+  if (name === '新建工作流…') {
+    await page.getByRole('button', { name: '＋ 新建画布', exact: true }).click()
+    await page.getByRole('button', { name: '创建画布', exact: true }).click()
+  } else await page.locator('[data-canvas-item]').filter({ hasText: name }).click()
+}
+async function atCanvas(name) { await until(async () => (await page.getByRole('button', { name: '切换工作流', exact: true }).innerText()).includes(name)) }
+async function canvasLocked() { return page.getByRole('button', { name: '切换工作流', exact: true, includeHidden: true }).evaluate(el => !!el.closest('[inert]')) }
 function unblockCanvas() { holdCanvas = ''; const release = releaseCanvas; releaseCanvas = undefined; release?.() }
 try {
   await page.clock.install(); await page.goto(base + '/#/storyboard-flow')
@@ -138,18 +144,18 @@ try {
   assert.equal(await notice().count(), 0); checks.push('success clears badge and notice')
   mode = 'invalid'; await edit('切换失败草稿'); await tick(); await badge().waitFor()
   await select('画布乙'); await dialog().getByRole('button', { name: '重试保存', exact: true }).waitFor()
-  assert.match(await page.getByRole('combobox', { name: '切换工作流', exact: true }).innerText(), /画布甲/)
+  assert.match(await page.getByRole('button', { name: '切换工作流', exact: true }).innerText(), /画布甲/)
   await dialog().getByRole('button', { name: '放弃修改并切换', exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: '确认放弃修改', exact: true }); await confirmation.waitFor()
   await confirmation.getByRole('button', { name: '返回', exact: true }).click()
   mode = 'ok'; await dialog().getByRole('button', { name: '重试保存', exact: true }).click()
-  await until(async () => (await page.getByRole('combobox', { name: '切换工作流', exact: true }).innerText()).includes('画布乙'))
+  await until(async () => (await page.getByRole('button', { name: '切换工作流', exact: true }).innerText()).includes('画布乙'))
   assert.equal(definitions.get(id).nodes[0].image.prompt, '切换失败草稿'); assert.equal(await badge().count(), 0)
   checks.push('switch fails in place; second confirmation can cancel; retry saves then switches')
   mode = 'invalid'; await edit('放弃的草稿'); await tick(); await badge().waitFor()
   await select('画布甲'); await dialog().getByRole('button', { name: '放弃修改并切换', exact: true }).click()
   await confirmation.getByRole('button', { name: '确认放弃并切换', exact: true }).click()
-  await until(async () => (await page.getByRole('combobox', { name: '切换工作流', exact: true }).innerText()).includes('画布甲'))
+  await until(async () => (await page.getByRole('button', { name: '切换工作流', exact: true }).innerText()).includes('画布甲'))
   assert.equal(definitions.get(second).nodes[0].image.prompt, '原草稿'); assert.equal(await badge().count(), 0)
   checks.push('explicit second confirmation discards only unsaved edits')
   mode = 'network'; await edit('网络错误草稿'); await tick(); const ordinary = saves.length; await tick(); await tick()
@@ -177,7 +183,7 @@ try {
   await page.clock.fastForward(250)
   await dialog().getByRole('heading', { name: '正在保存修改…', exact: true }).waitFor()
   if (artifacts) await page.screenshot({ path: resolve(artifacts, 'slow-save-dialog.png') })
-  assert.match(await page.getByRole('combobox', { name: '切换工作流', exact: true, includeHidden: true }).innerText(), /画布甲/)
+  assert.match(await page.getByRole('button', { name: '切换工作流', exact: true, includeHidden: true }).innerText(), /画布甲/)
   holdSave = false; releaseSave(); await dialog().getByRole('button', { name: '留在当前画布', exact: true }).waitFor()
   assert.equal(saves.at(-1).id, id); checks.push('switch waits for in-flight save; late failure leaves old canvas active')
   await dialog().getByRole('button', { name: '留在当前画布', exact: true }).click()

@@ -10,11 +10,13 @@ import (
 	"strings"
 
 	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/keylock"
 )
 
 // fsRepository 基于本地文件系统的 JSON 存储实现;
 // 换 PostgreSQL 时只需给 service.go 里的 Repository 接口换实现。
 type fsRepository struct {
+	writeLocks    keylock.Locks
 	root          string
 	legacyOwnerID int64
 }
@@ -81,7 +83,7 @@ func (r *fsRepository) List(ctx context.Context) ([]workflowFile, error) {
 }
 
 func (r *fsRepository) Load(ctx context.Context, id string) (workflowFile, error) {
-	f, err := r.loadForOwner(ctx, id)
+	f, err := r.LoadDefinition(ctx, id)
 	if err != nil || !safeRunID(id) {
 		return f, err
 	}

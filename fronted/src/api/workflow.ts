@@ -204,6 +204,11 @@ export function listWorkflows() {
   return request<ApiWfListItem[]>('/api/workflows')
 }
 
+export type ApiTrashedWorkflow = ApiWfListItem & { trashedAt: string }
+export function listTrashedWorkflows() { return request<ApiTrashedWorkflow[]>('/api/workflows/trash', { cache: 'no-store' }) }
+export function trashWorkflow(id: string) { return request<void>(`/api/workflows/${encodeURIComponent(id)}/trash`, { method: 'POST' }) }
+export function restoreWorkflow(id: string) { return request<ApiWfListItem>(`/api/workflows/${encodeURIComponent(id)}/restore`, { method: 'POST' }) }
+
 export function createWorkflow(name: string) {
   return request<ApiWorkflowDetail>('/api/workflows', {
     method: 'POST',

@@ -72,6 +72,7 @@ import { useSelectionOutline } from './useSelectionOutline'
 import { useWorkflowGraph } from './useWorkflowGraph'
 import { canvasHistoryShortcut } from './editHistory'
 import { isAdminView } from '../../../utils/adminView'
+import { trashWorkflow } from '../../../api/workflow'
 import { videoTaskPaused } from './videoGenerationProgress'
 import { collapsedGroupIndex, groupViews } from './workflowGroups'
 import { contextMenuAnchor, keepTextContextMenu, stopContextMenu, useFlowContextMenu } from './useFlowContextMenu'
@@ -251,6 +252,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   // ---------- 多工作流 / 自动保存 ----------
   const [wfList, setWfList] = useState<ApiWfListItem[]>([])
+  const [canvasMenuBusy, setCanvasMenuBusy] = useState(false)
+  const canvasMutationRef = useRef(false)
   const lastSavedRef = useRef<CanvasSaveSnapshot | null>(null)
   const saveInFlightRef = useRef<Promise<boolean> | null>(null)
   const saveSessionRef = useRef(createCanvasSaveSession(''))
@@ -898,7 +901,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   /* ---------- 多工作流:切换 / 新建 / 删除 ---------- */
 
   async function switchWorkflow(id: string) {
-    if (!id || id === wfId) return
+    if (!id || id === wfId || canvasMutationRef.current) return
     if (runStatus === 'running') {
       showToast('运行中不能切换工作流,可先停止')
       return
@@ -909,20 +912,21 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     })
   }
 
-  async function createNewWorkflow() {
+  async function createNewWorkflow(name = DEFAULT_WORKFLOW_NAME) {
+    if (canvasMutationRef.current) return
     if (runStatus === 'running') {
       showToast('运行中不能新建工作流,可先停止')
       return
     }
     canvasLeave.request(async () => {
       try {
-        const detail = await createWorkflow(DEFAULT_WORKFLOW_NAME)
+        const detail = await createWorkflow(name)
         setWfList((prev) => [
           { id: detail.workflow.id, name: detail.workflow.name, nodeCount: 0, updatedAt: detail.workflow.updatedAt },
           ...prev,
         ])
         applyDetail(detail)
-        showToast('已新建工作流,可在顶栏直接改名')
+        showToast('已新建画布')
       } catch (err) {
         showToast(errMsg(err, '新建工作流失败'))
       }
@@ -932,6 +936,40 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   function onWfSelect(id: string) {
     if (id === '__new__') void createNewWorkflow()
     else void switchWorkflow(id)
+  }
+
+  function restoredCanvas(item: ApiWfListItem) {
+    setWfList(previous => [item, ...previous.filter(row => row.id !== item.id)])
+    showToast(`已恢复画布「${item.name}」`)
+  }
+
+  function trashCanvas(item: ApiWfListItem) {
+    if (isAdminView() || statePreview || canvasMutationRef.current) return
+    const remove = async () => {
+      if (canvasMutationRef.current) return
+      canvasMutationRef.current = true
+      setCanvasMenuBusy(true)
+      try {
+        await trashWorkflow(item.id)
+        setWfList(previous => previous.filter(row => row.id !== item.id))
+        if (viewportRef.current.workflowId !== item.id) { showToast('画布已移入回收站'); return }
+        // Invalidate queued saves before opening the next canvas.
+        saveSessionRef.current = createCanvasSaveSession('')
+        lastSavedRef.current = null
+        autosaveRef.current = { dirty: () => false, save: () => {} }
+        cancelPollRef.current()
+        rememberCanvas('', userId)
+        try {
+          const latest = await listWorkflows()
+          setWfList(latest)
+          if (latest[0]) { applyDetail(await getCanvasSnapshot(latest[0].id, userId)); showToast('画布已移入回收站'); return }
+        } catch { /* Empty entry can reload the list and open the recycle bin. */ }
+        onUnavailable?.()
+      } catch (err) { showToast(errMsg(err, '删除画布失败')) }
+      finally { canvasMutationRef.current = false; setCanvasMenuBusy(false) }
+    }
+    if (item.id === wfId) canvasLeave.request(remove)
+    else void remove()
   }
 
   /* ---------- 画布交互 ---------- */
@@ -3581,7 +3619,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         session.succeeded()
         lastSavedRef.current = persisted
         savedSuccessfully(wfId)
-        setWfList((prev) => prev.map((w) => w.id === wfId ? { ...w, name: snap.name, nodeCount: snap.nodes.length } : w))
+        setWfList((prev) => prev.map((w) => w.id === wfId ? { ...w, name: snap.name, nodeCount: snap.nodes.length, updatedAt: new Date().toISOString() } : w))
         return true
       } catch (err) {
         if (saveSessionRef.current === session) {
@@ -4407,6 +4445,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     copyNodeOutput,
     // 多工作流管理
     wfList,
+    canvasMenuBusy,
+    refreshCanvasList: setWfList,
+    restoredCanvas,
+    trashCanvas,
+    createNewWorkflow,
     workflowChoices: workflowSelectOptions(wfList),
     onWfSelect,
     // 续跑与产出落地

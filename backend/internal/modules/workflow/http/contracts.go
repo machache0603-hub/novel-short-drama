@@ -8,6 +8,9 @@ import (
 )
 
 type Service interface {
+	TrashedWorkflows(context.Context) ([]domain.TrashedWorkflow, error)
+	TrashWorkflow(context.Context, string) error
+	RestoreWorkflow(context.Context, string) (domain.WorkflowListItem, error)
 	VideoBatch(context.Context, string) (*domain.VideoBatchDTO, error)
 	SubmitVideoBatch(context.Context, string, domain.VideoBatchRequest) (*domain.VideoBatchDTO, error)
 	ControlVideoBatch(context.Context, string, domain.VideoBatchAction) (*domain.VideoBatchDTO, error)
@@ -64,6 +67,9 @@ type TemplateReq = domain.TemplateReq
 func NewHandler(svc Service) *Handler { return &Handler{svc: svc} }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/workflows/trash", h.trashedWorkflows)
+	mux.HandleFunc("POST /api/workflows/{id}/trash", h.trashWorkflow)
+	mux.HandleFunc("POST /api/workflows/{id}/restore", h.restoreWorkflow)
 	mux.HandleFunc("GET /api/workflows/{id}/video-batch", h.videoBatch)
 	mux.HandleFunc("POST /api/workflows/{id}/video-batch", h.submitVideoBatch)
 	mux.HandleFunc("POST /api/workflows/{id}/video-batch/control", h.controlVideoBatch)
