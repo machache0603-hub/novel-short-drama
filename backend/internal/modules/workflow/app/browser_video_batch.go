@@ -252,7 +252,7 @@ func (s *service) validateBrowserBatchEvent(ctx context.Context, f workflowFile,
 			return batchGateError()
 		}
 		for _, item := range f.VideoBatch.Batch.Items {
-			if !item.Verified {
+			if item.Status != "cancelled" && !item.Verified {
 				return batchGateError()
 			}
 		}

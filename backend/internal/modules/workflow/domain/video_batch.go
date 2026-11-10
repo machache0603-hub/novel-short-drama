@@ -15,15 +15,16 @@ type VideoBatchDTO struct {
 }
 
 type VideoBatchItem struct {
-	Prepared  bool                       `json:"prepared,omitempty"`
-	Verified  bool                       `json:"verified,omitempty"`
-	Submitted bool                       `json:"submitted,omitempty"`
-	Progress  *contract.VideoProgressDTO `json:"progress,omitempty"`
-	NodeID    string                     `json:"nodeId"`
-	Title     string                     `json:"title"`
-	Status    string                     `json:"status"`
-	RunID     string                     `json:"runId,omitempty"`
-	Message   string                     `json:"message,omitempty"`
+	StopRequested bool                       `json:"stopRequested,omitempty"`
+	Prepared      bool                       `json:"prepared,omitempty"`
+	Verified      bool                       `json:"verified,omitempty"`
+	Submitted     bool                       `json:"submitted,omitempty"`
+	Progress      *contract.VideoProgressDTO `json:"progress,omitempty"`
+	NodeID        string                     `json:"nodeId"`
+	Title         string                     `json:"title"`
+	Status        string                     `json:"status"`
+	RunID         string                     `json:"runId,omitempty"`
+	Message       string                     `json:"message,omitempty"`
 }
 
 type VideoBatchRequest struct {
@@ -37,4 +38,5 @@ type VideoBatchRequest struct {
 type VideoBatchAction struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`
+	NodeID string `json:"nodeId,omitempty"`
 }

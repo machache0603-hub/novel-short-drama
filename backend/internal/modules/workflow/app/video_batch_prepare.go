@@ -26,6 +26,16 @@ func batchOwnsJob(f workflowFile, j domain.BrowserVideoJob) bool {
 	return j.Batch != nil && f.VideoBatch != nil && j.Batch.ID == f.VideoBatch.Batch.ID && j.WorkflowID == f.Workflow.ID && browserJobOwner(f.OwnerID, j) == f.OwnerID
 }
 
+func batchItemStopRequested(f workflowFile, nodeID string) bool {
+	return f.VideoBatch != nil && slices.ContainsFunc(f.VideoBatch.Batch.Items, func(i domain.VideoBatchItem) bool {
+		return i.NodeID == nodeID && i.StopRequested
+	})
+}
+
+func batchHasStopRequests(f workflowFile) bool {
+	return slices.ContainsFunc(f.VideoBatch.Batch.Items, func(i domain.VideoBatchItem) bool { return i.StopRequested })
+}
+
 // 调用者持有工作流锁。浏览器任务各自持久化，批次只管理准备屏障，不另行生成或结算。
 func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile) (bool, error) {
 	r := f.VideoBatch
@@ -33,14 +43,14 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 	owner := preparedBatchOwner(f)
 	s.browserMu.Lock()
 	state, err := s.browserVideos.Load(ctx, owner)
-	if err == nil && r.Batch.Status == "cancelled" {
+	if err == nil && (r.Batch.Status == "cancelled" || batchHasStopRequests(f)) {
 		err = s.cancelPreparedJobs(ctx, f, owner, &state)
 	}
 	s.browserMu.Unlock()
 	if err != nil {
 		return true, err
 	}
-	if r.Batch.Status == "cancelled" {
+	if r.Batch.Status == "cancelled" || batchHasStopRequests(f) {
 		f, err = s.loadDefinition(ctx, f.Workflow.ID)
 		if err != nil {
 			return true, err
@@ -50,6 +60,9 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 	if owner == 0 && r.Batch.Status == "running" && r.Batch.Phase == "preparing" {
 		demand := map[string]int{}
 		for _, item := range r.Batch.Items {
+			if item.Status == "cancelled" || item.StopRequested {
+				continue
+			}
 			i := browserJobIndex(state, item.RunID, "")
 			if i >= 0 && (state.Jobs[i].DeviceID != "" || browserTerminal(state.Jobs[i])) {
 				continue
@@ -69,15 +82,21 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 	for i := range r.Batch.Items {
 		item := &r.Batch.Items[i]
 		if item.RunID == "" {
-			if r.Batch.Status == "cancelled" {
+			if r.Batch.Status == "cancelled" || item.StopRequested {
 				item.Status = "cancelled"
 			}
 			continue
 		}
 		index := browserJobIndex(state, item.RunID, "")
 		if index < 0 {
+			if item.Status == "cancelled" {
+				continue
+			}
 			// dispatching 意图落盘后、创建前崩溃：原编号确实不存在，继续创建同一编号。
 			if item.Status == "dispatching" {
+				if item.StopRequested || r.Batch.Status == "cancelled" {
+					item.Status, item.Message = "cancelled", "已取消此项"
+				}
 				continue
 			}
 			item.Status, item.Message = "review", "原任务记录缺失，请核对；不会重新生成"
@@ -96,6 +115,12 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			item.Status = "running"
 		case j.Phase == "done":
 			item.Status = "done"
+		case item.StopRequested && browserTerminal(j):
+			item.Status, item.Progress = "cancelled", nil
+			item.Message = "已取消此项"
+			if item.Submitted {
+				item.Message = "已结束本站等待；已提交的任务请在原网页处理"
+			}
 		case j.Phase == "failed":
 			item.Status, item.Message = "failed", browserJobMessage(j)
 		case j.Phase == "stopped":
@@ -162,6 +187,9 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 	if r.Batch.Status == "running" {
 		allPrepared, allVerified, allTerminal := true, true, true
 		for _, item := range r.Batch.Items {
+			if item.Status == "cancelled" {
+				continue
+			}
 			allPrepared = allPrepared && item.Prepared
 			allVerified = allVerified && item.Verified
 			terminal := slices.Contains([]string{"done", "failed", "cancelled"}, item.Status)
@@ -186,7 +214,7 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 				return true, e
 			}
 			for _, item := range r.Batch.Items {
-				if item.Submitted {
+				if item.Submitted || item.Status == "cancelled" {
 					continue
 				}
 				n, hash, e := s.validateBatchNode(ctx, f, item.NodeID, models)
@@ -200,6 +228,14 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			return !i.Submitted && !slices.Contains([]string{"done", "failed", "cancelled"}, i.Status)
 		}) == false {
 			r.Batch.Phase = "tracking"
+		}
+	}
+	if batchHasStopRequests(f) && slices.ContainsFunc(r.Batch.Items, func(i domain.VideoBatchItem) bool {
+		return !slices.Contains([]string{"done", "failed", "cancelled"}, i.Status)
+	}) == false {
+		r.Batch.Status, r.Batch.Message = "done", "批次已结束，请查看各任务结果"
+		if !slices.ContainsFunc(r.Batch.Items, func(i domain.VideoBatchItem) bool { return i.Status != "cancelled" }) {
+			r.Batch.Status, r.Batch.Message = "cancelled", "本批任务已全部取消"
 		}
 	}
 	after, _ := json.Marshal(r.Batch)
@@ -260,13 +296,18 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 func (s *service) cancelPreparedJobs(ctx context.Context, f workflowFile, owner int64, state *domain.BrowserVideoState) error {
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
-		if !batchOwnsJob(f, *j) || j.SubmissionStarted || browserTerminal(*j) {
+		if !batchOwnsJob(f, *j) || browserTerminal(*j) {
+			continue
+		}
+		// 整批取消只停止未提交项；单项明确结束可停止本站等待。
+		if !batchItemStopRequested(f, j.NodeID) && (f.VideoBatch.Batch.Status != "cancelled" || j.SubmissionStarted) {
 			continue
 		}
 		j.Batch.Command = "wait"
 		j.Phase, j.Run.Status, j.Run.FinishedAt = "stopped", "stopped", nowStr()
 		st := j.Run.States[j.NodeID]
 		st.Status, st.VideoProgress = "skipped", nil
+		st.Queue, st.Error = nil, ""
 		j.Run.States[j.NodeID] = st
 		j.Revision++
 	}
@@ -286,10 +327,19 @@ func (s *service) cancelPreparedJobs(ctx context.Context, f workflowFile, owner 
 
 func (s *service) controlPreparedVideoBatch(ctx context.Context, f workflowFile, req domain.VideoBatchAction, user ctxutil.User) (*domain.VideoBatchDTO, error) {
 	r := f.VideoBatch
-	if !slices.Contains([]string{"pause", "resume", "cancel"}, req.Action) {
+	if !slices.Contains([]string{"pause", "resume", "cancel", "stop-item"}, req.Action) {
 		return nil, batchError("批次操作无效")
 	}
-	if r.Batch.Status == "done" || r.Batch.Status == "cancelled" {
+	if req.Action == "stop-item" {
+		i := slices.IndexFunc(r.Batch.Items, func(item domain.VideoBatchItem) bool { return item.NodeID == req.NodeID })
+		if i < 0 {
+			return nil, batchError("任务不属于当前批次，请刷新后重试")
+		}
+		if r.Batch.Items[i].Status == "done" || r.Batch.Items[i].Status == "cancelled" {
+			return copyBatch(r), nil
+		}
+	}
+	if r.Batch.Status == "done" || r.Batch.Status == "cancelled" && req.Action != "stop-item" {
 		return copyBatch(r), nil
 	}
 	if req.Action == "resume" && r.Batch.Status != "paused" {
@@ -298,11 +348,23 @@ func (s *service) controlPreparedVideoBatch(ctx context.Context, f workflowFile,
 	if req.Action == "resume" && slices.ContainsFunc(r.Batch.Items, func(i domain.VideoBatchItem) bool { return i.Status == "review" }) {
 		return nil, batchError("有任务提交结果待核对，请先核对原节点；不会重新生成")
 	}
+	if req.Action == "resume" && slices.ContainsFunc(r.Batch.Items, func(i domain.VideoBatchItem) bool { return i.StopRequested && i.Status != "cancelled" }) {
+		return nil, batchError("任务正在结束，请等待状态核对完成后继续")
+	}
 	switch req.Action {
 	case "pause":
 		r.Batch.Status, r.Batch.Message = "paused", "已暂停后续准备与发送，已提交任务继续跟踪"
 	case "cancel":
 		r.Batch.Status, r.Batch.Message = "cancelled", "已取消未提交任务，已提交任务继续跟踪"
+	case "stop-item":
+		for i := range r.Batch.Items {
+			if r.Batch.Items[i].NodeID == req.NodeID {
+				r.Batch.Items[i].StopRequested = true
+			}
+		}
+		if r.Batch.Status != "cancelled" {
+			r.Batch.Status, r.Batch.Message = "paused", "已结束所选任务，其余任务保持暂停；可继续剩余任务"
+		}
 	case "resume":
 		r.Batch.Status, r.Batch.Message = "running", ""
 	}
@@ -329,13 +391,27 @@ func (s *service) controlPreparedVideoBatch(ctx context.Context, f workflowFile,
 			j.Revision++
 		}
 		err = s.saveBrowserState(ctx, owner, state)
-		if err == nil && req.Action == "cancel" {
+		if err == nil && (req.Action == "cancel" || req.Action == "stop-item") {
 			err = s.cancelPreparedJobs(ctx, f, owner, &state)
 		}
 	}
 	s.browserMu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	if req.Action == "stop-item" {
+		f, err = s.loadDefinition(ctx, f.Workflow.ID)
+		if err == nil {
+			_, err = s.advancePreparedVideoBatch(ctx, f)
+		}
+		if err != nil {
+			return nil, err
+		}
+		f, err = s.loadDefinition(ctx, f.Workflow.ID)
+		if err != nil {
+			return nil, err
+		}
+		return copyBatch(f.VideoBatch), nil
 	}
 	if req.Action == "cancel" {
 		f, err = s.loadDefinition(ctx, f.Workflow.ID)

@@ -533,6 +533,19 @@ func (s *service) stopBrowserVideo(ctx context.Context, wf, id string) error {
 	}
 	unlock := s.lockWorkflow(ctx, wf)
 	defer unlock()
+	// 旧单项停止入口也须落盘批次结束意图，避免取消后整批屏障永久等它。
+	f, err := s.loadDefinition(ctx, wf)
+	if err != nil {
+		return err
+	}
+	if f.VideoBatch != nil && f.VideoBatch.Batch.Mode == browserBatchMode {
+		for _, item := range f.VideoBatch.Batch.Items {
+			if item.RunID == id {
+				_, err = s.controlPreparedVideoBatch(ctx, f, domain.VideoBatchAction{ID: f.VideoBatch.Batch.ID, Action: "stop-item", NodeID: item.NodeID}, u)
+				return err
+			}
+		}
+	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
 	storeOwner, state, err := s.browserUserJobState(ctx, u.ID, id)

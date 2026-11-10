@@ -3923,10 +3923,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   async function stopPausedVideo(nodeId: string) {
-    if(batch.batch?.mode==='doubao_prepare_all'&&!isAdminView()&&loaded){
+    if(batch.locked&&batch.batch?.mode==='doubao_prepare_all'&&!isAdminView()&&loaded){
       const item=batch.batch.items.find(i=>i.nodeId===nodeId)
-      if(!item?.runId||!['review','preparing'].includes(item.status))throw Error('请在分组的“查看进度”中处理当前批次。')
-      await stopRun(wfId,item.runId);return
+      if(!item)throw Error('任务不属于当前批次，请刷新状态后重试。')
+      if(['done','cancelled'].includes(item.status))return
+      await batch.stopItem(nodeId);return
     }
     const active = activeRunRef.current
     if (isAdminView() || !loaded || !active.workflowId || !active.runId.startsWith('br_') || !videoTaskPaused(runStates[nodeId], runStatus)) {
@@ -3993,7 +3994,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     if(!wfId||activeRunRef.current.workflowId!==wfId)return
     if(batchVisual.current.workflowId!==wfId||batchVisual.current.id!==value.id)batchVisual.current={workflowId:wfId,id:value.id,completed:'',loading:false,tracking:false}
     const ticket=batchVisual.current
-    const completed=value.items.filter(i=>i.status==='done'||i.status==='failed').map(i=>i.runId).join(',')
+    const terminalKey=(item:VideoBatch['items'][number])=>`${item.nodeId}:${item.runId??''}:${item.status}`
+    const completed=value.items.filter(i=>['done','failed','cancelled'].includes(i.status)).map(terminalKey).join(',')
     const running=value.items.find(i=>i.status==='running'&&i.runId)
     const tracking=value.mode==='doubao_prepare_all'&&batchTracksRuns(value)
     if(value.mode==='doubao_prepare_all'&&(tracking||ticket.tracking)){
@@ -4013,7 +4015,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const applied=new Set(ticket.completed.split(','))
     void getWorkflow(wfId).then(detail=>{
       if(activeRunRef.current!==context||activeRunRef.current.workflowId!==wfId||batchVisual.current!==ticket)return
-      const ids=new Set(value.items.filter(i=>(i.status==='done'||i.status==='failed')&&!applied.has(i.runId??'')).map(i=>i.nodeId))
+      const ids=new Set(value.items.filter(i=>['done','failed','cancelled'].includes(i.status)&&!applied.has(terminalKey(i))).map(i=>i.nodeId))
       const server=new Map(detail.workflow.nodes.filter(n=>ids.has(n.id)).map(n=>[n.id,n]))
       const states={...currentResultStates(detail.workflow.nodes,detail.lastRun?.states??{}),...batchFailureStates(value,detail.workflow.nodes,detail.lastRun??undefined)}
       setRunStates(previous=>({...previous,...Object.fromEntries(Object.entries(states).filter(([id])=>ids.has(id)))}))
@@ -4027,7 +4029,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }).catch(()=>undefined).finally(()=>{ticket.loading=false})
   })
   const batchSelection=useMemo(()=>multiSelected.size?multiSelected:new Set(selected?[selected]:[]),[multiSelected,selected])
-  const batch=useCanvasBatch({workflowId:wfId,enabled:loaded&&!isAdminView()&&!statePreview,nodes,edges,groups,models:videoModels,selected:batchSelection,readGraph:workflowGraph.readGraph,seed:batchSeed,makeId:newNodeId,center:canvasCenterPosition,append:appendVideoBatch,update:setNodes,save:doSave,flush:flushEditorDrafts,onBatch:acceptVideoBatch,locate:focusTask})
+  const batch=useCanvasBatch({workflowId:wfId,userId,enabled:loaded&&!isAdminView()&&!statePreview,nodes,edges,groups,models:videoModels,selected:batchSelection,readGraph:workflowGraph.readGraph,seed:batchSeed,makeId:newNodeId,center:canvasCenterPosition,append:appendVideoBatch,update:setNodes,save:doSave,flush:flushEditorDrafts,onBatch:acceptVideoBatch,locate:focusTask})
   const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting }, historyIndexed)
   const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
   const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])

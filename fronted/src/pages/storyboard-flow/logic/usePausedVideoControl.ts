@@ -8,7 +8,7 @@ export function usePausedVideoControl(node: NodeView, onStop?: (id: string) => P
   async function stop() {
     if (pending.current || node.statePreview) return
     const retry = node.videoReviewRejected && node.videoRetryRunId && onRetry
-    if (!retry && (!node.videoPaused || !onStop)) return
+    if (!retry && (!(node.videoPaused || node.videoStopLabel) || !onStop)) return
     pending.current = true
     setBusy(true)
     setError('')
@@ -16,7 +16,7 @@ export function usePausedVideoControl(node: NodeView, onStop?: (id: string) => P
     catch (err) { setError(`${retry ? '重试提交失败' : '结束失败'}，请重试。${err instanceof Error ? err.message : ''}`) }
     finally { pending.current = false; setBusy(false) }
   }
-  const available = node.videoPaused && !!onStop || node.videoReviewRejected && !!node.videoRetryRunId && !!onRetry
-  const actionLabel = node.videoReviewRejected ? busy ? '正在提交…' : '重试' : busy ? '正在结束…' : '结束本次任务'
+  const available = !!(node.videoPaused || node.videoStopLabel) && !!onStop || node.videoReviewRejected && !!node.videoRetryRunId && !!onRetry
+  const actionLabel = node.videoReviewRejected ? busy ? '正在提交…' : '重试' : busy ? '正在结束…' : node.videoStopLabel || '结束本次任务'
   return { stop, busy, error, available, actionLabel: available || node.statePreview && (node.videoPaused || node.videoReviewRejected) ? actionLabel : undefined }
 }

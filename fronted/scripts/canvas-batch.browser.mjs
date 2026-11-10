@@ -13,7 +13,7 @@ const root=fileURLToPath(new URL('../dist',import.meta.url)),id='wf_batch_fixtur
 const model={ref:'browser:fixture:seedance-2.0-fast',name:'豆包个人账号 · 测试 · Seedance 2.0 Fast',source:'personal',protocol:'doubao-browser',model:'seedance-2.0-fast',ready:true,defaultMode:'omni',modes:[{id:'omni',name:'全能参考',durationMin:5,durationMax:15,durationOptions:[5,10,15],durationDefault:15,imageMin:0,imageMax:9,resolutions:['720p'],aspectRatios:['16:9','9:16','1:1']}]}
 let workflow={id,name:'批量测试画布',updatedAt:'2026-11-09T00:00:00Z',nodes:[],edges:[],groups:[]},batch=null,saveMode='ok',holdSubmit=false,releaseSubmit,holdBatch=false,releaseBatch
 const errors=[],checks=[],posts=[],saves=[],controls=[]
-let singleRun=null,singlePolls=0
+let singleRun=null,singlePolls=0,loseControlResponse=false,singleStops=0
 const artifacts=process.argv.find(s=>s.startsWith('--artifacts='))?.slice(12)
 if(artifacts)mkdirSync(artifacts,{recursive:true})
 const server=createServer(async(req,res)=>{
@@ -21,6 +21,7 @@ const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname
   const json=data=>{res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify({code:0,data}))}
   const body=async()=>{const chunks=[];for await(const b of req)chunks.push(b);return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
+  if(path.endsWith('/events')&&req.method==='GET'){res.setHeader('Content-Type','text/event-stream');res.end(': isolated fixture\n\n');return}
   if(path===`/api/workflows/${id}`&&req.method==='PUT'){
    const data=await body();saves.push(data)
    if(saveMode!=='ok'){res.statusCode=400;res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({code:60023,message:'图片任务版本状态异常，请刷新画布；仍失败请联系客服并提供任务编号'}))}
@@ -35,9 +36,14 @@ const server=createServer(async(req,res)=>{
   }
   if(path===`/api/workflows/${id}/video-batch/control`){
    const data=await body();controls.push(data);assert.equal(data.id,batch.id)
-   batch={...batch,version:batch.version+1,status:({pause:'paused',resume:'running',cancel:'cancelled'})[data.action],message:'隔离验收批次'}
+   batch={...batch,version:batch.version+1,status:({pause:'paused',resume:'running',cancel:'cancelled','stop-item':'paused'})[data.action],message:'隔离验收批次'}
    if(data.action==='cancel')batch.items=batch.items.map(i=>i.status==='queued'?{...i,status:'cancelled'}:i)
+   if(data.action==='stop-item')batch.items=batch.items.map(i=>i.nodeId===data.nodeId?{...i,status:'cancelled',stopRequested:true}:i)
+   if(loseControlResponse){loseControlResponse=false;req.socket.destroy();return}
    return json(batch)
+  }
+  if(singleRun&&path===`/api/workflows/${id}/runs/${singleRun.id}/stop`&&req.method==='POST'){
+   singleStops++;singleRun={...singleRun,status:'stopped',states:Object.fromEntries(Object.keys(singleRun.states).map(nodeId=>[nodeId,{status:'idle',output:'',tokens:0,durationMs:0}]))};return json(null)
   }
   if(path.startsWith('/api/')){
    if(req.method!=='GET'&&!path.endsWith('/media-manifest'))throw Error('Unexpected mutation '+path)
@@ -125,11 +131,47 @@ try{
  assert.equal(await btn('继续剩余任务').count(),1)
  checks.push('late running snapshot cannot overwrite a newer pause response')
  const originalID=batch.id
+ await modal().getByRole('spinbutton',{name:'批量任务数量'}).fill('12')
+ await modal().getByRole('textbox',{name:'起始编号',exact:true}).fill('070')
+ await modal().getByRole('textbox',{name:'名称前缀',exact:true}).fill('镜头')
+ await modal().getByRole('spinbutton',{name:'每行任务数量'}).fill('4')
+ await modal().getByRole('textbox',{name:'分段表达式',exact:true}).fill('镜头.+')
  await btn('关闭批量任务').click();await page.reload();await open();await btn('继续剩余任务').waitFor()
  assert.equal(batch.id,originalID);assert.equal(posts.length,1)
+ assert.equal(await modal().getByRole('spinbutton',{name:'批量任务数量'}).inputValue(),'12')
+ assert.equal(await modal().getByRole('textbox',{name:'起始编号',exact:true}).inputValue(),'070')
+ assert.equal(await modal().getByRole('textbox',{name:'名称前缀',exact:true}).inputValue(),'镜头')
+ assert.equal(await modal().getByRole('spinbutton',{name:'每行任务数量'}).inputValue(),'4')
+ assert.equal(await modal().getByRole('spinbutton',{name:'批量视频时长'}).inputValue(),'15')
+ assert.equal(await modal().getByRole('textbox',{name:'分段表达式',exact:true}).inputValue(),'镜头.+')
+ checks.push('count, padded start, prefix, columns, model parameters and delimiter rules survive refresh per group')
+ await modal().getByRole('combobox',{name:'批量任务范围'}).selectOption('')
+ assert.equal(await modal().getByRole('textbox',{name:'起始编号',exact:true}).inputValue(),'1')
+ await modal().getByRole('combobox',{name:'批量任务范围'}).selectOption(workflow.groups[0].id)
+ assert.equal(await modal().getByRole('textbox',{name:'起始编号',exact:true}).inputValue(),'070')
+ await shot('batch-paused-controls')
+ await modal().getByRole('button',{name:/^分段预览/}).click()
+ assert.equal(await btn('取消尚未提交').isVisible(),true);assert.equal(await btn('继续剩余任务').isVisible(),true)
+ await btn('关闭批量任务').click()
+ const firstCard=page.locator(`[data-node-id="${workflow.nodes[0].id}"]`)
+ await firstCard.getByRole('button',{name:'取消此项',exact:true}).click()
+ await until(()=>batch.items[0].status==='cancelled');assert.equal(batch.status,'paused')
+ await until(async()=>await firstCard.getByText('批次已暂停',{exact:true}).count()===0)
+ await open();await btn('继续剩余任务').waitFor()
+ checks.push('queued card can cancel one item, clears paused state, leaves remaining paused and controls visible on either preview')
  await btn('继续剩余任务').click();await btn('暂停后续任务').waitFor()
+ assert.equal(batch.items[0].status,'cancelled');assert.equal(batch.id,originalID)
+ loseControlResponse=true
  await btn('取消尚未提交').click();await until(()=>batch.status==='cancelled')
  assert.ok(batch.items.every(i=>i.status==='cancelled'))
+ await until(async()=>await btn('检查并提交 100 项').isEnabled())
+ assert.equal(await modal().getByRole('alert').count(),0)
+ assert.equal(await modal().getByRole('textbox',{name:'起始编号',exact:true}).inputValue(),'070')
+ checks.push('lost cancellation reply is reconciled without another POST; cancellation keeps all settings and drafts')
+ await btn('重置批量设置').click()
+ assert.equal(await modal().getByRole('spinbutton',{name:'批量任务数量'}).inputValue(),'100')
+ assert.equal(await modal().getByRole('textbox',{name:'起始编号',exact:true}).inputValue(),'1')
+ assert.ok(workflow.nodes.every((n,i)=>n.input===prompts[i]));assert.equal(workflow.nodes.length,100)
  await btn('检查并提交 100 项').click();await btn('全部准备后自动发送').click();await until(()=>posts.length===2)
  assert.notEqual(posts[1].id,posts[0].id);assert.equal(posts[1].previousId,posts[0].id)
  checks.push('refresh preserves paused batch; resume keeps original ID; a new intentional batch after cancel gets a new ID')
@@ -153,6 +195,11 @@ try{
  assert.ok(singlePolls>=5,`finished batch cancelled later polling: ${singlePolls}`)
  assert.equal(await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByText('视频生成失败',{exact:true}).count(),0)
  checks.push('batch failures stay on their own cards; completed batch polling cannot cancel a later single task or overwrite its state')
+ singleRun={id:'br_after_batch',status:'running',startedAt:'2026-11-10T03:00:00Z',states:{[workflow.nodes[0].id]:{status:'running',output:'',tokens:0,durationMs:0,videoProgress:{phase:'browser_disconnected',kind:'stage',progress:10}}}}
+ await page.reload()
+ await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByRole('button',{name:'结束本次任务',exact:true}).click()
+ await until(()=>singleStops===1)
+ checks.push('an ended batch does not intercept the stop control of a later individual browser task')
  singleRun=null;batch={...batch,version:batch.version+1,status:'cancelled',items:batch.items.map(i=>({...i,status:'cancelled'}))};await page.reload()
  await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).waitFor()
  assert.ok(await page.locator('[data-node-id]').count()>0)
@@ -161,7 +208,7 @@ try{
  assert.ok(await modal().evaluate(el=>el.getBoundingClientRect().right<=innerWidth&&el.getBoundingClientRect().left>=0))
  checks.push('ordinary canvas cards remain usable; dark/light and narrow layout fit the viewport')
  await verifyBatchPromptImport({page,modal,btn,until,shot,checks,getWorkflow:()=>workflow,getPostCount:()=>posts.length})
- assert.deepEqual(errors,[])
+ assert.deepEqual(errors.filter(e=>!e.includes('net::ERR_EMPTY_RESPONSE')),[])
  console.log(JSON.stringify({ok:true,checks,nodes:workflow.nodes.length,submissions:posts.length,controls:controls.map(c=>c.action),errors},null,2))
 }catch(e){await shot('failure');console.error(await page.locator('body').innerText());throw e}
 finally{await browser.close();await new Promise(resolve=>server.close(resolve))}

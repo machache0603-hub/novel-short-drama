@@ -11,7 +11,10 @@ export function batchExecution(nodes:FlowNode[]){
 export function batchSummary(batch:VideoBatch){
   const count=(key:'prepared'|'verified'|'submitted')=>batch.items.filter(i=>i[key]).length
   const completed=batch.items.filter(i=>i.status==='done').length
-  if(batch.mode==='doubao_prepare_all')return `准备 ${count('prepared')}/${batch.items.length} · 核对 ${count('verified')} · 已发送 ${count('submitted')} · 完成 ${completed}`
+  if(batch.mode==='doubao_prepare_all'){
+    const remaining=batch.items.filter(i=>i.status!=='cancelled'),cancelled=batch.items.length-remaining.length
+    return `准备 ${remaining.filter(i=>i.prepared).length}/${remaining.length} · 核对 ${remaining.filter(i=>i.verified).length} · 已发送 ${count('submitted')} · 完成 ${completed}${cancelled?` · 已取消 ${cancelled}`:''}`
+  }
   return `完成 ${completed}/${batch.items.length} · 等待 ${batch.items.filter(i=>i.status==='queued').length} · 失败 ${batch.items.filter(i=>i.status==='failed').length}`
 }
 export function batchTracksRuns(batch:VideoBatch){
@@ -21,12 +24,12 @@ export function batchFailureStates(batch:VideoBatch,nodes:FlowNode[],lastRun?:{i
   if(batch.mode!=='doubao_prepare_all')return {}
   const since=Date.parse(batch.createdAt),byId=new Map(nodes.map(n=>[n.id,n]))
   return Object.fromEntries(batch.items.flatMap(item=>{
-    if(item.status!=='failed'||!item.runId)return []
+    if(!['failed','cancelled'].includes(item.status))return []
     const node=byId.get(item.nodeId)
     if(!node)return []
     if(lastRun&&!batch.items.some(i=>i.runId===lastRun.id)&&lastRun.states[item.nodeId]&&Date.parse(lastRun.startedAt??'')>=since)return []
     if(node.resultHistory?.some(r=>r.runId!==item.runId&&Date.parse(r.createdAt)>=since))return []
-    return [[item.nodeId,{status:'failed' as const,output:'',tokens:0,durationMs:0,error:item.message||'视频生成失败，请查看本批任务记录'}]]
+    return [[item.nodeId,item.status==='cancelled'?{status:'skipped',output:'',tokens:0,durationMs:0}:{status:'failed',output:'',tokens:0,durationMs:0,error:item.message||'视频生成失败，请查看本批任务记录'}]]
   }))
 }
 export function batchNodeViews(nodes:NodeView[],batch:VideoBatch|null,locked:boolean):NodeView[]{
@@ -45,9 +48,9 @@ export function batchNodeViews(nodes:NodeView[],batch:VideoBatch|null,locked:boo
     if(!item||['done','failed','cancelled'].includes(item.status))return node.role==='video'?{...node,runDisabled:true}:node
     const paused=item.status==='review'||batch.status==='paused'&&!item.submitted
     const progress=item.progress?videoGenerationProgress({status:'running',output:'',tokens:0,durationMs:0,videoProgress:item.progress},'running'):undefined
-    const label=paused?'批次已暂停':batchStatusLabels[item.status]||'批量排队中'
+    const label=item.stopRequested?'正在结束此项':paused?'批次已暂停':batchStatusLabels[item.status]||'批量排队中'
     return {...node,runDisabled:true,statusCls:paused?'stIdle':item.submitted?'stRunning':'stQueued',statusText:label,
-      videoPaused:paused,videoProgress:progress?.value,videoProgressLabel:progress?.label||label,videoProgressKind:progress?.kind,
+      videoPaused:paused,videoStopLabel:item.stopRequested?undefined:item.submitted?'结束本站等待':'取消此项',videoProgress:progress?.value,videoProgressLabel:progress?.label||label,videoProgressKind:progress?.kind,
       submissionFeedback:item.submitted&&!paused?undefined:{label,message:item.message|| (paused?batch.message:batch.mode==='doubao_prepare_all'?'整批素材、提示词和名称核对完成后自动发送':label)||label}}
   })
 }

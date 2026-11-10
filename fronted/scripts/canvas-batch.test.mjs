@@ -18,9 +18,56 @@ function load(path){
 }
 const {batchNames,parseBatchPrompts,createBatchNodes,batchNodeIssue,mergeBatchReferences,patchBatchSettings,batchHasResult,batchCost}=load(resolve(root,'canvasBatch.ts'))
 const {batchExecution,batchNodeViews,batchSummary,batchTracksRuns,batchFailureStates}=load(resolve(root,'canvasBatchProgress.ts'))
+const {createBatchPreferenceStore,inferBatchPreferences,defaultBatchPreferences}=load(resolve(root,'batchPreferences.ts'))
+const {batchControlConfirmed,reconcileBatchControl}=load(resolve(root,'canvasBatchControl.ts'))
 const config={count:100,start:'1',prefix:'',columns:5}
 const node={id:'video',title:'原任务',role:'video',x:0,y:0,model:'browser:fixture:seedance-2.0-fast',input:'提示词',video:{mode:'omni',durationSec:15,resolution:'720p',aspectRatio:'16:9'},attachments:[]}
 const model={ref:node.model,ready:true,protocol:'doubao-browser',defaultMode:'omni',modes:[{id:'omni',name:'全能参考',imageMin:0,imageMax:9,durationMin:5,durationMax:15,durationOptions:[5,10,15],durationDefault:15,resolutions:['720p'],aspectRatios:['16:9','9:16']}]}
+test('批量设置按用户、画布与分组恢复，创建复制配置，重置不改原节点',()=>{
+ const data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}
+ const open=(owner=1,wf='wf',group='g')=>createBatchPreferenceStore(owner,wf,group,defaultBatchPreferences(),storage)
+ const store=open();store.patch({count:12,start:'070',prefix:'镜头',columns:4,modelRef:node.model,params:node.video,referenceIds:['image']})
+ store.patch(p=>({...p,rules:{...p.rules,mode:'infer',samples:'镜头甲\n镜头乙',boundary:'heading'}}))
+ assert.deepEqual(open().snapshot().value,store.snapshot().value)
+ for(const other of [open(2),open(1,'other'),open(1,'wf','other')])assert.equal(other.snapshot().value.start,'1')
+ store.copyToGroup('new');assert.deepEqual(open(1,'wf','new').snapshot().value,store.snapshot().value)
+ store.patch(defaultBatchPreferences());assert.equal(open().snapshot().value.start,'1');assert.equal(open(1,'wf','new').snapshot().value.start,'070')
+ assert.equal(node.input,'提示词');assert.ok(![...data.values()].join().includes('提示词'))
+})
+test('旧分组推断数量、补零、前缀、布局与一致参数；混合参数不猜测',()=>{
+ const nodes=Array.from({length:12},(_,i)=>({...node,title:`镜头${String(70+i).padStart(3,'0')}`,x:i%4*300,y:Math.floor(i/4)*260}))
+ const p=inferBatchPreferences(nodes);assert.equal(p.count,12);assert.equal(p.start,'070');assert.equal(p.prefix,'镜头');assert.equal(p.columns,4);assert.deepEqual(p.params,node.video)
+ nodes[1]={...nodes[1],model:'other',video:{...node.video,durationSec:5}}
+ const mixed=inferBatchPreferences(nodes);assert.equal(mixed.modelRef,'');assert.equal(mixed.params.durationSec,undefined)
+})
+test('设置存储损坏、过期、容量满可恢复，键数量有界，失败保留本轮填写',()=>{
+ let raw='{bad';const storage={getItem:()=>raw,setItem:(_,v)=>{raw=v}}
+ let store=createBatchPreferenceStore(1,'wf','g',defaultBatchPreferences(),storage);assert.equal(store.snapshot().value.count,100)
+ raw=JSON.stringify({'wf\ng':{at:Date.now()-31*86400000,value:{count:1}}})
+ assert.equal(createBatchPreferenceStore(1,'wf','g',defaultBatchPreferences(),storage).snapshot().value.count,100)
+ for(let i=0;i<45;i++){store=createBatchPreferenceStore(1,'wf',String(i),defaultBatchPreferences(),storage);store.patch({count:12})}
+ assert.equal(Object.keys(JSON.parse(raw)).length,32)
+ store=createBatchPreferenceStore(1,'wf','g',defaultBatchPreferences(),{...storage,setItem:()=>{throw Error('quota')}});store.patch({count:17})
+ assert.equal(store.snapshot().value.count,17);assert.match(store.snapshot().error,/当前填写仍保留/)
+})
+test('单项停止根据阶段显示准确含义，终态清除旧暂停但不能覆盖后续生成',()=>{
+ const batch={id:'b',mode:'doubao_prepare_all',status:'paused',version:3,createdAt:'2026-11-10T01:00:00Z',items:[{nodeId:'a',status:'queued'},{nodeId:'b',runId:'br_b',status:'review',submitted:true}]}
+ const views=batchNodeViews([{id:'a',role:'video'},{id:'b',role:'video'}],batch,true)
+ assert.equal(views[0].videoStopLabel,'取消此项');assert.equal(views[1].videoStopLabel,'结束本站等待')
+ const cancelled={...batch,status:'cancelled',items:[{nodeId:node.id,runId:'br_b',status:'cancelled'}]}
+ const states=batchFailureStates(cancelled,[node]);assert.equal(states[node.id].status,'skipped');assert.equal(states[node.id].error,undefined)
+ assert.deepEqual(batchFailureStates(cancelled,[node],{id:'new',startedAt:'2026-11-10T02:00:00Z',states:{[node.id]:{status:'running'}}}),{})
+})
+test('取消响应丢失先核对原批次；较旧、别的批次及未完成取消不得冒充成功',async()=>{
+ const intent={workflowId:'wf',batchId:'b',version:3,action:'stop-item',nodeId:'a'}
+ const done={id:'b',version:4,status:'paused',items:[{nodeId:'a',status:'cancelled'}]}
+ let sends=0,reads=0
+ const result=await reconcileBatchControl(intent,async()=>{sends++;throw Error('timeout')},async()=>{reads++;return done})
+ assert.equal(result.error,'');assert.equal(sends,1);assert.equal(reads,1)
+ for(const batch of [{...done,id:'other'},{...done,version:2},{...done,items:[{nodeId:'a',status:'queued'}]}])assert.equal(batchControlConfirmed(batch,intent),false)
+ const unknown=await reconcileBatchControl(intent,async()=>{throw Error('timeout')},async()=>{throw Error('offline')});assert.match(unknown.error,/正在核对/)
+ assert.equal(batchControlConfirmed({...done,status:'cancelled',items:[{nodeId:'a',status:'queued'}]},{...intent,action:'cancel'}),false)
+})
 test('结束的批次不再接管单项轮询，分项失败保留且不覆盖后来的运行',()=>{
  const batch={mode:'doubao_prepare_all',status:'done',createdAt:'2026-11-10T01:00:00Z',items:[{nodeId:node.id,runId:'old',status:'failed',message:'内容检查未通过'}]}
  assert.equal(batchTracksRuns(batch),false)

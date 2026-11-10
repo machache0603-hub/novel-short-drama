@@ -3,12 +3,20 @@ import type { SyntheticEvent } from 'react'
 import { createBatchPromptAnalyzer } from './batchPromptAnalyzer'
 import { emptyBatchAnalysis } from './batchPromptRules'
 import type { BatchBoundary, BatchRuleMode } from './batchPromptRules'
+import { defaultPromptPreferences, type BatchPromptPreferences } from './batchPreferences'
 
-export function useBatchPromptImport(scope: string, active: boolean, onEdit: () => void) {
-  const [text, updateText] = useState(''), [mode, updateMode] = useState<BatchRuleMode>('manual')
-  const [expression, setExpression] = useState('===任务==='), [samples, setSamples] = useState('')
-  const [boundary, setBoundary] = useState<BatchBoundary>('separator')
-  const [ignoreCase, setIgnoreCase] = useState(false), [normalizeWidth, setNormalizeWidth] = useState(false), [ignoreMarkdown, setIgnoreMarkdown] = useState(false)
+export function useBatchPromptImport(scope: string, active: boolean, onEdit: () => void, preferences?:{value:BatchPromptPreferences;patch:(patch:Partial<BatchPromptPreferences>)=>void}) {
+  const [text, updateText] = useState('')
+  const [localRules,setLocalRules]=useState(defaultPromptPreferences)
+  const {mode,expression,samples,boundary,ignoreCase,normalizeWidth,ignoreMarkdown}=preferences?.value??localRules
+  const updateRules=(patch:Partial<BatchPromptPreferences>)=>preferences?preferences.patch(patch):setLocalRules(previous=>({...previous,...patch}))
+  const updateMode=(mode:BatchRuleMode)=>updateRules({mode})
+  const setExpression=(expression:string)=>updateRules({expression})
+  const setSamples=(value:string|((previous:string)=>string))=>updateRules({samples:typeof value==='function'?value(samples):value})
+  const setBoundary=(boundary:BatchBoundary)=>updateRules({boundary})
+  const setIgnoreCase=(ignoreCase:boolean)=>updateRules({ignoreCase})
+  const setNormalizeWidth=(normalizeWidth:boolean)=>updateRules({normalizeWidth})
+  const setIgnoreMarkdown=(ignoreMarkdown:boolean)=>updateRules({ignoreMarkdown})
   const [selectedLines, setSelectedLines] = useState(''), [expanded, setExpanded] = useState(-1)
   const request = useMemo(() => ({ text, mode, expression, samples, boundary, ignoreCase, normalizeWidth, ignoreMarkdown }), [text, mode, expression, samples, boundary, ignoreCase, normalizeWidth, ignoreMarkdown])
   const { analyzer } = useMemo(() => ({ scope, analyzer: createBatchPromptAnalyzer(() => new Worker(new URL('./batchPromptRules.worker.ts', import.meta.url), { type: 'module' })) }), [scope])
@@ -40,7 +48,7 @@ export function useBatchPromptImport(scope: string, active: boolean, onEdit: () 
     onEdit(); updateMode('manual'); setBoundary(kind === 'separator' ? 'separator' : 'heading')
     setExpression(kind === 'separator' ? '===任务===' : kind === 'heading' ? '(?:分镜|镜头|场景)\\s*.+' : '【(?:分镜|镜头|场景)[：:｜|\\s].+】')
   }
-  function reset() { setText(''); setSamples(''); updateMode('manual'); setExpression('===任务==='); setBoundary('separator'); setIgnoreCase(false); setNormalizeWidth(false); setIgnoreMarkdown(false) }
+  function reset() { setText(''); if(!preferences)updateRules(defaultPromptPreferences()) }
   return {
     text, setText, mode, setMode, expression, setExpression: (value: string) => { onEdit(); setExpression(value) }, samples, setSamples: (value: string) => { onEdit(); setSamples(value) },
     boundary, setBoundary: (value: BatchBoundary) => { onEdit(); setBoundary(value) },
