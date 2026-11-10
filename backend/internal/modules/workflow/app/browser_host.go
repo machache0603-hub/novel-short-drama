@@ -314,7 +314,7 @@ func desiredHosted(state domain.BrowserVideoState, now time.Time) string {
 			continue
 		}
 		for _, d := range devices {
-			if !hostedSessionUsable(d, now) || d.Revoked || d.Pool == nil || !d.Pool.Enabled || poolBlocked(*d.Pool, now) || now.Before(d.HostControlUntil) || !slices.Contains(d.Pool.Models, j.Model) || poolSubmitted(*d.Pool, now) >= d.Pool.DailyLimit {
+			if !hostedSessionUsable(d, now) || d.Revoked || d.Pool == nil || !d.Pool.Enabled || poolBlocked(*d.Pool, now) || now.Before(d.HostControlUntil) || !slices.Contains(d.Pool.Models, j.Model) {
 				continue
 			}
 			return d.ID

@@ -52,7 +52,7 @@ export default function DoubaoAccountsPage() {
       <p className={styles.srOnly} aria-live="polite">{loading ? '正在读取账号…' : list.hasFilters ? `已筛选 ${list.total} / ${accounts.length} 个账号` : `${accounts.length} 个服务器账号，按账号名称排序`}</p>
       <AccountTable list={list} host={host} cookies={cookies} loading={loading} error={error} setTableEl={setTableEl} deletion={deletion} configuration={configuration} />
       <AccountPagination list={list} />
-      <p className={styles.footnote}>行内开关控制启停，「设置账号」调整型号和额度，右上角「账号池设置」管理收费和并发。今日剩余 = 本站每日上限 − 已提交 − 预占，北京时间 00:00 重置，不代表豆包网页余额。近 30 天含今日，仅统计本站成功保存的视频；Cookie 到期仅供参考。</p>
+      <p className={styles.footnote}>行内开关控制启停，「设置账号」调整型号和优先级，右上角「账号池设置」管理收费和并发。额度以豆包实际报错为准，用完后当日不再提交新请求，北京时间次日 00:00 允许重新尝试；已提交数仅作统计，不推算剩余额度。近 30 天含今日，仅统计本站成功保存的视频；Cookie 到期仅供参考。</p>
     </section>
     {deletion.target && <DeleteAccountDialog {...deletion} setDialogEl={setDialogEl} />}
     {configuration.form && <PoolConfigurationDialog ui={configuration} setDialogEl={setConfigurationDialogEl} />}

@@ -53,10 +53,10 @@ export function accountRow(account: PoolAccount) {
   return {
     ...account, statusKey: status,
     enableIssue: accountEnableIssue(account),
-    blockedLabel: ({ quota_exhausted: '网页额度不足，次日重新核验', login: '需要登录', verification: '需要完成网页验证', model_access: '账号缺少型号权限' } as Record<string, string>)[account.blockedReason ?? ''] ?? '',
+    blockedLabel: account.blockedReason === 'quota_exhausted' ? (account.quotaStatus === 'exhausted' ? '豆包已提示今日额度用完，次日允许重新尝试' : '额度待重新核验') : ({ login: '需要登录', verification: '需要完成网页验证', model_access: '账号缺少型号权限' } as Record<string, string>)[account.blockedReason ?? ''] ?? '',
     modelLabel: account.models.map(model => model === 'seedance-2.0-fast' ? '2.0 Fast' : '2.0').join(' / '),
-    quotaLabel: `${account.remaining} / ${account.dailyLimit} 次`,
-    quotaDetail: `已提交 ${account.submitted} · 预占 ${account.reserved}`,
+    quotaLabel: account.quotaStatus === 'exhausted' ? '今日额度用完' : account.quotaStatus === 'recheck' ? '待重新核验' : '待豆包确认',
+    quotaDetail: `今日已提交 ${account.submitted} · 准备中 ${account.reserved}`,
     successLabel: account.statistics ? `${account.statistics.succeeded30Days} 个` : '—',
     todaySuccessLabel: account.statistics ? `今日成功 ${account.statistics.succeededToday} 个` : '统计暂不可用',
     lastSuccessLabel: account.statistics?.lastSucceededAt ? `最近成功：${accountTime(Date.parse(account.statistics.lastSucceededAt))}` : account.statistics ? '近 30 天暂无成功视频' : '统计暂不可用',

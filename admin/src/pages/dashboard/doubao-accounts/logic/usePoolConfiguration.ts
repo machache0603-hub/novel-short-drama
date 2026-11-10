@@ -25,7 +25,7 @@ export function usePoolConfiguration(data: BrowserPool | null, onChanged: (value
   }
   function close() { if (!pending.current) { setForm(null); setError('') } }
   function onCancel(event: SyntheticEvent<HTMLDialogElement>) { event.preventDefault(); close() }
-  function change(key: 'name' | 'enabled' | 'dailyLimit' | 'priority' | 'concurrency' | 'standard' | 'fast', value: string | boolean) {
+  function change(key: 'name' | 'enabled' | 'priority' | 'concurrency' | 'standard' | 'fast', value: string | boolean) {
     if (pending.current) return
     setError(''); setForm(previous => previous ? { ...previous, [key]: value } : previous)
   }

@@ -259,7 +259,7 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if event.Phase == "attention" && event.SessionURL == "" && poolAccountFailure(&state, j, event.ErrorCode) {
 		return s.saveBrowserState(ctx, owner, state)
 	}
-	if j.Pool && event.Phase == "attention" {
+	if j.Pool && (event.Phase == "attention" || event.Phase == "failed" && event.ErrorCode == "quota_exhausted") {
 		for k := range state.Devices {
 			if state.Devices[k].ID == device && state.Devices[k].Pool != nil {
 				a := state.Devices[k].Pool
@@ -276,6 +276,13 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if event.Phase == "preparing" && (j.SubmissionStarted || j.SessionURL != "" || j.ErrorCode == "uncertain") {
 		return browserError("提交结果待确认，禁止重复提交")
 	}
+	if j.Pool && event.Phase == "submitting" && !j.SubmissionStarted {
+		for _, d := range state.Devices {
+			if d.ID == device && d.Pool != nil && poolBlocked(*d.Pool, time.Now()) {
+				return browserError("豆包账号当前不可继续提交，请核对原任务后等待账号恢复")
+			}
+		}
+	}
 	if event.SessionURL != "" {
 		if !validBrowserSession(event.SessionURL) || (j.SessionURL != "" && j.SessionURL != event.SessionURL) {
 			return browserError("任务页面与原任务不一致")
@@ -284,6 +291,14 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	}
 	if (event.Phase == "accepted" || event.Phase == "generating" || event.Phase == "downloading") && j.SessionURL == "" {
 		return browserError("缺少原任务页面，不能确认提交成功")
+	}
+	if j.Pool && (event.Phase == "accepted" || event.Phase == "generating") {
+		for k := range state.Devices {
+			d := &state.Devices[k]
+			if d.ID == device && d.Pool != nil && d.Pool.BlockedReason == "quota_exhausted" && !poolBlocked(*d.Pool, time.Now()) {
+				d.Pool.BlockedReason, d.Pool.BlockedUntil = "", ""
+			}
+		}
 	}
 	if !validBrowserPreparation(event.Preparation, len(j.References)) {
 		return browserError("无效的准备进度")

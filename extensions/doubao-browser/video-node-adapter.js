@@ -459,7 +459,7 @@
     // 只在本节点发送控件明确禁用时检查编辑器内的语义提示，不扫描正文或其他任务。
     if (send && (send.disabled || send.getAttribute('aria-disabled') === 'true' || send.getAttribute('data-disabled') === 'true')) {
       const alerts = [...c.querySelectorAll('[role="alert"],[role="status"]')].filter(el => visible(el) && !el.closest('[contenteditable],textarea,[data-testid="attachment-image-card"]'))
-      if (alerts.some(el => /(?:今日|今日剩余|每日).{0,12}(?:次数|额度).{0,12}(?:用完|用尽|不足|已达上限)|(?:次数|额度)(?:已用完|已耗尽|不足)/u.test(el.innerText))) throw new Error('quota_exhausted')
+      if (alerts.some(el => quotaExhausted(el.getAttribute('aria-label') || el.innerText))) throw new Error('quota_exhausted')
     }
     if (!visible(send) || send.disabled || send.getAttribute('aria-disabled') === 'true' || send.getAttribute('data-disabled') === 'true') throw new Error('parameters')
     send.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -535,6 +535,7 @@
     }
     return values.length && values.every(value => Number.isFinite(value) && value >= 0 && value <= 100 && value === values[0]) ? values[0] : undefined
   }
+  const quotaExhausted = text => /(?:今日|每日).{0,12}(?:次数|额度).{0,12}(?:用完|用尽|不足|已达上限)|(?:次数|额度)(?:已用完|已耗尽|不足)/u.test(text)
   function observe(payload) {
     guard(payload)
     const n = node(payload.nodeId), r = resource(payload.nodeId)
@@ -549,9 +550,14 @@
     if (urls.length > 1) throw new Error('uncertain')
     const version = r.dataset.canvasGenerationVersion || ''
     const contentRejected = reviewRejected(payload.nodeId)
-    const failed = contentRejected || ['failed', 'error'].includes(state) || /生成失败|无法生成|额度不足/.test(n.innerText)
+    // 只认本节点的失败状态与语义错误提示；正文、其他节点和历史成片
+    // 中出现“额度不足”不能把整个账号标为用完。
+    const quotaRejected = !urls.length && (!generating && !queued || ['failed', 'error'].includes(state)) &&
+      [...n.querySelectorAll('[role="alert"],[role="status"]')].some(el => visible(el) &&
+        !el.closest('[contenteditable],textarea,[data-testid="attachment-image-card"]') && quotaExhausted(el.getAttribute('aria-label') || el.innerText))
+    const failed = contentRejected || quotaRejected || ['failed', 'error'].includes(state) || /生成失败|无法生成|额度不足/.test(n.innerText)
     const accepted = generating || queued || failed || !!urls.length || ['queued', 'generating', 'running', 'processing', 'succeeded', 'completed', 'done', 'ready', 'failed', 'error'].includes(state)
-    return { ok: true, accepted, generating, failed, generationVersion: version, generationPercent: generating && !failed && !urls.length ? generationPercent(loading) : undefined, failureReason: contentRejected ? 'content_review' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
+    return { ok: true, accepted, generating, failed, generationVersion: version, generationPercent: generating && !failed && !urls.length ? generationPercent(loading) : undefined, failureReason: contentRejected ? 'content_review' : quotaRejected ? 'quota_exhausted' : '', videoURL: urls[0] || '', state, sessionURL: location.origin + location.pathname }
   }
   function stopWatching() {
     if (!watched) return

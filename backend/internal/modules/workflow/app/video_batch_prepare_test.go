@@ -178,8 +178,8 @@ func TestPreparedPoolCapacityAndHostedPin(t *testing.T) {
 	second := ready
 	second.ID = "second"
 	state.Jobs = append(state.Jobs, second)
-	if got := batchPoolCandidate(state, queued, time.Now(), false); got != b {
-		t.Fatalf("daily reservation not enforced: %s", got)
+	if got := batchPoolCandidate(state, queued, time.Now(), false); got != a {
+		t.Fatalf("local reservations must not block preparation: %s", got)
 	}
 	second.DeviceID = b
 	second.Phase = "preparing"
@@ -220,19 +220,10 @@ func TestPreparedPoolFullBatchQuotaAndSequentialSubmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := domain.VideoBatchRequest{ID: "batch-pool-fixture-0001", NodeIDs: ids, Mode: browserBatchMode}
-	// Lowering both accounts to one slot rejects the entire batch before any quote.
+	// Legacy local limits do not prevent preparing four tasks on one account.
 	initial, _ := s.browserVideos.Load(ctx, 0)
 	for i := range initial.Devices {
 		initial.Devices[i].Pool.DailyLimit = 1
-	}
-	if err = s.saveBrowserState(ctx, 0, initial); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.SubmitVideoBatch(ctx, wf.Workflow.ID, req); err == nil || len(billing.quotes) != 0 {
-		t.Fatal("oversized batch entered preparation")
-	}
-	for i := range initial.Devices {
-		initial.Devices[i].Pool.DailyLimit = 2
 	}
 	if err = s.saveBrowserState(ctx, 0, initial); err != nil {
 		t.Fatal(err)
@@ -270,10 +261,8 @@ func TestPreparedPoolFullBatchQuotaAndSequentialSubmission(t *testing.T) {
 		advanceBatch(t, s, ctx, wf.Workflow.ID)
 	}
 	st, _ := s.browserVideos.Load(ctx, 0)
-	for _, d := range devices {
-		if poolReserved(st, d["deviceId"]) != 2 {
-			t.Fatal("quota reservations not distributed")
-		}
+	if poolReserved(st, devices[0]["deviceId"]) != 4 || poolReserved(st, devices[1]["deviceId"]) != 0 {
+		t.Fatal("same batch should prefer its original account without a local quota ceiling")
 	}
 	for range 4 {
 		j, token, worker := claim()
@@ -316,7 +305,11 @@ func TestPreparedPoolFullBatchQuotaAndSequentialSubmission(t *testing.T) {
 	}
 	st, _ = s.browserVideos.Load(ctx, 0)
 	for _, d := range st.Devices {
-		if d.Pool.Submitted != 2 || poolReserved(st, d.ID) != 0 {
+		expected := 0
+		if d.ID == devices[0]["deviceId"] {
+			expected = 4
+		}
+		if d.Pool.Submitted != expected || poolReserved(st, d.ID) != 0 {
 			t.Fatal("quota counted more than once")
 		}
 	}

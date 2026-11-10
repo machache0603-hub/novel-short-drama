@@ -429,7 +429,7 @@ async function tick() {
         // A paused/uncertain request can have reached a terminal page result.
         // Reconcile its receipt first; existing servers require accepted → failed.
         if (['submitting', 'attention'].includes(job.phase)) await report(config, job, 'accepted', { sessionUrl: local.sessionURL })
-        const errorCode = observed.failureReason === 'content_review' ? 'content_review' : 'generation'
+        const errorCode = ['content_review', 'quota_exhausted'].includes(observed.failureReason) ? observed.failureReason : 'generation'
         const target = local.canvasNodeId ? { canvasUrl: local.canvasSessionURL || local.sessionURL, nodeId: local.canvasNodeId, generationVersion: receipt?.generationVersion || observed.generationVersion || '', generationKey: receipt?.generationKey || '' } : undefined
         await report(config, job, 'failed', { errorCode, target })
         await saveLocal({ ...local, errorCode, errorStep: observed.failureReason || '' }); return

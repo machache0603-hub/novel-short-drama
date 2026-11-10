@@ -18,7 +18,7 @@ try {
         <nav><div data-testid="flow_chat_sidebar"><section data-testid="conversation-section-visible">
           <div data-testid="conversation-list-v2-item" data-conversation-id="12345678901234567">旧画布</div>
           <div data-testid="conversation-list-v2-item" data-conversation-id="23456789012345678">可用画布</div>
-        </section></div></nav><div id="input-engine-container"><textarea>保留的个人草稿</textarea></div>
+        </section></div></nav>${ready ? '' : '<div aria-busy="true">加载中</div>'}<div id="input-engine-container"><textarea>保留的个人草稿</textarea></div>
         ${ready ? '<div data-testid="send_message">创建新画布</div><div data-testid="receive_message"><div data-plugin-identifier="block_type:10030 | artifact_block.resource_type:16" data-block-id="original-canvas"></div></div>' : ''}
         <script>
           window.chrome={runtime:{id:'fixture',onMessage:{addListener(fn){window.listener=fn}}}};

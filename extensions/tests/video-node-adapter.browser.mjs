@@ -148,6 +148,30 @@ try {
   assert.equal((await call('observe', { nodeId: 'missing' })).ok, false)
   await page.evaluate(id => { const n = document.querySelector('[data-id="'+id+'"]'); n.querySelector('video').remove(); n.querySelector('[data-canvas-loading-transition]').remove(); n.insertAdjacentHTML('beforeend', '<div role="status" aria-label="审核不通过">审核不通过<button>重新编辑</button></div>') }, payload.nodeId)
   const rejected = await call('observe'); assert.equal(rejected.failed, true); assert.equal(rejected.failureReason, 'content_review'); assert.equal(rejected.videoURL, '')
+  await page.evaluate(id => {
+    const n = document.querySelector(`.react-flow__node[data-id="${id}"]`)
+    n.querySelectorAll('[role="status"],[role="alert"]').forEach(el => el.remove())
+    n.querySelector('[data-canvas-open-resource-id]').dataset.canvasGenerationState = 'failed'
+    n.insertAdjacentHTML('beforeend', '<div contenteditable="true"><span role="alert">今日额度已用完</span></div>')
+    document.querySelector('[data-id="old"]').insertAdjacentHTML('beforeend', '<div role="alert">今日额度已用完</div>')
+  }, payload.nodeId)
+  assert.equal((await call('observe')).failureReason, '', '正文和其他节点不能标记额度用完')
+  for (const text of ['今日生成次数已达上限', '额度已耗尽', '今日视频生成额度不足']) {
+    await page.evaluate(({ id, text }) => {
+      const n = document.querySelector(`.react-flow__node[data-id="${id}"]`)
+      n.querySelector('#quota-result')?.remove()
+      const error = document.createElement('div'); error.id = 'quota-result'; error.role = 'status'; error.setAttribute('aria-label', text); n.append(error)
+    }, { id: payload.nodeId, text })
+    const quota = await call('observe'); assert.equal(quota.failed, true); assert.equal(quota.failureReason, 'quota_exhausted')
+  }
+  await page.locator('#quota-result').evaluate(el => { el.style.display = 'none' })
+  assert.equal((await call('observe')).failureReason, '', '隐藏的旧报错不是额度证据')
+  await page.evaluate(id => {
+    const n = document.querySelector(`.react-flow__node[data-id="${id}"]`)
+    n.querySelector('#quota-result').remove(); n.querySelector('[contenteditable]').remove()
+    n.querySelector('[data-canvas-open-resource-id]').dataset.canvasGenerationState = 'pending'
+    n.insertAdjacentHTML('beforeend', '<div role="status" aria-label="审核不通过">审核不通过</div>')
+  }, payload.nodeId)
   // An explicit retry restores a draft on this same node (the MAIN-world
   // native-draft bridge has its own fixture), never uses create-node.
   payload = { ...payload, job: { ...job, id: 'retry-job', retryOf: job.id, retryGenerationKey: 'a'.repeat(64), target: { canvasUrl: payload.canvasURL, nodeId: payload.nodeId }, references: [], prompt: '修改后的内容\n第二行' } }

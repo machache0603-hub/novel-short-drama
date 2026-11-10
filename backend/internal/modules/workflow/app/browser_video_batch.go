@@ -18,27 +18,24 @@ func browserBatchSame(a, b domain.BrowserVideoJob) bool {
 	return a.Batch != nil && b.Batch != nil && a.Batch.ID == b.Batch.ID && a.WorkflowID == b.WorkflowID && a.OwnerID == b.OwnerID
 }
 
-// 两个型号共享账号额度；整批准备不能等到发送后才释放名额，否则会相互等待。
+// 只核验本批型号有可用账号；豆包未明确拒绝前，不根据本站次数估算额度。
 func preparedPoolHasCapacity(state domain.BrowserVideoState, demand map[string]int, now time.Time) bool {
-	total, standard, fast := 0, 0, 0
+	available := map[string]bool{}
 	for _, d := range state.Devices {
 		a := d.Pool
 		if a == nil || !a.Enabled || d.Revoked || !hostedSessionUsable(d, now) || poolBlocked(*a, now) {
 			continue
 		}
-		available := max(0, a.DailyLimit-poolSubmitted(*a, now)-poolReserved(state, d.ID))
-		hasStandard, hasFast := slices.Contains(a.Models, "seedance-2.0"), slices.Contains(a.Models, "seedance-2.0-fast")
-		if hasStandard || hasFast {
-			total += available
-		}
-		if hasStandard {
-			standard += available
-		}
-		if hasFast {
-			fast += available
+		for _, model := range a.Models {
+			available[model] = true
 		}
 	}
-	return demand["seedance-2.0"] <= standard && demand["seedance-2.0-fast"] <= fast && demand["seedance-2.0"]+demand["seedance-2.0-fast"] <= total
+	for model, count := range demand {
+		if count > 0 && !available[model] {
+			return false
+		}
+	}
+	return true
 }
 
 func batchPoolCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJob, now time.Time, online bool) string {
@@ -60,7 +57,7 @@ func batchPoolCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJ
 		busy := slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
 			return j.DeviceID == d.ID && browserPending(j) && (!browserBatchSame(j, job) || j.Phase != "prepared" && j.Phase != "verified")
 		})
-		if !busy && poolSubmitted(*a, now)+poolReserved(state, d.ID) < a.DailyLimit {
+		if !busy {
 			return d.ID
 		}
 	}
@@ -73,6 +70,11 @@ func batchSubmitCapacity(state domain.BrowserVideoState, j domain.BrowserVideoJo
 	}
 	if state.Pool == nil || !state.Pool.Enabled {
 		return false
+	}
+	for _, d := range state.Devices {
+		if d.ID == j.DeviceID && d.Pool != nil && poolBlocked(*d.Pool, time.Now()) {
+			return false
+		}
 	}
 	count := 0
 	for _, other := range state.Jobs {

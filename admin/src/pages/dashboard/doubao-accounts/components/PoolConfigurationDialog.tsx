@@ -7,7 +7,7 @@ export default function PoolConfigurationDialog({ ui, setDialogEl }: Props) {
   if (!form) return null
   const pool = form.kind === 'pool'
   return <dialog ref={setDialogEl} className={styles.dialog} aria-labelledby="pool-configuration-title" onCancel={ui.onCancel}>
-    <header><div><h2 id="pool-configuration-title">{pool ? '账号池设置' : '设置账号'}</h2><p>{pool ? '统一设置网站账号池的开放状态、按次价格和并发数量。' : `配置账号“${ui.account?.name ?? form.name}”的启停、型号和本站额度。`}</p></div><button type="button" disabled={ui.busy} onClick={ui.close} aria-label="关闭设置">×</button></header>
+    <header><div><h2 id="pool-configuration-title">{pool ? '账号池设置' : '设置账号'}</h2><p>{pool ? '统一设置网站账号池的开放状态、按次价格和并发数量。' : `配置账号“${ui.account?.name ?? form.name}”的启停、型号和优先级。`}</p></div><button type="button" disabled={ui.busy} onClick={ui.close} aria-label="关闭设置">×</button></header>
     <form onSubmit={ui.onSubmit}>
       <div className={styles.content}>
         {ui.error && <p role="alert" className={styles.error}>{ui.error}</p>}
@@ -27,11 +27,10 @@ export default function PoolConfigurationDialog({ ui, setDialogEl }: Props) {
             {ui.enableIssue && <p className={styles.hint}>{ui.enableIssue}。可先停用并保存其他配置。</p>}
             <div className={styles.fields}>
               <label className={styles.full}>账号名称<input maxLength={40} required value={form.name} onChange={event => ui.change('name', event.target.value)} /></label>
-              <label>本站每日上限<input type="number" min="1" max="100" step="1" required value={form.dailyLimit} onChange={event => ui.change('dailyLimit', event.target.value)} /></label>
               <label>优先级<input type="number" min="0" max="999" step="1" required value={form.priority} onChange={event => ui.change('priority', event.target.value)} /></label>
             </div>
             <div className={styles.models} role="group" aria-label="账号可用型号"><span>可用型号</span>{ui.models.map(model => <label className={styles.check} key={model.id}><input type="checkbox" checked={form.models.includes(model.id)} onChange={event => ui.toggleModel(model.id, event.target.checked)} />{model.label}</label>)}</div>
-            <p className={styles.hint}>每日上限仅统计本站派发，北京时间 00:00 重置；调整上限不清零已提交次数。优先级数字越小越先使用。停用后不再分配新任务，已有任务保留。</p>
+            <p className={styles.hint}>仅在豆包明确提示额度用完后暂停该账号的新提交，北京时间次日 00:00 允许重新尝试；本站不预设每日次数上限。优先级数字越小越先使用。停用后不再分配新任务，已有任务保留。</p>
           </>}
         </fieldset>
       </div>

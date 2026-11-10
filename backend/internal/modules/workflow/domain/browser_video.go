@@ -210,6 +210,7 @@ type BrowserPoolAccountDTO struct {
 	Status              string                        `json:"status"`
 	Reserved            int                           `json:"reserved"`
 	Remaining           int                           `json:"remaining"`
+	QuotaStatus         string                        `json:"quotaStatus"` // unknown / exhausted / recheck；remaining=-1 表示无法预知。
 	CanvasCache         BrowserVideoCanvasCache       `json:"canvasCache"`
 	BrowserPoolAccount
 }

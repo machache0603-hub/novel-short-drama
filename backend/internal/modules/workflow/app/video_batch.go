@@ -259,7 +259,7 @@ func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.Vi
 			return nil, e
 		}
 		if !preparedPoolHasCapacity(state, poolDemand, time.Now()) {
-			return nil, batchError("网站号池今日剩余额度不足以整批准备，请减少本批任务数量，或等待管理员增加额度后重试")
+			return nil, batchError("本批型号暂没有可用的网站账号，请等待账号恢复或联系管理员处理")
 		}
 	}
 	if f.VideoBatch != nil {

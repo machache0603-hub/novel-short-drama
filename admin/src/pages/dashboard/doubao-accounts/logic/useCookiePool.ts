@@ -77,7 +77,7 @@ export function useCookiePool(onChanged: () => void) {
         requests.current = retry
         setEditor(previous => previous ? previous.mode === 'edit' ? previous : { ...previous, mode: 'batch', text: JSON.stringify(retry.map(({ name, cookies }) => ({ name, cookies })), null, 2), files: [] } : previous)
       }
-      setMessage(`已保存 ${result.length - failed.length} 个账号${failed.length ? `，${failed.length} 个未导入，请查看下方原因` : '，等待服务器逐个检查登录状态'}。新账号默认停用，请核验后设置型号和每日上限。`)
+      setMessage(`已保存 ${result.length - failed.length} 个账号${failed.length ? `，${failed.length} 个未导入，请查看下方原因` : '，等待服务器逐个检查登录状态'}。新账号默认停用，请核验后设置型号和优先级。`)
     } catch (e) { if (alive.current) setError(`${explain(e)}；可以再次提交核对原请求，不会重复新建账号。`) }
     finally { pending.current = false; if (alive.current) setBusy(false) }
   }

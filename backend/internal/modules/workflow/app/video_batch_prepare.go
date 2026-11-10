@@ -76,7 +76,7 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			}
 		}
 		if !preparedPoolHasCapacity(state, demand, time.Now()) {
-			r.Batch.Status, r.Batch.Message = "paused", "号池剩余额度不足，已暂停整批准备；请等待额度恢复后继续，或取消未提交任务"
+			r.Batch.Status, r.Batch.Message = "paused", "本批型号暂没有可用的网站账号，已暂停整批准备；请等待账号恢复后继续，或取消未提交任务"
 		}
 	}
 	for i := range r.Batch.Items {

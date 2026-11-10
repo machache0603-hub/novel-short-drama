@@ -40,7 +40,7 @@ func poolSettings(state *domain.BrowserVideoState) *domain.BrowserPoolSettings {
 }
 
 func poolCalendar(now time.Time) (string, time.Time) {
-	// 本站每日上限固定北京时间，不受服务器或提交代码时的时区影响。
+	// 提交统计与豆包明确报额度用完后的冷却期按北京时间自然日计算。
 	local := now.In(time.FixedZone("Asia/Shanghai", 8*60*60))
 	return local.Format("2006-01-02"), time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, local.Location())
 }
@@ -102,9 +102,7 @@ func poolCandidate(state domain.BrowserVideoState, model string, now time.Time) 
 		if a == nil || !a.Enabled || d.Revoked || !hostedSessionUsable(d, now) || now.Before(d.HostControlUntil) || now.Before(d.HostSwitchUntil) || !poolOnline(d, now) || poolBlocked(*a, now) || !slices.Contains(a.Models, model) || poolDeviceBusy(state, d.ID) {
 			continue
 		}
-		if poolSubmitted(*a, now)+poolReserved(state, d.ID) < a.DailyLimit {
-			return d.ID
-		}
+		return d.ID
 	}
 	return ""
 }
@@ -132,6 +130,13 @@ func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDT
 		}
 		a := *d.Pool
 		a.Submitted = poolSubmitted(a, now)
+		quotaStatus := "unknown"
+		if a.BlockedReason == "quota_exhausted" {
+			quotaStatus = "recheck"
+			if poolBlocked(a, now) {
+				quotaStatus = "exhausted"
+			}
+		}
 		reserved := poolReserved(state, d.ID)
 		status := "可用"
 		switch {
@@ -143,8 +148,6 @@ func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDT
 			status = "浏览器离线"
 		case poolDeviceBusy(state, d.ID):
 			status = "任务处理中"
-		case a.Submitted+reserved >= a.DailyLimit:
-			status = "今日上限已用完"
 		case a.BlockedReason == "quota_exhausted":
 			status = "等待重新核验额度"
 		}
@@ -156,13 +159,13 @@ func poolDTO(state domain.BrowserVideoState, now time.Time) domain.BrowserPoolDT
 			status = "管理员正在登录 / 检查"
 		} else if !hostedSessionUsable(d, now) {
 			status = "等待登录状态核验"
-		} else if !poolOnline(d, now) && a.Enabled && !poolBlocked(a, now) && a.Submitted+reserved < a.DailyLimit {
+		} else if !poolOnline(d, now) && a.Enabled && !poolBlocked(a, now) {
 			status = "按需启动"
 		}
 		if d.RemovalPending {
 			status = "正在删除，等待清理服务器登录资料"
 		}
-		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{RemovalPending: d.RemovalPending, DeleteBlockedReason: poolDeleteBlocked(state, d, now), HostSession: d.HostSession, Hosted: d.Hosted, HostProvisioned: d.HostProvisioned, ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: max(0, a.DailyLimit-a.Submitted-reserved), CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
+		out.Accounts = append(out.Accounts, domain.BrowserPoolAccountDTO{RemovalPending: d.RemovalPending, DeleteBlockedReason: poolDeleteBlocked(state, d, now), HostSession: d.HostSession, Hosted: d.Hosted, HostProvisioned: d.HostProvisioned, ID: d.ID, Name: d.Name, LastSeen: d.LastSeen, Online: poolOnline(d, now), Status: status, Reserved: reserved, Remaining: -1, QuotaStatus: quotaStatus, CanvasCache: d.CanvasCache, BrowserPoolAccount: a})
 	}
 	for _, j := range state.Jobs {
 		if j.Phase == "queued" {
@@ -244,8 +247,8 @@ func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req dom
 	s.browserHostMu.Lock()
 	defer s.browserHostMu.Unlock()
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" || len([]rune(req.Name)) > 40 || req.DailyLimit < 1 || req.DailyLimit > 100 || req.Priority < 0 || req.Priority > 999 || len(req.Models) < 1 || len(req.Models) > 2 {
-		return domain.BrowserPoolDTO{}, browserError("请填写账号名称、1–100 的每日上限、0–999 的优先级及可用型号")
+	if req.Name == "" || len([]rune(req.Name)) > 40 || req.Priority < 0 || req.Priority > 999 || len(req.Models) < 1 || len(req.Models) > 2 {
+		return domain.BrowserPoolDTO{}, browserError("请填写账号名称、0–999 的优先级及可用型号")
 	}
 	for _, model := range req.Models {
 		if model != "seedance-2.0" && model != "seedance-2.0-fast" {
@@ -273,7 +276,8 @@ func (s *service) SaveBrowserPoolAccount(ctx context.Context, id string, req dom
 		return domain.BrowserPoolDTO{}, browserError("请先完成服务器账号登录状态检查，确认可用后再启用")
 	}
 	d.Name = req.Name
-	d.Pool.Enabled, d.Pool.DailyLimit, d.Pool.Priority, d.Pool.Models = req.Enabled, req.DailyLimit, req.Priority, slices.Compact(slices.Sorted(slices.Values(req.Models)))
+	// dailyLimit 仅保留旧存储兼容；新旧客户端都不能再配置本站次数拦截。
+	d.Pool.Enabled, d.Pool.Priority, d.Pool.Models = req.Enabled, req.Priority, slices.Compact(slices.Sorted(slices.Values(req.Models)))
 	state.Pool.Revision++
 	if err = s.saveBrowserState(ctx, 0, state); err != nil {
 		return domain.BrowserPoolDTO{}, err
@@ -400,7 +404,7 @@ func poolWaitLabel(state domain.BrowserVideoState, model string) string {
 		if !hostedSessionUsable(d, now) || poolBlocked(*d.Pool, now) && d.Pool.BlockedReason != "quota_exhausted" {
 			attention = true
 		}
-		if !poolBlocked(*d.Pool, now) && poolSubmitted(*d.Pool, now) < d.Pool.DailyLimit {
+		if !poolBlocked(*d.Pool, now) {
 			quota = true
 		}
 	}

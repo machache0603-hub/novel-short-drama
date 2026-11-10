@@ -357,6 +357,15 @@
       return { ok: true, waiting: true }
     }
     if (payload.inspectOnly) return { ok: true, needsReveal: true }
+    // 已失效会话也会永久残留 aria-busy。空会话先查只读元数据，不能被
+    // 加载标记挡住；明确不存在才跳过缓存，网络/未知响应仍继续等待。
+    // 已挂载的消息、画布或嵌入页面仍走原控件核验，不推断其失效。
+    if (!userMessages().length && !replies().length && document.readyState === 'complete' &&
+      ![...document.querySelectorAll('canvas,.react-flow,iframe')].some(visible)) {
+      const message = document.body.innerText
+      if (message.length < 1000 && /未找到页面/.test(message) && /页面不存在/.test(message)) return { ok: true, unavailable: true }
+      return { ok: true, waiting: true, checkSession: true }
+    }
     if (!existingEntries().length && (pageBusy() || [...document.querySelectorAll('canvas,.react-flow,iframe')].some(visible))) return { ok: true, waiting: true }
     const { entries, complete } = await findExistingEntry(payload)
     if (entries.length > 1) { restoreConversationScroll(); throw new Error('canvas_uncertain') }

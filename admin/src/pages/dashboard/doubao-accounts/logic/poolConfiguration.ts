@@ -5,7 +5,7 @@ export const poolModels: { id: PoolModel; label: string }[] = [
   { id: 'seedance-2.0-fast', label: 'Seedance 2.0 Fast' },
 ]
 export type PoolSettingsForm = { kind: 'pool'; enabled: boolean; concurrency: string; standard: string; fast: string; revision: number }
-export type PoolAccountForm = { kind: 'account'; id: string; name: string; enabled: boolean; dailyLimit: string; priority: string; models: PoolModel[]; revision: number }
+export type PoolAccountForm = { kind: 'account'; id: string; name: string; enabled: boolean; priority: string; models: PoolModel[]; revision: number }
 export type ConfigurationForm = PoolSettingsForm | PoolAccountForm
 
 export function withPreviousStatistics(previous: BrowserPool | null, value: BrowserPool): BrowserPool {
@@ -20,7 +20,7 @@ export function poolSettingsForm(pool: BrowserPool): PoolSettingsForm {
   return { kind: 'pool', enabled: pool.enabled, concurrency: String(pool.concurrency), standard: pool.prices['seedance-2.0'] ?? '', fast: pool.prices['seedance-2.0-fast'] ?? '', revision: pool.revision }
 }
 export function poolAccountForm(account: PoolAccount, revision: number): PoolAccountForm {
-  return { kind: 'account', id: account.id, name: account.name, enabled: account.enabled, dailyLimit: String(account.dailyLimit), priority: String(account.priority), models: [...account.models], revision }
+  return { kind: 'account', id: account.id, name: account.name, enabled: account.enabled, priority: String(account.priority), models: [...account.models], revision }
 }
 export function accountEnableIssue(account?: PoolAccount, now = Date.now()) {
   if (!account || account.removalPending) return '账号已移除或正在删除，不能启用'
@@ -37,7 +37,6 @@ export function configurationIssue(form: ConfigurationForm, account?: PoolAccoun
   }
   if (!account || account.removalPending) return '账号已移除或正在删除，请关闭设置并刷新列表'
   if (!form.name.trim() || [...form.name.trim()].length > 40) return '账号名称须为 1–40 个字符'
-  if (!/^\d+$/.test(form.dailyLimit) || Number(form.dailyLimit) < 1 || Number(form.dailyLimit) > 100) return '本站每日上限须为 1–100 的整数'
   if (!/^\d+$/.test(form.priority) || Number(form.priority) > 999) return '优先级须为 0–999 的整数'
   if (!form.models.length) return '请至少选择一个可用型号'
   return form.enabled ? accountEnableIssue(account) : ''
@@ -46,5 +45,5 @@ export function poolSettingsPayload(form: PoolSettingsForm): PoolSettings {
   return { enabled: form.enabled, concurrency: Number(form.concurrency), revision: form.revision, prices: { 'seedance-2.0': form.standard.trim(), 'seedance-2.0-fast': form.fast.trim() } }
 }
 export function poolAccountPayload(form: PoolAccountForm): PoolAccountUpdate {
-  return { name: form.name.trim(), enabled: form.enabled, dailyLimit: Number(form.dailyLimit), priority: Number(form.priority), models: [...form.models], revision: form.revision }
+  return { name: form.name.trim(), enabled: form.enabled, priority: Number(form.priority), models: [...form.models], revision: form.revision }
 }

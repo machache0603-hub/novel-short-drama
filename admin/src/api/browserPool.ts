@@ -9,11 +9,11 @@ export interface PoolAccount {
 	 hostSession?: HostedSession
 	 hosted?: boolean; hostProvisioned?: boolean
   id: string; name: string; enabled: boolean; dailyLimit: number; priority: number; models: PoolModel[]
-  lastSeen: string; online: boolean; status: string; submitted: number; reserved: number; remaining: number
+  lastSeen: string; online: boolean; status: string; submitted: number; reserved: number; remaining: number; quotaStatus?: 'unknown' | 'exhausted' | 'recheck'
   blockedReason?: string; blockedUntil?: string; canvasCache: { url: string; revision: number; updatedAt?: string }
 }
 export interface BrowserPool extends PoolSettings { timezone: string; nextReset: string; accounts: PoolAccount[]; queued: number; active: number; statisticsSince?: string; statisticsUntil?: string; statisticsError?: string; unattributedSuccesses?: number }
-export interface PoolAccountUpdate { revision: number; name: string; enabled: boolean; dailyLimit: number; priority: number; models: PoolModel[] }
+export interface PoolAccountUpdate { revision: number; name: string; enabled: boolean; priority: number; models: PoolModel[] }
 export interface PoolPairing { code: string; expiresAt: string }
 const path = '/api/admin/browser-video-pool'
 export const fetchBrowserPool = (signal?: AbortSignal) => request<BrowserPool>(path, { signal, cache: 'no-store' })

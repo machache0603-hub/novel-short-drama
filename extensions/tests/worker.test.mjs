@@ -5,7 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 test('worker resumes existing videos and automatically prepares a Work canvas for new tasks', async () => {
   const values = {}; let listener, alarm; let job = null; let submits = 0, downloads = 0, hasDocument = false
   let tabURL = 'https://www.doubao.com/chat/session', canvasSubmits = 0, canvasSubmitted = false, openedTabs = 0
-  let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false
+  let cache = { url: '', revision: 0 }, cacheWrites = 0, loseCacheResponse = true, nodeFailure = false, nodeFailureCode = 'content_review'
   const phases = []
   let tabActive = false, activations = 0
   let executionAnchor, windowCreates = 0
@@ -71,7 +71,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
           return { ok: true, accepted: true }
         }
         if (message.command === 'observe' && !canvasPaneOpen) return { ok: false, code: 'page_changed' }
-        if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, generationPercent, failureReason: nodeFailure ? 'content_review' : '', sessionURL: tabURL }
+        if (message.command === 'observe') return { ok: true, accepted: true, generating: !nodeFailure, failed: nodeFailure, generationPercent, failureReason: nodeFailure ? nodeFailureCode : '', sessionURL: tabURL }
         return { ok: true }
       }
       if (['enter', 'prepare'].includes(message.command)) return { ok: true }
@@ -253,6 +253,14 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(submits, submittedBeforeRetry + 1, 'failure never retries automatically')
   job = { ...job, retryOf: undefined, retryGenerationKey: undefined, target: undefined }
   nodeFailure = false
+  job = { ...job, id: 'br_quota_failure', phase: 'queued', sessionUrl: undefined, errorCode: '' }
+  for (let i = 0; i < 12; i++) await tick()
+  nodeFailure = true; nodeFailureCode = 'quota_exhausted'
+  const beforeQuota = submits
+  await tick(); await tick()
+  assert.equal(job.phase, 'failed'); assert.equal(job.errorCode, 'quota_exhausted', '明确的豆包额度报错透传给账号池')
+  assert.equal(submits, beforeQuota, '额度失败不重发当前生成')
+  nodeFailure = false; nodeFailureCode = 'content_review'
   job = { ...job, id: 'br_stopping', phase: 'queued' }
   await tick()
   const beforeStop = structuredClone(values.canvasCreation)

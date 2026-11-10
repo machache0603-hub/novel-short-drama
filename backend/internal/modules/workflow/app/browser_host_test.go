@@ -19,6 +19,12 @@ func TestHostedSelectionRotatesQuotaButPinsUncertainTask(t *testing.T) {
 	}
 	s.Devices[0].Pool.Day, _ = poolCalendar(now)
 	s.Devices[0].Pool.Submitted = 2
+	if got := desiredHosted(s, now); got != "a" {
+		t.Fatal("local count must not block the browser", got)
+	}
+	s.Devices[0].Pool.BlockedReason = "quota_exhausted"
+	_, reset := poolCalendar(now)
+	s.Devices[0].Pool.BlockedUntil = reset.Format(time.RFC3339)
 	if got := desiredHosted(s, now); got != "b" {
 		t.Fatal("quota did not rotate", got)
 	}
