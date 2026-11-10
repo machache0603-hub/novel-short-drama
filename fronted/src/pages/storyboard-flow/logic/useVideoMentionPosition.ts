@@ -8,6 +8,7 @@ function contentHeight(panel: HTMLElement) {
 
 export function useVideoMentionPosition(activeId?: string, view: MentionView = 'linked') {
   const menu = useRef<HTMLDivElement | null>(null), submenu = useRef<HTMLDivElement | null>(null)
+  const caretOffset = useRef<{ left: number; top: number; height: number } | null>(null)
   const setMenuEl = useCallback((element: HTMLDivElement | null) => { menu.current = element }, [])
   const setSubmenuEl = useCallback((element: HTMLDivElement | null) => { submenu.current = element }, [])
   useLayoutEffect(() => {
@@ -19,7 +20,10 @@ export function useVideoMentionPosition(activeId?: string, view: MentionView = '
       const selection = window.getSelection()
       const range = selection?.rangeCount && editor.contains(selection.anchorNode) ? selection.getRangeAt(0) : null
       const caret = range?.getBoundingClientRect(), bounds = editor.getBoundingClientRect()
-      const anchor = caret?.height ? caret : bounds
+      const inMenu = el.contains(document.activeElement)
+      if (!inMenu && caret?.height) caretOffset.current = { left: caret.left - bounds.left, top: caret.top - bounds.top, height: caret.height }
+      const held = inMenu ? caretOffset.current : null
+      const anchor = held ? { left: bounds.left + held.left, top: bounds.top + held.top, bottom: bounds.top + held.top + held.height } : caret?.height ? caret : bounds
       const viewport = window.visualViewport
       const top = viewport?.offsetTop ?? 0, left = viewport?.offsetLeft ?? 0
       const width = viewport?.width ?? window.innerWidth, height = viewport?.height ?? window.innerHeight
@@ -37,7 +41,7 @@ export function useVideoMentionPosition(activeId?: string, view: MentionView = '
       const panel = sub && side === 'inline' ? sub.firstElementChild as HTMLElement : main
       const roomAbove = Math.max(0, anchor.top - top - margin - gap)
       const roomBelow = Math.max(0, top + height - anchor.bottom - margin - gap)
-      const desiredHeight = Math.min(440, contentHeight(panel))
+      const desiredHeight = sub && side === 'inline' ? 440 : Math.min(440, contentHeight(panel))
       const above = roomAbove >= desiredHeight || (roomBelow < desiredHeight && roomAbove >= roomBelow)
       const maxHeight = Math.max(0, Math.min(440, above ? roomAbove : roomBelow))
       el.dataset.placement = above ? 'top' : 'bottom'
@@ -46,6 +50,7 @@ export function useVideoMentionPosition(activeId?: string, view: MentionView = '
       if (sub) {
         sub.style.width = side === 'inline' ? '100%' : `${childWidth}px`
         sub.style.maxHeight = `${side === 'inline' ? maxHeight : Math.min(440, height - margin * 2)}px`
+        sub.style.height = sub.style.maxHeight
         sub.style.left = side === 'inline' ? '0' : side === 'right' ? `${menuWidth + childGap}px` : `-${childWidth + childGap}px`
         sub.style.top = '0'
       }

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as pause } from 'node:timers/promises'
 import { chromium } from '../../services/doubao-host/node_modules/playwright/index.mjs'
 import { verifyReferenceHover } from './reference-menu-hover.checks.mjs'
+import { verifyReferenceSearch } from './reference-menu-search.checks.mjs'
 
 const root = fileURLToPath(new URL('../dist', import.meta.url)), id = 'wf_mentions', owner = 99894
 const artifacts = process.argv.find(arg => arg.startsWith('--artifacts='))?.slice(12)
@@ -47,7 +48,8 @@ const server = createServer(async (req, res) => {
       if (path === '/api/assets') {
         assetQueries.push(Object.fromEntries(url.searchParams))
         const items = library.filter(item => item.name.includes(url.searchParams.get('q') || ''))
-        return json({ items, total: items.length, next: '' })
+        const offset = Number(url.searchParams.get('after') || 0), limit = Number(url.searchParams.get('limit') || 40)
+        return json({ items: items.slice(offset, offset + limit), total: items.length, next: offset + limit < items.length ? String(offset + limit) : '' })
       }
       if (/^\/api\/assets\/[^/]+\/preview/.test(path)) { res.setHeader('Content-Type', 'image/svg+xml'); return res.end(preview) }
       if (path.endsWith('/media-manifest')) return json({ items: [] })
@@ -173,6 +175,7 @@ try {
   if (artifacts) await page.screenshot({ path: resolve(artifacts, 'mentions-narrow.png') })
   checks.push('keyboard navigation, dark/light and narrow viewport menu fit')
   await verifyReferenceHover({ page, menu, editor, mention, picker, openEditor, until, checks, artifacts, library })
+  await verifyReferenceSearch({ page, menu, editor, mention, picker, openEditor, until, checks, artifacts, library, saves, assetQueries })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(base + '/?adminView=99894#/storyboard-flow'); await page.locator('[data-node-id="target"]').waitFor()
   await page.locator('[data-node-id="target"]').click()

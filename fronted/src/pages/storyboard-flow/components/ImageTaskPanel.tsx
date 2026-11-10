@@ -33,7 +33,7 @@ function ImageEditor({ flow, node }: EditorProps) {
         <ReferenceAddMenu flow={flow} nodeId={node.id} disabled={ui.disabled} label="添加图片" onUpload={ui.pickUpload} onAsset={ui.pickAsset} />
       </ComposerMediaStrip>
       <div className={`${inputStyles.composer} ${inputStyles.compact} ${styles.imagePrompt}`}>
-        <div ref={setEditorEl} className={inputStyles.editor} role="textbox" aria-label="任务输入内容" aria-multiline="true" aria-readonly={ui.disabled} aria-controls={ui.composer.mention ? ui.composer.menuId : undefined} aria-activedescendant={ui.composer.activeId} contentEditable={!ui.disabled} suppressContentEditableWarning spellCheck={false} data-placeholder="描述你想生成的图片，输入 @ 引用参考图…" dangerouslySetInnerHTML={ui.composer.initialMarkup} onInput={ui.composer.onInput} onKeyDown={ui.composer.onKeyDown} onBlur={ui.composer.commit} onPaste={ui.composer.onPaste} />
+        <div ref={setEditorEl} className={inputStyles.editor} role="textbox" aria-label="任务输入内容" aria-multiline="true" aria-readonly={ui.disabled} aria-controls={ui.composer.mention ? ui.composer.menuId : undefined} aria-activedescendant={ui.composer.activeId} contentEditable={!ui.disabled} suppressContentEditableWarning spellCheck={false} data-placeholder="描述你想生成的图片，输入 @ 引用参考图…" dangerouslySetInnerHTML={ui.composer.initialMarkup} onInput={ui.composer.onInput} onKeyDown={ui.composer.onKeyDown} onBlur={ui.composer.onEditorBlur} onFocus={ui.composer.onEditorFocus} onPaste={ui.composer.onPaste} />
       </div>
       {ui.composer.mention && <VideoMentionMenu composer={ui.composer} />}
 

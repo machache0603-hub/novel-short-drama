@@ -23,6 +23,7 @@ export function useReferenceMenuHover(view: MentionView, open: (view: MentionVie
   function enterRoot(event: PointerEvent, item: MentionMenuItem, index: number) {
     cancel()
     if (event.pointerType !== 'mouse') return
+    if (document.activeElement instanceof Element && document.activeElement.closest('[data-reference-search]')) return
     highlight(index)
     if (item.action === 'canvas' || item.action === 'assets') {
       const source = item.action
@@ -31,6 +32,7 @@ export function useReferenceMenuHover(view: MentionView, open: (view: MentionVie
   }
   function leave(event: PointerEvent) {
     cancel()
+    if (event.currentTarget.contains(document.activeElement)) return
     if (event.pointerType === 'mouse' && view !== 'linked') {
       schedule(closeLatest, 260)
       const panel = event.currentTarget.querySelector<HTMLElement>('[data-reference-submenu]')

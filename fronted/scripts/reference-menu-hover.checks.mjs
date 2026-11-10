@@ -86,7 +86,7 @@ export async function verifyReferenceHover({ page, menu, editor, mention, picker
   assert.equal(await main().isVisible(), false)
   box = await sub().boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 391 && box.y >= 0 && box.y + box.height <= 845)
   await shot('hover-narrow-light')
-  await sub().getByRole('option', { name: '返回参考来源' }).click()
+  await sub().getByRole('button', { name: '返回参考来源' }).click()
   assert.equal(await main().isVisible(), true)
   checks.push('edge placement opens left; narrow screens use an in-place child with a working back action')
 

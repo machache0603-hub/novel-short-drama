@@ -1,5 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react'
-import type { ChangeEvent, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent } from 'react'
+import type { ChangeEvent, ClipboardEvent, DragEvent, FocusEvent, KeyboardEvent, MouseEvent } from 'react'
 import type { NodeView, NodeAttachment } from './types'
 import type { VideoReference } from './videoModes'
 import { chipHtml, mentionQueryInEditor, placeCaretAtEnd, refHtmlToText, refTextToHtml, refreshReferenceChips, selectMentionRange } from './refInput'
@@ -32,6 +32,9 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
   const [error, setError] = useState('')
   const [mention, setMention] = useState<string | null>(null)
   const [mentionView, setMentionView] = useState<MentionView>('linked')
+  const [sourceSearch, setSourceSearch] = useState<{ canvas: string | null; assets: string | null }>({ canvas: null, assets: null })
+  const searchEl = useRef<HTMLInputElement | null>(null)
+  const menuInsertion = useRef<{ saved: ReferenceInsertion; scope: string } | null>(null)
   const pendingInsertion = useRef<{ saved: ReferenceInsertion; scope: string } | null>(null)
   const [active, setActive] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -44,7 +47,8 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
   const metaKey = JSON.stringify(metas)
   const [initialMarkup] = useState(() => ({ __html: refTextToHtml(value, metas) }))
   const candidates = mention === null ? [] : references.filter((ref) => ref.name.toLowerCase().includes(mention.toLowerCase()))
-  const mentionAssets = useMentionAssets(sources?.scope ?? node.id, mention !== null && mentionView === 'assets' && !!sources && !readOnly, mention ?? '')
+  const mentionSearch = (mentionView === 'linked' ? null : sourceSearch[mentionView]) ?? mention ?? ''
+  const mentionAssets = useMentionAssets(sources?.scope ?? node.id, mention !== null && mentionView === 'assets' && !!sources && !readOnly, mentionSearch)
   const mentionRootItems: MentionMenuItem[] = mention === null ? [] : [
     ...(sources ? [
       { key: 'canvas', name: '从画布选择', source: '引用画布中的图片', action: 'canvas' as const },
@@ -55,7 +59,7 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
   const mentionItems: MentionMenuItem[] = mention === null ? [] : mentionView !== 'linked' && sources ? [
     { key: 'back', name: '返回参考来源', source: '', action: 'back' },
     ...(mentionView === 'canvas'
-      ? sources.canvas().filter(item => `${item.label} ${item.image.name}`.toLowerCase().includes(mention.toLowerCase())).map(item => ({ key: item.nodeId, name: item.label, source: item.image.name, thumb: item.thumb, image: item.image, sourceId: item.nodeId }))
+      ? sources.canvas().filter(item => `${item.label} ${item.image.name}`.toLowerCase().includes(mentionSearch.trim().toLowerCase())).map(item => ({ key: item.nodeId, name: item.label, source: item.image.name, thumb: item.thumb, image: item.image, sourceId: item.nodeId }))
       : mentionAssets.items.filter(item => item.kind === 'img').map(item => ({ key: item.id, name: item.name, source: item.dir, thumb: assetPreviewUrl(item.id, 256), image: { assetId: item.id, name: item.name, kind: item.kind, mime: item.mime, size: item.size } }))),
   ] : mentionRootItems
   const activeIndex = Math.min(active, Math.max(mentionItems.length - 1, 0))
@@ -75,6 +79,29 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
     rendered.current = { text: value, metas: metaKey }
   }
   const setFileEl = useCallback((el: HTMLInputElement | null) => { files.current = el }, [])
+  const setMentionSearchEl = useCallback((el: HTMLInputElement | null) => { searchEl.current = el }, [])
+  function rememberMentionInsertion() {
+    const root = editor.current
+    if (!root || readOnly || loading || restoring || menuInsertion.current) return
+    const saved = captureReferenceInsertion(root)
+    if (saved) menuInsertion.current = { saved, scope: sources?.scope ?? node.id }
+  }
+  function restoreMentionInsertion(cancel = false) {
+    const saved = menuInsertion.current
+    if (!saved) return true
+    if (saved.scope !== (sources?.scope ?? node.id) || editor.current !== saved.saved.root || !restoreReferenceInsertion(saved.saved, cancel)) {
+      setError('输入内容已变化，请重新打开 @ 选择参考图。')
+      return false
+    }
+    menuInsertion.current = null
+    return true
+  }
+  function updateMentionSearch(value: string) {
+    if (mentionView === 'linked') return
+    setSourceSearch(previous => ({ ...previous, [mentionView]: value }))
+    setActive(1)
+  }
+  function clearMentionSearch() { updateMentionSearch(''); searchEl.current?.focus({ preventScroll: true }) }
   async function upload(selected: File[]) {
     if (!selected.length) return
     setError('')
@@ -84,6 +111,8 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
     const el = editor.current
     if (!el || inserting.current || el.dataset.insertingImage || readOnly || loading || restoring) return
     const text = refHtmlToText(el)
+    menuInsertion.current = null
+    setSourceSearch({ canvas: null, assets: null })
     rendered.current = { text, metas: metaKey }
     input.update(text)
     const query = mentionQueryInEditor(el)?.query ?? null
@@ -94,6 +123,7 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
   function insertReferences(selected: VideoInputReference[]) {
     const el = editor.current
     if (!el || !selected.length || readOnly || loading || restoring) return
+    if (!restoreMentionInsertion()) return
     el.focus()
     const hit = mentionQueryInEditor(el)
     if (hit) selectMentionRange(hit)
@@ -147,6 +177,7 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
     if (pending && sources?.scope === pending.scope && editor.current === pending.saved.root) restoreReferenceInsertion(pending.saved, true)
   })
   function prepareExternalReference() {
+    if (readOnly || loading || restoring || pastingImages || !restoreMentionInsertion()) return false
     const el = editor.current
     const saved = el && captureReferenceInsertion(el)
     if (!saved || !sources || readOnly || loading || restoring || pastingImages) return false
@@ -164,8 +195,14 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
     setMentionView('linked')
     onInput()
   }
-  function openMentionSource(view: MentionView) { setMentionView(view); setActive(0) }
-  function closeMentionSource(index?: number) { setMentionView('linked'); setActive(index ?? (mentionView === 'assets' ? 1 : 0)) }
+  function openMentionSource(view: MentionView) {
+    if (view !== mentionView && !restoreMentionInsertion(true)) { commit(); return }
+    setMentionView(view); setActive(0)
+  }
+  function closeMentionSource(index?: number) {
+    if (!restoreMentionInsertion(true)) { commit(); return }
+    setMentionView('linked'); setActive(index ?? (mentionView === 'assets' ? 1 : 0))
+  }
   function highlightMentionRoot(index: number) { if (mentionView === 'linked') setActive(index) }
   function openMentionAssets() {
     if (!prepareExternalReference()) return
@@ -200,6 +237,17 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
       else setActive((activeIndex + (event.key === 'ArrowDown' ? 1 : mentionItems.length - 1)) % mentionItems.length)
     }
   }
+  function onMentionSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    event.stopPropagation()
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape') { event.preventDefault(); closeMentionSource(); return }
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return
+    event.preventDefault()
+    const count = mentionItems.length - 1
+    if (!count) return
+    if (event.key === 'Enter') pickMention(Math.max(1, activeIndex))
+    else setActive(activeIndex < 1 ? event.key === 'ArrowDown' ? 1 : count : (activeIndex - 1 + (event.key === 'ArrowDown' ? 1 : count - 1)) % count + 1)
+  }
   function onFiles(event: ChangeEvent<HTMLInputElement>) { const selected = Array.from(event.target.files ?? []); event.target.value = ''; void upload(selected) }
   function onPastedInput(id: string, text: string) {
     rendered.current = { text, metas: metaKey }
@@ -232,7 +280,12 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
     setMention(null)
     placeCaretAtEnd(el)
   }
-  function commit() { setMention(null); setMentionView('linked'); input.commit() }
+  function commit() { menuInsertion.current = null; setMention(null); setMentionView('linked'); setSourceSearch({ canvas: null, assets: null }); input.commit() }
+  function onEditorBlur(event: FocusEvent<HTMLDivElement>) {
+    if (event.relatedTarget instanceof Element && event.relatedTarget.closest('[data-reference-mention]')?.id === menuId) { rememberMentionInsertion(); return }
+    commit()
+  }
+  function onEditorFocus() { menuInsertion.current = null }
   async function restoreInput() {
     if (restoring || pastingImages) return
     setRestoring(true)
@@ -241,5 +294,6 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
     } finally { setRestoring(false) }
   }
   return { readOnly, referenceMetas: metas, formatInput, highlightMention: setActive, insertMedia: (assetId: string) => insertReference(references.find(ref => ref.assetId === assetId)), openReferences, value, initialMarkup, error: pasteError || error, pastingImages, mention: mention !== null, mentionView, mentionItems, mentionRootItems, mentionAssets, openMentionSource, closeMentionSource, openMentionAssets, pickMentionRoot, highlightMentionRoot, menuId, activeId, activeIndex, candidates, dragging, dirty: input.dirty, loading, restoring, restoreInput, setEditorEl, setFileEl, onInput, onKeyDown, insert, pickMention, onFiles, onPaste, onDrop, onDragOver, preserveCaret,
+    mentionSearch, setMentionSearchEl, rememberMentionInsertion, updateMentionSearch, clearMentionSearch, onMentionSearchKeyDown, onEditorBlur, onEditorFocus,
     onDragLeave: () => setDragging(false), pick: () => files.current?.click(), commit, closeMention: () => setMention(null) }
 }
