@@ -72,6 +72,7 @@ export class BrowserRuntime {
       const isWorker = w => new URL(w.url()).pathname === '/' + manifest.background.service_worker
       const worker = running.context.serviceWorkers().find(isWorker) || await running.context.waitForEvent('serviceworker', { predicate: isWorker, timeout: Math.max(1, Math.min(10000, deadline - Date.now())) })
       running.extensionID = new URL(worker.url()).host
+      running.workerURL = worker.url()
       await bounded(() => worker.evaluate(async config => {
         await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
         await chrome.storage.local.set({ config })

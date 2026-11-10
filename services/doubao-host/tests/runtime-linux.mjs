@@ -112,6 +112,10 @@ try {
     const upgraded = await runtime.start(id, config, { checkOnly: true })
     const worker = upgraded.context.serviceWorkers().find(w => w.url().endsWith(`/hosted-worker-${version}.js`))
     assert.ok(worker)
+    const updatedConfig = { ...config, token: `bv.pool.${id}.${'1'.repeat(64)}` }
+    const configured = await fetch(`${api}/profiles/${id}`, { method: 'PUT', body: JSON.stringify(updatedConfig) })
+    assert.equal(configured.status, 200, '活动版本化 worker 可更新配置')
+    assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('config')).config.token), updatedConfig.token)
     if (previousID) assert.equal(upgraded.extensionID, previousID)
     previousID = upgraded.extensionID
     for (let i = 0; i < 20 && await worker.evaluate(() => globalThis.fixtureVersion) !== version; i++) await new Promise(resolve => setTimeout(resolve, 250))

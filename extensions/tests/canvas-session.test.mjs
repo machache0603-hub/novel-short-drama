@@ -6,23 +6,27 @@ import { canvasSessionPage } from '../doubao-browser/canvas-session-page.js'
 
 const url = 'https://www.doubao.com/chat/38452514383369474'
 function metadataFactory() { return { url: "/im/conversation/info", uplinkKey: 'get_conv_info_uplink_body', downlinkKey: 'get_conv_info_downlink_body' } }
+function chainFactory() { return { url: "/im/chain/single", uplinkKey: 'pull_singe_chain_uplink_body', downlinkKey: 'pull_singe_chain_downlink_body' } }
+const present = { code: 0, data: { conversation_info: { conversation_id: url.split('/').at(-1) } } }
 function harness(response = { code: 712017001 }, options = {}) {
-  const requests = [], env = { account: 'one', now: 1000, response, login: false, captcha: false }
+  const requests = [], chainRequests = [], env = { account: 'one', now: 1000, response, chain: { code: 712017004 }, login: false, captcha: false, messages: false }
   const api = async (...args) => { requests.push(args); return typeof env.response === 'function' ? env.response() : env.response }
   const exports = { renamedExport: api }
-  const require = id => id === 'NE' ? { a: () => env.account } : exports
-  require.m = { changedBuildID: metadataFactory }
+  const chainExports = { renamedChain: async (...args) => { chainRequests.push(args); return typeof env.chain === 'function' ? env.chain() : env.chain } }
+  const require = id => id === 'NE' ? { a: () => env.account } : id === 'changedChainID' ? chainExports : exports
+  require.m = { changedBuildID: metadataFactory, changedChainID: chainFactory }
   if (options.ambiguous) exports.otherFunction = () => assert.fail('ambiguous API must not run')
+  if (options.ambiguousChain) chainExports.otherFunction = () => assert.fail('ambiguous chain API must not run')
   const element = { getClientRects: () => [1], getAttribute: () => '', innerText: '登录' }
   const context = vm.createContext({
     location: { href: url }, crypto: { randomUUID },
     Date: { now: () => env.now }, setTimeout: (fn, delay) => setTimeout(fn, Math.min(delay, 10)), clearTimeout,
     getComputedStyle: () => ({ visibility: 'visible' }),
-    document: { querySelectorAll: selector => selector.includes('captcha') ? (env.captcha ? [element] : []) : (env.login ? [element] : []) },
+    document: { querySelectorAll: selector => selector.includes('captcha') ? (env.captcha ? [element] : []) : selector.includes('send_message') ? (env.messages ? [element] : []) : (env.login ? [element] : []) },
     __LOADABLE_LOADED_CHUNKS__: Object.assign([], { push: entry => entry[2](require) }),
   })
   const probe = vm.runInContext(`(${canvasSessionPage.toString()})`, context)
-  return { requests, env, context, require, call: async (sessionURL = url) => JSON.parse(JSON.stringify(await probe({ sessionURL }))) }
+  return { requests, chainRequests, env, context, require, call: async (sessionURL = url) => JSON.parse(JSON.stringify(await probe({ sessionURL }))) }
 }
 
 test('missing blank conversation is confirmed by the exact read-only metadata status, using string IDs', async () => {
@@ -85,4 +89,55 @@ test('concurrent/repeated probes share a bounded cache and revalidate after expi
   await h.call(); assert.equal(h.requests.length, 3)
   h.require.m = { anotherBuild: metadataFactory }
   await h.call(); assert.equal(h.requests.length, 4)
+})
+
+test('已存在的空白会话连续两次明确拒绝消息读取，才判断当前不可读取', async () => {
+  const h = harness(present)
+  assert.deepEqual(await h.call(), { ok: true, waiting: true })
+  await Promise.all([h.call(), h.call()])
+  assert.equal(h.chainRequests.length, 1, '缓存命中不能算第二次独立证据')
+  const [body, options] = h.chainRequests[0]
+  assert.equal(body.conversation_id, url.split('/').at(-1))
+  assert.equal(body.anchor_index, Number.MAX_SAFE_INTEGER)
+  assert.equal(body.limit, 20)
+  assert.equal(body.conversation_type, 3)
+  assert.equal(options.ignoreResponseInterceptors, true)
+  h.env.now += 15000
+  assert.deepEqual(await h.call(), { ok: true, unavailable: true, reason: 'session_unreadable' })
+  assert.equal(h.chainRequests.length, 2)
+})
+
+test('消息读取成功、网络、权限、未知错误或接口歧义不能成为替换画布的证据', async () => {
+  for (const chain of [{ code: 0 }, { code: 401 }, { code: 403 }, { code: 712017001 }, { code: 500 }, {}, () => { throw Error('network') }, () => new Promise(() => {})]) {
+    const h = harness(present)
+    await h.call()
+    h.env.chain = chain; h.env.now += 15000
+    assert.deepEqual(await h.call(), { ok: true, waiting: true })
+    h.env.chain = { code: 712017004 }; h.env.now += 15000
+    assert.deepEqual(await h.call(), { ok: true, waiting: true }, '中断后需要重新收集两次明确拒绝')
+  }
+  for (const options of [{ ambiguousChain: true }, { missing: true }]) {
+    const h = harness(present, options)
+    if (options.missing) delete h.require.m.changedChainID
+    await h.call(); h.env.now += 15000
+    assert.deepEqual(await h.call(), { ok: true, waiting: true })
+    assert.equal(h.chainRequests.length, 0)
+  }
+  const mismatch = harness({ code: 0, data: { conversation_info: { conversation_id: '999' } } })
+  await mismatch.call(); assert.equal(mismatch.chainRequests.length, 0)
+})
+
+test('拒绝证据按账号、地址、时间和模块构建隔离，迟到挂载优先', async () => {
+  for (const change of ['account', 'url', 'idle', 'build', 'messages']) {
+    const h = harness(present)
+    await h.call(); h.env.now += 15000
+    if (change === 'account') h.env.account = 'two'
+    if (change === 'url') h.context.location.href = 'https://www.doubao.com/chat/999'
+    if (change === 'idle') h.env.now += 60000
+    if (change === 'build') h.require.m.changedChainID = function () { return chainFactory() }
+    if (change === 'messages') h.env.chain = () => { h.env.messages = true; return { code: 712017004 } }
+    const result = await h.call()
+    assert.equal(result.unavailable, undefined, change)
+    if (change === 'url') assert.equal(result.code, 'page_changed')
+  }
 })

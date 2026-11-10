@@ -9,7 +9,7 @@ const created = 'https://www.doubao.com/chat/345678901'
 
 test('retry pins its original canvas and never discovers or creates a replacement', async () => {
   const job = { id: 'retry-job', retryOf: 'old-job', target: { canvasUrl: existing, nodeId: 'old-node' } }
-  for (const result of [{ ok: true, unavailable: true }, { ok: true, notCanvas: true }]) {
+  for (const result of [{ ok: true, unavailable: true }, { ok: true, unavailable: true, reason: 'session_unreadable' }, { ok: true, notCanvas: true }]) {
     const initial = startPinnedCanvasPreparation(job, null, 'retry-operation')
     const next = await advanceCanvasPreparation(initial, {
       save: async () => {}, now: () => 100,

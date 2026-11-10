@@ -94,7 +94,8 @@ export async function createSupervisor(cfg, runtime, store, { now = Date.now, sw
           const config = connection(value, id, cfg.origin)
           await store.save(id, config)
           if (runtime.active?.id === id) {
-            const w = runtime.active.context.serviceWorkers().find(w => w.url().endsWith('/background.js'))
+            // 托管入口随版本变化，只更新启动时核验过的本扩展 worker。
+            const w = runtime.active.context.serviceWorkers().find(w => w.url() === runtime.active.workerURL)
             if (!w) throw invalid('launch_failed')
             await w.evaluate(async config => chrome.storage.local.set({ config }), config)
           }

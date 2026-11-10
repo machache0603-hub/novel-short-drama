@@ -10,7 +10,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let tabActive = false, activations = 0
   let executionAnchor, windowCreates = 0
   let canvasPaneOpen = true, canvasReopens = 0
-  let missingURL = '', sidebarURLs = [], sessionChecks = 0
+  let missingURL = '', sidebarURLs = [], sessionChecks = 0, sessionReason = 'session_missing', sessionWaits = 0
   let generationPercent, loseProgressResponse = false, generationKey = 'a'.repeat(64), nodeCreates = 0
   let eventGate
   let configureFailures = 0, configureCode = 'editor_not_ready', loseNodeReply = false, createdNodeId = '', loseCommitReply = false
@@ -36,7 +36,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     scripting: { executeScript: async ({ func, args }) => {
       if (func?.name === 'canvasSessionPage') {
         assert.equal(args[0].sessionURL, missingURL); sessionChecks++
-        return [{ result: { ok: true, unavailable: true, reason: 'session_missing' } }]
+        return [{ result: sessionWaits-- > 0 ? { ok: true, waiting: true } : { ok: true, unavailable: true, reason: sessionReason } }]
       }
       return func?.name === 'videoRetryPage' ? [{ result: { ok: true, rejected: nodeFailure, generationKey, generationVersion: '5' } }] : []
     } },
@@ -391,6 +391,23 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(canvasSubmits, oldCanvases, 'no replacement canvas creation')
   assert.equal(nodeCreates, oldNodes + 1)
   assert.equal(submits, oldSends + 1, 'one mock video submission after checking the real candidate')
+  // 网站号池已经暂停的原任务显式继续，保留任务/派发身份，核验后只提交一次。
+  const poolSends = submits, poolNodes = nodeCreates, poolCanvases = canvasSubmits, poolChecks = sessionChecks
+  sessionReason = 'session_unreadable'; sessionWaits = 1
+  cache = { url: missingURL, revision: cache.revision + 1 }
+  job = { id: 'pool-chain-rejected', pool: true, attempt: 1, phase: 'attention', errorCode: 'page_changed', references: [], prompt: 'fixture', params: { durationSec: 15 } }
+  values.canvasCreation = { id: 'pool-original-preparation', jobId: job.id, phase: 'checking', attempt: 1, cacheRevision: cache.revision, preferredURL: missingURL, candidates: [missingURL], checkedURLs: [], errorCode: 'page_changed', errorStep: 'check-existing-canvas' }
+  values.local = { jobId: job.id, attempt: 1, errorCode: 'page_changed', errorStep: 'check-canvas' }
+  await tick()
+  assert.equal(sessionChecks, poolChecks, '升级或轮询不会自动恢复暂停任务')
+  assert.equal((await message({ type: 'continue', jobId: job.id, attempt: 1 })).ok, true)
+  for (let i = 0; i < 32; i++) await tick()
+  assert.equal(job.phase, 'generating')
+  assert.equal(job.id, 'pool-chain-rejected'); assert.equal(job.attempt, 1)
+  assert.equal(values.canvasCreation.id, 'pool-original-preparation')
+  assert.equal(cache.url, recoveredURL)
+  assert.equal(canvasSubmits, poolCanvases)
+  assert.equal(nodeCreates, poolNodes + 1); assert.equal(submits, poolSends + 1)
   job = null
   await tick()
   // A message originating in a provider tab cannot change site credentials.

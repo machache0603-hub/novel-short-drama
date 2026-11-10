@@ -36,6 +36,21 @@ try {
   assert.deepEqual((await call('discover-canvases')).urls, ['https://www.doubao.com/chat/123456'], 'usable navigation does not require a composer')
   await page.locator('nav').evaluate(nav => nav.replaceChildren())
   assert.equal((await call('discover-canvases')).ready, false, 'incomplete blank navigation does not authorize creation')
+  // 云端实际侧栏先挂载带稳定 ID 的 div，稍后才出现链接。
+  await page.locator('nav').evaluate(nav => {
+    nav.innerHTML = '<div data-testid="flow_chat_sidebar"><div data-testid="conversation-list-v2-visible"><section data-testid="conversation-section-visible"><div data-testid="conversation-list-v2-item" data-conversation-id="22345678901234567">主对话</div><div data-testid="conversation-list-v2-item" data-conversation-id="12345678901234567">新画布</div></section></div></div>'
+    const outside = document.createElement('div')
+    outside.innerHTML = '<div data-testid="receive_message"><a href="/chat/999">新画布</a><div data-testid="conversation-list-v2-item" data-conversation-id="888">新画布</div></div>'
+    document.body.append(outside)
+  })
+  assert.deepEqual((await call('discover-canvases')).urls, ['https://www.doubao.com/chat/12345678901234567', 'https://www.doubao.com/chat/22345678901234567'])
+  await page.locator('nav').evaluate(nav => nav.insertAdjacentHTML('beforeend', '<a href="/chat/12345678901234567">新画布</a>'))
+  assert.equal((await call('discover-canvases')).urls.length, 2, 'hydration 不会重复候选')
+  const row = page.locator('[data-testid="flow_chat_sidebar"] [data-conversation-id]').first()
+  await row.evaluate(el => el.removeAttribute('data-conversation-id'))
+  assert.equal((await call('discover-canvases')).ready, false, '身份缺失不能误判空列表')
+  await row.evaluate(el => { el.dataset.conversationId = '22345678901234567'; el.innerHTML = '<a href="https://evil.example/chat/999">新画布</a>' })
+  assert.equal((await call('discover-canvases')).ready, false, '冲突地址不参与发现')
   assert.equal(await page.evaluate(() => window.submits + window.skillClicks), 0)
   // Exact post-login landing route is a valid home, not an owned canvas URL.
   await page.goto('https://www.doubao.com/chat/?from_login=1'); await page.addScriptTag({ content: script })

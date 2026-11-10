@@ -362,6 +362,9 @@
     if (entries.length > 1) { restoreConversationScroll(); throw new Error('canvas_uncertain') }
     if (entries.length === 1) return { ok: true, openCanvas: true, entryId: canvasArtifact(entries[0])?.getAttribute('data-block-id') || '' }
     if (!complete) return { ok: true, waiting: true }
+    // 资源卡片先挂载身份壳，按钮随后才加载。已有画布资源不能被误判成
+    // 普通对话而跳过；保持只读等待，后续仍打开同一 block ID。
+    if (replies().some(reply => [...reply.querySelectorAll('[data-plugin-identifier]')].some(el => visible(el) && canvasArtifact(el)))) return { ok: true, waiting: true }
     // An ordinary, fully loaded conversation is not a canvas. Inspect only its
     // structure; do not return message contents or send anything into its draft.
     if (userMessages().length && replies().length && !document.querySelector('[role="application"][aria-label="无限画布"]')) {
@@ -378,16 +381,28 @@
     guard({})
     // Inspect currently available account navigation, never private APIs,
     // cookies or browser history. Candidate conversations are verified later.
-    const nav = document.querySelector('nav')
+    const nav = document.querySelector('[data-testid="flow_chat_sidebar"]') || document.querySelector('nav')
     if (!visible(nav) || nav.querySelector('[aria-busy="true"]')) return { ok: true, ready: false }
     const links = [...nav.querySelectorAll('a[href]')].filter(visible).filter(el => {
       const url = new URL(el.href, location.href)
       return url.origin === location.origin && /^\/chat\/\d+$/.test(url.pathname) && !url.search && !url.hash
-    }).sort((a, b) => Number(/画布/.test(b.innerText)) - Number(/画布/.test(a.innerText)))
+    })
+    // 新侧栏在 hydration 前后分别使用 div 和 a。只从已验证的导航条目
+    // 读取稳定会话 ID，不依赖显示名称、位置或 React 私有字段。
+    const rows = [...nav.querySelectorAll('[data-testid="conversation-list-v2-item"]')].filter(visible)
+    const urls = links.map(el => ({ url: el.href, canvas: /画布/.test(el.innerText) }))
+    for (const row of rows) {
+      const id = row.getAttribute('data-conversation-id')
+      if (!/^\d{1,64}$/.test(id || '')) return { ok: true, ready: false }
+      const url = `${location.origin}/chat/${id}`
+      const anchor = row.closest('a[href]') || row.querySelector('a[href]')
+      if (anchor && anchor.href !== url) return { ok: true, ready: false }
+      urls.push({ url, canvas: /画布/.test(row.innerText) })
+    }
     // 失效会话可能没有输入框，但侧栏已有可核验的链接；有链接即可继续。
     // 空侧栏仍需输入框加载完成，避免把加载中误判为没有可用画布。
-    if (!links.length) { try { editor() } catch { return { ok: true, ready: false } } }
-    return { ok: true, ready: true, urls: [...new Set(links.map(el => el.href))] }
+    if (!urls.length) { try { editor() } catch { return { ok: true, ready: false } } }
+    return { ok: true, ready: true, urls: [...new Set(urls.sort((a, b) => Number(b.canvas) - Number(a.canvas)).map(item => item.url))] }
   }
   async function openExistingCanvas(payload) {
     guard(payload)

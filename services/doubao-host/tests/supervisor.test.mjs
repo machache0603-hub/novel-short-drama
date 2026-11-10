@@ -85,6 +85,16 @@ test('supervisor preserves profiles, limits runtime to one, rejects unleased des
     const opened = await call('POST', `/profiles/${id}/open`, { owner: 1 })
     assert.equal(opened.status, 200)
     const sessionId = opened.data.sessionId
+    const workerURL = 'chrome-extension://verified/hosted-worker-0.1.31.js'
+    let appliedConfig
+    const wrongWorker = url => ({ url: () => url, evaluate: () => assert.fail('不能更新旧 worker 或其他扩展') })
+    runtime.active.workerURL = workerURL
+    runtime.active.context.serviceWorkers = () => [wrongWorker('chrome-extension://verified/background.js'), wrongWorker('chrome-extension://other/hosted-worker-0.1.31.js'), { url: () => workerURL, evaluate: async (_, value) => { appliedConfig = value } }]
+    assert.equal((await call('PUT', `/profiles/${id}`, config)).status, 200)
+    assert.deepEqual(appliedConfig, config, '活动浏览器接受版本化 worker 的配置更新')
+    runtime.active.workerURL = 'chrome-extension://verified/hosted-worker-0.1.32.js'
+    assert.equal((await call('PUT', `/profiles/${id}`, config)).data.code, 'unavailable', '不能回落到过时入口，外部错误保持脱敏')
+    runtime.active.workerURL = workerURL
     assert.equal((await call('DELETE', `/profiles/${id}`)).data.code, 'busy', 'do not delete an active login window')
     const status = await call('GET', '/status')
     assert.equal(status.data.profiles[0].state, 'running')
