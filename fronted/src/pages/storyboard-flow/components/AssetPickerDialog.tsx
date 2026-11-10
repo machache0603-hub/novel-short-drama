@@ -1,18 +1,20 @@
 import type { FlowController } from '../logic/useStoryboardFlow'
 import styles from '../styles/assetPicker.module.css'
 import AssetPickerList from './AssetPickerList'
+import { useMentionAssetDialog } from '../logic/useMentionAssetDialog'
 
 interface AssetPickerDialogProps {
   flow: FlowController
 }
 
 export default function AssetPickerDialog({ flow }: AssetPickerDialogProps) {
+  const { setPanel, onKeyDown } = useMentionAssetDialog(flow.pickerOpen && flow.pickerForMention, flow.closeAssetPicker)
   if (!flow.pickerOpen) return null
   return (
     <div className={styles.overlay} onClick={flow.onPickerOverlayClick}>
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-label="从资产库选择附件">
+      <div ref={setPanel} onKeyDown={onKeyDown} className={styles.modal} role="dialog" aria-modal="true" aria-label={flow.pickerForMention ? '从资产库选择参考图' : '从资产库选择附件'}>
         <div className={styles.head}>
-          <h4>从资产库选择</h4>
+          <h4>{flow.pickerForMention ? '从资产库选择参考图' : '从资产库选择'}</h4>
           <button className={styles.btn} onClick={flow.refreshPicker} disabled={flow.pickerLoading}>刷新</button>
           <button className={styles.close} aria-label="关闭" onClick={flow.closeAssetPicker}>
             ✕
@@ -51,7 +53,7 @@ export default function AssetPickerDialog({ flow }: AssetPickerDialogProps) {
             disabled={flow.pickerSelCount === 0}
             onClick={flow.confirmAssetPicker}
           >
-            添加为附件
+            {flow.pickerForMention ? '插入引用' : '添加为附件'}
           </button>
         </div>
       </div>

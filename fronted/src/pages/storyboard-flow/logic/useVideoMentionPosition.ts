@@ -20,7 +20,7 @@ export function useVideoMentionPosition(activeId?: string) {
       const viewportHeight = viewport?.height ?? window.innerHeight
       const margin = 12
       const gap = 6
-      const width = Math.min(240, viewportWidth - margin * 2)
+      const width = Math.min(280, viewportWidth - margin * 2)
       el.style.width = `${width}px`
       const roomAbove = Math.max(0, anchor.top - viewportTop - margin - gap)
       const roomBelow = Math.max(0, viewportTop + viewportHeight - anchor.bottom - margin - gap)

@@ -1,6 +1,7 @@
 import FormatInputButton from './FormatInputButton'
 import ReferenceMatchButton from './ReferenceMatchButton'
 import { useVideoComposer } from '../logic/useVideoComposer'
+import { composerReferenceSources } from '../logic/composerReferenceSources'
 import VideoSubmitAction from './VideoSubmitAction'
 import type { FlowController } from '../logic/useStoryboardFlow'
 import type { NodeView } from '../logic/types'
@@ -28,7 +29,7 @@ export default function VideoPromptDialog({ flow, node }: Props) {
   const { onPanelClick, setPanelEl, expanded, toggleExpanded, onKeyDown } = useMediaCanvasEditor(node.id, flow.closeInstrDialog, flow.flushEditorDrafts)
   const references = useVideoReferences(node, flow, expanded ? filter : 'all')
   const { referenceError, canSwitchToReference, switchToReference } = references
-  const composer = useVideoComposer(node, references.refs, flow.updateInput, flow.uploadVideoReferences, flow.restoreVideoInput, references.attachments)
+  const composer = useVideoComposer(node, references.refs, flow.updateInput, flow.uploadVideoReferences, flow.restoreVideoInput, references.attachments, composerReferenceSources(flow, node.id))
   const submission = useVideoSubmission(node, view, flow, composer, referenceError)
   return <>{expanded && <div className={styles.backdrop} onClick={toggleExpanded} aria-hidden="true" />}<section ref={setPanelEl} className={`${styles.dock} ${styles.videoDock}`} onClick={onPanelClick} data-expanded={expanded} role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label="视频任务编辑器" onKeyDown={onKeyDown}>
     <div className={styles.tools}><button aria-label={expanded ? '收起视频输入框' : '展开视频输入框'} aria-expanded={expanded} onClick={() => { resetFilter(); toggleExpanded() }}><ExpandEditorIcon /></button></div>
@@ -46,9 +47,9 @@ export default function VideoPromptDialog({ flow, node }: Props) {
         <VideoDurationOptions node={node} flow={flow} view={view} />
       </div>
       <div className={styles.promptTools} role="group" aria-label="提示词工具">
-        <button className={styles.referenceButton} aria-label="引用参考" title="输入 @ 引用参考" disabled={node.inputReadOnly || composer.loading || composer.restoring || composer.pastingImages} onMouseDown={composer.preserveCaret} onClick={composer.openReferences}>@</button>
-        <ReferenceMatchButton flow={flow} nodeId={node.id} disabled={node.inputReadOnly || composer.loading || composer.restoring || composer.pastingImages} />
-        <FormatInputButton inline onFormat={composer.formatInput} disabled={node.inputReadOnly || composer.loading || composer.restoring || composer.pastingImages} />
+        <button className={styles.referenceButton} aria-label="引用参考" title="输入 @ 引用参考" disabled={composer.readOnly || composer.loading || composer.restoring || composer.pastingImages} onMouseDown={composer.preserveCaret} onClick={composer.openReferences}>@</button>
+        <ReferenceMatchButton flow={flow} nodeId={node.id} disabled={composer.readOnly || composer.loading || composer.restoring || composer.pastingImages} />
+        <FormatInputButton inline onFormat={composer.formatInput} disabled={composer.readOnly || composer.loading || composer.restoring || composer.pastingImages} />
       </div>
       <span className={styles.spacer} />
       <VideoSubmitAction state={submission} usage={node.usage} onSend={() => flow.rerunOnlyNode(node.id)} />

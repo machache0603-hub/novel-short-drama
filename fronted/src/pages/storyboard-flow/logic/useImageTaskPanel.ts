@@ -1,6 +1,7 @@
 import { imageModelOptions } from './imageModelOptions'
 import { collectImageReferences, imageReferencePrompt } from './imageReferences'
 import { useVideoComposer } from './useVideoComposer'
+import { composerReferenceSources } from './composerReferenceSources'
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { assetPreviewUrl } from '../../../api/asset'
 import { listImageModels, generateNodeImage, type ApiImageModel, type ApiImageQuality } from '../../../api/workflow'
@@ -61,7 +62,7 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   const selectedModel = models.find(item => item.ref === node.model)
   const parameters = imageParameterView(selectedModel, node.image, inputReferences.length, disabled)
   const composer = useVideoComposer({ id: node.id, role: 'image', attachments: [], inputContent: imageReferencePrompt(prompt, inputReferences), inputReadOnly: disabled, inputLoading: false }, inputReferences,
-    (_id, value) => setPrompt(value), (id, files) => flow.uploadImageFiles(id, files, true), async () => false, [])
+    (_id, value) => setPrompt(value), (id, files) => flow.uploadImageFiles(id, files, true), async () => false, [], composerReferenceSources(flow, node.id))
   const versions = imageVersions(node).toReversed().map(version => ({ ...version, url: assetPreviewUrl(version.attachment.assetId), selected: version.id === current?.id, time: version.createdAt ? new Date(version.createdAt).toLocaleString() : '历史上传', label: version.source === 'generated' ? '生成' : version.source === 'asset' ? '资产库' : '上传' }))
   async function pollGeneration(version = pollVersion.current) {
     try {

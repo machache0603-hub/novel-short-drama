@@ -10,6 +10,7 @@ import { imagePromptTitle, imageTaskTitle } from './imageTaskTitle'
 import { currentResultStates, currentTextResult, editResultText, resultTextEdits } from './resultTextEditing'
 import { formatTaskInput } from './formatTaskInput'
 import { collectImageReferences, imageReferencePrompt } from './imageReferences'
+import { mentionReferencePatch } from './mentionReferencePatch'
 import { prepareReferenceMatch, applyReferenceMatch, type ReferenceMatchPlan } from './referenceMatch'
 import { disconnectReferenceSource } from './disconnectReference'
 import { IMAGE_ACTION_PROMPTS, IMAGE_ACTIONS, IMAGE_PRESETS } from './imageNodeActions'
@@ -2436,6 +2437,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const pickerWorkflowRef = useRef('')
   const pickerFrameRef = useRef<'firstFrameAssetId' | 'lastFrameAssetId' | undefined>(undefined)
   const pickerImageReferenceRef = useRef(false)
+  const pickerMentionRef = useRef<{ accept: (items: NodeAttachment[]) => boolean; cancel: () => void } | null>(null)
+  const [pickerForMention, setPickerForMention] = useState(false)
 
   /* ---------- @ 提及(输入 @ 弹出菜单,插入 {{附件:名称}} / {{图片:节点ID:名称}} / {{角色:名字}} 引用) ---------- */
 
@@ -3057,6 +3060,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   async function openAssetPickerInto(nodeId: string | null, kind: '' | 'img' | 'video' | 'audio' = '', frame?: 'firstFrameAssetId' | 'lastFrameAssetId', asImageReference = false) {
+    closeAssetPicker()
     pickerFrameRef.current = frame
     pickerImageReferenceRef.current = asImageReference
     attachForRef.current = nodeId
@@ -3065,7 +3069,30 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     picker.data.open(kind)
   }
 
-  function closeAssetPicker() { picker.data.close() }
+  function closeAssetPicker() {
+    const pending = pickerMentionRef.current
+    pickerMentionRef.current = null
+    setPickerForMention(false)
+    picker.data.close()
+    pending?.cancel()
+  }
+
+  function openMentionAssetPicker(nodeId: string, accept: (items: NodeAttachment[]) => boolean, cancel: () => void) {
+    void openAssetPickerInto(nodeId, 'img', undefined, true)
+    pickerMentionRef.current = { accept, cancel }
+    setPickerForMention(true)
+  }
+
+  function acceptMentionAssets(items: NodeAttachment[]) {
+    const pending = pickerMentionRef.current
+    if (!pending) return false
+    if (pickerWorkflowRef.current !== viewportRef.current.workflowId) { closeAssetPicker(); return true }
+    if (pending.accept(items)) {
+      pickerMentionRef.current = null
+      closeAssetPicker()
+    }
+    return true
+  }
 
   function onPickerOverlayClick(e: ReactMouseEvent) {
     if (e.target === e.currentTarget) closeAssetPicker()
@@ -3108,6 +3135,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   function confirmAssetPicker() {
     const nodeId = attachForRef.current
+    if (acceptMentionAssets([...pickerSel.values()].map(attachmentOf))) return
     closeAssetPicker()
     if (!nodeId || pickerSel.size === 0 || pickerWorkflowRef.current !== viewportRef.current.workflowId) return
     attachPickerSelection(nodeId, [...pickerSel.values()].map(attachmentOf))
@@ -3119,6 +3147,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   function confirmPickerItemNow(id: string) {
     const nodeId = attachForRef.current
     const item = pickerItems.find((a) => a.id === id)
+    if (pickerMentionRef.current) {
+      const chosen = new Map(pickerSel)
+      if (item) chosen.set(id, item)
+      acceptMentionAssets([...chosen.values()].map(attachmentOf))
+      return
+    }
     closeAssetPicker()
     if (!nodeId || pickerWorkflowRef.current !== viewportRef.current.workflowId) return
     const chosen = pickerFrameRef.current || !pickerImageReferenceRef.current && graphRef.current.nodes.find(node => node.id === nodeId)?.role === 'image' ? new Map<string, ApiAsset>() : new Map(pickerSel)
@@ -3410,6 +3444,25 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const video = fillVideoDefaults(changeVideoMode(node.video ?? {}, mode), videoModels.find(model => model.ref === node.model))
     rememberTaskModel(id, node.model, video)
     commitNodeFields(id, { video })
+  }
+
+  function addMentionReferences(nodeId: string, items: NodeAttachment[], sourceId?: string) {
+    const graph = graphRef.current
+    const node = graph.nodes.find(item => item.id === nodeId)
+    if (!node || !loaded || isAdminView() || statePreview || imageTaskLocked(nodeId) || referenceUploadRef.current) return false
+    if (sourceId) {
+      const source = graph.nodes.find(item => item.id === sourceId && item.id !== nodeId && item.role === 'image')
+      if (!source || items.length !== 1 || currentImage(source)?.attachment.assetId !== items[0].assetId) {
+        showToast('这张画布图片已变化，请重新选择。'); return false
+      }
+    }
+    try {
+      const model = videoModels.find(item => item.ref === node.model)
+      const imageModel = userId ? imageModelCatalogs.current.get(userId)?.find(item => item.ref === node.model) : undefined
+      const patch = mentionReferencePatch(node, graph.nodes, graph.edges, items, model, imageModel?.capabilities?.maxReferences)
+      if (Object.keys(patch).length) commitNodeFields(nodeId, patch)
+      return true
+    } catch (error) { showToast(error instanceof Error ? error.message : '参考图添加失败，请重试。'); return false }
   }
 
   function addCanvasReference(nodeId: string, sourceId: string, frame?: 'firstFrameAssetId' | 'lastFrameAssetId') {
@@ -4145,6 +4198,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     retryPicker: picker.data.retry,
     refreshPicker: picker.data.refresh,
     pickerSelCount: pickerSel.size,
+    pickerForMention,
+    openMentionAssetPicker,
+    addMentionReferences,
     openAssetPicker,
     closeAssetPicker,
     confirmAssetPicker,
