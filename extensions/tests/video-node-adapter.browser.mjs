@@ -189,5 +189,31 @@ try {
   payload.nodeId = (await call('create-node')).nodeId
   const blocked = await call('configure'); assert.equal(blocked.code, 'model_access'); assert.equal(blocked.step, 'model-access')
   assert.equal(await page.evaluate(() => submits), 0)
-  console.log('PASS: exact video node, real menu and slider layout, uploaded reference ordering, preserved prompt/chat, single submit, model upgrade pause, old-result exclusion')
+  await page.goto(payload.canvasURL); await page.addScriptTag({ content: script })
+  payload = { canvasURL: payload.canvasURL, job: { ...job, title: '镜头 007', references: [], batch: { id: 'batch' } } }
+  payload.nodeId = (await call('create-node')).nodeId
+  await page.evaluate(id=>{
+    const root=document.createElement('div');root.dataset.canvasNodeTitle=id
+    root.innerHTML='<div title="双击编辑标题"><span><span aria-hidden="true">图标</span><span>视频</span></span><span>2048 × 2048</span></div>'
+    document.querySelector('[role=application]').append(root)
+    window.renames=0
+    const label=root.firstElementChild.firstElementChild
+    label.ondblclick=()=>{
+      const input=document.createElement('input');input.setAttribute('aria-label','编辑素材标题');input.value=label.lastElementChild.textContent;label.lastElementChild.replaceWith(input)
+      input.onkeydown=e=>{if(e.key==='Enter'){const text=document.createElement('span');text.textContent=input.value;input.replaceWith(text);renames++}}
+    }
+  },payload.nodeId)
+  assert.equal((await call('read-name')).title,'视频')
+  assert.equal((await call('rename-node',{originalTitle:'视频'})).ok,true)
+  assert.equal((await call('rename-node',{originalTitle:'视频'})).ok,true,'lost rename response is reconciled without another edit')
+  assert.equal(await page.evaluate(()=>renames),1)
+  assert.equal((await call('verify-name')).ok,true)
+  assert.equal((await call('restore-batch-draft')).ok,true,'empty recreated draft restores the original model/parameters')
+  assert.equal((await call('prepare-prompt')).ok,true)
+  await page.locator('[contenteditable]').last().fill('用户修改后的正文')
+  assert.equal((await call('restore-batch-draft')).code,'uncertain','manual edits are not overwritten')
+  await page.evaluate(()=>document.querySelector('[data-canvas-node-title] [title] > span').lastElementChild.textContent='用户改名')
+  assert.equal((await call('rename-node',{originalTitle:'视频'})).code,'uncertain')
+  assert.equal(await page.evaluate(()=>submits+chatSubmits+uploads),0)
+  console.log('PASS: native title edit and readback, empty draft recovery, manual edit protection, exact video node, menus, references, single submit and no real generation')
 } finally { await browser.close() }

@@ -24,7 +24,23 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 		return nil, err
 	}
 	selected := -1
+	batchSelected, batchHandled, batchErr := claimPreparedBrowser(ctx, &state, owner, device)
+	if batchErr != nil {
+		return nil, batchErr
+	}
+	if batchHandled {
+		if batchSelected < 0 {
+			return nil, nil
+		}
+		if err := s.saveBrowserState(ctx, owner, state); err != nil {
+			return nil, err
+		}
+		return browserWorkerJob(state.Jobs[batchSelected], state, device), nil
+	}
 	for i, j := range state.Jobs {
+		if j.Batch != nil {
+			continue
+		}
 		if j.DeviceID == device && !browserTerminal(j) && j.Phase != "queued" {
 			if j.ReferenceMode == "canvas-v1" && !domain.BrowserNativeReferencesCapable(ctx) && !j.SubmissionStarted {
 				return nil, browserError("当前任务使用画布原生图片引用，请将豆包扩展更新至 0.1.26 或更新版本")
@@ -38,6 +54,9 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 	}
 	if selected < 0 {
 		for i, j := range state.Jobs {
+			if j.Batch != nil {
+				continue
+			}
 			if j.RetryOf != "" && !domain.BrowserRetryCapable(ctx) {
 				continue
 			}
@@ -174,6 +193,8 @@ func browserTransition(from, to string) bool {
 		return true
 	}
 	switch to {
+	case "prepared", "verified":
+		return from == "preparing"
 	case "submitting":
 		return from == "preparing"
 	case "accepted":
@@ -199,6 +220,10 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	}
 	unlock := s.lockWorkflow(ctx, wf)
 	defer unlock()
+	f, err := s.loadDefinition(ctx, wf)
+	if err != nil {
+		return err
+	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
 	owner, device, state, err := s.browserAuth(ctx, token)
@@ -212,6 +237,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	j := &state.Jobs[i]
 	if !validPoolAttempt(ctx, *j) {
 		return ErrRunNotFound
+	}
+	if err := s.validateBrowserBatchEvent(ctx, f, state, *j, event); err != nil {
+		return err
 	}
 	if browserTerminal(*j) {
 		return browserError("任务已结束，请刷新浏览器扩展")
@@ -300,6 +328,16 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		j.Delivery = &delivery
 	}
 	j.Phase = event.Phase
+	if j.Batch != nil {
+		if event.Phase == "prepared" {
+			j.Batch.Prepared = true
+			j.Batch.Command = "wait"
+		}
+		if event.Phase == "verified" {
+			j.Batch.Verified = true
+			j.Batch.Command = "wait"
+		}
+	}
 	if event.Phase == "submitting" {
 		if j.Pool && !j.SubmissionStarted {
 			for k := range state.Devices {

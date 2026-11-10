@@ -17,9 +17,28 @@ function load(path){
   return module.exports
 }
 const {batchNames,parseBatchPrompts,createBatchNodes,batchNodeIssue,mergeBatchReferences,patchBatchSettings,batchHasResult,batchCost}=load(resolve(root,'canvasBatch.ts'))
+const {batchExecution,batchNodeViews,batchSummary,batchTracksRuns,batchFailureStates}=load(resolve(root,'canvasBatchProgress.ts'))
 const config={count:100,start:'1',prefix:'',columns:5}
 const node={id:'video',title:'原任务',role:'video',x:0,y:0,model:'browser:fixture:seedance-2.0-fast',input:'提示词',video:{mode:'omni',durationSec:15,resolution:'720p',aspectRatio:'16:9'},attachments:[]}
 const model={ref:node.model,ready:true,protocol:'doubao-browser',defaultMode:'omni',modes:[{id:'omni',name:'全能参考',imageMin:0,imageMax:9,durationMin:5,durationMax:15,durationOptions:[5,10,15],durationDefault:15,resolutions:['720p'],aspectRatios:['16:9','9:16']}]}
+test('结束的批次不再接管单项轮询，分项失败保留且不覆盖后来的运行',()=>{
+ const batch={mode:'doubao_prepare_all',status:'done',createdAt:'2026-11-10T01:00:00Z',items:[{nodeId:node.id,runId:'old',status:'failed',message:'内容检查未通过'}]}
+ assert.equal(batchTracksRuns(batch),false)
+ assert.equal(batchTracksRuns({...batch,status:'cancelled',items:[{status:'running'}]}),true)
+ assert.equal(batchFailureStates(batch,[node])[node.id].error,'内容检查未通过')
+ assert.deepEqual(batchFailureStates(batch,[node],{id:'new',startedAt:'2026-11-10T02:00:00Z',states:{[node.id]:{status:'running'}}}),{})
+ assert.deepEqual(batchFailureStates(batch,[{...node,resultHistory:[{runId:'new',createdAt:'2026-11-10T02:00:00Z'}]}]),{})
+})
+test('豆包批次准备/核对/发送分别显示，进度只属于对应节点',()=>{
+ assert.equal(batchExecution([node,node]).mode,'doubao_prepare_all')
+ assert.ok(batchExecution([node,{...node,model:'browser:another:seedance-2.0-fast'}]).issue)
+ const batch={mode:'doubao_prepare_all',status:'running',items:[{nodeId:'a',status:'prepared',prepared:true},{nodeId:'b',status:'running',prepared:true,verified:true,submitted:true,progress:{phase:'generating',kind:'browser',progress:46}}]}
+ const views=batchNodeViews([{id:'a',role:'video'},{id:'b',role:'video'},{id:'text',role:'work'}],batch,true)
+ assert.equal(views[0].submissionFeedback.label,'已准备，等待整批');assert.equal(views[1].videoProgress,46);assert.equal(views[2].videoProgress,undefined)
+ assert.match(batchSummary(batch),/准备 2\/2.*已发送 1/)
+ const old=batchNodeViews([{id:'b',role:'video',videoProgress:26}],{...batch,mode:''},true)
+ assert.equal(old[0].videoProgress,26)
+})
 test('1 到 100、前缀补零及数量边界',()=>{
   assert.deepEqual(batchNames(config),Array.from({length:100},(_,i)=>String(i+1)))
   assert.deepEqual(batchNames({...config,count:3,start:'009',prefix:'镜头'}),['镜头009','镜头010','镜头011'])

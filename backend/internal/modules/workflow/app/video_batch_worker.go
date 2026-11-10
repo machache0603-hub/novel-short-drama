@@ -82,6 +82,10 @@ func (s *service) advanceVideoBatch(ctx context.Context, id string) (bool, error
 		unlock()
 		return false, nil
 	}
+	if r.Batch.Mode == browserBatchMode {
+		defer unlock()
+		return s.advancePreparedVideoBatch(ctx, f)
+	}
 	for i, item := range r.Batch.Items {
 		if item.Status == "running" || item.Status == "dispatching" {
 			batchID := r.Batch.ID

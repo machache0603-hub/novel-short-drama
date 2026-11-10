@@ -1,0 +1,53 @@
+import type { VideoBatch } from '../../../api/videoBatch'
+import type { FlowNode, NodeView, NodeRun } from './types'
+import { videoGenerationProgress } from './videoGenerationProgress'
+
+export const batchStatusLabels:Record<string,string>={queued:'等待准备',dispatching:'受理中',preparing:'准备素材与提示词',prepared:'已准备，等待整批',verified:'已核对，等待发送',submitting:'正在发送',running:'生成中',done:'已完成',failed:'失败',cancelled:'已取消',review:'待核对'}
+export function batchExecution(nodes:FlowNode[]){
+  const browser=nodes.length>0&&nodes.every(n=>n.model.startsWith('browser:'))
+  const sources=new Set(nodes.map(n=>n.model.split(':')[1]))
+  return {mode:browser?'doubao_prepare_all':'',issue:browser&&sources.size>1?'整批豆包任务请选择同一个个人连接，或全部使用网站账号池':''}
+}
+export function batchSummary(batch:VideoBatch){
+  const count=(key:'prepared'|'verified'|'submitted')=>batch.items.filter(i=>i[key]).length
+  const completed=batch.items.filter(i=>i.status==='done').length
+  if(batch.mode==='doubao_prepare_all')return `准备 ${count('prepared')}/${batch.items.length} · 核对 ${count('verified')} · 已发送 ${count('submitted')} · 完成 ${completed}`
+  return `完成 ${completed}/${batch.items.length} · 等待 ${batch.items.filter(i=>i.status==='queued').length} · 失败 ${batch.items.filter(i=>i.status==='failed').length}`
+}
+export function batchTracksRuns(batch:VideoBatch){
+  return ['running','paused'].includes(batch.status)||batch.items.some(i=>['running','dispatching','submitting','review'].includes(i.status))
+}
+export function batchFailureStates(batch:VideoBatch,nodes:FlowNode[],lastRun?:{id:string;startedAt?:string;states:Record<string,NodeRun>}):Record<string,NodeRun>{
+  if(batch.mode!=='doubao_prepare_all')return {}
+  const since=Date.parse(batch.createdAt),byId=new Map(nodes.map(n=>[n.id,n]))
+  return Object.fromEntries(batch.items.flatMap(item=>{
+    if(item.status!=='failed'||!item.runId)return []
+    const node=byId.get(item.nodeId)
+    if(!node)return []
+    if(lastRun&&!batch.items.some(i=>i.runId===lastRun.id)&&lastRun.states[item.nodeId]&&Date.parse(lastRun.startedAt??'')>=since)return []
+    if(node.resultHistory?.some(r=>r.runId!==item.runId&&Date.parse(r.createdAt)>=since))return []
+    return [[item.nodeId,{status:'failed' as const,output:'',tokens:0,durationMs:0,error:item.message||'视频生成失败，请查看本批任务记录'}]]
+  }))
+}
+export function batchNodeViews(nodes:NodeView[],batch:VideoBatch|null,locked:boolean):NodeView[]{
+  if(!batch||!locked)return nodes
+  if(batch.mode!=='doubao_prepare_all'){
+    const waiting=batch.items.filter(i=>i.status==='queued'),positions=new Map(waiting.map((i,index)=>[i.nodeId,index+1]))
+    return nodes.map(node=>{
+      const position=positions.get(node.id)
+      if(position)return {...node,runDisabled:true,statusCls:'stQueued',statusText:'等待生成',submissionFeedback:{label:batch.status==='paused'?'批次已暂停':'批量排队中',message:`等待生成 · 第 ${position}/${waiting.length} 项`}}
+      return node.role==='video'?{...node,runDisabled:true}:node
+    })
+  }
+  const items=new Map(batch.items.map(i=>[i.nodeId,i]))
+  return nodes.map(node=>{
+    const item=items.get(node.id)
+    if(!item||['done','failed','cancelled'].includes(item.status))return node.role==='video'?{...node,runDisabled:true}:node
+    const paused=item.status==='review'||batch.status==='paused'&&!item.submitted
+    const progress=item.progress?videoGenerationProgress({status:'running',output:'',tokens:0,durationMs:0,videoProgress:item.progress},'running'):undefined
+    const label=paused?'批次已暂停':batchStatusLabels[item.status]||'批量排队中'
+    return {...node,runDisabled:true,statusCls:paused?'stIdle':item.submitted?'stRunning':'stQueued',statusText:label,
+      videoPaused:paused,videoProgress:progress?.value,videoProgressLabel:progress?.label||label,videoProgressKind:progress?.kind,
+      submissionFeedback:item.submitted&&!paused?undefined:{label,message:item.message|| (paused?batch.message:batch.mode==='doubao_prepare_all'?'整批素材、提示词和名称核对完成后自动发送':label)||label}}
+  })
+}

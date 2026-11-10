@@ -59,8 +59,15 @@ func batchNeedsWatch(r *VideoBatchRecord) bool {
 	if r.Batch.Status == "running" {
 		return true
 	}
+	if r.Batch.Mode == "doubao_prepare_all" && r.Batch.Status == "cancelled" {
+		for _, item := range r.Batch.Items {
+			if item.Status != "done" && item.Status != "failed" && item.Status != "cancelled" {
+				return true
+			}
+		}
+	}
 	for _, item := range r.Batch.Items {
-		if item.Status == "running" || item.Status == "dispatching" {
+		if item.Status == "running" || item.Status == "dispatching" || item.Status == "submitting" || r.Batch.Mode == "doubao_prepare_all" && item.Status == "review" {
 			return true
 		}
 	}

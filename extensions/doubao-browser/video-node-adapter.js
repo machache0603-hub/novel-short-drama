@@ -1,7 +1,7 @@
 // Work canvas video nodes only. Never target the surrounding chat composer.
 (() => {
   const prior = globalThis.mojianVideoNodeAdapter
-  const version = '0.1.26'
+  const version = '0.1.32'
   if (prior?.version === version) return
   if (prior?.listener) chrome.runtime.onMessage.removeListener(prior.listener)
   prior?.stopWatching?.()
@@ -92,7 +92,15 @@
   const referenceName = (job, index) => `mojian-${job.id}-${index + 1}.${/jpeg/.test(job.references[index].mime) ? 'jpg' : /webp/.test(job.references[index].mime) ? 'webp' : 'png'}`
   async function select(payload) {
     guard(payload)
-    try { composer(payload.nodeId) } catch { await click(resource(payload.nodeId)) }
+    try { composer(payload.nodeId) } catch {
+      if (payload.job?.batch && !hitPoint(resource(payload.nodeId))) {
+        const zoom = one([...surface().querySelectorAll('button[aria-label]')].filter(e => /^缩放，当前/.test(e.getAttribute('aria-label'))))
+        const menu = await openMenu(zoom)
+        await click(one([...menu.querySelectorAll('[role="menuitem"]')].filter(e => e.innerText.trim() === '显示全部元素')))
+        await waitFor(() => hitPoint(resource(payload.nodeId)))
+      }
+      await click(resource(payload.nodeId))
+    }
     let c = await waitFor(() => {
       const c = composer(payload.nodeId)
       return visible(editor(c)) ? c : null
@@ -458,6 +466,61 @@
     await waitFor(() => hitPoint(send))
     return { ok: true }
   }
+  // 标题在独立 Portal 中，按节点身份寻找，不按坐标、序号或样式类名。
+  const titleRoot = id => one([...surface().querySelectorAll('[data-canvas-node-title]')].filter(e => e.dataset.canvasNodeTitle === id))
+  function titleRow(id) {
+    const root = titleRoot(id)
+    return one([...root.querySelectorAll('[title]')].filter(e => e.title === '双击编辑标题'))
+  }
+  function readTitle(id) {
+    const row = titleRow(id), text = row.firstElementChild?.lastElementChild
+    if (!text || text.querySelector('input') || text.matches('input')) throw Error('controls_not_ready')
+    return text.textContent
+  }
+  async function readName(payload) {
+    await select(payload)
+    if (!payload.job.batch || !editable(payload)) throw Error('uncertain')
+    const title = await waitFor(() => readTitle(payload.nodeId))
+    return { ok: true, title }
+  }
+  async function verifyName(payload) {
+    const result = await readName(payload)
+    if (result.title !== payload.job.title) throw Error('uncertain')
+    return { ok: true }
+  }
+  async function restoreBatchDraft(payload) {
+    const c = await select(payload)
+    if (!payload.job.batch || !editable(payload)) throw Error('uncertain')
+    let empty
+    if (payload.job.referenceMode === 'canvas-v1') {
+      const result = await chrome.runtime.sendMessage({ type: 'verify-native-references', checkDraft: true, jobId: payload.job.id, nodeId: payload.nodeId, canvasURL: payload.canvasURL })
+      if (!result?.ok) throw Error(result?.code || 'uncertain')
+      empty = result.empty === true
+    } else {
+      const existing = readEditor(c)
+      if (existing && existing !== normalized(payload.job.prompt)) throw Error('uncertain')
+      verifyReferences(c, payload.job, payload.job.references.length)
+      empty = !existing
+    }
+    // 换账号重开浏览器后，仅恢复已确认丢失的空草稿；非空稿保留用户参数。
+    if (empty) await configure(payload)
+    else await verifyParams(c, payload.job)
+    return { ok: true }
+  }
+  async function renameNode(payload) {
+    const { title } = await readName(payload)
+    if (title === payload.job.title) return { ok: true }
+    if (title !== payload.originalTitle || !payload.job.title?.trim()) throw Error('uncertain')
+    // 使用网页原生标题编辑，保留豆包自身标题审核及版本冲突检查。
+    titleRow(payload.nodeId).firstElementChild.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+    const input = await waitFor(() => titleRoot(payload.nodeId).querySelector('input[aria-label="编辑素材标题"]'))
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, payload.job.title)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+    await waitFor(() => readTitle(payload.nodeId) === payload.job.title)
+    return verifyName(payload)
+  }
   function generationPercent(loading) {
     if (!visible(loading)) return undefined
     // Read only this node's generation status, never prompts, attachments,
@@ -542,6 +605,7 @@
   }
   async function commit(payload) {
     await verify(payload)
+    if (payload.job.batch) await verifyName(payload)
     const c = composer(payload.nodeId)
     // One and only one click, with no Enter fallback or auto retry.
     await click(c.querySelector('[data-testid="chat_input_send_button"]'), async () => {
@@ -552,6 +616,10 @@
   }
   const handlers = { 'retry-node': retryNode, 'check-canvas': checkCanvas, 'create-node': createNode, 'recover-node': recoverNode, configure, 'stage-reference': stageReference, 'append-reference': appendReference, 'upload-reference': uploadReference, 'check-reference': checkReference, 'prepare-prompt': preparePrompt, verify, commit, observe, 'watch-progress': watchProgress, 'unwatch-progress': unwatchProgress }
   handlers['prepare-native'] = prepareNative
+  handlers['read-name'] = readName
+  handlers['rename-node'] = renameNode
+  handlers['verify-name'] = verifyName
+  handlers['restore-batch-draft'] = restoreBatchDraft
   const listener = (message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message.channel !== 'mojian-video-node-v1' || !handlers[message.command]) return false
     step = message.command

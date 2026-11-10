@@ -27,6 +27,7 @@ import { imageSaveIssueHint, mergeSavedImageSelections } from './imageSelectionR
 import { useCanvasLeaveGuard } from './useCanvasLeaveGuard'
 import { useCanvasBatch } from './useCanvasBatch'
 import type { VideoBatch } from '../../../api/videoBatch'
+import { batchNodeViews, batchTracksRuns, batchFailureStates } from './canvasBatchProgress'
 import type { DragEvent, ChangeEvent } from 'react'
 import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
 import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
@@ -3865,6 +3866,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   async function onStop() {
+    if(batch.locked){await batch.control('pause');return}
     if (!wfId || !runId) return
     try {
       await stopRun(wfId, runId)
@@ -3874,6 +3876,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   async function stopPausedVideo(nodeId: string) {
+    if(batch.batch?.mode==='doubao_prepare_all'&&!isAdminView()&&loaded){
+      const item=batch.batch.items.find(i=>i.nodeId===nodeId)
+      if(!item?.runId||!['review','preparing'].includes(item.status))throw Error('请在分组的“查看进度”中处理当前批次。')
+      await stopRun(wfId,item.runId);return
+    }
     const active = activeRunRef.current
     if (isAdminView() || !loaded || !active.workflowId || !active.runId.startsWith('br_') || !videoTaskPaused(runStates[nodeId], runStatus)) {
       throw new Error('任务状态已变化，请刷新后重试。')
@@ -3934,14 +3941,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     setMultiSelected(new Set(created.map(n=>n.id)));setSelected(null);setInputNodeId(null)
     requestAnimationFrame(()=>focusTask(created[0].id))
   }
-  const batchVisual=useRef<{workflowId:string;id:string;completed:string;loading:boolean}>({workflowId:'',id:'',completed:'',loading:false})
+  const batchVisual=useRef<{workflowId:string;id:string;completed:string;loading:boolean;tracking:boolean}>({workflowId:'',id:'',completed:'',loading:false,tracking:false})
   const acceptVideoBatch=useStableEvent((value:VideoBatch)=>{
     if(!wfId||activeRunRef.current.workflowId!==wfId)return
-    if(batchVisual.current.workflowId!==wfId||batchVisual.current.id!==value.id)batchVisual.current={workflowId:wfId,id:value.id,completed:'',loading:false}
+    if(batchVisual.current.workflowId!==wfId||batchVisual.current.id!==value.id)batchVisual.current={workflowId:wfId,id:value.id,completed:'',loading:false,tracking:false}
     const ticket=batchVisual.current
     const completed=value.items.filter(i=>i.status==='done'||i.status==='failed').map(i=>i.runId).join(',')
     const running=value.items.find(i=>i.status==='running'&&i.runId)
-    if(running?.runId&&activeRunRef.current.runId!==running.runId){
+    const tracking=value.mode==='doubao_prepare_all'&&batchTracksRuns(value)
+    if(value.mode==='doubao_prepare_all'&&(tracking||ticket.tracking)){
+      cancelPollRef.current()
+      setRunStatus(tracking?'running':value.status==='done'?'done':'idle')
+    }
+    ticket.tracking=tracking
+    if(value.mode!=='doubao_prepare_all'&&running?.runId&&activeRunRef.current.runId!==running.runId){
       activeRunRef.current={workflowId:wfId,runId:running.runId};setRunId(running.runId);setRunStatus('running')
       setRunStates(previous=>({...previous,[running.nodeId]:{status:'queued',output:'',tokens:0,durationMs:0}}))
       startPolling(wfId,running.runId,true)
@@ -3952,10 +3965,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const previousNodes=new Map(graphRef.current.nodes.map(n=>[n.id,n]))
     const applied=new Set(ticket.completed.split(','))
     void getWorkflow(wfId).then(detail=>{
-      if(activeRunRef.current.workflowId!==wfId||batchVisual.current!==ticket)return
+      if(activeRunRef.current!==context||activeRunRef.current.workflowId!==wfId||batchVisual.current!==ticket)return
       const ids=new Set(value.items.filter(i=>(i.status==='done'||i.status==='failed')&&!applied.has(i.runId??'')).map(i=>i.nodeId))
       const server=new Map(detail.workflow.nodes.filter(n=>ids.has(n.id)).map(n=>[n.id,n]))
-      const states=currentResultStates(detail.workflow.nodes,detail.lastRun?.states??{})
+      const states={...currentResultStates(detail.workflow.nodes,detail.lastRun?.states??{}),...batchFailureStates(value,detail.workflow.nodes,detail.lastRun??undefined)}
       setRunStates(previous=>({...previous,...Object.fromEntries(Object.entries(states).filter(([id])=>ids.has(id)))}))
       // 仅合并服务端产物；保留本地提示词、布局、参数、素材及其他节点。
       workflowGraph.syncNodes(previous=>previous.map(n=>{
@@ -3976,13 +3989,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])
   const nodeViews = useMemo(() => {
     if(statePreview)return taskStatePreviewViews(liveNodeViews)
-    if(!batch.locked||!batch.batch)return liveNodeViews
-    const waiting=batch.batch.items.filter(i=>i.status==='queued'),positions=new Map(waiting.map((i,index)=>[i.nodeId,index+1]))
-    return liveNodeViews.map(node=>{
-      const position=positions.get(node.id)
-      if(position)return {...node,runDisabled:true,statusCls:'stQueued' as const,statusText:'等待生成',submissionFeedback:{label:batch.batch?.status==='paused'?'批次已暂停':'批量排队中',message:`等待生成 · 第 ${position}/${waiting.length} 项`}}
-      return node.role==='video'?{...node,runDisabled:true}:node
-    })
+    return batchNodeViews(liveNodeViews,batch.batch,batch.locked)
   }, [statePreview, liveNodeViews,batch.locked,batch.batch])
   const canvasGroups = useMemo(() => groupViews(groups, nodeViews), [groups, nodeViews])
   const foldedNodes = useMemo(() => collapsedGroupIndex(canvasGroups), [canvasGroups])
@@ -4116,7 +4123,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     stopPausedVideo,
     retryRejectedVideo,
     canRetryVideo: loaded && !!wfId && !isAdminView(),
-    canStopVideo: loaded && !!wfId && !isAdminView() && runId.startsWith('br_'),
+    canStopVideo: loaded && !!wfId && !isAdminView() && (runId.startsWith('br_')||batch.batch?.mode==='doubao_prepare_all'),
     // 任务指令(节点级)
     instrNode,
     instrNodeView,

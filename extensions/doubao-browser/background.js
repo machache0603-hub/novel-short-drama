@@ -17,6 +17,7 @@ import { nativeReferencePage } from './native-reference-page.js'
 import { canWatchProgress, validProgressSignal } from './progress-watch.js'
 import { videoRetryPage } from './retry-node-page.js'
 import { nextRecovery, recoveryDelay } from './automatic-recovery.js'
+import { switchCheckpoint, pruneBatchCheckpoints } from './batch-checkpoints.js'
 
 let working = false
 let canvasTimer
@@ -26,7 +27,7 @@ const storage = chrome.storage.local
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
 const api = async (config, path, body = {}, method = 'POST', job) => {
-  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', 'X-Browser-Native-References-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
+  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', 'X-Browser-Native-References-Version': '1', 'X-Browser-Batch-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
   const envelope = await response.json()
   if (!response.ok || envelope.code !== 0) { const error = new Error(envelope.message || '网站连接失败'); error.code = envelope.code; throw error }
   return envelope.data
@@ -121,7 +122,7 @@ async function nativeReferenceCall(tabId, command, payload) {
 async function verifyNativeReferences(message, sender) {
   const { local, currentJob: job } = await storage.get(['local', 'currentJob'])
   if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.tab.id !== local?.tabId || sender.url !== local.canvasSessionURL || job?.referenceMode !== 'canvas-v1' || job.id !== local.jobId || message.jobId !== job.id || message.nodeId !== local.canvasNodeId || message.canvasURL !== local.canvasSessionURL || (job.attempt || 0) !== (local.attempt || 0) || !['preparing', 'submitting'].includes(job.phase)) return { ok: false, code: 'uncertain' }
-  return nativeReferenceCall(sender.tab.id, 'verify-prompt', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, bindings: local.nativeReferences || [] })
+  return nativeReferenceCall(sender.tab.id, message.checkDraft && job.batch ? 'check-draft' : 'verify-prompt', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, bindings: local.nativeReferences || [] })
 }
 async function directReferenceCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
@@ -264,10 +265,19 @@ async function tick() {
   clearTimeout(canvasTimer)
   progressPending = false
   try {
-    const { config, local: stored } = await storage.get(['config', 'local'])
+    const snapshot = await storage.get(['config', 'local', 'currentJob', 'canvasCreation', 'batchCheckpoints'])
+    const { config, local: stored } = snapshot
     if (!config?.token) return
     const job = await api(config, '/claim')
-    await storage.set({ currentJob: job, lastSync: Date.now(), connectionError: '' })
+    snapshot.batchCheckpoints = await pruneBatchCheckpoints(snapshot, job, previous => api(config, `/jobs/${encodeURIComponent(previous.id)}`, {}, 'GET', previous))
+    let previousEnded = false
+    if (snapshot.currentJob?.batch && snapshot.currentJob.id !== job?.id) {
+      await stopProgressWatch(stored)
+      const previous = await api(config, `/jobs/${encodeURIComponent(snapshot.currentJob.id)}`, {}, 'GET', snapshot.currentJob)
+      previousEnded = ['done', 'failed', 'stopped'].includes(previous.phase)
+    }
+    const switched = switchCheckpoint(snapshot, job, previousEnded)
+    await storage.set({ ...switched, lastSync: Date.now(), connectionError: '' })
     if (!job) {
       await stopProgressWatch(stored)
       if (stored?.transfer) {
@@ -282,13 +292,13 @@ async function tick() {
       }
       return
     }
-    let local = stored?.jobId === job.id && (!job.pool || stored.attempt === job.attempt) ? stored : { jobId: job.id, attempt: job.attempt }
+    let local = switched.local
     const action = actionFor(job, local)
     if (action === 'reconcile') {
       local = { ...local, intent: true, sessionURL: job.sessionUrl || '' }
       await failAttention(config, job, local, 'uncertain'); return
     }
-    if (action === 'attention') return
+    if (action === 'attention' || action === 'idle') return
     if (recoveryDelay(local)) return
     if (action === 'prepare') {
       // Resolve an accessible existing canvas first; create only when absent.
@@ -308,7 +318,8 @@ async function tick() {
       try {
         const confirmActive = async () => {
           let current
-          try { current = await api(config, '/claim') } catch { throw preparationError('connection', 'check-task') }
+          try { current = job.batch ? await api(config, `/jobs/${encodeURIComponent(job.id)}`, {}, 'GET', job) : await api(config, '/claim') } catch { throw preparationError('connection', 'check-task') }
+          if (job.batch && (current?.batch?.command !== job.batch.command || current.batch.command === 'wait')) { const error = new Error('batch_wait'); error.code = 60045; throw error }
           if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted || job.pool && current.attempt !== job.attempt) throw preparationError('uncertain', 'check-task')
         }
         const progress = async preparation => {
@@ -344,6 +355,7 @@ async function tick() {
           await saveLocal({ ...latest, automaticRecovery: null })
         }
       } catch (error) {
+        if (error.code === 60045) return // 明确未获发送许可，等待原批次；不是未知提交。
         const latest = (await storage.get('local')).local
         const failure = preparationFailure(error)
         failure.referenceNumber ||= latest.videoStep === 'references' ? (latest.referenceIndex || 0) + 1 : 0
@@ -439,7 +451,7 @@ async function tick() {
       const { config, currentJob, canvasCreation, local } = await storage.get(['config', 'currentJob', 'canvasCreation', 'local'])
       if (config?.token && currentJob && !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local))) {
         clearTimeout(canvasTimer)
-        const delay = local?.automaticRecovery ? Math.max(1000, recoveryDelay(local)) : currentJob.phase === 'preparing' ? Math.max(1000, (canvasCreation?.probeRetryAt || 0) - Date.now(), (canvasCreation?.recovery?.nextAt || 0) - Date.now()) : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000
+        const delay = local?.automaticRecovery ? Math.max(1000, recoveryDelay(local)) : currentJob.phase === 'preparing' ? Math.max(1000, (canvasCreation?.probeRetryAt || 0) - Date.now(), (canvasCreation?.recovery?.nextAt || 0) - Date.now()) : currentJob.batch ? 1000 : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000
         canvasTimer = setTimeout(() => { void tick() }, progressPending && !local?.automaticRecovery ? 150 : delay)
         canvasTimer.unref?.()
       }
@@ -485,7 +497,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         if (pending) throw new Error('请先完成或停止当前任务，再连接其他网站')
       }
       const paired = await api({ origin }, '/pair', { code: message.code, name: message.name })
-      await storage.set({ config: { origin, ...paired }, local: null, currentJob: null, canvasCreation: null, canvasMode: 'auto', canvasURL: '' }); void tick(); return { ok: true }
+      await storage.set({ config: { origin, ...paired }, local: null, currentJob: null, batchCheckpoints: {}, canvasCreation: null, canvasMode: 'auto', canvasURL: '' }); void tick(); return { ok: true }
     }
     if (message.type === 'status') { const { config, currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } = await storage.get(['config', 'currentJob', 'local', 'connectionError', 'lastSync', 'canvasURL', 'canvasCreation', 'canvasMode']); return { origin: config?.origin, scope: config?.scope, job: currentJob, local, connectionError, lastSync, canvasURL, canvasCreation, canvasMode } }
     if (message.type === 'open-page') return openTaskPage()

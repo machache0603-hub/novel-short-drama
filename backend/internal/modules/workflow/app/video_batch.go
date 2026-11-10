@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/repository"
@@ -21,7 +22,11 @@ var batchIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{16,80}$`)
 func batchError(message string) error { return errs.InvalidParam(60044, message) }
 
 type batchRunKey struct{}
-type batchRunIntent struct{ BatchID, RunID string }
+type batchRunIntent struct {
+	BatchID, RunID string
+	PrepareAll     bool
+	Order          int
+}
 
 func nextBatchRunID(ctx context.Context, prefix string) string {
 	if intent, ok := ctx.Value(batchRunKey{}).(batchRunIntent); ok && strings.HasPrefix(intent.RunID, prefix) {
@@ -40,7 +45,7 @@ func batchBusy(record *repository.VideoBatchRecord) bool {
 		return true
 	}
 	return slices.ContainsFunc(record.Batch.Items, func(item domain.VideoBatchItem) bool {
-		return item.Status == "running" || item.Status == "dispatching"
+		return item.Status == "running" || item.Status == "dispatching" || item.Status == "submitting" || record.Batch.Mode == browserBatchMode && item.Status == "review"
 	})
 }
 
@@ -167,6 +172,9 @@ func (s *service) VideoBatch(ctx context.Context, id string) (*domain.VideoBatch
 }
 
 func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.VideoBatchRequest) (*domain.VideoBatchDTO, error) {
+	if req.Mode != "" && req.Mode != browserBatchMode {
+		return nil, batchError("批次执行方式无效")
+	}
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return nil, err
@@ -210,7 +218,13 @@ func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.Vi
 	if err != nil {
 		return nil, err
 	}
-	record := &repository.VideoBatchRecord{Batch: domain.VideoBatchDTO{ID: req.ID, Status: "running", Version: 1, CreatedAt: nowStr()}, Fingerprints: map[string]string{}}
+	record := &repository.VideoBatchRecord{Batch: domain.VideoBatchDTO{ID: req.ID, Mode: req.Mode, Status: "running", Version: 1, CreatedAt: nowStr()}, Fingerprints: map[string]string{}}
+	if req.Mode == browserBatchMode {
+		record.Batch.Phase = "preparing"
+		record.BrowserOwner = u.ID
+	}
+	batchSource := ""
+	poolDemand := map[string]int{}
 	for _, nodeID := range req.NodeIDs {
 		if _, exists := record.Fingerprints[nodeID]; exists {
 			return nil, batchError("批次中存在重复任务")
@@ -219,11 +233,34 @@ func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.Vi
 		if err != nil {
 			return nil, err
 		}
+		if req.Mode == browserBatchMode {
+			device, _, ok := browserModel(n.Model)
+			if !ok || batchSource != "" && batchSource != device {
+				return nil, batchError("整批准备需要使用同一个个人豆包连接，或统一使用网站豆包账号池")
+			}
+			batchSource = device
+			if device == browserPoolDevice {
+				record.BrowserOwner = 0
+				_, model, _ := browserModel(n.Model)
+				poolDemand[model]++
+			}
+		}
 		if !req.Regenerate && (n.ResultCurrentID != "" || slices.ContainsFunc(n.ResultHistory, func(r domain.NodeResultDTO) bool { return r.State.Status == "done" && r.State.OutputAssetID != "" })) {
 			return nil, batchError("所选任务已有生成结果，请取消勾选或明确选择重新生成")
 		}
 		record.Fingerprints[nodeID] = hash
 		record.Batch.Items = append(record.Batch.Items, domain.VideoBatchItem{NodeID: nodeID, Title: n.Title, Status: "queued"})
+	}
+	if len(poolDemand) > 0 {
+		s.browserMu.Lock()
+		state, e := s.browserVideos.Load(ctx, 0)
+		s.browserMu.Unlock()
+		if e != nil {
+			return nil, e
+		}
+		if !preparedPoolHasCapacity(state, poolDemand, time.Now()) {
+			return nil, batchError("网站号池今日剩余额度不足以整批准备，请减少本批任务数量，或等待管理员增加额度后重试")
+		}
 	}
 	if f.VideoBatch != nil {
 		f.VideoBatchHistory = append(f.VideoBatchHistory, f.VideoBatch.Batch)
@@ -263,6 +300,9 @@ func (s *service) ControlVideoBatch(ctx context.Context, id string, req domain.V
 	r := f.VideoBatch
 	if r == nil || r.Batch.ID != req.ID {
 		return nil, batchError("批次已变化，请刷新后重试")
+	}
+	if r.Batch.Mode == browserBatchMode {
+		return s.controlPreparedVideoBatch(ctx, f, req, u)
 	}
 	switch req.Action {
 	case "pause":

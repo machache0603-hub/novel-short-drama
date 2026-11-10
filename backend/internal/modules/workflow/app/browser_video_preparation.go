@@ -6,6 +6,7 @@ import (
 )
 
 var browserPreparationSteps = map[string]string{
+	"rename-node": "同步视频名称", "verify-name": "核对视频名称", "verify-batch": "核对整批草稿",
 	"execution-window": "检查执行窗口",
 	"retry-node":       "核对原视频节点", "reset-retry-references": "更新原节点参考图",
 	"direct-metadata": "服务器检查素材", "direct-prepare": "准备素材上传", "direct-upload": "服务器直传素材", "direct-commit": "确认素材上传", "direct-bind": "关联任务参考图", "direct-release": "清理上传授权",

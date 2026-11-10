@@ -3,6 +3,7 @@ import type { NodeRun, RunStatus } from './types'
 const stages: Record<string, string> = {
   queued: '等待执行', preparing: '准备参考素材', provider_queue: '等待处理',
   submitting: '正在提交请求', accepted: '排队中', generating: '生成中',
+  prepared: '已准备，等待整批', verified: '已核对，等待发送',
   downloading: '正在下载成片', saving: '正在保存视频', done: '视频已完成',
   browser_attention: '等待浏览器确认',
   browser_canvas_adapter: '视频提交尚未接通，已暂停',

@@ -267,6 +267,7 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	}
 	for _, j := range state.Jobs {
 		if browserJobOwner(storeOwner, j) == u.ID && j.WorkflowID == f.Workflow.ID && browserPending(j) {
+			if samePreparingBatch(ctx, j, node.ID) { continue }
 			return "", ErrAlreadyRun
 		}
 	}
@@ -361,6 +362,9 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	}
 	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: browserVideoProgress("queued", nil), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
 	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
+	if intent, ok := ctx.Value(batchRunKey{}).(batchRunIntent); ok && intent.PrepareAll {
+		j.Batch = &domain.BrowserVideoBatch{ID: intent.BatchID, Order: intent.Order, Command: "prepare", SourceHash: videoBatchFingerprint(f.Workflow, node.ID, nil)}
+	}
 	j.PromptParts = browserPromptParts(req)
 	if storeOwner == 0 {
 		j.Pool, j.OwnerID, j.DeviceID = true, u.ID, ""
@@ -503,6 +507,7 @@ func (s *service) browserActive(ctx context.Context, wf string, nodeIDs ...strin
 		return false, err
 	}
 	return slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
+		if samePreparingBatch(ctx, j, "") { return false }
 		return (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) && (len(nodeIDs) == 0 || slices.Contains(nodeIDs, j.NodeID))
 	}), nil
 }

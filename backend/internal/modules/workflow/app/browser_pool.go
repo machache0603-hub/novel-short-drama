@@ -110,6 +110,9 @@ func poolCandidate(state domain.BrowserVideoState, model string, now time.Time) 
 }
 
 func poolJobCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJob, now time.Time) string {
+	if job.Batch != nil {
+		return batchPoolCandidate(state, job, now, true)
+	}
 	if job.RetryOf == "" {
 		return poolCandidate(state, job.Model, now)
 	}
@@ -427,6 +430,9 @@ func poolQueue(state domain.BrowserVideoState, job domain.BrowserVideoJob) *doma
 }
 
 func poolAccountFailure(state *domain.BrowserVideoState, j *domain.BrowserVideoJob, code string) bool {
+	if j.Batch != nil {
+		return false
+	}
 	if j.Pool && (code == "login" || code == "verification") {
 		for n := range state.Devices {
 			d := &state.Devices[n]

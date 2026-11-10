@@ -24,6 +24,7 @@ export function mediaOrigin(raw) {
 export function actionFor(job, local) {
   if (!job) return 'idle'
   if (['done', 'failed', 'stopped'].includes(job.phase)) return 'idle'
+  if (job.batch?.command === 'wait' && !submissionStarted(job, local)) return 'idle'
   if (local?.jobId !== job.id) return job.phase === 'preparing' && !submissionStarted(job) ? 'prepare' : 'reconcile'
   if (submissionStarted(job, local)) return 'observe'
   return job.phase === 'preparing' ? 'prepare' : 'attention'

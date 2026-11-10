@@ -10,6 +10,10 @@ func validBrowserPercent(percent *float64) bool {
 }
 
 func browserVideoProgress(phase string, percent *float64) *contract.VideoProgressDTO {
+	if phase == "prepared" || phase == "verified" {
+		label:="本项已准备，等待整批核对";if phase=="verified"{label="本项已核对，等待整批发送"}
+		return &contract.VideoProgressDTO{Phase:phase,Kind:"indeterminate",Label:label}
+	}
 	if phase == "done" {
 		return contract.VideoStage(phase)
 	}

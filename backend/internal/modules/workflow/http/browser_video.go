@@ -18,6 +18,7 @@ type browserService interface {
 	RevokeBrowser(context.Context, string) error
 	BrowserPair(context.Context, string, string) (map[string]string, error)
 	ClaimBrowserVideo(context.Context, string) (*domain.BrowserVideoJob, error)
+	BrowserVideoJob(context.Context, string, string) (*domain.BrowserVideoJob, error)
 	UpdateBrowserCanvas(context.Context, string, domain.BrowserVideoCanvasUpdate) (domain.BrowserVideoCanvasCache, error)
 	BrowserReference(context.Context, string, string, string) (string, string, []byte, error)
 	BrowserReferenceMetadata(context.Context, string, string, string) (domain.BrowserReferenceMetadata, error)
@@ -78,6 +79,7 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 	handle := func(pattern string, fn http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			attempt, _ := strconv.ParseUint(r.Header.Get("X-Browser-Job-Attempt"), 10, 64)
+			if r.Header.Get("X-Browser-Batch-Version") == "1" { r=r.WithContext(domain.WithBrowserBatchCapability(r.Context())) }
 			fn(w, r.WithContext(domain.WithBrowserAttempt(r.Context(), attempt)))
 		})
 	}
@@ -106,6 +108,10 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 		}
 		result, err := svc.ClaimBrowserVideo(ctx, browserToken(r))
 		browserResponse(w, result, err)
+	})
+	handle("GET /api/browser-video/jobs/{jobId}",func(w http.ResponseWriter,r *http.Request){
+		result,err:=svc.BrowserVideoJob(r.Context(),browserToken(r),r.PathValue("jobId"))
+		browserResponse(w,result,err)
 	})
 	handle("PUT /api/browser-video/canvas", func(w http.ResponseWriter, r *http.Request) {
 		var req domain.BrowserVideoCanvasUpdate

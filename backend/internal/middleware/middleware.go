@@ -104,7 +104,7 @@ func CORS(origins []string) func(http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Remote-Session")
 			if extensionWorker {
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Browser-Job-Attempt, X-Browser-Pool-Version, X-Browser-Review-Retry-Version")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Browser-Job-Attempt, X-Browser-Pool-Version, X-Browser-Review-Retry-Version, X-Browser-Native-References-Version, X-Browser-Batch-Version")
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)

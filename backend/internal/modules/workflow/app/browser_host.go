@@ -274,8 +274,20 @@ func (s *service) BrowserHostDesktop(ctx context.Context, id string) (*browserho
 // Pending tasks pin their original browser, including paused/uncertain jobs.
 // Only idle browsers can be rotated, so a crash cannot duplicate generation.
 func desiredHosted(state domain.BrowserVideoState, now time.Time) string {
+	// 已有发送意图优先固定原浏览器；不能因其他账号的核对指令切走。
+	for _, j := range state.Jobs {
+		if j.SubmissionStarted && !browserTerminal(j) && hostDeviceIndex(state, j.DeviceID) >= 0 {
+			return j.DeviceID
+		}
+	}
 	for _, j := range state.Jobs {
 		if j.DeviceID != "" && !browserTerminal(j) && hostDeviceIndex(state, j.DeviceID) >= 0 {
+			if j.Batch != nil && !j.SubmissionStarted && (j.Phase == "prepared" || j.Phase == "verified") {
+				continue
+			}
+			if j.Batch != nil && !j.SubmissionStarted && j.Phase == "queued" {
+				continue
+			}
 			return j.DeviceID
 		}
 	}
@@ -291,6 +303,14 @@ func desiredHosted(state domain.BrowserVideoState, now time.Time) string {
 	})
 	for _, j := range state.Jobs {
 		if j.Phase != "queued" || j.DeviceID != "" {
+			continue
+		}
+		if j.Batch != nil {
+			if j.Batch.Command == "prepare" {
+				if device := batchPoolCandidate(state, j, now, false); device != "" {
+					return device
+				}
+			}
 			continue
 		}
 		for _, d := range devices {

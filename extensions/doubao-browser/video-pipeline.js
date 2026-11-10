@@ -97,11 +97,27 @@ export async function advanceVideoPreparation(job, initial, io) {
     return local
   }
   if (local.videoStep !== 'submit') throw new Error('page_changed')
+  if (job.batch && !local.nameVerified) {
+    if (!local.nameIntent) {
+      const previous = await call('read-name')
+      await save({ nameIntent: true, originalTitle: previous.title })
+    }
+    await call('rename-node', { originalTitle: local.originalTitle })
+    await save({ nameVerified: true })
+    return local
+  }
   // A page refresh can discard the provider's input draft after our prompt
   // checkpoint. Rebuild only an empty or identical draft before recording intent.
-  if (job.referenceMode === 'canvas-v1') await call('prepare-prompt')
+  if (job.batch) await call('restore-batch-draft')
+  if (job.referenceMode === 'canvas-v1' || job.batch) await call('prepare-prompt')
+  if (job.batch) await call('verify-name')
   await call('verify')
   await io.confirmActive()
+  if (job.batch) {
+    if (job.batch.command === 'prepare') { await io.report('prepared'); return local }
+    if (job.batch.command === 'verify') { await io.report('verified'); return local }
+    if (job.batch.command !== 'submit') return local
+  }
   if (job.retryOf) {
     const verified = await io.verifyRetryNode({ job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL })
     if (!verified?.ok) throw preparationError(verified?.code || 'uncertain', 'retry-node')
@@ -109,7 +125,13 @@ export async function advanceVideoPreparation(job, initial, io) {
   // Both sides record intent before the single click. A lost acknowledgment
   // pauses observation of this exact node; it cannot return to preparation.
   await save({ intent: true, submissionStartedAt: Date.now() })
-  await io.report('submitting', { sessionUrl: local.canvasSessionURL, target: { nodeId: local.canvasNodeId, canvasUrl: local.canvasSessionURL } })
+  try { await io.report('submitting', { sessionUrl: local.canvasSessionURL, target: { nodeId: local.canvasNodeId, canvasUrl: local.canvasSessionURL } }) }
+  catch (error) {
+    // Only a definite server-side barrier rejection proves the click has not
+    // been authorized. Lost responses retain intent and reconcile the node.
+    if (job.batch && error.code === 60045) await save({ intent: false, submissionStartedAt: null })
+    throw error
+  }
   const receipt = await call('commit')
   await save({ sessionURL: local.canvasSessionURL, videoStep: 'submitted' })
   if (receipt.accepted) await io.report('accepted', { sessionUrl: local.canvasSessionURL })

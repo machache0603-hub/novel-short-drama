@@ -9,6 +9,27 @@ import (
 type browserAttemptKey struct{}
 type browserRetryCapabilityKey struct{}
 type browserNativeReferencesKey struct{}
+type browserBatchCapabilityKey struct{}
+
+func WithBrowserBatchCapability(ctx context.Context) context.Context {
+	return context.WithValue(ctx, browserBatchCapabilityKey{}, true)
+}
+func BrowserBatchCapable(ctx context.Context) bool {
+	v, _ := ctx.Value(browserBatchCapabilityKey{}).(bool)
+	return v
+}
+
+// 批次指令只由网站调度器设置；prepared/verified 是原节点的持久回执。
+type BrowserVideoBatch struct {
+	ID         string `json:"id"`
+	Order      int    `json:"order"`
+	Command    string `json:"command"`
+	Prepared   bool   `json:"prepared,omitempty"`
+	Verified   bool   `json:"verified,omitempty"`
+	LastClaim  int64  `json:"lastClaim,omitempty"`
+	SourceHash string `json:"sourceHash,omitempty"`
+	Resume     uint64 `json:"resume,omitempty"`
+}
 
 func WithBrowserNativeReferences(ctx context.Context) context.Context {
 	return context.WithValue(ctx, browserNativeReferencesKey{}, true)
@@ -107,6 +128,7 @@ type BrowserVideoJob struct {
 	NodeID             string                   `json:"nodeId"`
 	DeviceID           string                   `json:"deviceId"`
 	Title              string                   `json:"title"`
+	Batch              *BrowserVideoBatch       `json:"batch,omitempty"`
 	Model              string                   `json:"model"`
 	Prompt             string                   `json:"prompt"`
 	Params             VideoParamsDTO           `json:"params"`

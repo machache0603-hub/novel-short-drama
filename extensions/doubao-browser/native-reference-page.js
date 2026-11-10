@@ -161,7 +161,7 @@ export async function nativeReferencePage(command, payload) {
       await verifyImages(payload.index + 1)
       return { ok: true }
     }
-    if (!['prepare-prompt', 'verify-prompt'].includes(command)) fail()
+    if (!['prepare-prompt', 'verify-prompt', 'check-draft'].includes(command)) fail()
     const references = await verifyImages(job.references.length)
     const referenceByAsset = new Map(job.references.map((ref, i) => [ref.assetId, references[i]]))
     if (!Array.isArray(job.promptParts) || !job.promptParts.length || job.promptParts.length > 10000) fail('uncertain')
@@ -207,10 +207,11 @@ export async function nativeReferencePage(command, payload) {
       const serialized = current.editor.getText({ blockSeparator: '\n' })
       if (draft.prompt !== serialized || references.some(r => !serialized.includes(`{{canvas_ref:${encodeURIComponent(r.itemId)}}}`))) fail('uncertain')
     }
-    if (command === 'prepare-prompt') {
+    if (command === 'prepare-prompt' || command === 'check-draft') {
       let current = context()
       const draft = current.service.drafts.get(nodeId) || {}
       if ((draft.attachments || []).length || (draft.references || []).some(r => !references.some(w => w.itemId === r.itemId && w.uri === r.uri)) || (!blankOrRefs(current.editor.getJSON()) && signature(current.editor.getJSON()) !== signature(expected))) fail('uncertain')
+      if (command === 'check-draft') return { ok: true, empty: blankOrRefs(current.editor.getJSON()) }
       current.service.drafts.save(nodeId, { ...draft, references, attachments: [] })
       // Native reference effects must see the new list before editing its doc.
       await new Promise(resolve => setTimeout(resolve, 80))

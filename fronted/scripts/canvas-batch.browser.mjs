@@ -13,6 +13,7 @@ const root=fileURLToPath(new URL('../dist',import.meta.url)),id='wf_batch_fixtur
 const model={ref:'browser:fixture:seedance-2.0-fast',name:'豆包个人账号 · 测试 · Seedance 2.0 Fast',source:'personal',protocol:'doubao-browser',model:'seedance-2.0-fast',ready:true,defaultMode:'omni',modes:[{id:'omni',name:'全能参考',durationMin:5,durationMax:15,durationOptions:[5,10,15],durationDefault:15,imageMin:0,imageMax:9,resolutions:['720p'],aspectRatios:['16:9','9:16','1:1']}]}
 let workflow={id,name:'批量测试画布',updatedAt:'2026-11-09T00:00:00Z',nodes:[],edges:[],groups:[]},batch=null,saveMode='ok',holdSubmit=false,releaseSubmit,holdBatch=false,releaseBatch
 const errors=[],checks=[],posts=[],saves=[],controls=[]
+let singleRun=null,singlePolls=0
 const artifacts=process.argv.find(s=>s.startsWith('--artifacts='))?.slice(12)
 if(artifacts)mkdirSync(artifacts,{recursive:true})
 const server=createServer(async(req,res)=>{
@@ -28,7 +29,7 @@ const server=createServer(async(req,res)=>{
   if(path===`/api/workflows/${id}/video-batch`){
    if(req.method==='GET'){const snapshot=structuredClone(batch);if(holdBatch){holdBatch=false;await new Promise(resolve=>{releaseBatch=resolve})}return json(snapshot)}
    const data=await body();posts.push(data)
-   if(batch?.id!==data.id)batch={id:data.id,version:1,status:'running',createdAt:'2026-11-09T00:00:00Z',items:data.nodeIds.map(nodeId=>({nodeId,title:workflow.nodes.find(n=>n.id===nodeId).title,status:'queued'}))}
+   if(batch?.id!==data.id)batch={id:data.id,version:1,status:'running',mode:data.mode,phase:'preparing',createdAt:'2026-11-09T00:00:00Z',items:data.nodeIds.map(nodeId=>({nodeId,title:workflow.nodes.find(n=>n.id===nodeId).title,status:'queued'}))}
    if(holdSubmit)await new Promise(resolve=>{releaseSubmit=resolve})
    return json(batch)
   }
@@ -42,7 +43,8 @@ const server=createServer(async(req,res)=>{
    if(req.method!=='GET'&&!path.endsWith('/media-manifest'))throw Error('Unexpected mutation '+path)
    if(path==='/api/users/me')return json({id:owner,nickname:'隔离验收',role:'user'})
    if(path==='/api/workflows')return json([{id,name:workflow.name,nodeCount:workflow.nodes.length,updatedAt:workflow.updatedAt}])
-   if(path===`/api/workflows/${id}`||path===`/api/workflows/${id}/canvas`)return json({workflow,historyIndexed:true})
+   if(path===`/api/workflows/${id}`||path===`/api/workflows/${id}/canvas`)return json({workflow,historyIndexed:true,...(singleRun?{lastRun:singleRun}:{})})
+   if(singleRun&&path===`/api/workflows/${id}/runs/${singleRun.id}/updates`){singlePolls++;return json({...singleRun,version:singlePolls,reset:false})}
    if(path.endsWith('/video-models'))return json({list:[model],protocols:[]})
    if(path.endsWith('/image-models'))return json({list:[]})
    if(path.endsWith('/task-defaults'))return json({revision:0,items:{}})
@@ -99,23 +101,24 @@ try{
  assert.ok(workflow.nodes.every((n,i)=>n.videoInputOverride===prompts[i]))
  await shot('batch-dark-100')
  await modal().getByRole('spinbutton',{name:'批量视频时长'}).fill('6');await btn('应用到所选任务').click()
- await btn('检查并提交 100 项').click();assert.equal(await btn('确认提交生成').isDisabled(),true)
+ await btn('检查并提交 100 项').click();assert.equal(await btn('全部准备后自动发送').isDisabled(),true)
  assert.equal(posts.length,0);await btn('返回检查').click()
  await modal().getByRole('spinbutton',{name:'批量视频时长'}).fill('5');await btn('应用到所选任务').click()
  checks.push('UTF-8 multiline prompt import in order, atomic mismatch rejection and model-specific parameter validation')
  // Failed save must keep every draft and must not admit any batch.
  saveMode='invalid';await modal().getByRole('spinbutton',{name:'批量视频时长'}).fill('15');await btn('应用到所选任务').click()
- await btn('检查并提交 100 项').click();await btn('确认提交生成').click()
+ await btn('检查并提交 100 项').click();await btn('全部准备后自动发送').click()
  await modal().getByRole('alert').filter({hasText:'画布保存失败'}).waitFor();assert.equal(posts.length,0)
  assert.equal(await modal().locator('tbody tr').count(),100)
- saveMode='ok';holdSubmit=true;await btn('确认提交生成').click();await until(()=>posts.length===1)
+ saveMode='ok';holdSubmit=true;await btn('全部准备后自动发送').click();await until(()=>posts.length===1)
  assert.equal(await btn('正在保存并提交…').isDisabled(),true)
  await page.keyboard.press('Escape');assert.equal(await modal().count(),1)
  releaseSubmit();holdSubmit=false
  await btn('暂停后续任务').waitFor();assert.equal(posts.length,1)
  assert.deepEqual(posts[0].nodeIds,workflow.nodes.map(n=>n.id));assert.equal(posts[0].previousId,'')
+ assert.equal(posts[0].mode,'doubao_prepare_all')
  checks.push('save failure never submits; pending confirmation blocks duplicate submit and premature close')
- await btn('关闭批量任务').click();await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByText('批量排队中',{exact:true}).waitFor();await open()
+ await btn('关闭批量任务').click();await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByText('等待准备',{exact:true}).waitFor();await open()
  checks.push('queue status is visible on the existing canvas task card')
  holdBatch=true;await until(()=>!!releaseBatch)
  await btn('暂停后续任务').click();await btn('继续剩余任务').waitFor();releaseBatch();await pause(250)
@@ -127,13 +130,31 @@ try{
  await btn('继续剩余任务').click();await btn('暂停后续任务').waitFor()
  await btn('取消尚未提交').click();await until(()=>batch.status==='cancelled')
  assert.ok(batch.items.every(i=>i.status==='cancelled'))
- await btn('检查并提交 100 项').click();await btn('确认提交生成').click();await until(()=>posts.length===2)
+ await btn('检查并提交 100 项').click();await btn('全部准备后自动发送').click();await until(()=>posts.length===2)
  assert.notEqual(posts[1].id,posts[0].id);assert.equal(posts[1].previousId,posts[0].id)
  checks.push('refresh preserves paused batch; resume keeps original ID; a new intentional batch after cancel gets a new ID')
  await btn('暂停后续任务').waitFor();await btn('取消尚未提交').click();await until(()=>batch.status==='cancelled')
  await shot('batch-queue-dark')
  // The actual canvas renders the same ordinary node IDs, not a separate list-only workspace.
  await btn('关闭批量任务').click();await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).waitFor()
+ await shot('batch-group-actions')
+ await page.getByRole('button',{name:`批量设置 ${workflow.groups[0].name}`,exact:true}).click();await modal().waitFor()
+ assert.equal(await modal().getByRole('combobox',{name:'批量任务范围'}).inputValue(),workflow.groups[0].id)
+ await btn('关闭批量任务').click()
+ await page.getByRole('button',{name:`一键发送 ${workflow.groups[0].name}`,exact:true}).click()
+ await btn('全部准备后自动发送').waitFor();assert.equal(posts.length,2)
+ await btn('返回检查').click();await btn('关闭批量任务').click()
+ checks.push('group settings and send entries survive closing the dialog; send opens a complete batch review without another POST')
+ batch={...batch,version:batch.version+1,status:'done',items:batch.items.map((item,i)=>i<2?{...item,status:'failed',runId:`old-${i}`,message:'本任务内容检查未通过'}:item)}
+ await page.reload()
+ for(const n of workflow.nodes.slice(0,2))await page.locator(`[data-node-id="${n.id}"]`).getByText('视频生成失败',{exact:true}).waitFor()
+ singleRun={id:'run_after_batch',status:'running',startedAt:'2026-11-10T02:00:00Z',states:{[workflow.nodes[0].id]:{status:'running',output:'',tokens:0,durationMs:0,videoProgress:{phase:'generating',kind:'browser',progress:46}}}}
+ await page.reload();await pause(6500)
+ assert.ok(singlePolls>=5,`finished batch cancelled later polling: ${singlePolls}`)
+ assert.equal(await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByText('视频生成失败',{exact:true}).count(),0)
+ checks.push('batch failures stay on their own cards; completed batch polling cannot cancel a later single task or overwrite its state')
+ singleRun=null;batch={...batch,version:batch.version+1,status:'cancelled',items:batch.items.map(i=>({...i,status:'cancelled'}))};await page.reload()
+ await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).waitFor()
  assert.ok(await page.locator('[data-node-id]').count()>0)
  await page.getByRole('button',{name:'切换到浅色模式',exact:true}).click();await open();await shot('batch-light')
  await page.setViewportSize({width:390,height:844});await shot('batch-mobile')

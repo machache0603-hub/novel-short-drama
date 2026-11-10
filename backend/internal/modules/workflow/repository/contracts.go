@@ -25,6 +25,7 @@ type WorkflowFile struct {
 }
 
 type VideoBatchRecord struct {
+	BrowserOwner int64 `json:"browserOwner,omitempty"`
 	Batch        domain.VideoBatchDTO `json:"batch"`
 	Fingerprints map[string]string    `json:"fingerprints"`
 }

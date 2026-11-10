@@ -100,8 +100,11 @@ test('lost creation replies and fresh page state recover original item; missing 
 test('draft loss is rebuilt without changing parameter selection or uploading again', async () => {
   const f = fixture(), a = await f.bind(0), p = { ...f.payload(0), bindings: [a.binding] }
   assert.equal((await f.run('prepare-prompt', p)).ok, true)
+  assert.equal((await f.run('check-draft', p)).empty, false)
   f.document = { type: 'doc', content: [{ type: 'paragraph' }] }
   f.draft = { prompt: '', attachments: [], references: [], actionValues: { 'video-model': 'changed-model' } }
+  assert.equal((await f.run('check-draft', p)).empty, true)
+  assert.equal(f.draft.references.length, 0, 'inspection does not change the draft')
   assert.equal((await f.run('prepare-prompt', p)).ok, true)
   assert.equal(f.draft.actionValues['video-model'], 'changed-model')
   assert.equal(f.created, 1)
