@@ -7,10 +7,10 @@ import type { BatchBoundary, BatchRuleMode } from './batchPromptRules'
 export function useBatchPromptImport(scope: string, active: boolean, onEdit: () => void) {
   const [text, updateText] = useState(''), [mode, updateMode] = useState<BatchRuleMode>('manual')
   const [expression, setExpression] = useState('===任务==='), [samples, setSamples] = useState('')
-  const [boundary, setBoundary] = useState<BatchBoundary>('separator'), [keepHeading, setKeepHeading] = useState(true)
+  const [boundary, setBoundary] = useState<BatchBoundary>('separator')
   const [ignoreCase, setIgnoreCase] = useState(false), [normalizeWidth, setNormalizeWidth] = useState(false), [ignoreMarkdown, setIgnoreMarkdown] = useState(false)
   const [selectedLines, setSelectedLines] = useState(''), [expanded, setExpanded] = useState(-1)
-  const request = useMemo(() => ({ text, mode, expression, samples, boundary, keepHeading, ignoreCase, normalizeWidth, ignoreMarkdown }), [text, mode, expression, samples, boundary, keepHeading, ignoreCase, normalizeWidth, ignoreMarkdown])
+  const request = useMemo(() => ({ text, mode, expression, samples, boundary, ignoreCase, normalizeWidth, ignoreMarkdown }), [text, mode, expression, samples, boundary, ignoreCase, normalizeWidth, ignoreMarkdown])
   const { analyzer } = useMemo(() => ({ scope, analyzer: createBatchPromptAnalyzer(() => new Worker(new URL('./batchPromptRules.worker.ts', import.meta.url), { type: 'module' })) }), [scope])
   const state = useSyncExternalStore(analyzer.subscribe, analyzer.snapshot)
   useEffect(() => {
@@ -40,10 +40,10 @@ export function useBatchPromptImport(scope: string, active: boolean, onEdit: () 
     onEdit(); updateMode('manual'); setBoundary(kind === 'separator' ? 'separator' : 'heading')
     setExpression(kind === 'separator' ? '===任务===' : kind === 'heading' ? '(?:分镜|镜头|场景)\\s*.+' : '【(?:分镜|镜头|场景)[：:｜|\\s].+】')
   }
-  function reset() { setText(''); setSamples(''); updateMode('manual'); setExpression('===任务==='); setBoundary('separator'); setKeepHeading(true); setIgnoreCase(false); setNormalizeWidth(false); setIgnoreMarkdown(false) }
+  function reset() { setText(''); setSamples(''); updateMode('manual'); setExpression('===任务==='); setBoundary('separator'); setIgnoreCase(false); setNormalizeWidth(false); setIgnoreMarkdown(false) }
   return {
     text, setText, mode, setMode, expression, setExpression: (value: string) => { onEdit(); setExpression(value) }, samples, setSamples: (value: string) => { onEdit(); setSamples(value) },
-    boundary, setBoundary: (value: BatchBoundary) => { onEdit(); setBoundary(value) }, keepHeading, setKeepHeading: (value: boolean) => { onEdit(); setKeepHeading(value) },
+    boundary, setBoundary: (value: BatchBoundary) => { onEdit(); setBoundary(value) },
     ignoreCase, setIgnoreCase: (value: boolean) => { onEdit(); setIgnoreCase(value) }, normalizeWidth, setNormalizeWidth: (value: boolean) => { onEdit(); setNormalizeWidth(value) }, ignoreMarkdown, setIgnoreMarkdown: (value: boolean) => { onEdit(); setIgnoreMarkdown(value) },
     parsed, pending, retry: () => analyzer.analyze(request), preset, editDerived, reset,
     selectedLines, rememberSelection, addSamples, expanded, toggleExpanded: (index: number) => setExpanded(previous => previous === index ? -1 : index),

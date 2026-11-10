@@ -2,7 +2,7 @@ export type BatchRuleMode = 'manual' | 'infer'
 export type BatchBoundary = 'separator' | 'heading'
 export interface BatchPromptRule {
   text: string; mode: BatchRuleMode; expression: string; samples: string
-  boundary: BatchBoundary; keepHeading: boolean
+  boundary: BatchBoundary
   ignoreCase: boolean; normalizeWidth: boolean; ignoreMarkdown: boolean
 }
 export interface BatchPromptSegment { text: string; heading: string; from: number; to: number }
@@ -109,9 +109,8 @@ export function analyzeBatchPrompts(rule: BatchPromptRule): BatchPromptAnalysis 
   function append(from: number, to: number, heading = '') {
     const body = lines.slice(from - 1, to).join('\n').trim()
     if (!body) empty.push(result.segments.length + 1)
-    const text = heading && rule.keepHeading ? `${heading}\n${body}`.trim() : body
-    result.segments.push({ text, heading, from: heading ? from - 1 : from, to })
-    result.prompts.push(text)
+    result.segments.push({ text: body, heading, from: heading ? from - 1 : from, to })
+    result.prompts.push(body)
   }
   if (rule.boundary === 'separator') {
     let from = 1

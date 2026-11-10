@@ -17,7 +17,7 @@ function load(path) {
 }
 const { analyzeBatchPrompts: analyze, inferBatchExpression: infer, emptyBatchAnalysis, MAX_BATCH_TEXT } = load(resolve(root, 'batchPromptRules.ts'))
 const { createBatchPromptAnalyzer } = load(resolve(root, 'batchPromptAnalyzer.ts'))
-const base = { text: '', mode: 'manual', expression: '===任务===', samples: '', boundary: 'separator', keepHeading: true, ignoreCase: false, normalizeWidth: false, ignoreMarkdown: false }
+const base = { text: '', mode: 'manual', expression: '===任务===', samples: '', boundary: 'separator', ignoreCase: false, normalizeWidth: false, ignoreMarkdown: false }
 
 test('fixed separator compatibility, BOM/CRLF and literal inline text remain unchanged', () => {
   const result = analyze({ ...base, text: '\uFEFF正文 ===任务=== 中间\r\n第二行\r\n===任务===\r\n下一段' })
@@ -29,19 +29,20 @@ test('manual expressions support letters, Chinese ordinals, names and alternativ
   const text = '镜头A：森林相遇\n正文里提到镜头B不会切分\n第二行\n场景二：营地争执\n第二段'
   const result = analyze({ ...base, text, boundary: 'heading', expression: '(?:镜头|场景).+：.+' })
   assert.equal(result.prompts.length, 2); assert.equal(result.error, '')
-  assert.match(result.prompts[0], /^镜头A：森林相遇\n正文里提到镜头B不会切分\n第二行$/)
-  assert.deepEqual(analyze({ ...base, text, boundary: 'heading', keepHeading: false, expression: '(?:镜头|场景).+：.+' }).prompts, ['正文里提到镜头B不会切分\n第二行', '第二段'])
+  assert.deepEqual(result.prompts, ['正文里提到镜头B不会切分\n第二行', '第二段'])
+  assert.deepEqual(result.segments.map(segment => segment.text), result.prompts)
 })
 test('title at start creates no empty prefix; preamble, empty section and unmatched title block import', () => {
   const rule = { ...base, expression: '分镜.+', boundary: 'heading' }
-  assert.deepEqual(analyze({ ...rule, text: '分镜1\n正文' }).prompts, ['分镜1\n正文'])
+  assert.deepEqual(analyze({ ...rule, text: '分镜1\n正文' }).prompts, ['正文'])
   for (const text of ['说明\n分镜1\n正文', '分镜1\n分镜2\n正文', '分镜1\n正文\n分镜2', '没有标题']) assert.ok(analyze({ ...rule, text }).error)
   assert.match(analyze({ ...rule, text: '分镜1\n甲\n分镜1\n乙' }).warnings.join(), /重复标题/)
 })
-test('normalization affects matching only; original heading and prompt content are preserved', () => {
+test('normalization affects matching only; separators are excluded and prompt content is preserved', () => {
   const result = analyze({ ...base, boundary: 'heading', expression: 'scene A:.+', ignoreCase: true, normalizeWidth: true, ignoreMarkdown: true, text: '### ＳＣＥＮＥ Ａ：开场\n  正文Ａ：全角\n下一行\n## scene a:结尾\n末段' })
   assert.equal(result.error, ''); assert.equal(result.prompts.length, 2)
-  assert.match(result.prompts[0], /^### ＳＣＥＮＥ Ａ：开场\n正文Ａ：全角\n下一行$/)
+  assert.deepEqual(result.prompts, ['正文Ａ：全角\n下一行', '末段'])
+  assert.equal(result.segments[0].heading, '### ＳＣＥＮＥ Ａ：开场')
 })
 test('inference generalizes independent ID and arbitrary title fields, not just digits', () => {
   for (const [samples, fresh] of [
@@ -52,7 +53,7 @@ test('inference generalizes independent ID and arbitrary title fields, not just 
     ['【分镜：森林相遇】\n【分镜：营地争执】', '【分镜：陌生来客】'],
   ]) {
     const result = analyze({ ...base, mode: 'infer', samples, boundary: 'heading', text: samples.split('\n').map(line => line + '\n正文').join('\n') + '\n' + fresh + '\n新正文' })
-    assert.equal(result.error, '', result.expression); assert.equal(result.prompts.length, 3, result.expression)
+    assert.equal(result.error, '', result.expression); assert.deepEqual(result.prompts, ['正文', '正文', '新正文'], result.expression)
   }
 })
 test('inference escapes literals and falls back conservatively when there is no shared structure', () => {

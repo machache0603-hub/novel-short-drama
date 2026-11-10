@@ -20,8 +20,8 @@ export default function BatchPromptImportFields({ ui }: { ui: CanvasBatchControl
       <button className={styles.button} onClick={rule.editDerived} disabled={rule.pending || !rule.parsed.expression}>转到手写模式调整</button>
     </>}
     <div className={styles.ruleOptions}>
-      <label>标记的位置<select aria-label="分段位置" value={rule.boundary} onChange={event => rule.setBoundary(event.target.value as 'separator' | 'heading')}><option value="separator">分隔行 · 放在两段之间</option><option value="heading">标题行 · 放在每段开头</option></select></label>
-      {rule.boundary === 'heading' && <label className={styles.check}><input type="checkbox" checked={rule.keepHeading} onChange={event => rule.setKeepHeading(event.target.checked)} />保留标题到提示词</label>}
+      <label>标记的位置<select aria-label="分段位置" value={rule.boundary} onChange={event => rule.setBoundary(event.target.value as 'separator' | 'heading')}><option value="separator">分隔行 · 放在两段之间</option><option value="heading">段首标记 · 放在每段开头</option></select></label>
+      <p className={styles.hint}>匹配到的整行只用于分段，不写入提示词。</p>
       <div className={styles.actions}><label className={styles.check}><input type="checkbox" checked={rule.ignoreCase} onChange={event => rule.setIgnoreCase(event.target.checked)} />忽略大小写</label><label className={styles.check}><input type="checkbox" checked={rule.normalizeWidth} onChange={event => rule.setNormalizeWidth(event.target.checked)} />兼容全角字符</label><label className={styles.check}><input type="checkbox" checked={rule.ignoreMarkdown} onChange={event => rule.setIgnoreMarkdown(event.target.checked)} />忽略 Markdown 标题符号</label></div>
     </div>
     <label>原始提示词<textarea aria-label="批量提示词" rows={6} value={ui.text} onChange={event => ui.changePromptText(event.target.value)} onSelect={rule.rememberSelection} maxLength={MAX_BATCH_TEXT} placeholder={'第一条提示词，可包含多行\n===任务===\n第二条提示词'} /></label>
