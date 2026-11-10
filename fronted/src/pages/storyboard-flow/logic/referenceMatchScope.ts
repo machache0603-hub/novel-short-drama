@@ -1,7 +1,7 @@
 import { explicitReferenceFilenames, maskReferenceText, type ReferenceNameAnchor } from './referenceMatchText'
 
 export type ReferenceSubjectKind = 'person' | 'scene' | 'prop'
-export interface ScriptReference { name: string; filenames: string[]; keys: string[]; kind: ReferenceSubjectKind; start: number; nameAnchors?: ReferenceNameAnchor[] }
+export interface ScriptReference { name: string; filenames: string[]; keys: string[]; kind: ReferenceSubjectKind; start: number; nameAnchors?: ReferenceNameAnchor[]; manualOnly?: boolean; basis?: string }
 interface Section { title: string; text: string; start: number; kind?: ReferenceSubjectKind }
 
 export function referenceSubjectKind(value: string): ReferenceSubjectKind | undefined {
@@ -78,8 +78,9 @@ export function scriptReferences(prompt: string) {
       const heading = entryName(line)
       if (section.kind === 'person' && heading?.voiceOnly) continue
       const filenames = explicitReferenceFilenames(line).map(hit => hit.text), keys = referenceKeys(line)
-      // 背景群像的文字依据不是一张待挂载的参考图。
-      if (!filenames.length && !keys.length && /(?:文字(?:群像)?(?:依据|描述|参考)|仅(?:用|使用)?文字|造型依据[:：])/u.test(line)) continue
+      // 群像仍是待核对的主体；文字依据只用于推荐，不能据此自动选某个成员。
+      const basis = /(?:造型依据|文字(?:群像)?(?:依据|描述|参考))\s*[:：]\s*([^，,。；;\r\n]+)/u.exec(line)?.[1]?.trim()
+      const manualOnly = !filenames.length && !keys.length && (!!basis || /群像|仅(?:用|使用)?文字/u.test(line))
       const explicit = /(?:独立造型参考|造型参考|参考图|图片参考|四视图对应|场景参考|道具参考)\s*[:：]\s*([^，,。；;\r\n]+)/u.exec(line)
       const namedScene = /^(?:\s*[-*•]\s*)?\s*(?:场景\/状态|场景名称|场景名|场景|地点)\s*[:：]\s*([^，,。；;\r\n]+)/u.exec(maskReferenceText(line))
       const name = section.kind === 'scene' ? namedScene?.[1]?.trim() ?? '' : heading?.name ?? ''
@@ -101,7 +102,7 @@ export function scriptReferences(prompt: string) {
           if (anchor) previous.nameAnchors = [...previous.nameAnchors ?? [], anchor]
           continue
         }
-        const reference = { ...value, kind: section.kind, start, nameAnchors: anchor ? [anchor] : undefined }
+        const reference = { ...value, kind: section.kind, start, nameAnchors: anchor ? [anchor] : undefined, manualOnly, basis }
         seen.set(identity, reference)
         references.push(reference)
       }

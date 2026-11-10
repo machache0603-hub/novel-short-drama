@@ -1,5 +1,7 @@
 import type { EditableGraph } from './types'
-import type { FlowNode } from './types'
+import type { FlowNode, NodeAttachment } from './types'
+import type { ApiVideoModel } from '../../../api/workflow'
+import { mentionReferencePatch } from './mentionReferencePatch'
 import { currentImage } from './imageTask'
 import { connectCanvasNodes } from './canvasConnections'
 import { editableInputPatch, hasTextUpstream } from './taskInput'
@@ -7,9 +9,26 @@ import { explicitReferenceFilenames, findReferenceFilenames, replaceReferenceTex
 import { scriptReferences } from './referenceMatchScope'
 import { referenceSuggestions } from './referenceMatchSuggestions'
 
-export interface MatchCandidate { key: string; assetId: string; sourceId?: string; title: string; name: string; fileName: string; connected: boolean; blocked?: string; matchReason?: string }
-export interface MatchRow { name: string; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string; fuzzy?: boolean; originalName?: string; nameAnchors?: ReferenceNameAnchor[] }
-export interface ReferenceMatchPlan { targetId: string; prompt: string; rows: MatchRow[]; structured?: boolean }
+export interface MatchCandidate { key: string; assetId: string; sourceId?: string; title: string; name: string; fileName: string; connected: boolean; blocked?: string; matchReason?: string; staged?: NodeAttachment }
+export interface MatchRow { name: string; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string; fuzzy?: boolean; originalName?: string; nameAnchors?: ReferenceNameAnchor[]; skipped?: boolean; stableKeys?: string[]; manualOnly?: boolean; manualSelection?: boolean; basis?: string }
+export interface ReferenceMatchPlan { targetId: string; prompt: string; rows: MatchRow[]; structured?: boolean; available?: MatchCandidate[]; workflowId?: string; opening?: number }
+
+export function referenceRowPending(row: MatchRow) {
+  return !row.skipped && (row.enabled || row.matched) && (!row.enabled || !row.candidates.some(candidate => candidate.key === row.selected))
+}
+
+// 手动选择只改核对计划；取消时没有附件、连线或正文需要回滚。
+export function chooseReferenceCandidate(row: MatchRow, candidate: MatchCandidate): MatchRow {
+  if (row.stableKeys?.length && !row.stableKeys.includes(candidate.key)) throw new Error('已有引用不能重新绑定，请先在正文中修正失效引用。')
+  if (candidate.blocked) throw new Error(candidate.blocked)
+  return { ...row, enabled: true, skipped: false, selected: candidate.key, manualSelection: true,
+    candidates: [...row.candidates.filter(item => item.key !== candidate.key), candidate] }
+}
+
+export function stagedReferenceCandidate(item: NodeAttachment): MatchCandidate {
+  if (item.kind !== 'img' || !item.assetId) throw new Error('请选择一张图片。')
+  return { key: `asset:${item.assetId}`, assetId: item.assetId, title: item.name, name: referenceName(item.name), fileName: item.name, connected: false, staged: { ...item } }
+}
 
 export function referenceName(title: string) {
   return title.trim().replace(/\.(png|jpe?g|webp|gif|avif)$/i, '').replace(/^(?:人物|角色|场景|道具|参考图)(?:\s*[:：_-]\s*|\s+)/, '').trim()
@@ -37,7 +56,7 @@ function filenameBinding(candidate: MatchCandidate, name = candidate.name) {
 
 export function previewReferenceReplacement(plan: ReferenceMatchPlan) {
   const names: (ReferenceNameAnchor & { key: string; token: string })[] = []
-  const bindings = plan.rows.filter(row => row.enabled).flatMap(row => {
+  const bindings = plan.rows.filter(row => row.enabled && !row.skipped).flatMap(row => {
     const candidate = row.candidates.find(item => item.key === row.selected)
     if (!candidate) return []
     const binding = filenameBinding(candidate, row.name)
@@ -73,15 +92,17 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
     const used = new Set<string>()
     const rows: MatchRow[] = scope.references.map(reference => {
       const suggestion = referenceSuggestions(reference, candidates)
-      const choices = suggestion.candidates
+      const basisChoices = reference.manualOnly && reference.basis ? referenceSuggestions({ ...reference, name: reference.basis }, candidates).candidates : []
+      const choices = [...new Map([...suggestion.candidates, ...basisChoices].map(candidate => [candidate.key, candidate])).values()].slice(0, reference.manualOnly ? 6 : undefined)
       choices.forEach(candidate => used.add(candidate.key))
       const available = choices.filter(candidate => !candidate.blocked)
-      const saved = suggestion.exact ? available.find(candidate => previous.has(candidate.key)) : undefined
+      const saved = suggestion.exact && !reference.manualOnly ? available.find(candidate => previous.has(candidate.key)) : undefined
       return { name: saved ? previous.get(saved.key)! : referenceName(reference.name) || choices[0]?.name || '参考图', candidates: choices,
-        filenames: reference.filenames, nameAnchors: reference.nameAnchors, matched: true, retained: !!saved, enabled: available.length > 0,
-        selected: saved?.key ?? (suggestion.exact && available.length === 1 ? available[0].key : ''),
+        filenames: reference.filenames, nameAnchors: reference.nameAnchors, matched: true, retained: !!saved, enabled: available.length > 0 && !reference.manualOnly,
+        selected: saved?.key ?? (suggestion.exact && !reference.manualOnly && available.length === 1 ? available[0].key : ''),
+        stableKeys: reference.keys, manualOnly: reference.manualOnly, basis: reference.basis,
         fuzzy: choices.length > 0 && !suggestion.exact, originalName: reference.filenames[0] || reference.name,
-        reason: !choices.length ? '介绍中指定的参考图未找到，请核对图片名称' : !suggestion.exact ? '名称相近，请核对图片后点选；不会自动采用' : '已匹配介绍中指定的参考图' }
+        reason: reference.manualOnly ? '群像或文字依据需要人工指定图片，也可明确不引用' : !choices.length ? '介绍中指定的参考图未找到，请手动选择图片或明确不引用' : !suggestion.exact ? '名称相近，请核对图片后点选；不会自动采用' : '已匹配介绍中指定的参考图' }
     })
     const unused = new Map<string, MatchCandidate[]>()
     for (const candidate of candidates) {
@@ -94,7 +115,7 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
       rows.push({ name: choices[0].name, candidates: choices, matched: false, retained: false, enabled: false,
         selected: available.length === 1 ? available[0].key : '', reason: '介绍中未指定，可手动勾选' })
     }
-    return { targetId, prompt, rows, structured: true }
+    return { targetId, prompt, rows, structured: true, available: candidates }
   }
   for (const candidate of candidates) {
     const key = candidate.name.normalize('NFKC').toLocaleLowerCase()
@@ -142,27 +163,29 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
   for (const filename of explicitReferenceFilenames(bodyWithoutMapping(prompt))) {
     if (findReferenceFilenames(filename.text, candidates.map(candidate => filenameBinding(candidate))).length) continue
     const suggestion = referenceSuggestions({ name: filename.text, filenames: [filename.text], keys: [], start: filename.start }, candidates.filter(candidate => !used.has(candidate.key)))
-    if (!suggestion.candidates.length) continue
     const identity = filename.text.normalize('NFKC').toLowerCase()
     const same = fuzzyRows.find(row => row.originalName?.normalize('NFKC').toLowerCase() === identity)
     if (same) { same.filenames!.push(filename.text); continue }
     fuzzyRows.push({ name: referenceName(filename.text), originalName: filename.text, filenames: [filename.text], candidates: suggestion.candidates,
       matched: true, retained: false, enabled: suggestion.candidates.some(candidate => !candidate.blocked), selected: '', fuzzy: true,
-      reason: '名称相近，请核对图片后点选；不会自动采用' })
+      reason: suggestion.candidates.length ? '名称相近，请核对图片后点选；不会自动采用' : '未找到图片，请手动选择或明确不引用' })
   }
   const suggested = new Set(fuzzyRows.flatMap(row => row.candidates.map(candidate => candidate.key)))
-  return { targetId, prompt, rows: [...rows.filter(row => row.matched || row.retained), ...fuzzyRows, ...rows.filter(row => !row.matched && !row.retained && !row.candidates.some(candidate => suggested.has(candidate.key)))] }
+  return { targetId, prompt, available: candidates, rows: [...rows.filter(row => row.matched || row.retained), ...fuzzyRows, ...rows.filter(row => !row.matched && !row.retained && !row.candidates.some(candidate => suggested.has(candidate.key)))] }
 }
 
-export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPlan): EditableGraph {
+export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPlan, limits?: { model?: ApiVideoModel; imageMax?: number }): EditableGraph {
   const target = graph.nodes.find(node => node.id === plan.targetId)
   if (!target || target.autoOutputFor || target.imageGeneration?.status === 'running') throw new Error('任务状态已变化，请关闭后重新匹配。')
-  const rows = plan.rows.filter(row => row.enabled)
-  if (!rows.length) throw new Error('请至少勾选一项参考图。')
+  const pending = plan.rows.find(referenceRowPending)
+  if (pending) throw new Error(`请为“${pending.name}”选择一张参考图，或明确选择“本条不引用图片”。`)
+  const rows = plan.rows.filter(row => row.enabled && !row.skipped)
+  if (!rows.length) return graph
   const latest = new Map(referenceCandidates(graph, target.id).map(candidate => [candidate.key, candidate]))
   const names = new Set<string>(), assets = new Set<string>()
   let next = graph
   const mappings: string[] = []
+  const selectedImages: NodeAttachment[] = [], stagedImages: NodeAttachment[] = []
   for (const row of rows) {
     const name = row.name.trim()
     if (!name || /[，\r\n{}]/.test(name) || name.length > 80) throw new Error('请填写 1～80 字的对应名称，不含换行、中文逗号或花括号。')
@@ -171,11 +194,15 @@ export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPl
     names.add(key)
     const selected = row.candidates.find(candidate => candidate.key === row.selected)
     if (!selected) throw new Error(`请为“${name}”选择一张参考图。`)
-    const fresh = latest.get(selected.key)
+    const fresh = selected.staged && !selected.sourceId ? selected : latest.get(selected.key)
     if (!fresh || fresh.assetId !== selected.assetId || fresh.title !== selected.title || fresh.fileName !== selected.fileName) throw new Error(`“${name}”的图片或名称已变化，请重新匹配并核对。`)
     if (fresh.blocked) throw new Error(fresh.blocked)
     if (assets.has(fresh.assetId)) throw new Error('同一张图片被选了多次，请只保留一个对应名称。')
     assets.add(fresh.assetId)
+    if (row.stableKeys?.length && !row.stableKeys.includes(fresh.key)) throw new Error('已有引用不能重新绑定，请先在正文中修正失效引用。')
+    const attachment = fresh.staged ?? (fresh.sourceId ? currentImage(graph.nodes.find(node => node.id === fresh.sourceId)!)?.attachment : (target.role === 'image' ? target.image?.references : target.attachments)?.find(item => item.assetId === fresh.assetId))
+    if (attachment) selectedImages.push(attachment)
+    if (fresh.staged) stagedImages.push(fresh.staged)
     if (fresh.sourceId && !fresh.connected) {
       const result = connectCanvasNodes(next.nodes, next.edges, fresh.sourceId, target.id, 'right', 'left')
       if (!result.nodes || !result.edges) throw new Error(result.error)
@@ -183,11 +210,18 @@ export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPl
     }
     mappings.push(`${filenameBinding(fresh).token} ${name}，`)
   }
+  // 所有校验在提交图之前完成，失败不留下部分连线或附件。
+  if (limits && selectedImages.length && (target.role === 'image' || target.role === 'video')) mentionReferencePatch(target, graph.nodes, graph.edges, selectedImages, limits.model, limits.imageMax)
+  if (stagedImages.length) {
+    const own = target.role === 'image' ? target.image?.references ?? [] : target.attachments ?? []
+    const items = [...new Map([...own, ...stagedImages].map(item => [item.assetId, item])).values()]
+    next = { ...next, nodes: next.nodes.map(node => node.id !== target.id ? node : target.role === 'image' ? { ...node, image: { ...node.image, references: items } } : { ...node, attachments: items }) }
+  }
   const replacement = previewReferenceReplacement(plan)
   if (replacement.conflicts.length) throw new Error(`“${replacement.conflicts[0]}”对应多张参考图，请只勾选其中一项后重试。`)
   const prompt = `参考图对应：${mappings.join('')}\n${replacement.text}`
   const updated = next.nodes.find(node => node.id === target.id)!
-  const patch: Partial<FlowNode> | null = target.role === 'image' ? { image: { ...target.image, prompt } } : editableInputPatch(updated, hasTextUpstream(target.id, next.nodes, next.edges), prompt)
+  const patch: Partial<FlowNode> | null = target.role === 'image' ? { image: { ...updated.image, prompt } } : editableInputPatch(updated, hasTextUpstream(target.id, next.nodes, next.edges), prompt)
   if (!patch) throw new Error('当前任务的正文不可编辑。')
   return { ...next, nodes: next.nodes.map(node => node.id === target.id ? { ...node, ...patch } : node) }
 }

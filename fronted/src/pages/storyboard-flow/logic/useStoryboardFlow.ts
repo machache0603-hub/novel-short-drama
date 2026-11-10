@@ -1350,21 +1350,24 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   function checkReferenceMatchEditable(id: string) {
     const target = workflowGraph.readGraph().nodes.find(node => node.id === id)
     const locked = target?.role === 'image' ? imageTaskLocked(id) : runStatus === 'running'
-    if (!loaded || !wfId || isAdminView() || locked || referenceUploadRef.current || taskImageUploadsRef.current) throw new Error('当前不可匹配，请等待任务运行或上传结束。')
+    if (!loaded || !wfId || isAdminView() || statePreview || locked || referenceUploadRef.current || taskImageUploadsRef.current) throw new Error('当前不可匹配，请等待任务运行或上传结束。')
   }
 
   function previewReferenceMatch(id: string) {
     checkReferenceMatchEditable(id)
     flushEditorDrafts()
-    return prepareReferenceMatch(workflowGraph.readGraph(), id, matchingPrompt(id))
+    return { ...prepareReferenceMatch(workflowGraph.readGraph(), id, matchingPrompt(id)), workflowId: viewportRef.current.workflowId, opening: openingRef.current }
   }
 
   function confirmReferenceMatch(plan: ReferenceMatchPlan) {
+    if (plan.workflowId !== viewportRef.current.workflowId || plan.opening !== openingRef.current) throw new Error('画布已切换或重新载入，请重新匹配。')
     checkReferenceMatchEditable(plan.targetId)
     flushEditorDrafts()
     if (matchingPrompt(plan.targetId) !== plan.prompt) throw new Error('正文已变化，请重新匹配。')
     workflowGraph.flush()
-    const next = applyReferenceMatch(workflowGraph.readGraph(), plan)
+    const graph = workflowGraph.readGraph(), target = graph.nodes.find(node => node.id === plan.targetId)
+    const next = applyReferenceMatch(graph, plan, { model: videoModels.find(model => model.ref === target?.model), imageMax: userId ? imageModelCatalogs.current.get(userId)?.find(model => model.ref === target?.model)?.capabilities?.maxReferences : undefined })
+    if (next === graph) { showToast('已确认，本次不添加图片引用'); return }
     graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
     setNodes(next.nodes)
     setEdges(next.edges)
@@ -2478,6 +2481,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const pickerImageReferenceRef = useRef(false)
   const pickerMentionRef = useRef<{ accept: (items: NodeAttachment[]) => boolean; cancel: () => void } | null>(null)
   const [pickerForMention, setPickerForMention] = useState(false)
+  const [pickerForMatch, setPickerForMatch] = useState(false)
+  const pickerSingleRef = useRef(false)
 
   /* ---------- @ 提及(输入 @ 弹出菜单,插入 {{附件:名称}} / {{图片:节点ID:名称}} / {{角色:名字}} 引用) ---------- */
 
@@ -3112,14 +3117,18 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const pending = pickerMentionRef.current
     pickerMentionRef.current = null
     setPickerForMention(false)
+    setPickerForMatch(false)
+    pickerSingleRef.current = false
     picker.data.close()
     pending?.cancel()
   }
 
-  function openMentionAssetPicker(nodeId: string, accept: (items: NodeAttachment[]) => boolean, cancel: () => void) {
+  function openMentionAssetPicker(nodeId: string, accept: (items: NodeAttachment[]) => boolean, cancel: () => void, mode?: 'match') {
     void openAssetPickerInto(nodeId, 'img', undefined, true)
     pickerMentionRef.current = { accept, cancel }
     setPickerForMention(true)
+    setPickerForMatch(mode === 'match')
+    pickerSingleRef.current = mode === 'match'
   }
 
   function acceptMentionAssets(items: NodeAttachment[]) {
@@ -3149,7 +3158,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       } else {
         const item = pickerItems.find((a) => a.id === id)
         if (item) {
-          if (pickerFrameRef.current || !pickerImageReferenceRef.current && graphRef.current.nodes.find(node => node.id === attachForRef.current)?.role === 'image') next.clear()
+          if (pickerSingleRef.current || pickerFrameRef.current || !pickerImageReferenceRef.current && graphRef.current.nodes.find(node => node.id === attachForRef.current)?.role === 'image') next.clear()
           next.set(id, item)
         }
       }
@@ -3187,7 +3196,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const nodeId = attachForRef.current
     const item = pickerItems.find((a) => a.id === id)
     if (pickerMentionRef.current) {
-      const chosen = new Map(pickerSel)
+      const chosen = pickerSingleRef.current ? new Map<string, ApiAsset>() : new Map(pickerSel)
       if (item) chosen.set(id, item)
       acceptMentionAssets([...chosen.values()].map(attachmentOf))
       return
@@ -4244,6 +4253,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     refreshPicker: picker.data.refresh,
     pickerSelCount: pickerSel.size,
     pickerForMention,
+    pickerForMatch,
     openMentionAssetPicker,
     addMentionReferences,
     openAssetPicker,

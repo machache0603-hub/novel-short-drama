@@ -9,6 +9,7 @@ import ts from 'typescript'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../src/pages/storyboard-flow/logic')
 const require = createRequire(import.meta.url), cache = new Map()
 function load(path) {
+  if (path.endsWith('.json')) return JSON.parse(readFileSync(path, 'utf8'))
   if (cache.has(path)) return cache.get(path).exports
   const module = { exports: {} }; cache.set(path, module)
   const js = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -21,7 +22,7 @@ function load(path) {
   return module.exports
 }
 
-const { prepareReferenceMatch, applyReferenceMatch, previewReferenceReplacement } = load(resolve(root, 'referenceMatch.ts'))
+const { prepareReferenceMatch, applyReferenceMatch, previewReferenceReplacement, chooseReferenceCandidate, stagedReferenceCandidate, referenceRowPending } = load(resolve(root, 'referenceMatch.ts'))
 const { explicitReferenceFilenames, findReferenceFilenames } = load(resolve(root, 'referenceMatchText.ts'))
 const image = (assetId, name = assetId + '.png') => ({ assetId, name, kind: 'img', mime: 'image/png' })
 const node = (id, role, extra = {}) => ({ id, role, title: id, icon: 'image', io: false, x: 0, y: 0, model: '', instructions: '隐藏指令', instr: '', input: '', reads: [], writes: [], ...extra })
@@ -29,6 +30,135 @@ const source = (id, title) => node(id, 'image', { title, attachments: [image(id)
 const graph = (nodes, edges = []) => ({ nodes, edges, groups: [] })
 const get = (g, id) => g.nodes.find(n => n.id === id)
 const storyboard = readFileSync(resolve(root, '../../../../scripts/fixtures/reference-storyboard.txt'), 'utf8')
+const groupIntro = '【角色介绍】\n林壮（A级）：0秒；探索队共同带队者；独立造型参考：林壮.png。\n四足大地吼（G级）：0秒；成年鳞甲巨兽；独立造型参考：四足大地吼.png。\n林强（A级）：8.8秒；在树上；独立造型参考：林强.png。\n探索队族人（B级群像）：12.6秒；幸存队员仍分散在树上，保持既定原始衣饰、装备与避险姿态；造型依据：既定探索队群像。'
+const groupOnly = '【角色介绍】\n探索队族人（B级群像）：12.6秒；幸存队员分散在树上；造型依据：既定探索队群像。'
+function skipRows(plan, ...names) {
+  for (const name of names) {
+    const row = plan.rows.find(row => row.name === name)
+    assert.ok(row, `必须列出待核对项：${name}`)
+    row.enabled = false; row.skipped = true
+  }
+  return plan
+}
+
+test('用户四条角色介绍全部保留，未知群像由人工选择任意画布图，确认才连线并在原名后插入', () => {
+  const g = graph(['林壮', '四足大地吼', '林强'].map((name, i) => source('p' + i, name)).concat(source('group', '图片123.png'), node('t', 'video', { input: groupIntro })))
+  const original = structuredClone(g), plan = prepareReferenceMatch(g, 't', groupIntro)
+  const index = plan.rows.findIndex(row => row.name === '探索队族人'), row = plan.rows[index]
+  assert.equal(plan.rows.filter(row => row.matched).length, 4)
+  assert.equal(row.selected, ''); assert.equal(referenceRowPending(row), true)
+  assert.equal(row.basis, '既定探索队群像'); assert.deepEqual(row.candidates, [])
+  assert.throws(() => applyReferenceMatch(g, plan), /探索队族人/)
+  plan.rows[index] = chooseReferenceCandidate(row, plan.available.find(candidate => candidate.sourceId === 'group'))
+  const preview = previewReferenceReplacement(plan)
+  assert.equal(preview.fileCount, 3); assert.equal(preview.nameCount, 1)
+  assert.match(preview.text, /探索队族人\{\{图片:group:图片123.png\}\}（B级群像）：12.6秒/)
+  assert.match(preview.text, /造型依据：既定探索队群像。$/)
+  assert.deepEqual(g, original)
+  const next = applyReferenceMatch(g, plan)
+  assert.equal(next.edges.length, 4)
+  assert.equal(get(next, 't').input.split('\n').slice(1).join('\n'), preview.text)
+  const persisted = JSON.parse(JSON.stringify(next))
+  assert.deepEqual(applyReferenceMatch(persisted, prepareReferenceMatch(persisted, 't', get(persisted, 't').input)), persisted)
+})
+
+test('群像同名与造型依据只提供建议，不从描述中的成员名字猜配', () => {
+  const input = groupOnly.replace('幸存队员分散在树上', '林壮和林强分散在树上')
+  const g = graph([source('group', '探索队族人'), source('basis', '既定探索队群像'), source('actor', '林壮'), source('other', '林强'), node('t', 'video')])
+  const plan = prepareReferenceMatch(g, 't', input), row = plan.rows[0]
+  assert.equal(row.selected, ''); assert.equal(row.enabled, false); assert.equal(referenceRowPending(row), true)
+  assert.deepEqual(row.candidates.map(candidate => candidate.sourceId), ['group', 'basis'])
+  assert.equal(plan.rows.find(row => row.name === '林壮').matched, false)
+})
+
+test('没有任何画布图片时仍列出待选条目，明确跳过全部是无修改操作', () => {
+  const g = graph([node('t', 'video', { input: groupOnly })]), plan = prepareReferenceMatch(g, 't', groupOnly)
+  assert.equal(plan.rows.length, 1); assert.equal(referenceRowPending(plan.rows[0]), true)
+  assert.throws(() => applyReferenceMatch(g, plan), /选择一张参考图/)
+  skipRows(plan, '探索队族人')
+  assert.equal(referenceRowPending(plan.rows[0]), false)
+  assert.equal(applyReferenceMatch(g, plan), g)
+  assert.equal(previewReferenceReplacement(plan).text, groupOnly)
+})
+
+test('资产库图只暂存到计划，最终确认一次添加附件与引用，视频和图片任务保存后幂等', () => {
+  for (const role of ['video', 'image']) {
+    const g = graph([node('t', role, role === 'image' ? { image: { prompt: groupOnly, references: [] } } : { input: groupOnly })]), original = structuredClone(g)
+    const plan = prepareReferenceMatch(g, 't', groupOnly), asset = { ...image('library', '文件987.png'), size: 100 }
+    plan.rows[0] = chooseReferenceCandidate(plan.rows[0], stagedReferenceCandidate(asset))
+    assert.deepEqual(g, original)
+    assert.equal(previewReferenceReplacement(plan).nameCount, 1)
+    const next = applyReferenceMatch(g, plan, { model: { protocol: 'doubao-browser' }, imageMax: 4 })
+    assert.deepEqual(next.edges, [])
+    assert.deepEqual(role === 'image' ? get(next, 't').image.references : get(next, 't').attachments, [asset])
+    const prompt = role === 'image' ? get(next, 't').image.prompt : get(next, 't').input
+    assert.match(prompt, /探索队族人\{\{参考图:library\}\}（B级群像）/)
+    const restored = JSON.parse(JSON.stringify(next))
+    assert.deepEqual(applyReferenceMatch(restored, prepareReferenceMatch(restored, 't', prompt)), restored)
+  }
+})
+
+test('已有附件可手动用于无名称关联的主体，不重复添加附件', () => {
+  const own = image('own', '附件34.png'), g = graph([node('t', 'video', { input: groupOnly, attachments: [own] })])
+  const plan = prepareReferenceMatch(g, 't', groupOnly)
+  plan.rows[0] = chooseReferenceCandidate(plan.rows[0], plan.available[0])
+  const next = applyReferenceMatch(g, plan)
+  assert.deepEqual(get(next, 't').attachments, [own]); assert.equal(next.edges.length, 0)
+  assert.match(get(next, 't').input, /探索队族人\{\{参考图:own\}\}/)
+})
+
+test('手动选图保持循环、源图过期和稳定引用不改绑保护', () => {
+  const g = graph([source('group', '图片123'), node('t', 'video', { input: groupOnly })], [{ from: 't', to: 'group' }])
+  const blocked = prepareReferenceMatch(g, 't', groupOnly)
+  assert.throws(() => chooseReferenceCandidate(blocked.rows[0], blocked.available[0]), /环路/)
+  g.edges = []; const plan = prepareReferenceMatch(g, 't', groupOnly)
+  plan.rows[0] = chooseReferenceCandidate(plan.rows[0], plan.available[0])
+  const changed = { ...g, nodes: g.nodes.map(item => item.id === 'group' ? { ...item, attachments: [image('new')] } : item) }
+  assert.throws(() => applyReferenceMatch(changed, plan), /图片或名称已变化/)
+  const next = applyReferenceMatch(g, plan), keyed = prepareReferenceMatch(next, 't', get(next, 't').input)
+  assert.throws(() => chooseReferenceCandidate(keyed.rows[0], stagedReferenceCandidate(image('different'))), /已有引用不能重新绑定/)
+})
+
+test('手动资产与连线联合检查重复和模型限额，失败没有部分修改', () => {
+  const input = groupOnly.replace('【角色介绍】', '【角色介绍】\n林壮：独立造型参考：林壮.png。')
+  const g = graph([source('actor', '林壮'), node('t', 'video', { input })]), original = structuredClone(g)
+  const plan = prepareReferenceMatch(g, 't', input)
+  plan.rows[1] = chooseReferenceCandidate(plan.rows[1], stagedReferenceCandidate(image('actor', '别名.png')))
+  assert.throws(() => applyReferenceMatch(g, plan), /同一张图片/)
+  plan.rows[1] = chooseReferenceCandidate(plan.rows[1], stagedReferenceCandidate({ ...image('lib'), size: 31 * 1024 * 1024 }))
+  assert.throws(() => applyReferenceMatch(g, plan, { model: { protocol: 'doubao-browser' } }), /单张图片最多 30MB/)
+  plan.rows[1] = chooseReferenceCandidate(plan.rows[1], stagedReferenceCandidate({ ...image('lib'), size: 100 }))
+  assert.throws(() => applyReferenceMatch(g, plan, { model: { protocol: 'yihong-seedance', modes: [{ imageMax: 1 }] } }), /最多支持 1 张/)
+  assert.deepEqual(g, original)
+  const imageGraph = { ...g, nodes: g.nodes.map(item => item.id === 't' ? { ...item, role: 'image', image: { prompt: input } } : item) }
+  assert.throws(() => applyReferenceMatch(imageGraph, plan, { imageMax: 1 }), /最多支持 1 张/)
+})
+
+test('明确跳过只影响这一条，重新选择可恢复，缺失文件名也能人工选图', () => {
+  const input = groupOnly + '\n路人：0秒；独立造型参考：未知.png。'
+  const g = graph([source('actor', '文件123.png'), node('t', 'video', { input })]), plan = prepareReferenceMatch(g, 't', input)
+  skipRows(plan, '探索队族人')
+  assert.equal(plan.rows.filter(referenceRowPending).length, 1)
+  plan.rows[1] = chooseReferenceCandidate(plan.rows[1], plan.available[0])
+  const next = applyReferenceMatch(g, plan)
+  assert.match(get(next, 't').input, /探索队族人（B级群像）/)
+  assert.match(get(next, 't').input, /参考：\{\{图片:actor:文件123.png\}\}。$/)
+  plan.rows[0] = chooseReferenceCandidate(plan.rows[0], stagedReferenceCandidate(image('group')))
+  assert.equal(plan.rows[0].skipped, false); assert.equal(plan.rows.filter(referenceRowPending).length, 0)
+  assert.equal(previewReferenceReplacement(plan).nameCount, 1)
+})
+
+test('跨行群像依据及格式化后的手动引用保持同一条主体和原始位置，声音角色不列入', () => {
+  const { formatTaskInput } = load(resolve(root, 'formatTaskInput.ts'))
+  const input = formatTaskInput(groupOnly + '\n旁白（仅声音）：0.8秒；说明情况。')
+  const g = graph([source('group', '不相关名字'), node('t', 'video', { input })]), plan = prepareReferenceMatch(g, 't', input)
+  assert.equal(plan.rows.filter(row => row.matched).length, 1)
+  plan.rows[0] = chooseReferenceCandidate(plan.rows[0], plan.available[0])
+  const next = applyReferenceMatch(g, plan), prompt = formatTaskInput(get(next, 't').input)
+  assert.match(prompt, /探索队族人\{\{图片:group:不相关名字\}\}（B级群像）/)
+  assert.equal(previewReferenceReplacement(prepareReferenceMatch(next, 't', prompt)).count, 0)
+  assert.equal(get(applyReferenceMatch(next, prepareReferenceMatch(next, 't', prompt)), 't').input, prompt)
+})
 
 test('文件名后紧接中文说明：完整匹配并仅替换文件名，保留视角和动作', () => {
   const filename = '林间空地全景四视图.png'
@@ -191,9 +321,9 @@ test('多个相似版本保留独立候选，取消勾选不会匹配，精确�
   assert.equal(row.selected, '')
   assert.equal(plan.rows[1].selected, 'node:exact')
   assert.equal(plan.rows[1].fuzzy, false)
-  row.enabled = false
+  row.enabled = false; row.skipped = true
   assert.deepEqual(applyReferenceMatch(g, plan).edges.map(edge => edge.from), ['exact'])
-  row.enabled = true; row.selected = 'node:night'
+  row.enabled = true; row.skipped = false; row.selected = 'node:night'
   assert.deepEqual(applyReferenceMatch(g, plan).edges.map(edge => edge.from), ['night', 'exact'])
 })
 
@@ -274,7 +404,7 @@ test('同名不猜选，未匹配可手动选取并改名，取消项不连线',
   assert.equal(repeated.rows[0].selected, 'node:b')
   assert.equal(repeated.rows[1].name, '客厅')
   assert.deepEqual(applyReferenceMatch(next, repeated), next)
-  plan.rows[0].enabled = false
+  plan.rows[0].enabled = false; plan.rows[0].skipped = true
   assert.deepEqual(applyReferenceMatch(g, plan).edges.map(e => e.from), ['c'])
 })
 
@@ -289,6 +419,7 @@ test('已有连线复用、环路禁止；过期图片、重名和重复资产�
   const plan = prepareReferenceMatch(g, 't', '张三 客厅')
   assert.match(plan.rows[1].candidates[0].blocked, /环路/)
   assert.equal(plan.rows[1].enabled, false)
+  skipRows(plan, '客厅')
   const next = applyReferenceMatch(g, plan)
   assert.equal(next.edges.length, 2)
   assert.equal(g.edges.length, 2)
@@ -330,8 +461,8 @@ test('按当前图片实际文件名匹配改名后的任务，本任务附件�
   const g = graph([source('a', '营地新版本'), node('t', 'image', { image: { prompt: '场景：a.PNG；人物：张三.JPEG；道具：长剑.webp。', references: [image('own', '人物 张三.jpeg'), image('weapon', '上传文件.webp')] } })])
   const plan = prepareReferenceMatch(g, 't', get(g, 't').image.prompt)
   assert.ok(plan.rows.find(row => row.name === '营地新版本').enabled)
-  const weapon = plan.rows.find(row => row.name === '上传文件')
-  weapon.enabled = true; weapon.name = '长剑'
+  const weaponIndex = plan.rows.findIndex(row => row.name === '长剑')
+  plan.rows[weaponIndex] = chooseReferenceCandidate(plan.rows[weaponIndex], plan.available.find(candidate => candidate.assetId === 'weapon'))
   const next = applyReferenceMatch(g, plan)
   assert.equal(get(next, 't').image.prompt.split('\n')[1], '场景：{{图片:a:营地新版本}}；人物：{{参考图:own}}；道具：{{参考图:weapon}}。')
 })
@@ -341,6 +472,7 @@ test('完整文件名与特殊字符、空格安全替换，保留已有引用�
   const g = graph([source('a', '林昭'), source('b', 'Ann'), source('c', 'A (1)+[古装]'), source('d', 'Jane Doe'), node('t', 'work', { input })])
   const plan = prepareReferenceMatch(g, 't', input)
   assert.equal(previewReferenceReplacement(plan).count, 4)
+  skipRows(plan, '小林昭', 'JoAnn')
   const body = get(applyReferenceMatch(g, plan), 't').input.split('\n').slice(1).join('\n')
   assert.equal(body, '{{图片:a:林昭}}；小林昭.png；林昭.png.bak；{{图片:b:Ann}}；JoAnn.png；{{图片:c:A (1)+[古装]}}；{{图片:d:Jane Doe}}\n{{图片:old:林昭.png}} {{附件:Ann.PNG}} https://example.com/林昭.png\n林昭坐着。')
 })
@@ -348,7 +480,7 @@ test('完整文件名与特殊字符、空格安全替换，保留已有引用�
 test('同名图片由所选候选决定，取消勾选不替换；两个不同名称共用文件名时拒绝猜测', () => {
   const g = graph([source('a', '林昭'), source('b', '林昭'), source('c', '营地'), node('t', 'work', { input: '林昭.png，营地.png' })])
   const plan = prepareReferenceMatch(g, 't', get(g, 't').input)
-  plan.rows[0].selected = 'node:b'; plan.rows[1].enabled = false
+  plan.rows[0].selected = 'node:b'; plan.rows[1].enabled = false; plan.rows[1].skipped = true
   assert.equal(get(applyReferenceMatch(g, plan), 't').input.split('\n')[1], '{{图片:b:林昭}}，营地.png')
   const sameFile = graph([node('a', 'image', { title: '第一版', attachments: [image('a', '林昭.png')] }), node('b', 'image', { title: '第二版', attachments: [image('b', '林昭.png')] }), node('t', 'work', { input: '林昭.png' })])
   const conflict = prepareReferenceMatch(sameFile, 't', get(sameFile, 't').input)
@@ -372,7 +504,7 @@ test('只用当前版本文件名，确认前文件名变化拒绝写入', () =>
   assert.throws(() => applyReferenceMatch(g, plan), /图片或名称已变化/)
 })
 
-test('用户完整分镜与92张图片：仅7名明确角色及日间场景，排除字词误匹配、文字群像与无道具', () => {
+test('用户完整分镜与92张图片：自动选择7名明确角色及日间场景，群像等待人工指定或跳过', () => {
   const g = storyboardGraph()
   const plan = prepareReferenceMatch(g, 't', storyboard)
   assert.equal(plan.structured, true)
@@ -380,12 +512,15 @@ test('用户完整分镜与92张图片：仅7名明确角色及日间场景，�
   assert.equal(previewReferenceReplacement(plan).count, 12)
   assert.equal(previewReferenceReplacement(plan).counts.get('node:day'), 5)
   for (const name of ['风', '电', '5', '火', '石', '山', '土', '部落族人', '火堆', '藤皮绳', '网兜']) assert.equal(plan.rows.find(row => row.name === name).enabled, false, name)
+  assert.equal(referenceRowPending(plan.rows.find(row => row.name === '部落族人')), true)
+  assert.throws(() => applyReferenceMatch(g, plan), /部落族人/)
+  skipRows(plan, '部落族人')
   const next = applyReferenceMatch(g, plan)
   assert.equal(next.edges.length, 8)
   assert.equal(next.edges.some(edge => edge.from === 'night'), false)
   const body = get(next, 't').input.split('\n').slice(1).join('\n')
   assert.equal(body.replace(/\{\{图片:day:[^{}]+\}\}/g, '营地·石台前_一个月后日间.png').replace(/\{\{图片:p\d:人物 ([^{}]+)\}\}/g, '$1.png'), storyboard)
-  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', get(next, 't').input)), next)
+  assert.deepEqual(applyReferenceMatch(next, skipRows(prepareReferenceMatch(next, 't', get(next, 't').input), '部落族人')), next)
 })
 
 test('同名营地缺少版本信息时必须核对，选定后替换五处完整场景文件名', () => {
@@ -397,9 +532,10 @@ test('同名营地缺少版本信息时必须核对，选定后替换五处完�
   assert.throws(() => applyReferenceMatch(g, plan), /选择一张参考图/)
   scene.selected = 'node:day'
   assert.equal(previewReferenceReplacement(plan).count, 12)
+  skipRows(plan, '部落族人')
   const next = applyReferenceMatch(g, plan)
   assert.equal(get(next, 't').input.match(/\{\{图片:day:/g).length, 6)
-  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', get(next, 't').input)), next)
+  assert.deepEqual(applyReferenceMatch(next, skipRows(prepareReferenceMatch(next, 't', get(next, 't').input), '部落族人')), next)
 })
 
 test('介绍区按完整条目和类型匹配，描述里的人物与其他章节文件名不引入图片', () => {
@@ -435,27 +571,30 @@ test('分镜格式化前后按完整角色条目匹配，重复匹配不增加�
   const formatted = formatTaskInput(storyboard)
   const first = prepareReferenceMatch(g, 't', formatted)
   assert.deepEqual(first.rows.filter(row => row.enabled).map(row => row.selected), selected)
-  const matched = applyReferenceMatch(g, prepareReferenceMatch(g, 't', storyboard))
+  const matched = applyReferenceMatch(g, skipRows(prepareReferenceMatch(g, 't', storyboard), '部落族人'))
   const prompt = formatTaskInput(get(matched, 't').input)
   const next = prepareReferenceMatch(matched, 't', prompt)
   assert.deepEqual(next.rows.filter(row => row.enabled).map(row => row.selected), selected)
   assert.equal(next.rows.find(row => row.name === '部落族人').enabled, false)
+  skipRows(next, '部落族人')
   const saved = applyReferenceMatch(matched, next)
   assert.equal(get(saved, 't').input, prompt)
   assert.deepEqual(saved.edges, matched.edges)
-  assert.deepEqual(applyReferenceMatch(saved, prepareReferenceMatch(saved, 't', prompt)), saved)
+  assert.deepEqual(applyReferenceMatch(saved, skipRows(prepareReferenceMatch(saved, 't', prompt), '部落族人')), saved)
 })
 
-test('已匹配分镜中缺少孩子参考图时只保留一项待选，不重复人物与文字群像', () => {
+test('缺少孩子参考图时保留孩子与群像两项待选，明确跳过后可确认且不重复条目', () => {
   const { formatTaskInput } = load(resolve(root, 'formatTaskInput.ts'))
   const g = storyboardGraph();g.nodes=g.nodes.filter(node=>node.id!=='p6')
-  const matched=applyReferenceMatch(g,prepareReferenceMatch(g,'t',storyboard))
+  const matched=applyReferenceMatch(g,skipRows(prepareReferenceMatch(g,'t',storyboard), '部落族人', '孩子'))
   const plan=prepareReferenceMatch(matched,'t',formatTaskInput(get(matched,'t').input))
-  assert.equal(plan.rows.filter(row=>row.matched).length,8)
+  assert.equal(plan.rows.filter(row=>row.matched).length,9)
   assert.equal(plan.rows.filter(row=>row.enabled).length,7)
   assert.equal(plan.rows.filter(row=>row.name==='孩子').length,1)
   assert.equal(plan.rows.find(row=>row.name==='孩子').enabled,false)
-  assert.doesNotThrow(()=>applyReferenceMatch(matched,plan))
+  assert.equal(plan.rows.filter(referenceRowPending).length, 2)
+  assert.throws(()=>applyReferenceMatch(matched,plan), /部落族人|孩子/)
+  assert.doesNotThrow(()=>applyReferenceMatch(matched,skipRows(plan, '部落族人', '孩子')))
 })
 
 test('跨行的明确参考优先于姓名猜图，未找到的指定图片不自动替换成同名人物', () => {

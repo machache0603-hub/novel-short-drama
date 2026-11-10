@@ -48,7 +48,7 @@ export default function AssetPickerDialog({ flow }: AssetPickerDialogProps) {
         </div>
         <AssetPickerList key={flow.pickerViewKey} flow={flow} />
         <div className={styles.foot}>
-          <div className={styles.selectionInfo}><span className={styles.count}>已选 <strong>{flow.pickerSelCount}</strong> 项</span><span className={styles.selectionHint}>双击可直接添加</span></div>
+          <div className={styles.selectionInfo}><span className={styles.count}>已选 <strong>{flow.pickerSelCount}</strong> 项</span><span className={styles.selectionHint}>{flow.pickerForMatch ? '选一张图片，返回核对后才应用' : '双击可直接添加'}</span></div>
           <span className={styles.flex} />
           <button className={styles.btn} onClick={flow.closeAssetPicker}>
             取消
@@ -58,7 +58,7 @@ export default function AssetPickerDialog({ flow }: AssetPickerDialogProps) {
             disabled={flow.pickerSelCount === 0}
             onClick={flow.confirmAssetPicker}
           >
-            {flow.pickerForMention ? '插入引用' : '添加为附件'}
+            {flow.pickerForMatch ? '选用并返回核对' : flow.pickerForMention ? '插入引用' : '添加为附件'}
           </button>
         </div>
       </div>
