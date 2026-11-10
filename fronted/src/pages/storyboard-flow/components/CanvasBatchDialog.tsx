@@ -1,6 +1,8 @@
 import type { CanvasBatchController } from '../logic/useCanvasBatch'
 import { useFlowDialog } from '../logic/useFlowDialog'
 import FlowSelect from './FlowSelect'
+import BatchPromptImportFields from './BatchPromptImportFields'
+import BatchPromptPreview from './BatchPromptPreview'
 import styles from '../styles/canvasBatch.module.css'
 
 interface Props { ui:CanvasBatchController }
@@ -18,12 +20,9 @@ export default function CanvasBatchDialog({ui}:Props){
         </div><p className={styles.hint}>命名预览：{ui.names[0]??'—'}、{ui.names[1]??'—'} … {ui.names.at(-1)??'—'}。输入 001 可保留补零。</p>
         {ui.creationError&&<p className={styles.error}>{ui.creationError}</p>}
         <button className={styles.primary} disabled={ui.locked||ui.busy||!!ui.creationError} onClick={ui.create}>创建到画布</button></section>
-        <section className={styles.section}><h3>2 · 提示词导入</h3><label>分隔符（独占一行）<input aria-label="提示词分隔符" value={ui.separator} onChange={e=>ui.setSeparator(e.target.value)} maxLength={80}/></label>
-          <textarea aria-label="批量提示词" value={ui.text} onChange={e=>ui.setText(e.target.value)} placeholder={'第一条提示词，可包含多行\n===任务===\n第二条提示词'} maxLength={2000000} rows={7}/>
-          <div className={styles.actions}><label className={styles.file}>导入 TXT<input aria-label="导入提示词文件" type="file" accept=".txt,text/plain" onChange={e=>void ui.readFile(e.target.files?.[0])}/></label><span className={styles.hint}>识别到 {ui.parsed.prompts.length} 条</span></div>
-          {ui.parsed.error&&<p className={styles.error}>{ui.parsed.error}</p>}
+        <section className={styles.section}><h3>2 · 提示词导入</h3><BatchPromptImportFields ui={ui}/>
           <label className={styles.check}><input type="checkbox" checked={ui.overwrite} onChange={e=>ui.setOverwrite(e.target.checked)}/>覆盖已有提示词</label>
-          <button className={styles.button} disabled={ui.locked||ui.busy||!ui.chosenCount} onClick={ui.importPrompts}>按顺序导入所选任务</button>
+          <button className={styles.button} disabled={ui.locked||ui.busy||!ui.chosenCount||ui.importer.pending||!!ui.parsed.error} onClick={ui.importPrompts}>按顺序导入所选任务</button>
           <p className={styles.hint}>未勾选覆盖时只填空白任务。数量不一致时不导入，不丢弃任何段落。</p>
         </section>
         <section className={styles.section}><h3>3 · 模型与参数</h3><FlowSelect kind="model" aria-label="批量视频模型" value={ui.modelRef} options={[{value:'',label:'选择视频模型'},...ui.modelChoices]} onChange={ui.chooseModel}/>
@@ -45,8 +44,9 @@ export default function CanvasBatchDialog({ui}:Props){
       </div>
       <div className={styles.preview}>
         <div className={styles.section}><h3>画布任务 · 顺序预览</h3><label>操作范围<select aria-label="批量任务范围" value={ui.groupId} onChange={e=>ui.selectGroup(e.target.value)}><option value="">画布当前选中的视频任务</option>{ui.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label><div className={styles.actions}><button className={styles.button} onClick={ui.selectAll}>全选</button><button className={styles.button} onClick={ui.clearSelection}>清空选择</button><span className={styles.hint}>已选 {ui.chosenCount} 项</span></div></div>
-        <div className={styles.tableWrap}><table><thead><tr><th>选择 / 名称</th><th>提示词 / 检查</th></tr></thead><tbody>{ui.rows.map(row=><tr key={row.id}><td><label className={styles.check}><input aria-label={`选择任务 ${row.title}`} type="checkbox" checked={row.selected} onChange={()=>ui.toggleNode(row.id)}/><button className={styles.link} onClick={()=>ui.locate(row.id)}>{row.title}</button></label></td><td><p className={styles.prompt}>{row.prompt||'尚未填写提示词'}</p><span className={row.issue?styles.error:styles.hint}>{row.issue|| (row.completed?'已有结果，默认跳过':'配置就绪')}</span></td></tr>)}</tbody></table>{!ui.rows.length&&<p className={styles.empty}>创建一批任务，或选择画布中已有的视频任务。</p>}</div>
-        {ui.batch&&<section className={styles.queue} aria-label="视频批次进度"><h3>{ui.summary}</h3><p>{ui.batch.message||'按顺序生成，刷新页面后可继续查看进度。'}</p><div className={styles.actions}>
+        <div className={styles.previewTabs} role="group" aria-label="批量预览内容"><button aria-pressed={ui.preview==='tasks'} onClick={()=>ui.setPreview('tasks')}>画布任务 {ui.rows.length}</button><button aria-pressed={ui.preview==='import'} onClick={()=>ui.setPreview('import')}>分段预览 {ui.importer.pending?'…':ui.parsed.prompts.length}</button></div>
+        {ui.preview==='import'?<BatchPromptPreview ui={ui}/>:<div className={styles.tableWrap}><table><thead><tr><th>选择 / 名称</th><th>提示词 / 检查</th></tr></thead><tbody>{ui.rows.map(row=><tr key={row.id}><td><label className={styles.check}><input aria-label={`选择任务 ${row.title}`} type="checkbox" checked={row.selected} onChange={()=>ui.toggleNode(row.id)}/><button className={styles.link} onClick={()=>ui.locate(row.id)}>{row.title}</button></label></td><td><p className={styles.prompt}>{row.prompt||'尚未填写提示词'}</p><span className={row.issue?styles.error:styles.hint}>{row.issue|| (row.completed?'已有结果，默认跳过':'配置就绪')}</span></td></tr>)}</tbody></table>{!ui.rows.length&&<p className={styles.empty}>创建一批任务，或选择画布中已有的视频任务。</p>}</div>}
+        {ui.batch&&ui.preview==='tasks'&&<section className={styles.queue} aria-label="视频批次进度"><h3>{ui.summary}</h3><p>{ui.batch.message||'按顺序生成，刷新页面后可继续查看进度。'}</p><div className={styles.actions}>
           {ui.batch.status==='running'&&<button className={styles.button} disabled={ui.busy} onClick={()=>void ui.control('pause')}>暂停后续任务</button>}
           {ui.batch.status==='paused'&&<button className={styles.button} disabled={ui.busy} onClick={()=>void ui.control('resume')}>继续剩余任务</button>}
           {ui.locked&&<button className={styles.button} disabled={ui.busy} onClick={()=>void ui.control('cancel')}>取消尚未提交</button>}</div>

@@ -7,6 +7,7 @@ import { resolve, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as pause } from 'node:timers/promises'
 import { chromium } from '../../services/doubao-host/node_modules/playwright/index.mjs'
+import { verifyBatchPromptImport } from './batch-prompt-import.checks.mjs'
 
 const root=fileURLToPath(new URL('../dist',import.meta.url)),id='wf_batch_fixture',owner=99894
 const model={ref:'browser:fixture:seedance-2.0-fast',name:'豆包个人账号 · 测试 · Seedance 2.0 Fast',source:'personal',protocol:'doubao-browser',model:'seedance-2.0-fast',ready:true,defaultMode:'omni',modes:[{id:'omni',name:'全能参考',durationMin:5,durationMax:15,durationOptions:[5,10,15],durationDefault:15,imageMin:0,imageMax:9,resolutions:['720p'],aspectRatios:['16:9','9:16','1:1']}]}
@@ -138,6 +139,7 @@ try{
  await page.setViewportSize({width:390,height:844});await shot('batch-mobile')
  assert.ok(await modal().evaluate(el=>el.getBoundingClientRect().right<=innerWidth&&el.getBoundingClientRect().left>=0))
  checks.push('ordinary canvas cards remain usable; dark/light and narrow layout fit the viewport')
+ await verifyBatchPromptImport({page,modal,btn,until,shot,checks,getWorkflow:()=>workflow,getPostCount:()=>posts.length})
  assert.deepEqual(errors,[])
  console.log(JSON.stringify({ok:true,checks,nodes:workflow.nodes.length,submissions:posts.length,controls:controls.map(c=>c.action),errors},null,2))
 }catch(e){await shot('failure');console.error(await page.locator('body').innerText());throw e}

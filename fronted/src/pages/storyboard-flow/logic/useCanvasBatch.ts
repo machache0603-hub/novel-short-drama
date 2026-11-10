@@ -3,7 +3,8 @@ import { controlVideoBatch, getVideoBatch, submitVideoBatch, type VideoBatch } f
 import type { ApiVideoModel } from '../../../api/workflow'
 import type { FlowNode, FlowEdge, FlowGroup, NodeAttachment, VideoParams } from './types'
 import { useStableEvent } from './useStableEvent'
-import { batchCost, batchHasResult, batchNames, batchNodeIssue, createBatchNodes, DEFAULT_BATCH_SEPARATOR, mergeBatchReferences, parseBatchPrompts, patchBatchSettings } from './canvasBatch'
+import { batchCost, batchHasResult, batchNames, batchNodeIssue, createBatchNodes, mergeBatchReferences, patchBatchSettings } from './canvasBatch'
+import { useBatchPromptImport } from './useBatchPromptImport'
 import { currentImage } from './imageTask'
 import { changeVideoMode, currentVideoMode, videoModes } from './videoModes'
 import { videoModelSelectLabels } from './videoModels'
@@ -22,11 +23,13 @@ interface Options {
 export function useCanvasBatch(options:Options){
   const [opened,setOpened]=useState(false)
   const [count,setCount]=useState(100),[start,setStart]=useState('1'),[prefix,setPrefix]=useState(''),[columns,setColumns]=useState(5)
-  const [text,setText]=useState(''),[separator,setSeparator]=useState(DEFAULT_BATCH_SEPARATOR),[overwrite,setOverwrite]=useState(false)
-  const [groupId,setGroupId]=useState(''),[unchecked,setUnchecked]=useState<Set<string>>(()=>new Set())
-  const [modelRef,setModelRef]=useState(''),[params,setParams]=useState<VideoParams>({}),[referenceIds,setReferenceIds]=useState<Set<string>>(()=>new Set())
   const [regenerate,setRegenerate]=useState(false),[confirm,setConfirm]=useState(false)
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('')
+  const importer=useBatchPromptImport(options.workflowId,opened,()=>{setFailure('');setMessage('');setConfirm(false)})
+  const {text,setText,parsed}=importer
+  const [overwrite,setOverwrite]=useState(false),[preview,setPreview]=useState<'tasks'|'import'>('tasks')
+  const [groupId,setGroupId]=useState(''),[unchecked,setUnchecked]=useState<Set<string>>(()=>new Set())
+  const [modelRef,setModelRef]=useState(''),[params,setParams]=useState<VideoParams>({}),[referenceIds,setReferenceIds]=useState<Set<string>>(()=>new Set())
   const [syncError,setSyncError]=useState('')
   const [stored,setStored]=useState<{workflowId:string;batch:VideoBatch|null}>({workflowId:'',batch:null})
   const epoch=useRef(0),working=useRef(false),submission=useRef<{workflowId:string;id:string;ids:string[];regenerate:boolean;previousId:string}|null>(null)
@@ -58,14 +61,14 @@ export function useCanvasBatch(options:Options){
   const loaded=stored.workflowId===options.workflowId
   const locked=!!batch&&(['running','paused'].includes(batch.status)||batch.items.some(i=>['running','dispatching'].includes(i.status)))
   const config={count,start,prefix,columns}
-  const parsed=useMemo(()=>parseBatchPrompts(text,separator),[text,separator])
   let names:string[]=[],creationError=''
   try{names=batchNames(config)}catch(error){creationError=(error as Error).message}
-  creationError ||= parsed.error || (parsed.prompts.length&&parsed.prompts.length!==count?`识别到 ${parsed.prompts.length} 条提示词，需要 ${count} 条`:'')
+  creationError ||= text.trim() ? importer.pending ? '正在分析分段，请稍候' : parsed.error || (parsed.prompts.length&&parsed.prompts.length!==count?`识别到 ${parsed.prompts.length} 条提示词，需要 ${count} 条`:'') : ''
   const scopeIds=groupId?options.groups.find(g=>g.id===groupId)?.nodeIds??[]:[...options.selected]
   const byId=useMemo(()=>new Map(options.nodes.map(n=>[n.id,n])),[options.nodes])
   const targets=scopeIds.flatMap(id=>{const n=byId.get(id);return n?.role==='video'&&!n.mediaDisplayOnly?[n]:[]})
   const chosen=targets.filter(n=>!unchecked.has(n.id))
+  const importTargets=chosen.filter(n=>overwrite||!(n.videoInputOverride??n.input).trim())
   const selectedModel=options.models.find(m=>m.ref===modelRef)
   const mode=currentVideoMode(selectedModel,params),modes=videoModes(selectedModel)
   const references=options.nodes.flatMap(n=>{const image=n.role==='image'?currentImage(n):undefined;return image?[{nodeId:n.id,title:n.title,attachment:image.attachment}]:[]})
@@ -78,7 +81,7 @@ export function useCanvasBatch(options:Options){
   const counts=batch?.items.reduce<Record<string,number>>((out,i)=>({...out,[i.status]:(out[i.status]??0)+1}),{})??{}
   const summary=batch?`完成 ${counts.done??0}/${batch.items.length} · 等待 ${counts.queued??0} · 失败 ${counts.failed??0}`:''
 
-  function reset(){epoch.current++;revision.current++;setOpened(false);setGroupId('');setUnchecked(new Set());setText('');setMessage('');setFailure('');setSyncError('');setConfirm(false);submission.current=null}
+  function reset(){epoch.current++;revision.current++;setOpened(false);setGroupId('');setUnchecked(new Set());importer.reset();setPreview('tasks');setMessage('');setFailure('');setSyncError('');setConfirm(false);submission.current=null}
   function open(){
     if(!options.enabled)return
     setOpened(true);setFailure('');setConfirm(false)
@@ -105,6 +108,7 @@ export function useCanvasBatch(options:Options){
     options.append(result.nodes,result.group);setGroupId(result.group.id);setUnchecked(new Set());setMessage(`已在画布创建 ${result.nodes.length} 个视频任务：${names[0]}～${names.at(-1)}`)
   })}
   function importPrompts(){mutate(()=>{
+    if(importer.pending)throw Error('正在分析分段，请稍候')
     if(parsed.error)throw Error(parsed.error)
     const destination=chosen.filter(n=>overwrite||!(n.videoInputOverride??n.input).trim())
     if(!destination.length)throw Error('没有需要填入提示词的任务；可勾选“覆盖已有提示词”')
@@ -112,6 +116,7 @@ export function useCanvasBatch(options:Options){
     const contents=new Map(destination.map((n,i)=>[n.id,parsed.prompts[i]]))
     options.update(nodes=>nodes.map(n=>contents.has(n.id)?{...n,input:contents.get(n.id)!,instr:'',videoInputOverride:contents.get(n.id)!}:n))
     setMessage(`已按列表顺序导入 ${destination.length} 条提示词`)
+    setPreview('tasks')
   })}
   function applySettings(){mutate(()=>{
     if(!selectedModel||!chosen.length)throw Error('请选择模型和要修改的任务')
@@ -125,7 +130,7 @@ export function useCanvasBatch(options:Options){
   async function readFile(file?:File){
     if(!file)return;const ticket=epoch.current
     if(file.size>2*1024*1024){setFailure('提示词文件不能超过 2MiB');return}
-    try{const content=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(ticket===epoch.current){setText(content);setFailure('');setConfirm(false)}}catch{if(ticket===epoch.current)setFailure('文件不是有效的 UTF-8 文本，请另存为 UTF-8 后导入')}
+    try{const content=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(ticket===epoch.current){setText(content);setPreview('import');setFailure('');setConfirm(false)}}catch{if(ticket===epoch.current)setFailure('文件不是有效的 UTF-8 文本，请另存为 UTF-8 后导入')}
   }
   function review(){options.flush();setFailure('');setConfirm(true)}
   async function submit(){
@@ -149,7 +154,7 @@ export function useCanvasBatch(options:Options){
     revision.current++;working.current=true;setBusy(true);setFailure('');const wf=options.workflowId,ticket=epoch.current
     try{const result=await controlVideoBatch(wf,batch.id,action);if(ticket===epoch.current){accept(result,wf);setMessage({pause:'已暂停后续任务，已提交任务继续跟踪',resume:'已继续剩余任务',cancel:'已取消尚未提交的任务'}[action])}}catch(error){if(ticket===epoch.current)setFailure(errMsg(error,'批次操作失败，请稍后重试'))}finally{revision.current++;working.current=false;setBusy(false)}
   }
-  return {enabled:options.enabled,opened,open,close:()=>{if(!working.current)setOpened(false)},reset,count,setCount,start,setStart,prefix,setPrefix,columns,setColumns,text,setText,separator,setSeparator,overwrite,setOverwrite,
+  return {enabled:options.enabled,opened,open,close:()=>{if(!working.current)setOpened(false)},reset,count,setCount,start,setStart,prefix,setPrefix,columns,setColumns,text,setText,overwrite,setOverwrite,importer,preview,setPreview,importTargets,changePromptText:(value:string)=>{setText(value);setPreview('import')},
     creationError,names,parsed,create,groupId,selectGroup,groups:options.groups.filter(g=>g.nodeIds.some(id=>byId.get(id)?.role==='video')),rows,chosenCount:chosen.length,toggleNode,selectAll:()=>setUnchecked(new Set()),clearSelection:()=>setUnchecked(new Set(targets.map(n=>n.id))),
     modelRef,chooseModel,params,editParams,modelChoices:options.models.map(m=>({value:m.ref,label:videoModelSelectLabels(m).label,badge:videoModelSelectLabels(m).badge,disabled:m.ready===false})),mode,modes,
     references:references.map(r=>({...r,selected:referenceIds.has(r.nodeId)})),toggleReference,applyReferences,applySettings,importPrompts,readFile,
