@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 
-export function useVideoMentionPosition(activeId?: string) {
+export function useVideoMentionPosition(activeId?: string, view = 'linked') {
   const menu = useRef<HTMLDivElement | null>(null)
   const setMenuEl = useCallback((element: HTMLDivElement | null) => { menu.current = element }, [])
   useLayoutEffect(() => {
@@ -20,16 +20,19 @@ export function useVideoMentionPosition(activeId?: string) {
       const viewportHeight = viewport?.height ?? window.innerHeight
       const margin = 12
       const gap = 6
-      const width = Math.min(280, viewportWidth - margin * 2)
+      const width = Math.min(view === 'canvas' ? 360 : 320, viewportWidth - margin * 2)
       el.style.width = `${width}px`
       const roomAbove = Math.max(0, anchor.top - viewportTop - margin - gap)
       const roomBelow = Math.max(0, viewportTop + viewportHeight - anchor.bottom - margin - gap)
       // Measure unconstrained content, so filtering and previous placement cannot
       // make a clipped menu appear to fit on the wrong side.
-      const desiredHeight = Math.min(360, el.scrollHeight + 2)
+      const list = el.querySelector<HTMLElement>('[data-mention-scroll]')
+      const desiredHeight = Math.min(440, el.scrollHeight + Math.max(0, (list?.scrollHeight ?? 0) - (list?.clientHeight ?? 0)) + 2)
       const above = roomAbove >= desiredHeight || (roomBelow < desiredHeight && roomAbove >= roomBelow)
       el.dataset.placement = above ? 'top' : 'bottom'
-      el.style.maxHeight = `${Math.max(0, Math.min(360, above ? roomAbove : roomBelow))}px`
+      const maxHeight = Math.max(0, Math.min(440, above ? roomAbove : roomBelow))
+      el.dataset.compact = String(maxHeight < 260)
+      el.style.maxHeight = `${maxHeight}px`
       el.style.left = `${Math.max(viewportLeft + margin, Math.min(anchor.left, viewportLeft + viewportWidth - width - margin))}px`
       el.style.top = `${Math.max(viewportTop + margin, Math.min(above ? anchor.top - el.offsetHeight - gap : anchor.bottom + gap, viewportTop + viewportHeight - el.offsetHeight - margin))}px`
     }
@@ -53,6 +56,6 @@ export function useVideoMentionPosition(activeId?: string) {
       window.visualViewport?.removeEventListener('resize', position)
       window.visualViewport?.removeEventListener('scroll', position)
     }
-  }, [activeId])
+  }, [activeId, view])
   return { setMenuEl }
 }

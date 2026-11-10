@@ -1,5 +1,13 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-10：画布参考选择器美化（20261110-reference-style，已上线）
+
+- 美化 @ 菜单、从画布选择和资产库弹窗：统一明暗主题、SVG、文字层次及选中态；来源与操作区固定，素材独立滚动；画布两列缩略图，资产库完整比例预览、勾选和固定确认栏。保留引用插入及生成流程，详情见 [canvas-mentions.md](canvas-mentions.md)。
+- 用户端 lint/build 通过，保留原分包体积提示。原 14 组引用浏览器回归通过；另用隔离 API 检查两种主题、390×844、1440×420、长列表滚动、长文件名、多选及搜索空态，截图已查看，页面/控制台无异常。发布后使用公网实际静态资源再次通过上述交互和视觉检查；Browser plugin 不可用，使用现有 Playwright，没有真实生成或生产素材读取。本轮未重跑完整工作流套件。
+- 2026-11-10T03:23:55Z（北京时间 11 月 10 日 11:23）发布前两次确认无活动生成，仅向现有 `releases/20261110-image-selection-repair/web` 写入新哈希资源并原子替换 HTML，保留旧文件和 current 链接。39 份公网文件 SHA256 均与本地一致；入口 `index-D1uQQ91B.js`，画布 `storyboard-flow-nz5WlGX1.js` / `storyboard-flow-gLRgo9hQ.css`，HTML SHA256 `844ad875ebb4c66879530e9742d44df27bee2df4e4ce455d1b9d8a19d35334c8`。
+- 后端 PID 2606237、托管 PID 2639958 及后端二进制摘要不变；管理端/扩展 94 份文件和生产配置不变，服务重启数为 0，无新增配置或迁移，没有恢复/重新提交旧任务。源码与 AGENTS/CLAUDE 说明同步。
+- 部署包、清单和回执在服务器 `/tmp/novel-reference-style-20261110`；旧入口备份 `/var/backups/dreamfactory/20261110-reference-style/index.html`。回滚只需原子恢复该 HTML，保留哈希资源，无需重启。本机 `Temp/novel-reference-style-20261110` 保留本地与公网资源的隔离截图和验证脚本。
+
 ### 2026-11-10：画布 @ 选择画布与资产库图片（20261110-canvas-mentions，已上线）
 
 - 图片和视频编辑栏 @ 菜单增加从画布和资产库选图，保留已连线/已添加素材。选中后按原光标位置插入真实引用，支持资产库多选、去重、搜索与键盘操作；既有成图、版本与连线保持。详情和边界见 [canvas-mentions.md](canvas-mentions.md)。
