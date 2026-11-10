@@ -99,11 +99,11 @@ export function scriptReferences(prompt: string) {
   return { structured, references }
 }
 
-export function referenceCandidateScore(reference: ScriptReference, candidate: { key: string; title: string; fileName: string; name: string }) {
+export function referenceCandidateScore(reference: Omit<ScriptReference, 'kind'> & { kind?: ReferenceSubjectKind }, candidate: { key: string; title: string; fileName: string; name: string }) {
   if (reference.keys.includes(candidate.key)) return 3
   if (reference.keys.length) return 0
   const kind = referenceSubjectKind(candidate.title) ?? referenceSubjectKind(candidate.fileName)
-  if (kind && kind !== reference.kind) return 0
+  if (kind && reference.kind && kind !== reference.kind) return 0
   const wanted = referenceStem(reference.name)
   const aliases = [candidate.title, candidate.fileName, candidate.name].map(referenceStem).filter(Boolean)
   if (aliases.includes(wanted)) return 3

@@ -7,6 +7,16 @@ const filenameCharacter = /[\p{L}\p{N}\p{M}_·.\-\\/]/u
 const protectedText = /\{\{[^{}]*\}\}|\b[a-z][a-z\d+.-]*:\/\/[^\s<>"“”]+/gi
 const escapePattern = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// 只对明确的图片文件名提出模糊候选；不把整段叙述或 URL 当作待匹配名称。
+export function explicitReferenceFilenames(prompt: string) {
+  const plain = prompt.replace(protectedText, value => ' '.repeat(value.length))
+  return [...plain.matchAll(/(?:^|[:：；;，,、\s“"「『【])([^\r\n:：；;，,、。！!？?<>"“”「」『』【】{}]+?\.(?:png|jpe?g|webp|gif|avif))(?=$|[\s，,。；;、！!？?）)“”"」』】])/giu)].map(match => {
+    const text = match[1].trim()
+    const start = match.index + match[0].lastIndexOf(text)
+    return { text, start, end: start + text.length }
+  })
+}
+
 export function findReferenceFilenames(prompt: string, bindings: ReferenceFilenameBinding[]): ReferenceFilenameHit[] {
   const aliases = new Map<string, Set<string>>()
   for (const binding of bindings) {

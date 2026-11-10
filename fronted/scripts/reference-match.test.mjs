@@ -28,6 +28,97 @@ const source = (id, title) => node(id, 'image', { title, attachments: [image(id)
 const graph = (nodes, edges = []) => ({ nodes, edges, groups: [] })
 const get = (g, id) => g.nodes.find(n => n.id === id)
 const storyboard = readFileSync(resolve(root, '../../../../scripts/fixtures/reference-storyboard.txt'), 'utf8')
+
+test('模糊匹配空格与分隔符差异，必须手动选图和最终确认才替换原文件名', () => {
+  const input = '【角色介绍】\n林昭：造型参考：林昭-古装.png。\n【分镜脚本】\n林昭-古装.png 从门口走来，林昭保持沉默。'
+  const g = graph([source('actor', '人物 林昭 古装'), source('wrong', '场景 林昭-古装'), node('t', 'video', { input })])
+  const before = structuredClone(g), plan = prepareReferenceMatch(g, 't', input), row = plan.rows[0]
+  assert.equal(row.fuzzy, true)
+  assert.equal(row.selected, '')
+  assert.deepEqual(row.candidates.map(item => item.key), ['node:actor'])
+  assert.match(row.candidates[0].matchReason, /分隔符/)
+  assert.equal(previewReferenceReplacement(plan).count, 0)
+  assert.throws(() => applyReferenceMatch(g, plan), /选择一张/)
+  row.selected = 'node:actor'
+  assert.equal(previewReferenceReplacement(plan).count, 2)
+  assert.deepEqual(g, before)
+  const next = applyReferenceMatch(g, plan)
+  assert.equal(get(next, 't').input.split('\n').slice(1).join('\n'), input.replaceAll('林昭-古装.png', '{{图片:actor:人物 林昭 古装}}'))
+  assert.deepEqual(g, before)
+  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', get(next, 't').input)), next)
+})
+
+test('短提示词的模糊文件名不会因包含人物名而提前选图，保留普通叙述和原文大小写', () => {
+  const input = '参考：林昭-古装.PNG；背景保持原样。'
+  const g = graph([source('actor', '人物 林昭'), node('t', 'work', { input })])
+  const plan = prepareReferenceMatch(g, 't', input), row = plan.rows[0]
+  assert.equal(plan.rows.length, 1)
+  assert.equal(row.fuzzy, true)
+  assert.equal(row.selected, '')
+  row.selected = 'node:actor'
+  assert.equal(previewReferenceReplacement(plan).count, 1)
+  assert.match(get(applyReferenceMatch(g, plan), 't').input, /参考：\{\{图片:actor:人物 林昭\}\}；背景保持原样。$/)
+})
+
+test('少量文字差异和词序变化只提供候选，不把两字人名或不同编号相互猜配', () => {
+  const g = graph([source('typo', '人物 欧阳锋'), source('order', '人物 林昭 古装'), source('short', '人物 林强'), source('number', '人物 123'), node('t', 'video')])
+  const plan = prepareReferenceMatch(g, 't', '【角色介绍】\n欧阳风：站在远处。\n古装 林昭：造型保持。\n林昭：独立造型参考：林壮.png。\n1234：独立造型参考：124.png。')
+  assert.deepEqual(plan.rows.filter(row => row.enabled).map(row => row.candidates[0].key), ['node:typo', 'node:order'])
+  assert.ok(plan.rows.filter(row => row.enabled).every(row => row.fuzzy && !row.selected))
+  assert.equal(plan.rows.find(row => row.name === '林壮').enabled, false)
+  assert.equal(plan.rows.find(row => row.name === '124').enabled, false)
+  const numbered = graph([source('a', '造型12'), node('t', 'video')])
+  assert.equal(prepareReferenceMatch(numbered, 't', '造型1.png').rows.filter(row => row.enabled).length, 0)
+})
+
+test('多个相似版本保留独立候选，取消勾选不会匹配，精确命中优先于模糊候选', () => {
+  const g = graph([source('day', '场景 营地石台 日间'), source('night', '场景 营地石台 夜间'), source('exact', '人物 林昭 古装'), source('variant', '人物 林昭 古装 新版'), node('t', 'video')])
+  const plan = prepareReferenceMatch(g, 't', '【场景设定】\n参考图：营地石台.png\n【角色介绍】\n林昭：参考图：林昭 古装.png'), row = plan.rows[0]
+  assert.deepEqual(row.candidates.map(candidate => candidate.key), ['node:day', 'node:night'])
+  assert.equal(row.selected, '')
+  assert.equal(plan.rows[1].selected, 'node:exact')
+  assert.equal(plan.rows[1].fuzzy, false)
+  row.enabled = false
+  assert.deepEqual(applyReferenceMatch(g, plan).edges.map(edge => edge.from), ['exact'])
+  row.enabled = true; row.selected = 'node:night'
+  assert.deepEqual(applyReferenceMatch(g, plan).edges.map(edge => edge.from), ['night', 'exact'])
+})
+
+test('模糊匹配不读取网址、已有引用或分镜中的模糊文件名，不改写无文件名的叙述', () => {
+  const g = graph([source('a', '人物 欧阳锋'), source('b', '场景 营地 石台'), node('t', 'video')])
+  const input = '欧阳风站在营地里。https://example.com/营地石台.png {{图片:old:营地石台.png}}'
+  assert.equal(prepareReferenceMatch(g, 't', input).rows.filter(row => row.enabled).length, 0)
+  const structured = prepareReferenceMatch(g, 't', '【角色介绍】\n欧阳风：站在远处。\n【分镜脚本】\n参考：营地石台.png')
+  assert.deepEqual(structured.rows.filter(row => row.enabled).map(row => row.candidates[0].key), ['node:a'])
+  const missingKey = prepareReferenceMatch(g, 't', '【角色介绍】\n{{图片:missing:人物 欧阳锋}}')
+  assert.equal(missingKey.rows.filter(row => row.enabled).length, 0)
+})
+
+test('模糊候选最多六张，确认时仍检查源图、环路和重复资产', () => {
+  const g = graph([...Array.from({ length: 20 }, (_, i) => source('scene' + i, '场景 营地石台 版本' + i)), node('t', 'video')])
+  const plan = prepareReferenceMatch(g, 't', '【场景设定】\n参考图：营地石台.png'), row = plan.rows[0]
+  assert.equal(row.candidates.length, 6)
+  assert.equal(row.selected, '')
+  row.selected = 'node:scene0'
+  g.edges.push({ from: 't', to: 'scene0' })
+  assert.throws(() => applyReferenceMatch(g, plan), /环路/)
+  g.edges = []
+  get(g, 'scene0').attachments = [image('changed')]
+  assert.throws(() => applyReferenceMatch(g, plan), /图片或名称已变化/)
+  assert.equal(get(g, 't').input, '')
+})
+
+test('不同模糊文件名不偷偷合并成一项，同一文件重复出现可一次确认', () => {
+  const g = graph([source('a', '场景 营地石台'), node('t', 'video')])
+  const plan = prepareReferenceMatch(g, 't', '营地石台-白天.png；营地石台-夜间.png；营地石台-白天.png')
+  assert.equal(plan.rows.length, 2)
+  assert.equal(plan.rows[0].filenames.length, 2)
+  plan.rows[0].selected = 'node:a'; plan.rows[1].selected = 'node:a'
+  assert.throws(() => applyReferenceMatch(g, plan), /同一张图片/)
+  plan.rows[1].enabled = false
+  assert.equal(previewReferenceReplacement(plan).count, 2)
+  assert.match(previewReferenceReplacement(plan).text, /营地石台-夜间.png/)
+})
 function storyboardGraph(ambiguousScene = false) {
   const people = ['林昭', '林强', '林壮', '林岩', '林织', '林草', '孩子']
   const pictures = people.map((name, i) => node(`p${i}`, 'image', { title: '人物 ' + name, attachments: [image(`p${i}`, `人物 ${name} (2).png`)] }))

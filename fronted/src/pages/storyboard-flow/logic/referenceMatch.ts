@@ -3,11 +3,12 @@ import type { FlowNode } from './types'
 import { currentImage } from './imageTask'
 import { connectCanvasNodes } from './canvasConnections'
 import { editableInputPatch, hasTextUpstream } from './taskInput'
-import { findReferenceFilenames, replaceReferenceFilenames } from './referenceMatchText'
-import { referenceCandidateScore, scriptReferences } from './referenceMatchScope'
+import { explicitReferenceFilenames, findReferenceFilenames, replaceReferenceFilenames } from './referenceMatchText'
+import { scriptReferences } from './referenceMatchScope'
+import { referenceSuggestions } from './referenceMatchSuggestions'
 
-export interface MatchCandidate { key: string; assetId: string; sourceId?: string; title: string; name: string; fileName: string; connected: boolean; blocked?: string }
-export interface MatchRow { name: string; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string }
+export interface MatchCandidate { key: string; assetId: string; sourceId?: string; title: string; name: string; fileName: string; connected: boolean; blocked?: string; matchReason?: string }
+export interface MatchRow { name: string; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string; fuzzy?: boolean; originalName?: string }
 export interface ReferenceMatchPlan { targetId: string; prompt: string; rows: MatchRow[]; structured?: boolean }
 
 export function referenceName(title: string) {
@@ -69,16 +70,16 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
   if (scope.structured) {
     const used = new Set<string>()
     const rows: MatchRow[] = scope.references.map(reference => {
-      const scored = candidates.map(candidate => ({ candidate, score: referenceCandidateScore(reference, candidate) })).filter(item => item.score)
-      const best = Math.max(0, ...scored.map(item => item.score))
-      const choices = scored.filter(item => item.score === best).map(item => item.candidate)
+      const suggestion = referenceSuggestions(reference, candidates)
+      const choices = suggestion.candidates
       choices.forEach(candidate => used.add(candidate.key))
       const available = choices.filter(candidate => !candidate.blocked)
-      const saved = available.find(candidate => previous.has(candidate.key))
+      const saved = suggestion.exact ? available.find(candidate => previous.has(candidate.key)) : undefined
       return { name: saved ? previous.get(saved.key)! : referenceName(reference.name) || choices[0]?.name || '参考图', candidates: choices,
         filenames: reference.filenames, matched: true, retained: !!saved, enabled: available.length > 0,
-        selected: saved?.key ?? (best === 3 && available.length === 1 ? available[0].key : ''),
-        reason: !choices.length ? '介绍中指定的参考图未找到，请核对图片名称' : best === 1 ? '请核对场景版本，再选择参考图' : '已匹配介绍中指定的参考图' }
+        selected: saved?.key ?? (suggestion.exact && available.length === 1 ? available[0].key : ''),
+        fuzzy: choices.length > 0 && !suggestion.exact, originalName: reference.filenames[0] || reference.name,
+        reason: !choices.length ? '介绍中指定的参考图未找到，请核对图片名称' : !suggestion.exact ? '名称相近，请核对图片后点选；不会自动采用' : '已匹配介绍中指定的参考图' }
     })
     const unused = new Map<string, MatchCandidate[]>()
     for (const candidate of candidates) {
@@ -98,7 +99,9 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
     groups.set(key, [...groups.get(key) ?? [], candidate])
   }
   const body = bodyWithoutMapping(prompt).normalize('NFKC').toLocaleLowerCase()
-  const searchable = body.replace(/\{\{[^{}]*\}\}/g, match => ' '.repeat(match.length))
+  const filenames = explicitReferenceFilenames(body)
+  let searchable = body.replace(/\{\{[^{}]*\}\}|\b[a-z][a-z\d+.-]*:\/\/[^\s<>"“”]+/gi, match => ' '.repeat(match.length))
+  for (const filename of filenames) searchable = searchable.slice(0, filename.start) + ' '.repeat(filename.end - filename.start) + searchable.slice(filename.end)
   const hits: { key: string; start: number; end: number }[] = []
   for (const key of groups.keys()) {
     // 普通短提示词仍可按名称匹配，但单字、纯数字不能从叙述或时间码里猜主体。
@@ -118,19 +121,35 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
     if (!positions.has(hit.key)) positions.set(hit.key, hit.start)
   }
   const candidateGroups = new Map(candidates.map(candidate => [candidate.key, candidate.name.normalize('NFKC').toLocaleLowerCase()]))
-  for (const hit of findReferenceFilenames(body, candidates.map(candidate => filenameBinding(candidate)))) {
+  const fileHits = findReferenceFilenames(body, candidates.map(candidate => filenameBinding(candidate)))
+  for (const hit of fileHits) {
     for (const candidateKey of hit.keys) {
       const key = candidateGroups.get(candidateKey)!
       positions.set(key, Math.min(positions.get(key) ?? Infinity, hit.start))
     }
   }
-  const rows = [...groups].map(([key, candidates]) => {
+  const rows: MatchRow[] = [...groups].map(([key, candidates]) => {
     const matched = positions.has(key)
     const available = candidates.filter(candidate => !candidate.blocked)
     const saved = available.find(candidate => previous.has(candidate.key))
     return { name: saved ? previous.get(saved.key)! : candidates[0].name, candidates, matched, retained: !!saved, enabled: !!saved || matched && available.length > 0, selected: saved?.key ?? (available.length === 1 ? available[0].key : '') }
   }).sort((a, b) => Number(b.enabled) - Number(a.enabled) || (previousOrder.get(a.selected) ?? Infinity) - (previousOrder.get(b.selected) ?? Infinity) || (positions.get(a.candidates[0].name.normalize('NFKC').toLocaleLowerCase()) ?? Infinity) - (positions.get(b.candidates[0].name.normalize('NFKC').toLocaleLowerCase()) ?? Infinity))
-  return { targetId, prompt, rows }
+  const used = new Set(rows.filter(row => row.matched || row.retained).flatMap(row => row.candidates.map(candidate => candidate.key)))
+  const fuzzyRows: MatchRow[] = []
+  // 使用原文字面文件名替换，NFKC 仅用于比较，不改写用户正文。
+  for (const filename of explicitReferenceFilenames(bodyWithoutMapping(prompt))) {
+    if (findReferenceFilenames(filename.text, candidates.map(candidate => filenameBinding(candidate))).length) continue
+    const suggestion = referenceSuggestions({ name: filename.text, filenames: [filename.text], keys: [], start: filename.start }, candidates.filter(candidate => !used.has(candidate.key)))
+    if (!suggestion.candidates.length) continue
+    const identity = filename.text.normalize('NFKC').toLowerCase()
+    const same = fuzzyRows.find(row => row.originalName?.normalize('NFKC').toLowerCase() === identity)
+    if (same) { same.filenames!.push(filename.text); continue }
+    fuzzyRows.push({ name: referenceName(filename.text), originalName: filename.text, filenames: [filename.text], candidates: suggestion.candidates,
+      matched: true, retained: false, enabled: suggestion.candidates.some(candidate => !candidate.blocked), selected: '', fuzzy: true,
+      reason: '名称相近，请核对图片后点选；不会自动采用' })
+  }
+  const suggested = new Set(fuzzyRows.flatMap(row => row.candidates.map(candidate => candidate.key)))
+  return { targetId, prompt, rows: [...rows.filter(row => row.matched || row.retained), ...fuzzyRows, ...rows.filter(row => !row.matched && !row.retained && !row.candidates.some(candidate => suggested.has(candidate.key)))] }
 }
 
 export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPlan): EditableGraph {
