@@ -139,6 +139,16 @@ test('old account URL is checked again; inaccessible cached URL does not hide an
   assert.equal(h.state().sessionURL, other); assert.equal(h.counts.createCanvas, 0)
   assert.deepEqual(h.counts.probes, [existing, other])
 })
+
+test('confirmed missing cached conversation is skipped for an existing sidebar canvas without creating or sending', async () => {
+  const h = harness({ preferred: existing, pages: { [existing]: 'deleted', [other]: 'canvas' }, history: [existing, other] })
+  await h.run()
+  assert.equal(h.state().sessionURL, other)
+  assert.deepEqual(h.state().checkedURLs, [existing])
+  assert.deepEqual(h.counts.probes, [existing, other])
+  assert.equal(h.counts.createCanvas, 0)
+  assert.equal(h.counts.sends, 0)
+})
 test('closed side panel is opened once and existing contents are reused', async () => {
   const h = harness({ preferred: existing, tabs: [{ id: 1, url: existing }], pages: { [existing]: 'closed' } })
   await h.run(); assert.equal(h.counts.openCanvas, 1); assert.equal(h.counts.createCanvas, 0); assert.equal(h.state().reused, true)

@@ -10,6 +10,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let tabActive = false, activations = 0
   let executionAnchor, windowCreates = 0
   let canvasPaneOpen = true, canvasReopens = 0
+  let missingURL = '', sidebarURLs = [], sessionChecks = 0
   let generationPercent, loseProgressResponse = false, generationKey = 'a'.repeat(64), nodeCreates = 0
   let eventGate
   let configureFailures = 0, configureCode = 'editor_not_ready', loseNodeReply = false, createdNodeId = '', loseCommitReply = false
@@ -32,14 +33,21 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     } },
     permissions: { contains: async () => downloadAllowed },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
-    scripting: { executeScript: async ({ func }) => func?.name === 'videoRetryPage' ? [{ result: { ok: true, rejected: nodeFailure, generationKey, generationVersion: '5' } }] : [] },
+    scripting: { executeScript: async ({ func, args }) => {
+      if (func?.name === 'canvasSessionPage') {
+        assert.equal(args[0].sessionURL, missingURL); sessionChecks++
+        return [{ result: { ok: true, unavailable: true, reason: 'session_missing' } }]
+      }
+      return func?.name === 'videoRetryPage' ? [{ result: { ok: true, rejected: nodeFailure, generationKey, generationVersion: '5' } }] : []
+    } },
     windows: { get: async () => ({ id: 2, type: 'normal', focused: false, state: 'normal' }), update: async () => { assert.equal(job?.pool, true, 'personal automatic work never focuses a window') },
       create: async options => { assert.equal(options.focused, false); windowCreates++; executionAnchor = { id: 8000, windowId: 2, url: options.url }; return { id: 2, tabs: [executionAnchor] } },
     },
     tabs: { query: async options => [...(!options.url && executionAnchor ? [executionAnchor] : []), ...(openedTabs ? [{ id: 1, windowId: 2, status: 'complete', url: tabURL }] : [])], update: async (_, { url, active }) => { if (url) tabURL = url; if (active !== undefined) { tabActive = active; if (active) activations++ } return { id: 1, windowId: 2, url: tabURL, status: 'complete', active: tabActive } }, create: async ({ url, active = false }) => { openedTabs++; tabURL = url; tabActive = active; return { id: 1, windowId: 2, url, active, status: 'complete' } }, get: async () => ({ id: 1, windowId: 2, status: 'complete', url: tabURL, active: tabActive }), sendMessage: async (_, message) => {
       if (message.channel === 'mojian-canvas') {
         if (job?.pool && !message.payload?.inspectOnly) assert.equal(tabActive, true, 'hosted preparation retains its existing activation')
-        if (message.command === 'discover-canvases') return { ok: true, ready: true, urls: [] }
+        if (message.command === 'discover-canvases') return { ok: true, ready: true, urls: sidebarURLs }
+        if (message.command === 'probe-canvas' && tabURL === missingURL) return { ok: true, ...(message.payload.inspectOnly ? { needsReveal: true } : { waiting: true, checkSession: true }) }
         if (message.command === 'probe-canvas') return canvasSubmitted && !canvasPaneOpen ? { ok: true, ...(message.payload.inspectOnly ? { needsReveal: true } : { openCanvas: true }) } : { ok: true, ready: canvasSubmitted, sessionURL: tabURL, notCanvas: !canvasSubmitted }
         if (message.command === 'open-existing-canvas') { canvasPaneOpen = true; canvasReopens++; return { ok: true } }
         if (message.command === 'prepare-work') { canvasSubmitted = false; return { ok: true, pageURL: tabURL } }
@@ -365,6 +373,24 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(job.errorCode, 'page_changed')
   assert.equal(submits, inheritedSends + 2)
   assert.equal(canvasSubmits, inheritedCanvases)
+  // 空白失效缓存由 MAIN 只读核验确认，清空旧缓存后复用侧栏画布；
+  // 覆盖实际 worker 的消息衔接、缓存 revision 和单次模拟提交。
+  const recoveredURL = 'https://www.doubao.com/chat/777777'
+  missingURL = 'https://www.doubao.com/chat/38452514383369474'
+  sidebarURLs = [missingURL, recoveredURL]
+  const oldWrites = cacheWrites, oldSends = submits, oldNodes = nodeCreates, oldCanvases = canvasSubmits
+  cache = { url: missingURL, revision: cache.revision + 1 }
+  values.canvasCreation = null; values.local = null; tabURL = 'https://www.doubao.com/chat/'
+  job = { id: 'personal-stale-cache', phase: 'queued', references: [], prompt: 'fixture', params: { durationSec: 15 } }
+  for (let i = 0; i < 28; i++) await tick()
+  assert.equal(job.phase, 'generating')
+  assert.equal(sessionChecks, 1)
+  assert.equal(cache.url, recoveredURL)
+  assert.equal(cacheWrites, oldWrites + 2, 'clear the invalid URL and save only the verified replacement')
+  assert.equal(values.canvasCreation.sessionURL, recoveredURL)
+  assert.equal(canvasSubmits, oldCanvases, 'no replacement canvas creation')
+  assert.equal(nodeCreates, oldNodes + 1)
+  assert.equal(submits, oldSends + 1, 'one mock video submission after checking the real candidate')
   job = null
   await tick()
   // A message originating in a provider tab cannot change site credentials.

@@ -3,6 +3,7 @@ import { pageStructure } from './diagnostics.js'
 import { canvasPending } from './canvas-creation.js'
 import { advanceCanvasPreparation, startCanvasPreparation, startPinnedCanvasPreparation, resumeCanvasPreparation } from './canvas-selection.js'
 import { canvasCacheUpdate, preferredCanvas } from './canvas-cache.js'
+import { canvasSessionPage } from './canvas-session-page.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab, prepareTaskTab } from './task-tab.js'
 import { preparationTabs, createExecutionTab, executionTabs, retryExecutionWindow, pageReply } from './task-window.js'
@@ -41,7 +42,13 @@ async function canvasCall(job, tabId, command, payload) {
     if (!inspected.ok || inspected.ready || inspected.unavailable) return inspected
     await prepareTaskTab(tab, job)
   }
-  return pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload }))
+  const result = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload }))
+  if (command === 'probe-canvas' && result.ok && result.checkSession) {
+    const replies = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: canvasSessionPage, args: [{ sessionURL: payload.sessionURL }] }))
+    const checked = replies?.[0]?.result
+    if (checked?.unavailable || checked?.ok === false) return checked
+  }
+  return result
 }
 async function canvasStep(config, job) {
   if (!job?.id) throw new Error('请从网站视频任务块发送任务')

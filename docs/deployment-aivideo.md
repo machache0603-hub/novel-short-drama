@@ -1,5 +1,13 @@
 # 漫剧造梦场生产部署
 
+### 2026-11-10：个人豆包失效画布缓存修复（20261110-canvas-cache-0130，已上线）
+
+- 个人任务 67 两次请求停在画布核验，均无节点或视频提交意图。缓存 URL 的原生会话接口明确返回 `712017001 / 数据不存在`，但页面只显示空白主区；同账号另一现有画布正常。修复只针对这一准备分支，未知请求及已拥有原节点的任务不更换画布、不重新生成。详见 [故障与测试记录](doubao-browser.md)。
+- 扩展更新到 0.1.30；新增只读会话探针、失效缓存恢复与侧栏发现回归。Windows/Ubuntu 110 项扩展单测、Ubuntu 23 项托管测试通过；`canvas-adapter.browser.mjs`、`canvas-handover.browser.mjs`、`canvas-creation-hydration.browser.mjs` 通过。真实 Chrome 中生产探针确认旧会话失效、正常画布 ready，未点击创建、上传或生成。
+- 本机原目录 `D:\home\plugins\doubao-browser` 从 0.1.26 更新到 0.1.30，扩展 ID 与权限不变，未卸载或修改浏览器存储。旧源码备份在本机临时目录 `novel-local-canvas-20261110/installed-before-0.1.26`。桌面控制连接不可用且调试连接不开放扩展管理页，由用户点击重新加载并确认显示 0.1.30；之后读取到原第二笔任务仍为 attention、相同 jobId 和检查点，未自动重发。保留原配对和登录，继续时仅恢复这笔任务的准备流程。
+- 2026-11-10 01:01 UTC / 北京时间 09:01 发布前确认无活动生成和远程管理租约；托管 current 切到 `/opt/dreamfactory-browser/releases/20261110-canvas-cache-0130`，服务 PID 2631829，私有 worker 为 `hosted-worker-0.1.30.js`。网站 API PID 2606237 未变；用户端/admin 页面、数据库、配置及托管服务源代码未变更。前后任务状态与连接凭据摘要一致，暂停/待取回任务不恢复、不重提。
+- 公网扩展 ZIP 同步更新，SHA256 为 `7f4abb6f976342feffd2a95cf7f6cfb817b6e21abf7d2eabf81c8c1f916e8895`。发布脚本、测试日志与脱敏结果位于 `/tmp/novel-local-canvas-20261110`，服务器备份 `/var/backups/dreamfactory/20261110-canvas-cache-0130`。回滚需确认无活动生成，将托管 current 切回 `20261110-pool-resource-0129` 并重启托管服务、恢复备份 ZIP；不覆盖账号资料、任务或钱包。个人端回滚原目录后同样需重新加载。
+
 ### 2026-11-10：豆包参考图资源接口编号变更修复（20261110-pool-resource-0129，已上线）
 
 - 本次任务 66 已完成画布和原视频节点准备，在第 1 张参考图 `direct-prepare` 暂停；网页没有视频提交意图，未上传原图。真实网页中 `MMT` 工厂不存在，资源 API 已在 `bl.H`，旧硬编码立即抛错。直传登记和原生引用取图片地址两处均改为按 `ResourceRegister` / `GetFileURL` 的唯一能力契约定位；模块/候选扫描有上限，缺失或歧义拒绝，上传域名、身份与单次提交保护不变。

@@ -21,6 +21,22 @@ async function call(command, extra = {}) {
   return page.evaluate(({ command, payload }) => new Promise(resolve => window.listener({ channel: 'mojian-canvas', command, payload }, { id: 'test' }, resolve)), { command, payload: { ...payload, ...extra } })
 }
 try {
+  // 实际失效会话仅有已登录侧栏和空白主区，没有输入框及错误文字；
+  // 不依据空 DOM 判定删除，仍能读取侧栏候选。
+  await page.goto('https://www.doubao.com/chat/456789'); await page.addScriptTag({ content: script })
+  await page.evaluate(() => {
+    document.querySelector('#input-engine-container').remove()
+    document.querySelector('#messages').replaceChildren()
+    const nav = document.createElement('nav')
+    nav.innerHTML = '<a href="/chat/123456">新画布</a>'
+    document.body.prepend(nav)
+  })
+  const blank = await call('probe-canvas', { sessionURL: 'https://www.doubao.com/chat/456789' })
+  assert.equal(blank.waiting, true); assert.equal(blank.checkSession, true); assert.equal(blank.unavailable, undefined)
+  assert.deepEqual((await call('discover-canvases')).urls, ['https://www.doubao.com/chat/123456'], 'usable navigation does not require a composer')
+  await page.locator('nav').evaluate(nav => nav.replaceChildren())
+  assert.equal((await call('discover-canvases')).ready, false, 'incomplete blank navigation does not authorize creation')
+  assert.equal(await page.evaluate(() => window.submits + window.skillClicks), 0)
   // Exact post-login landing route is a valid home, not an owned canvas URL.
   await page.goto('https://www.doubao.com/chat/?from_login=1'); await page.addScriptTag({ content: script })
   await page.evaluate(() => {

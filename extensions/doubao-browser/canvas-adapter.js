@@ -370,7 +370,9 @@
     }
     const pageText = document.body.innerText
     if (!userMessages().length && !replies().length && pageText.length < 1000 && /未找到页面/.test(pageText) && /页面不存在/.test(pageText)) return { ok: true, unavailable: true }
-    return { ok: true, waiting: true }
+    // 失效会话可能只显示侧栏，没有错误文字和输入框；先只读核验会话，
+    // 空白或加载中的页面本身不能证明画布不存在。
+    return { ok: true, waiting: true, checkSession: !userMessages().length && !replies().length && document.readyState === 'complete' }
   }
   function discoverCanvases() {
     guard({})
@@ -378,11 +380,13 @@
     // cookies or browser history. Candidate conversations are verified later.
     const nav = document.querySelector('nav')
     if (!visible(nav) || nav.querySelector('[aria-busy="true"]')) return { ok: true, ready: false }
-    try { editor() } catch { return { ok: true, ready: false } }
     const links = [...nav.querySelectorAll('a[href]')].filter(visible).filter(el => {
       const url = new URL(el.href, location.href)
       return url.origin === location.origin && /^\/chat\/\d+$/.test(url.pathname) && !url.search && !url.hash
     }).sort((a, b) => Number(/画布/.test(b.innerText)) - Number(/画布/.test(a.innerText)))
+    // 失效会话可能没有输入框，但侧栏已有可核验的链接；有链接即可继续。
+    // 空侧栏仍需输入框加载完成，避免把加载中误判为没有可用画布。
+    if (!links.length) { try { editor() } catch { return { ok: true, ready: false } } }
     return { ok: true, ready: true, urls: [...new Set(links.map(el => el.href))] }
   }
   async function openExistingCanvas(payload) {
