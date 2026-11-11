@@ -1,5 +1,17 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-12：批次分组工具栏与删除即停止（20261112-batch-toolbar，已上线）
+
+基于本地提交 `a59d322`（未推送 GitHub）。仅发布后端与用户端：删除属于处理中批次的任务块后保存即停止对应项（仅限本次明确删除的节点，过期页面不误停），分组标题栏提供设置/发送及处理中的暂停/继续/取消，顶栏改为「新建批量任务」，组框顶部留白修复错位。管理后台、扩展 0.1.39 下载包、托管浏览器、配置与数据库均未改动；无新增环境变量或迁移，不改计费与钱包。功能说明见 [canvas-batch.md](canvas-batch.md)。
+
+- 服务器 Linux 校验源码清单后执行：`go vet ./...`、`go test ./...`、`go build ./...`、`go test -race ./internal/modules/workflow/app -run 'Delet|StaleSave|Prepared|VideoBatch|BatchGrid|BatchRetry|BatchSubmitPeers|Whole'`、发布二进制构建；用户端 `npm ci`、lint、build 与 canvas-batch/batch-prompt-rules/workflow-layout 单测，全部通过。本机 canvas-batch.browser.mjs 25 组隔离浏览器检查通过。
+- 2026-11-12 04:07:26（UTC+8）切换网站到 `releases/20261112-batch-toolbar`，前版 `releases/20261111-whole-batch`；排空写请求与切换共 39.4 秒，原 Nginx 配置恢复。后端 PID `2731189`，SHA256 `558e501255d93f271ca40a7d147329e64afecb378e6ce9e76d30fd54b7e627c8`；托管 PID `2718012` 未重启。
+- 用户端 39 份公网文件逐一摘要一致，2091 份其他静态文件（含管理后台与扩展 ZIP）保持。上线后用公网实际静态资源配合隔离业务 API 重跑 canvas-batch.browser.mjs，25 组通过、页面错误为零，未调用生产写接口。
+- 发布前后无活动生成或 running/dispatching 批次；原已取消批次、8 项提交待核对、3 项暂停图片、1 项待核图片、4 项旧图片取回及 13 份图片/钱包保护记录保持。25 份浏览器任务记录中仅原待核对 8 项的观察时间前移，其余内容和审计事件一致；没有恢复、重提或真实生成。
+- 备份 `/var/backups/dreamfactory/20261112-batch-toolbar`（879 份元数据、原 Nginx 配置、.env 与前版链接）。源码包、清单、检查日志与回执在服务器 `/tmp/novel-batch-toolbar-20261112` 及本机同名 Temp 目录。
+
+回滚须先确认无活动生成，暂停写请求后将网站 current 切回 `releases/20261111-whole-batch` 并重启后端；不还原任务元数据，不自动继续任务。删除即停止尚未经过真实批次验证，首次在真实批次中删除任务块请人工观察。
+
 ## 2026-11-11：整批并发准备与一次提交 0.1.39（已上线）
 
 基于 main `e7e3c45`。后端、用户端、管理后台与个人/托管扩展同步更新；无新增环境变量或数据库迁移。新批次将准备名额与最终发送分开：后台 1～100、默认 30 的准备上限，全批核验后在每个原豆包画布一次提交完整名单。新增原子许可、批次快照、跨批次准备租约与恢复、纯文字原生草稿、逐项成功停止及持久重试退避。旧批次、任务编号、计费/钱包和未知提交保护保持；详见 [canvas-batch.md](canvas-batch.md) 和 [doubao-browser.md](doubao-browser.md)。
