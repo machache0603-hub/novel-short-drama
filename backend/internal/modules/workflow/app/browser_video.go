@@ -479,7 +479,26 @@ func (s *service) browserRun(ctx context.Context, wf, id string) (RunDTO, error)
 	return browserJobRun(state.Jobs[i], state), nil
 }
 
-func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *WorkflowDetail) error {
+// finishedBatchJobs 已结束批次（取消/完成，或已转入历史）留下的浏览器任务，以及节点已删除的批次任务。
+// 它们由批次界面展示并可「结束等待」，不能投影成整张画布的当前运行，否则编辑栏和停止按钮会被长期占用。
+func finishedBatchJobs(f workflowFile, nodes []NodeDTO) func(domain.BrowserVideoJob) bool {
+	present := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		present[n.ID] = true
+	}
+	finished := map[string]bool{}
+	for _, b := range f.VideoBatchHistory {
+		finished[b.ID] = true
+	}
+	if f.VideoBatch != nil && f.VideoBatch.Batch.Status != "running" && f.VideoBatch.Batch.Status != "paused" {
+		finished[f.VideoBatch.Batch.ID] = true
+	}
+	return func(j domain.BrowserVideoJob) bool {
+		return j.Batch != nil && j.Batch.ID != "" && (finished[j.Batch.ID] || !present[j.NodeID])
+	}
+}
+
+func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *WorkflowDetail, f workflowFile) error {
 	if s.browserVideos == nil {
 		return nil
 	}
@@ -493,8 +512,9 @@ func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *Work
 	if err != nil {
 		return err
 	}
+	leftover := finishedBatchJobs(f, detail.Workflow.Nodes)
 	for _, j := range state.Jobs {
-		if (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) {
+		if (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) && !leftover(j) {
 			r := browserJobRun(j, state)
 			detail.LastRun = &r
 		}

@@ -371,7 +371,7 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 	for i := range detail.Workflow.Nodes {
 		detail.Workflow.Nodes[i] = s.projectImageQueue(detail.Workflow.Nodes[i])
 	}
-	if err := s.projectBrowserRun(ctx, id, &detail); err != nil {
+	if err := s.projectBrowserRun(ctx, id, &detail, f); err != nil {
 		return WorkflowDetail{}, err
 	}
 	return detail, nil

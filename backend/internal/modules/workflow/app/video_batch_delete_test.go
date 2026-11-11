@@ -165,3 +165,35 @@ func TestStopItemEndsReviewWaitInCancelledBatch(t *testing.T) {
 		t.Fatal("batch still blocks new batches after ending review waits")
 	}
 }
+
+func TestFinishedBatchLeftoverJobsAreNotTheCanvasRun(t *testing.T) {
+	s, ctx, _, wf, req := preparedFixture(t, 2)
+	submitBatch(t, s, ctx, wf, req)
+	advanceBatch(t, s, ctx, wf)
+	advanceBatch(t, s, ctx, wf)
+	u, _ := workflowUser(ctx)
+	state, _ := s.browserVideos.Load(ctx, u.ID)
+	for i := range state.Jobs {
+		state.Jobs[i].Phase, state.Jobs[i].SubmissionStarted = "attention", true
+	}
+	if err := s.saveBrowserState(ctx, u.ID, state); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.Get(ctx, wf)
+	if err != nil || detail.LastRun == nil {
+		t.Fatalf("active batch jobs should still project: %+v %v", detail.LastRun, err)
+	}
+	f, _ := s.loadDefinition(ctx, wf)
+	f.VideoBatch.Batch.Status = "cancelled"
+	if err := s.storeDefinition(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	advanceBatch(t, s, ctx, wf)
+	if b := readBatch(t, s, ctx, wf); b.Items[0].Status != "review" {
+		t.Fatalf("fixture not in review: %+v", b)
+	}
+	detail, err = s.Get(ctx, wf)
+	if err != nil || detail.LastRun != nil {
+		t.Fatalf("finished batch leftovers still occupy the canvas: %+v %v", detail.LastRun, err)
+	}
+}
