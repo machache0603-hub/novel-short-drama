@@ -1,12 +1,21 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-11：原生视频节点并行准备 0.1.38（待切换）
+## 2026-11-11：原生视频节点并行准备 0.1.38（已上线）
 
 基于 main `9b31c88`，修改后端局部准备故障分类、扩展原生节点准备及下载包。没有用户端界面、后台、计费、钱包、配置或数据库迁移变更。代码和故障依据见 [doubao-browser.md](doubao-browser.md) 与 [canvas-batch.md](canvas-batch.md)。
 
-拟发布后端、扩展下载 ZIP、托管源目录及私有执行副本，并覆盖本机原扩展目录。发布前再次确认没有活动生成或 running/dispatching 批次，保留原暂停批次及检查点；不恢复或重提已有任务。回滚须将后端及扩展一起恢复至 0.1.37，保留任务和账务数据。
+实现提交 `b91db39`。已发布后端、扩展下载 ZIP、托管源目录及私有执行副本，并覆盖本机原扩展目录。发布前再次确认没有活动生成或 running/dispatching 批次，保留原暂停批次及检查点；未恢复或重提已有任务。
 
 Linux 全量 Go vet/test/build 及 Prepared/VideoBatch/BrowserPool/BatchGrid/BatchRetry/BatchSubmitPeers/BrowserDirectUpload 专项 race 全部通过；Windows/Linux 扩展单测 169/169，最终增加创建意图先落盘断言后工作器两项专项再次通过。托管单测 23 项、现有 12 个及新增 native-video.browser.mjs 共 13 个扩展隔离浏览器脚本通过；新增脚本确认三节点准备、隐藏输入同步、丢失草稿恢复、修改阻断及同次提交，真实网络请求为零。用户端 npm ci/lint/build、批量/分段 24 项单测及 22 组批量浏览器回归通过。浏览器插件用于真实页面只读核验；网络隔离夹具沿用项目 Playwright，独立资料目录、非 root 和 Chromium sandbox，不连接真实账号。
+
+- 09:54:20（UTC+8）切换至 `releases/20261111-native-drafts`；后端 PID `2707428`，二进制 SHA256 `178bae541a273ad5cef6eb61c62e58cc96f296f2eb72e78353d80d79c7dfad9a`。排空与切换共 52.5 秒，恢复原 Nginx 配置。
+- 托管版本 `releases/20261111-native-drafts-0138`，PID `2707734`。源目录、服务私有副本与 `hosted-worker-0.1.38.js` 一致，固定扩展身份及登录资料保留。
+- ZIP 含 44 个源文件，公网 SHA256 `efb3b246ab50921d6036dc18725f83480fa20300be062d03a01d440ddf9760bc` 校验一致。仅替换该下载文件；其余 2121 份网站文件（含用户端、后台与旧哈希资源）全部保持，配置摘要保持。
+- 发布前、后端重启后、托管重启后及最终线上核验均无活动生成。原暂停批次、109 份浏览器检查点及 13 份图片取回/钱包保护记录完整一致；没有恢复、重提、上传或发起真实生成验收。
+- 备份 `/var/backups/dreamfactory/20261111-native-drafts` 含 866 份元数据及原配置；托管备份 `/var/backups/dreamfactory/20261111-native-host-0138`。日志、清单和回执存服务器 `/tmp/novel-native-0138` 及本机同名 Temp 目录。
+- 本机 `D:\home\plugins\doubao-browser` 的 44 个文件与发布清单逐一一致，旧文件备份在本机临时发布目录 `local-extension-0.1.37`。用户已确认 Chrome 重新加载并显示 **0.1.38**。
+
+回滚须先确认无活动生成，再将网站 current 恢复到 `releases/20261111-prepare-window`、托管 current 恢复到 `releases/20261111-prepare-window-0137`，分别重启后端和托管；个人扩展恢复 0.1.37 并重新加载。不恢复生产数据备份，不自动继续旧任务。真实豆包生成和实际加速倍数尚未做生产验收，首个新小批次由用户人工观察。
 
 ## 2026-11-11：豆包同账号并发准备 0.1.37
 

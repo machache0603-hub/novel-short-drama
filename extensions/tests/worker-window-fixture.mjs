@@ -114,4 +114,3 @@ export async function testWorkerWindow(nativeDraft = false) {
   assert.equal(new Set(jobs.map(j=>j.target.nodeId)).size,3)
   assert.ok(Object.values(values.batchCheckpoints).every(e=>!e.local.intent),'preparation recorded a submission')
 }
-
