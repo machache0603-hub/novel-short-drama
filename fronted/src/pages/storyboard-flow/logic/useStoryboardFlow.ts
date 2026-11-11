@@ -199,7 +199,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const { trackDrag, cancelDrag } = usePointerDrag()
   const { setAlignmentEl, drawAlignmentGuides, clearAlignmentGuides } = useAlignmentGuides()
   const { enqueue: queueFrame, flush: flushFrame } = useFrameQueue()
-  const { paintCanvas, prepareCanvas } = useCanvasPainting()
+  const { paintCanvas } = useCanvasPainting()
   // ---------- 工作流定义 ----------
   const [wfId, setWfId] = useState('')
   const [wfName, setWfName] = useState('')
@@ -989,10 +989,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const sy = e.clientY
     const ox = panRef.current.x
     const oy = panRef.current.y
-    prepareCanvas(worldElRef.current)
     let moved = false
     function mv(ev: MouseEvent) {
       if (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3) moved = true
+      // 单击（含轻微抖动）不平移、不切换合成层；缩小后整片画布重新栅格化会明显闪烁。
+      // 超过拖动阈值才开始平移，paintCanvas 届时临时合成。
+      if (!moved) return
       panRef.current = { x: ox + (ev.clientX - sx), y: oy + (ev.clientY - sy) }
       queueFrame('view', applyView)
     }
