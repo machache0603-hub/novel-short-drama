@@ -3392,6 +3392,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   function addCanvasNode(kind: NodeRole) { addNode(ROLE_SEEDS[kind], true) }
   function addCanvasImagePreset(id: string | null) { addNode(ROLE_SEEDS.image, true, id) }
 
+  // 右键画布新建批量视频任务，落点取右键位置。
+  function openCanvasBatch() {
+    const position = ctxMenu?.kind === 'canvas' ? ctxMenu : canvasCenterPosition()
+    setCtxMenu(null)
+    batch.open({ worldX: position.worldX, worldY: position.worldY })
+  }
+
   function openCanvasImageUpload() {
     if (!loaded || runStatus === 'running' || canvasUploads.isBusy()) {
       showToast('请等待画布载入、运行或上传完成')
@@ -4359,6 +4366,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     addCanvasNode,
     ctxSaveTemplate,
     openCanvasImageUpload,
+    openCanvasBatch,
     onCanvasImageInput,
     onCanvasImageDragOver,
     onCanvasImageDrop,

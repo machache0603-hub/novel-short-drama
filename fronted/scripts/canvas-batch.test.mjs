@@ -131,6 +131,15 @@ test('100 个普通视频块顺序映射、网格、不重叠旧块、引用对�
   assert.throws(()=>createBatchNodes(config,node,[],['不足'],()=>'',0,0),/对齐数量/)
   assert.throws(()=>createBatchNodes(config,node,[{...node,title:'50'}],[],()=>'',0,0),/已有名称/)
 })
+test('右键落点空闲时就地创建，与已有任务重叠时放到下方',()=>{
+  const small={count:4,start:'1',prefix:'镜头',columns:2}
+  const far={...node,id:'far',title:'远处',x:5000,y:5000}
+  const here=createBatchNodes(small,node,[far],[],()=>'h'+Math.random(),300,200)
+  assert.equal(here.nodes[0].x,300);assert.equal(here.nodes[0].y,200);assert.equal(here.nodes[3].y,500)
+  const near={...node,id:'near',title:'近处',x:320,y:180}
+  const below=createBatchNodes(small,node,[near],[],()=>'b'+Math.random(),300,200)
+  assert.equal(below.nodes[0].y,620)
+})
 test('沿用模型能力检查时长、参考图及模型状态',()=>{
   assert.equal(batchNodeIssue(node,model,[node],[]),'')
   assert.match(batchNodeIssue({...node,video:{...node.video,durationSec:6}},model,[node],[]),/时长/)

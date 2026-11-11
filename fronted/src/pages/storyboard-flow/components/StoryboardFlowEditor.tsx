@@ -130,6 +130,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
         onResume={flow.ctxResume}
         onAddTemplate={flow.ctxAddTemplate}
         onUploadImages={flow.openCanvasImageUpload}
+        onCreateBatch={flow.batch.enabled ? flow.openCanvasBatch : undefined}
         onAiPolish={flow.ctxOpenAiPolish}
         onAiCreateNodes={flow.ctxOpenAiCreateNodes}
         onEditNode={flow.ctxEditNode}

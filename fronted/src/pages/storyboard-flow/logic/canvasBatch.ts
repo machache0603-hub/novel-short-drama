@@ -31,8 +31,12 @@ export function createBatchNodes(config: BatchCreation, template: FlowNode, exis
   if (prompts.length && prompts.length !== names.length) throw new Error(`识别到 ${prompts.length} 条提示词，创建数量为 ${names.length}，请先对齐数量`)
   const conflict = names.find(name => existing.some(node => node.title === name))
   if (conflict) throw new Error(`画布已有名称「${conflict}」，请调整起始编号或前缀`)
-  // 新批次放在已有内容下方，预留分组标题栏与较高图片块的空间，避免组框压住旧任务。
-  const top = Math.max(y,...existing.map(node=>node.y+440))
+  // 落点区域（含分组标题栏与任务名称留白）空闲时就地创建；与已有任务重叠时放到已有内容下方，
+  // 预留分组标题栏与较高图片块的空间，避免组框压住旧任务。已有块按较大尺寸估算。
+  const rows = Math.ceil(names.length / config.columns)
+  const area = { left: x - 60, top: y - 110, right: x + (Math.min(config.columns, names.length) - 1) * 340 + 236 + 60, bottom: y + (rows - 1) * 300 + 133 + 60 }
+  const occupied = existing.some(node => node.x < area.right && node.x + 236 > area.left && node.y < area.bottom && node.y + 420 > area.top)
+  const top = occupied ? Math.max(y,...existing.map(node=>node.y+440)) : y
   const nodes = names.map((title,i):FlowNode => ({...structuredClone(template), id:makeId(),title,x:x+i%config.columns*340,y:top+Math.floor(i/config.columns)*300,input:prompts[i]??'',instr:'',videoInputOverride:prompts[i]??''}))
   const group: FlowGroup = {id:'batch_'+makeId(),name:`视频批次 ${names[0]}～${names.at(-1)}`,nodeIds:nodes.map(n=>n.id),collapsed:false}
   return {nodes,group}

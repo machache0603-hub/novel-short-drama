@@ -79,12 +79,16 @@ page.on('console',m=>{if(['error','warning'].includes(m.type())&&!(/Failed to lo
 async function until(fn){for(let i=0;i<200;i++){if(await fn())return;await pause(50)}assert.fail('Timed out waiting for fixture')}
 const modal=()=>page.getByRole('dialog',{name:'批量视频任务',exact:true})
 const btn=name=>modal().getByRole('button',{name,exact:true})
-async function openCreate(){await page.getByRole('button',{name:'新建批量任务',exact:true}).click();await modal().waitFor()}
+async function openCreate(){
+ // 刷新后先等画布载入，再在空白处右键打开新建批量任务。
+ if(workflow.nodes.length)await page.locator('[data-node-id]').first().waitFor()
+ await page.mouse.click(300,150,{button:'right'});await page.getByRole('menuitem',{name:'批量视频任务'}).click();await modal().waitFor()
+}
 const groupName=()=>workflow.groups[0].name
 async function open(){await page.getByRole('button',{name:`批量设置 ${groupName()}`,exact:true}).click();await modal().waitFor()}
 async function shot(name){if(artifacts)await page.screenshot({path:resolve(artifacts,name+'.png')})}
 try{
- await page.goto(base+'/#/storyboard-flow');await openCreate();assert.equal(await page.title(),'漫剧造梦场');assert.ok(page.url().endsWith('#/storyboard-flow'))
+ await page.goto(base+'/#/storyboard-flow');await page.locator('[aria-label="画布顶部工具栏"]').waitFor();assert.equal(await page.getByRole('button',{name:/新建批量任务|^批量任务/}).count(),0);await openCreate();assert.equal(await page.title(),'漫剧造梦场');assert.ok(page.url().endsWith('#/storyboard-flow'))
  await modal().getByRole('combobox',{name:'批量视频模型',exact:true}).click()
  await page.getByRole('option',{name:/Seedance 2\.0 Fast/}).click()
  await modal().getByRole('spinbutton',{name:'批量视频时长'}).fill('10')

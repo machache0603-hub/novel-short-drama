@@ -26,7 +26,7 @@ interface Options {
 }
 export function useCanvasBatch(options:Options){
   const [opened,setOpened]=useState(false)
-  // create：顶栏新建批量任务；group：某个批次分组自己的设置与发送。
+  // create：右键画布新建批量任务；group：某个批次分组自己的设置与发送。
   const [scope,setScope]=useState<'create'|'group'>('create')
   const [groupId,setGroupId]=useState(''),[unchecked,setUnchecked]=useState<Set<string>>(()=>new Set())
   const byId=useMemo(()=>new Map(options.nodes.map(n=>[n.id,n])),[options.nodes])
@@ -43,6 +43,7 @@ export function useCanvasBatch(options:Options){
   const [syncError,setSyncError]=useState('')
   const [controlError,setControlError]=useState(''),controlIntent=useRef<BatchControlIntent|null>(null)
   const [stored,setStored]=useState<{workflowId:string;batch:VideoBatch|null}>({workflowId:'',batch:null})
+  const origin=useRef<{worldX:number;worldY:number}|null>(null)
   const epoch=useRef(0),working=useRef(false),submission=useRef<{workflowId:string;id:string;ids:string[];regenerate:boolean;previousId:string;mode:string;retryTarget:number}|null>(null)
   const revision=useRef(0),confirmed=useRef<{workflowId:string;batch:VideoBatch|null}>({workflowId:'',batch:null})
   const latest=useStableEvent(()=>options)
@@ -98,8 +99,9 @@ export function useCanvasBatch(options:Options){
   const chosenActive=chosen.some(n=>activeIds.has(n.id))
 
   function reset(){epoch.current++;revision.current++;setOpened(false);setScope('create');setGroupId('');setUnchecked(new Set());importer.reset();setPreview('tasks');setMessage('');setFailure('');setSyncError('');setControlError('');controlIntent.current=null;setConfirm(false);submission.current=null}
-  function open(){
+  function open(at?:{worldX:number;worldY:number}){
     if(!options.enabled)return
+    origin.current=at??null
     setScope('create');setGroupId('');setUnchecked(new Set());setOpened(true);setPreview('import');setFailure('');setMessage('');setConfirm(false)
   }
   function openGroup(id:string,send=false){
@@ -131,7 +133,7 @@ export function useCanvasBatch(options:Options){
     let template=options.seed()
     if(modelRef)template=patchBatchSettings(template,modelRef,params)
     template=mergeBatchReferences(template,common)
-    const center=options.center(),result=createBatchNodes(config,template,options.readGraph().nodes,parsed.prompts,options.makeId,center.worldX,center.worldY)
+    const center=origin.current??options.center(),result=createBatchNodes(config,template,options.readGraph().nodes,parsed.prompts,options.makeId,center.worldX,center.worldY)
     preferences.copyToGroup(result.group.id);options.append(result.nodes,result.group);setScope('group');setGroupId(result.group.id);setUnchecked(new Set());setPreview('tasks');setMessage(`已在画布创建 ${result.nodes.length} 个视频任务：${names[0]}～${names.at(-1)}；之后可在分组标题栏设置或发送`)
   },true)}
   function importPrompts(){mutate(()=>{

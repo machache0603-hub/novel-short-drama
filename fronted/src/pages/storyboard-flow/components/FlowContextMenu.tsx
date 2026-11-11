@@ -32,6 +32,7 @@ interface FlowContextMenuProps {
   onResume: () => void
   onAddTemplate: (tpl: ApiTemplate) => void
   onUploadImages: () => void
+  onCreateBatch?: () => void
   onAiPolish: () => void
   onAiCreateNodes: () => void
   onEditNode: () => void
@@ -65,6 +66,7 @@ export default function FlowContextMenu({
   onResume,
   onAddTemplate,
   onUploadImages,
+  onCreateBatch,
   onAiPolish,
   onAiCreateNodes,
   onEditNode,
@@ -104,6 +106,7 @@ export default function FlowContextMenu({
         <>
           <CanvasCreateMenu onAdd={onAddBlank} imagePresets={imagePresets} onAddImagePreset={onAddImagePreset} />
           <button role="menuitem" className={styles.aiItem} onClick={onUploadImages}><FlowIcon name="image" />上传素材</button>
+          {onCreateBatch && <button role="menuitem" className={styles.aiItem} onClick={onCreateBatch} title="在此处新建一批视频任务；设置与发送在批次分组的标题栏"><FlowIcon name="shot" />批量视频任务</button>}
           {templates.length > 0 && (
             <>
               <div className={styles.groupLabel}>我的模板</div>
