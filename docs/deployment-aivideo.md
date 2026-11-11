@@ -1,5 +1,13 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-12：删除运行中任务块先确认并停止，移除顶栏停止（20261112-delete-running，已上线）
+
+基于本地提交 `baacf3b`（未推送 GitHub）。排查确认：删除运行中的单个任务块此前只删画布块，视频/文字 API 运行、豆包单项任务会继续到结束并扣费，图片继续出图却按失败退款，且被删节点的图片任务会阻挡同画布其他运行。按用户选择：顶栏「停止」移除；删除运行中（含已暂停未结束）的视频、文字、豆包单项任务块先弹窗确认，确认后保存时后端对明确删除的节点按原停止流程结束（释放工作流锁后执行，过期页面不误停）；图片任务块删除后继续出图存资产库并正常结算，不再阻挡其他运行；批次任务沿用批次规则。
+
+- 服务器首次全量 `go test` 中 `internal/pkg/filedownload` 的 `TestSegmentedCancellationPreservesPartialAndReleasesConnections` 偶发失败（该包与线上版本逐字节一致，本次未改动，单独重跑 10 次全部通过），日志保留在服务器 `first-attempt/`；清空构建目录后全部 9 项检查重跑通过，未跳过任何测试。新增 DeletingRunningBrowserTask / DeletingNodeCancels / DeletedImageNode / DeletedImageNodeStillDelivers 测试；公网资源重跑 canvas-batch.browser.mjs 28 组通过。
+- 2026-11-12 06:29:26（UTC+8）切换到 `releases/20261112-delete-running`，前版 `releases/20261112-batch-orphan`；排空与切换 38.5 秒。后端 PID `2747036`，SHA256 `2f166b570eff035f269a26ff80d3833c75797de056e58ab1dbb8e111644ad85b`；托管 PID `2718012` 未重启。切换前后任务状态一致，26 份浏览器记录与保护记录不变，39 份公网文件一致。
+- 备份 `/var/backups/dreamfactory/20261112-delete-running`。回滚：确认无活动生成后暂停写请求，current 切回 `releases/20261112-batch-orphan` 并重启后端。
+
 ## 2026-11-12：被删任务块的批次残留自动结束，发送受阻说明原因（20261112-batch-orphan，已上线）
 
 基于本地提交 `bf7edfd`（未推送 GitHub）。问题：用户在画布 `wf_f40b90d46d78` 点视频任务发送，提示“任务状态已更新，请稍后再次点击生成”。原因：已取消批次 `949a5bdb` 的 8 个已提交 attention 任务（节点已在删除即停止上线前删除）仍属未结束浏览器任务，`startRun` 的 `browserActive` 返回 60004，前端又找不到可见原因；这些任务还会在个人连接领取中始终优先（`claimPreparedBrowser`），新单项任务即使放行也会一直排队。修复：批次监视器对已结束批次中节点已不在画布上的未结束项落盘结束意图（与用户选定的删除规则一致，结束本站等待，不撤回网页生成）；仍有任务块在的待核对残留阻止发送时返回具体原因。进行中批次仍只认明确删除。
