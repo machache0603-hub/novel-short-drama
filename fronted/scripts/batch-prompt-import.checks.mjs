@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as pause } from 'node:timers/promises'
 
-export async function verifyBatchPromptImport({ page, modal, btn, until, shot, checks, getWorkflow, getPostCount }) {
+export async function verifyBatchPromptImport({ page, modal, btn, until, shot, checks, open, getWorkflow, getPostCount }) {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.evaluate(() => document.documentElement.dataset.theme = 'dark')
   const before = structuredClone(getWorkflow()), posts = getPostCount()
@@ -69,7 +69,7 @@ export async function verifyBatchPromptImport({ page, modal, btn, until, shot, c
   assert.equal(await samples().inputValue(), titles.slice(0, 2).join('\n'))
   assert.equal(await modal().getByRole('alert').filter({ hasText: '需要 3 条' }).count(), 0)
   // Scroll only the configuration pane to the rule controls for visual QA.
-  await modal().getByRole('heading', { name: '2 · 提示词导入' }).evaluate(el => { const section = el.parentElement; section.parentElement.scrollTop += section.getBoundingClientRect().top - section.parentElement.getBoundingClientRect().top - 12 })
+  await modal().getByRole('heading', { name: '1 · 提示词导入' }).evaluate(el => { const section = el.parentElement; section.parentElement.scrollTop += section.getBoundingClientRect().top - section.parentElement.getBoundingClientRect().top - 12 })
   await shot('batch-inference-dark')
   checks.push('selected source lines can be added as positive examples without modifying the original prompt')
 
@@ -83,12 +83,12 @@ export async function verifyBatchPromptImport({ page, modal, btn, until, shot, c
   await expression().fill(derived); await source().fill(inferredText); await settled()
   await expression().fill('(a+)+'); await source().fill('a'.repeat(16000) + '!'); await pause(300)
   await btn('关闭批量任务').click({ timeout: 1000 }); await modal().waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: /^批量任务/ }).click(); await modal().waitFor()
+  await open()
   await expression().fill(derived); await source().fill(inferredText); await settled()
   checks.push('real worker times out a backtracking regex; controls and closing stay responsive, and a corrected rule recovers')
 
   await page.evaluate(() => document.documentElement.dataset.theme = 'light')
-  await modal().getByRole('heading', { name: '2 · 提示词导入' }).evaluate(el => { const section = el.parentElement; section.parentElement.scrollTop += section.getBoundingClientRect().top - section.parentElement.getBoundingClientRect().top - 12 })
+  await modal().getByRole('heading', { name: '1 · 提示词导入' }).evaluate(el => { const section = el.parentElement; section.parentElement.scrollTop += section.getBoundingClientRect().top - section.parentElement.getBoundingClientRect().top - 12 })
   await shot('batch-expression-light')
   await page.setViewportSize({ width: 390, height: 844 })
   await expression().scrollIntoViewIfNeeded(); await shot('batch-expression-mobile')

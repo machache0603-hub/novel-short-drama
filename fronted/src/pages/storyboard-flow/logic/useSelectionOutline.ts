@@ -16,7 +16,8 @@ export function useSelectionOutline(ids: ReadonlySet<string>, getBox: (id: strin
     if (saved && saved.ids.size === ids.size && [...ids].every(id => saved.ids.has(id))) {
       return { left: bounds.left + saved.rect.left - saved.bounds.left, top: bounds.top + saved.rect.top - saved.bounds.top, right: bounds.right + saved.rect.right - saved.bounds.right, bottom: bounds.bottom + saved.rect.bottom - saved.bounds.bottom }
     }
-    return { left: bounds.left - 12, top: bounds.top - 24, right: bounds.right + 12, bottom: bounds.bottom + 12 }
+    // 任务名称显示在块上方 24px 内，选框顶部留出名称高度，避免压住标题。
+    return { left: bounds.left - 12, top: bounds.top - 34, right: bounds.right + 12, bottom: bounds.bottom + 12 }
   })
   const repaintSelection = useStableEvent(() => {
     const el = element.current

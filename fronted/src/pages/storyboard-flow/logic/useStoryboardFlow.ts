@@ -3986,7 +3986,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   function appendVideoBatch(created:FlowNode[],group:import('./types').FlowGroup){
     created.forEach(n=>posRef.current.set(n.id,{x:n.x,y:n.y}))
     setNodes(previous=>[...previous,...created]);setGroups(previous=>[...previous,group])
-    setMultiSelected(new Set(created.map(n=>n.id)));setSelected(null);setInputNodeId(null)
+    // 分组框已标出整批任务，不再叠加多选框；整批移动使用分组标题栏。
+    setMultiSelected(new Set());setSelected(null);setInputNodeId(null)
     requestAnimationFrame(()=>focusTask(created[0].id))
   }
   const batchVisual=useRef<{workflowId:string;id:string;completed:string;loading:boolean;tracking:boolean}>({workflowId:'',id:'',completed:'',loading:false,tracking:false})
@@ -4028,8 +4029,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if(activeRunRef.current===context&&!running&&detail.lastRun?.status!=='running')setRunStatus((detail.lastRun?.status??'idle') as RunStatus)
     }).catch(()=>undefined).finally(()=>{ticket.loading=false})
   })
-  const batchSelection=useMemo(()=>multiSelected.size?multiSelected:new Set(selected?[selected]:[]),[multiSelected,selected])
-  const batch=useCanvasBatch({workflowId:wfId,userId,enabled:loaded&&!isAdminView()&&!statePreview,nodes,edges,groups,models:videoModels,selected:batchSelection,readGraph:workflowGraph.readGraph,seed:batchSeed,makeId:newNodeId,center:canvasCenterPosition,append:appendVideoBatch,update:setNodes,save:doSave,flush:flushEditorDrafts,onBatch:acceptVideoBatch,locate:focusTask})
+  const batch=useCanvasBatch({workflowId:wfId,userId,enabled:loaded&&!isAdminView()&&!statePreview,nodes,edges,groups,models:videoModels,readGraph:workflowGraph.readGraph,seed:batchSeed,makeId:newNodeId,center:canvasCenterPosition,append:appendVideoBatch,update:setNodes,save:doSave,flush:flushEditorDrafts,onBatch:acceptVideoBatch,locate:focusTask})
   const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting }, historyIndexed)
   const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
   const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])

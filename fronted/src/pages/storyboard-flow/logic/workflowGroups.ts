@@ -1,6 +1,10 @@
 import { nodeBounds, type NodeBox } from './graph'
 import type { FlowGroup } from './types'
 
+// 组框留白：顶部为组名栏（40px + 上下间距）再加任务块上方标题（24px），
+// 避免组名栏和批次按钮压住第一行任务的名称。布局预留与此保持一致。
+export const GROUP_INSET_X = 24, GROUP_INSET_TOP = 80, GROUP_INSET_BOTTOM = 24, GROUP_MIN_WIDTH = 280
+
 export interface GroupView extends FlowGroup { x: number; y: number; width: number; height: number; count: number }
 export function pruneGroups(groups: FlowGroup[], nodeIds: ReadonlySet<string>): FlowGroup[] {
   let changed = false
@@ -19,8 +23,8 @@ export function groupViews(groups: FlowGroup[], nodes: (NodeBox & { id: string }
   return groups.flatMap(group => {
     const boxes = group.nodeIds.flatMap(id => { const n = byId.get(id); return n ? [nodeBounds(n)] : [] })
     if (!boxes.length) return []
-    const x = Math.min(...boxes.map(b => b.left)) - 24, y = Math.min(...boxes.map(b => b.top)) - 54
-    return [{ ...group, x, y, width: group.collapsed ? 240 : Math.max(280, Math.max(...boxes.map(b => b.right)) - x + 24), height: group.collapsed ? 100 : Math.max(...boxes.map(b => b.bottom)) - y + 24, count: boxes.length }]
+    const x = Math.min(...boxes.map(b => b.left)) - GROUP_INSET_X, y = Math.min(...boxes.map(b => b.top)) - GROUP_INSET_TOP
+    return [{ ...group, x, y, width: group.collapsed ? 240 : Math.max(GROUP_MIN_WIDTH, Math.max(...boxes.map(b => b.right)) - x + GROUP_INSET_X), height: group.collapsed ? 100 : Math.max(...boxes.map(b => b.bottom)) - y + GROUP_INSET_BOTTOM, count: boxes.length }]
   })
 }
 export function collapsedGroupIndex(groups: GroupView[]) {

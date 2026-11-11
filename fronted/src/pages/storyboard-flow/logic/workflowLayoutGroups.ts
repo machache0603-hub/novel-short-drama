@@ -1,5 +1,6 @@
 import { nodeBounds, type NodeBox, type Point } from './graph'
 import type { FlowEdge, FlowGroup } from './types'
+import { GROUP_INSET_BOTTOM, GROUP_INSET_TOP, GROUP_INSET_X, GROUP_MIN_WIDTH } from './workflowGroups'
 
 export interface LayoutNode extends NodeBox { id: string }
 export interface LayoutResult { positions: Map<string, Point>; cycle: boolean }
@@ -21,9 +22,9 @@ function groupedUnit(id: string, members: LayoutNode[], positions: ReadonlyMap<s
     top = Math.min(top, bounds.top)
     bottom = Math.max(bottom, bounds.bottom)
   }
-  const origin = { x: left - 24, y: top - 54 }
+  const origin = { x: left - GROUP_INSET_X, y: top - GROUP_INSET_TOP }
   return {
-    box: { id, x: 0, y: 0, width: Math.max(280, right - left + 48), height: Math.max(100, bottom - top + 78) },
+    box: { id, x: 0, y: 0, width: Math.max(GROUP_MIN_WIDTH, right - left + GROUP_INSET_X * 2), height: Math.max(100, bottom - top + GROUP_INSET_TOP + GROUP_INSET_BOTTOM) },
     members: members.map(member => ({ id: member.id, offset: {
       x: positions.get(member.id)!.x - origin.x,
       y: positions.get(member.id)!.y - origin.y,

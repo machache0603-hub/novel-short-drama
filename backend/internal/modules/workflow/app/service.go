@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -449,6 +450,15 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 		}
 		return err
 	}
+	// 普通批次的运行停止需要重新加锁，注册在 unlock 之前，释放工作流锁后才执行。
+	var stopBatchRuns []string
+	defer func() {
+		for _, runID := range stopBatchRuns {
+			if err := s.StopRun(ctx, id, runID); err != nil && !errors.Is(err, ErrRunNotFound) {
+				s.logger.WarnContext(ctx, "stop deleted batch item", slog.String("workflowID", id), slog.Any("err", err))
+			}
+		}
+	}()
 	unlock := s.lockWorkflow(ctx, id)
 	defer unlock()
 	f, err := s.loadDefinition(ctx, id)
@@ -502,9 +512,16 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 		f.Workflow.Groups = retainGroups(f.Workflow.Groups, req.Nodes)
 	}
 	f.Workflow.UpdatedAt = nowStr()
+	batchStopped, runs := stopDeletedBatchItems(f.VideoBatch, req.DeletedNodeIDs, req.Nodes)
 	if err := s.storeDefinition(ctx, f); err != nil {
 		return fmt.Errorf("save workflow %s: %w", id, err)
 	}
+	if batchStopped || len(runs) > 0 {
+		if u, err := workflowUser(ctx); err == nil {
+			s.watchVideoBatch(u, id)
+		}
+	}
+	stopBatchRuns = runs
 	*result = imageSelectionRepairs(req.Nodes, repaired)
 	return nil
 }

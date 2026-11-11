@@ -144,7 +144,7 @@ export default function FlowCanvas({
     >
       <div className={styles.grid} data-canvas-grid="true" aria-hidden="true" />
       <div className={styles.world} ref={setWorldEl}>
-        <svg className={styles.groupSvg}>{groups.map(group => <GroupFrame readOnly={readOnly} key={group.id} group={group} batchAction={batch?.enabled?batch.groupActions.get(group.id):undefined} onOpenBatch={batch?.openGroup} searchMatched={search.matchedGroupIds.has(group.id)} onMove={onGroupMouseDown} onRename={onRenameGroup} onToggle={onToggleGroup} onDissolve={onDissolveGroup} />)}</svg>
+        <svg className={styles.groupSvg}>{groups.map(group => <GroupFrame readOnly={readOnly} key={group.id} group={group} batchAction={batch?.enabled?batch.groupActions.get(group.id):undefined} batchBusy={batch?.busy} onOpenBatch={batch?.openGroup} onBatchControl={batch?.groupControl} searchMatched={search.matchedGroupIds.has(group.id)} onMove={onGroupMouseDown} onRename={onRenameGroup} onToggle={onToggleGroup} onDissolve={onDissolveGroup} />)}</svg>
         <svg className={styles.edgeSvg}>
           <defs>
             <marker id="flowArrowDefault" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">

@@ -31,7 +31,8 @@ export function createBatchNodes(config: BatchCreation, template: FlowNode, exis
   if (prompts.length && prompts.length !== names.length) throw new Error(`识别到 ${prompts.length} 条提示词，创建数量为 ${names.length}，请先对齐数量`)
   const conflict = names.find(name => existing.some(node => node.title === name))
   if (conflict) throw new Error(`画布已有名称「${conflict}」，请调整起始编号或前缀`)
-  const top = Math.max(y,...existing.map(node=>node.y+320))
+  // 新批次放在已有内容下方，预留分组标题栏与较高图片块的空间，避免组框压住旧任务。
+  const top = Math.max(y,...existing.map(node=>node.y+440))
   const nodes = names.map((title,i):FlowNode => ({...structuredClone(template), id:makeId(),title,x:x+i%config.columns*340,y:top+Math.floor(i/config.columns)*300,input:prompts[i]??'',instr:'',videoInputOverride:prompts[i]??''}))
   const group: FlowGroup = {id:'batch_'+makeId(),name:`视频批次 ${names[0]}～${names.at(-1)}`,nodeIds:nodes.map(n=>n.id),collapsed:false}
   return {nodes,group}

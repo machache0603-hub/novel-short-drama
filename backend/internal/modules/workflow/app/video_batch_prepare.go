@@ -167,7 +167,7 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			if item.RunID != "" && browserJobIndex(state, item.RunID, "") >= 0 {
 				continue
 			}
-			if item.Status != "queued" && item.Status != "dispatching" {
+			if item.Status != "queued" && item.Status != "dispatching" || item.StopRequested {
 				continue
 			}
 			models, e := s.videoBatchModels(ctx)
@@ -233,7 +233,7 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 				return true, e
 			}
 			for _, item := range r.Batch.Items {
-				if item.Submitted || item.Status == "cancelled" {
+				if item.Submitted || item.Status == "cancelled" || item.StopRequested {
 					continue
 				}
 				n, hash, e := s.validateBatchNode(ctx, f, item.NodeID, models)

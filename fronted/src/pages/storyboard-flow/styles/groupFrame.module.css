@@ -5,12 +5,20 @@
 .grip { font-size: 22px; width: 20px; text-align: center; }
 .header input { min-width: 0; flex: 1; width: 40px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 600; }
 .header input:hover, .header input:focus { background: var(--surface); }
-.header:has(.batchActions) input { max-width: 240px; }
+.header:has(.batchActions) input { max-width: 220px; min-width: 64px; }
+.headerBox { overflow: visible; }
+.header[data-batch] { flex-wrap: nowrap; }
 .header button { width: 26px; height: 26px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line); }
 .header button:hover { background: var(--accent-weak); }
-.batchActions { display: inline-flex; flex: 0 0 auto; gap: 4px; }
+.batchActions { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .header .batchAction { width: auto; padding: 0 7px; font-size: 10px; white-space: nowrap; transition: background .15s ease, border-color .15s ease; }
 .header .batchAction[data-primary='true'] { color: var(--accent-ink); background: var(--accent-weak); border-color: color-mix(in srgb, var(--accent) 36%, var(--line)); }
 .header .batchAction:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .summary { width: 100%; padding: 4px 0 0 29px; color: var(--ink-2); font-size: 11px; }
 .frame[data-search-match='true'] { stroke: var(--canvas-search-color); stroke-width: 2.5; filter: drop-shadow(0 0 7px var(--canvas-search-glow)); }
+.header .batchAction:disabled, .header .batchStatus:disabled { opacity: .5; cursor: not-allowed; }
+.header .batchAction[data-danger='true'] { color: var(--red); }
+.header .batchAction[data-danger='true'][data-confirm='true'] { color: #fff; background: var(--red); border-color: var(--red); }
+.header .batchStatus { width: auto; max-width: 140px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 600; color: var(--accent-ink); background: transparent; border-style: dashed; cursor: pointer; }
+.header .batchStatus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .header .batchAction { transition: none; } }
