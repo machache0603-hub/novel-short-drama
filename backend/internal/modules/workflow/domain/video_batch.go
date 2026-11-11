@@ -4,6 +4,8 @@ import "backend/internal/modules/workflow/internal/task/contract"
 
 // VideoBatchDTO 记录普通画布节点的提交顺序，由服务端持有，不依赖有界运行历史。
 type VideoBatchDTO struct {
+	SubmitAll bool             `json:"submitAll,omitempty"`
+	RetryEach bool             `json:"retryEach,omitempty"`
 	Mode      string           `json:"mode,omitempty"`
 	Phase     string           `json:"phase,omitempty"`
 	ID        string           `json:"id"`
@@ -31,6 +33,7 @@ type VideoBatchItem struct {
 }
 
 type VideoBatchRequest struct {
+	SubmitAll  bool     `json:"submitAll,omitempty"`
 	Mode       string   `json:"mode,omitempty"`
 	ID         string   `json:"id"`
 	PreviousID string   `json:"previousId,omitempty"`

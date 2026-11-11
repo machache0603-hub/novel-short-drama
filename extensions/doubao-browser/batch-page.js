@@ -3,6 +3,7 @@
 // 找不到唯一、可核验的组件时返回明确错误，由后台暂停，不退回模拟点击。
 export async function batchPage(command, payload) {
   const fail = code => { throw Error(code) }
+  let dispatched = false
   try {
     const { canvasURL } = payload
     if (location.href !== canvasURL || !/^https:\/\/www\.doubao\.com\/chat\/\d+$/.test(canvasURL)) fail('page_changed')
@@ -93,14 +94,34 @@ export async function batchPage(command, payload) {
       if (command === 'submit-check') return { ok: true }
       // 同一个任务内连续调用全部节点的提交方法，不等待前一个受理。
       context()
+      dispatched = true
       const started = ready.map(({ entry, props, submit }) => {
         let pending
         try { pending = Promise.resolve(props.controller.submit(submit, { bindCancel: () => undefined }, 'create')) } catch (error) { pending = Promise.reject(error) }
-        return pending.then(() => ({ nodeId: entry.nodeId, accepted: true }), () => ({ nodeId: entry.nodeId, accepted: false }))
+        const result = { nodeId: entry.nodeId, accepted: false, settled: false, reason: 'pending' }
+        // 组件返回 void 不能证明豆包受理；只读取该原节点的新生成状态。
+        pending.then(() => { result.settled = true; result.reason = 'no_receipt' }, error => {
+          result.settled = true; result.reason = 'component_rejected'
+          const code = error?.code ?? error?.response?.data?.code
+          if (typeof code === 'number' && Number.isSafeInteger(code) || typeof code === 'string' && /^\d{1,12}$/.test(code)) result.upstreamCode = String(code)
+        })
+        return result
       })
-      const timeout = new Promise(resolve => setTimeout(() => resolve(null), 40000))
-      const results = await Promise.all(started.map(p => Promise.race([p, timeout])))
-      return { ok: true, dispatched: true, results: ready.map(({ entry }, i) => results[i] || { nodeId: entry.nodeId, accepted: false }) }
+      const deadline = Date.now() + 40000
+      do {
+        await Promise.resolve()
+        let observed
+        try { observed = context() } catch { break }
+        for (const result of started) {
+          const asset = observed.projection.document.itemsById[result.nodeId]?.asset
+          const task = asset?.generationTask
+          // init / pendingRequest / 单纯的 Promise 完成都不算受理。
+          if (asset && ['generating', 'running', 'reviewing', 'success', 'fail'].includes(asset.status) && (task?.creationTaskId || task?.extras?.canvas_sub_id || asset.uri)) result.accepted = true
+        }
+        if (started.every(r => r.accepted || r.settled) || Date.now() >= deadline) break
+        await new Promise(resolve => setTimeout(resolve, 100))
+      } while (true)
+      return { ok: true, dispatched: true, results: started.map(({ nodeId, accepted, reason, upstreamCode }) => ({ nodeId, accepted, ...(!accepted ? { reason, ...(upstreamCode ? { upstreamCode } : {}) } : {}) })) }
     }
 
     if (command !== 'retry-sync') fail('page_changed')
@@ -124,11 +145,13 @@ export async function batchPage(command, payload) {
     for (const entry of entries) {
       const marker = await markerOf(ctx, entry)
       const old = watch.states.get(entry.nodeId)
-      states.set(entry.nodeId, old && old.marker === marker ? old : { marker, retries: 0, lastKey: '', lastAt: 0, idle: 0, misses: 0, stalled: false, unavailable: false, manual: false, kind: '' })
+      const saved = entry.backoff || {}
+      states.set(entry.nodeId, old && old.marker === marker ? old : { marker, retries: 0, lastKey: '', lastAt: 0, idle: 0, misses: 0, stalled: false, unavailable: false, manual: false, kind: '', failures: Math.max(0, Math.min(1000000, Number(saved.failures) || 0)), nextAt: Math.max(0, Math.min(Date.now() + 120000, Number(saved.nextAt) || 0)) })
     }
     watch.states = states
     watch.entries = entries.map(e => e.nodeId)
     watch.left = Number.isInteger(payload.left) && payload.left > 0 ? payload.left : 1
+    watch.retryEach = payload.retryEach === true
     // 后台每轮续期；扩展被停用或失联后，页面内的重试自行停止。
     watch.expires = Date.now() + 90000
     // 后台确认过的成片已不在名单内；只统计仍在名单内、尚未上报的本地成片。
@@ -149,10 +172,12 @@ export async function batchPage(command, payload) {
         st.kind = 'failed'
       }
       // 画布上的成片数达到目标后，本批所有节点立即停止重试。
-      if (watch.won.size >= watch.left) watch.closed = true
+      if (!watch.retryEach && watch.won.size >= watch.left) watch.closed = true
       if (watch.closed) return
       for (const [nodeId, st] of watch.states) {
         if (st.kind !== 'failed' || st.stalled || st.unavailable || st.manual) continue
+        // 新一次失败的生成 ID 变化也不能跳过退避；页面刷新后沿用检查点。
+        if (now < st.nextAt) continue
         const item = current.projection.document.itemsById[nodeId], task = item.asset.generationTask
         const code = String(task?.code ?? '')
         if (code !== '3' && code !== '2') { st.manual = true; continue }
@@ -173,7 +198,7 @@ export async function batchPage(command, payload) {
         try {
           if (code === '3') {
             if (props.controller.canRetry !== true) { st.unavailable = true; continue }
-            props.controller.retry()
+            Promise.resolve(props.controller.retry()).catch(() => { /* 原节点继续观察，退避后再核对 */ })
           } else {
             // 审核不通过没有原生重试：仅在本次页面仍保留原提交稿时，按原稿重新提交。
             const drafts = props.services.drafts, saved = drafts.getSubmission(nodeId)
@@ -183,6 +208,7 @@ export async function batchPage(command, payload) {
             Promise.resolve(props.controller.submit(submit, { bindCancel: () => undefined }, 'create')).catch(() => undefined)
           }
           st.retries++; st.lastKey = taskKey; st.lastAt = now
+          st.nextAt = now + delays[Math.min(st.failures++, delays.length - 1)]
         } catch { st.unavailable = true }
       }
     }
@@ -198,10 +224,10 @@ export async function batchPage(command, payload) {
     }
     watch.check()
     const nodes = {}
-    for (const [nodeId, st] of watch.states) nodes[nodeId] = { retries: st.retries, kind: st.kind, stalled: st.stalled, unavailable: st.unavailable, manual: st.manual }
+    for (const [nodeId, st] of watch.states) nodes[nodeId] = { retries: st.retries, kind: st.kind, stalled: st.stalled, unavailable: st.unavailable, manual: st.manual, backoff: { failures: st.failures, nextAt: st.nextAt } }
     return { ok: true, closed: watch.closed, nodes }
   } catch (error) {
     const codes = ['login', 'verification', 'page_changed', 'controls_not_ready', 'uncertain', 'submit_unavailable']
-    return { ok: false, code: codes.includes(error.message) ? error.message : 'controls_not_ready', dispatched: false }
+    return { ok: false, code: codes.includes(error.message) ? error.message : 'controls_not_ready', dispatched }
   }
 }

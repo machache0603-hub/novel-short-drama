@@ -23,14 +23,15 @@ func batchError(message string) error { return errs.InvalidParam(60044, message)
 
 type batchRunKey struct{}
 type batchRunIntent struct {
-	BatchID, RunID string
-	PrepareAll     bool
-	Order          int
-	Layout         bool
-	Cell           batchCell
-	Shape          string
-	Refs           bool
-	RetryTarget    int
+	SubmitAll, RetryEach bool
+	BatchID, RunID       string
+	PrepareAll           bool
+	Order                int
+	Layout               bool
+	Cell                 batchCell
+	Shape                string
+	Refs                 bool
+	RetryTarget          int
 }
 
 func nextBatchRunID(ctx context.Context, prefix string) string {
@@ -177,7 +178,7 @@ func (s *service) VideoBatch(ctx context.Context, id string) (*domain.VideoBatch
 }
 
 func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.VideoBatchRequest) (*domain.VideoBatchDTO, error) {
-	if req.Mode != "" && req.Mode != browserBatchMode {
+	if req.Mode != "" && req.Mode != browserBatchMode || req.SubmitAll && req.Mode != browserBatchMode {
 		return nil, batchError("批次执行方式无效")
 	}
 	u, err := workflowUser(ctx)
@@ -225,6 +226,8 @@ func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.Vi
 	}
 	record := &repository.VideoBatchRecord{Batch: domain.VideoBatchDTO{ID: req.ID, Mode: req.Mode, Status: "running", Version: 1, CreatedAt: nowStr()}, Fingerprints: map[string]string{}}
 	if req.Mode == browserBatchMode {
+		record.Batch.SubmitAll = req.SubmitAll
+		record.Batch.RetryEach = req.SubmitAll
 		record.Batch.Phase = "preparing"
 		record.BrowserOwner = u.ID
 		record.Batch.RetryTarget = 1

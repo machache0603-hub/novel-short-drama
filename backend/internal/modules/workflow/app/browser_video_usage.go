@@ -163,6 +163,7 @@ func (s *service) saveBrowserState(ctx context.Context, owner int64, state domai
 	if err := s.browserVideos.Save(ctx, owner, state); err != nil {
 		return err
 	}
+	s.syncBrowserPrepareLeases(owner, state)
 	s.browserEvents.notify(owner)
 	if owner == 0 {
 		seen := map[int64]bool{}

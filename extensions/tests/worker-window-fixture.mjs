@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 
-export async function testWorkerWindow(nativeDraft = false) {
+export async function testWorkerWindow(nativeDraft = false, count = 3, whole = false) {
   const url='https://www.doubao.com/chat/12345', values={}, images=new Map(), receipts=new Map(), writes=[], drafts=new Map()
-  const jobs=Array.from({length:3},(_,i)=>({id:`br_${i}`,attempt:1,pool:true,deviceId:'device',workflowId:'wf',phase:'preparing',title:String(70+i),referenceMode:'canvas-v1',references:[{assetId:'shared',sha256:'a'.repeat(64),mime:'image/png'}],promptParts:[{type:'text',text:`fixture-${i}`}],params:{durationSec:15,resolution:'720p',aspectRatio:'16:9'},canvasCache:{url,revision:1},batch:{id:'batch',command:'prepare',order:i, ...(nativeDraft ? {layout:true} : {})}}))
+  const jobs=Array.from({length:count},(_,i)=>({id:`br_${i}`,attempt:1,pool:true,deviceId:'device',workflowId:'wf',phase:'preparing',title:String(70+i),referenceMode:'canvas-v1',references:[{assetId:'shared',sha256:'a'.repeat(64),mime:'image/png'}],promptParts:[{type:'text',text:`fixture-${i}`}],params:{durationSec:15,resolution:'720p',aspectRatio:'16:9'},canvasCache:{url,revision:1},batch:{id:'batch',command:'prepare',order:i, ...(whole ? {submitAll:true} : {}), ...(nativeDraft ? {layout:true} : {})}}))
   jobs[0].target={nodeId:'remote-0',canvasUrl:url}
   values.config={token:'isolated-fixture',origin:'https://canvas.example',scope:'pool'}
   values.currentJob=structuredClone(jobs[0]);values.local={jobId:jobs[0].id,attempt:1,tabId:1,canvasNodeId:'remote-0',canvasSessionURL:url,videoStep:'parameters',targetReported:true}
@@ -46,7 +46,7 @@ export async function testWorkerWindow(nativeDraft = false) {
             assert.equal(local?.nodeCreateIntent,true,'创建前必须持久保存本项意图')
             assert.deepEqual(local.nodePlan,entry.plan)
           }
-          const result = entry => command==='plan-node' ? {ok:true,plan:{id:entry.job.id}} : {ok:true,nodeId:`remote-${entry.job.id.slice(-1)}`}
+          const result = entry => command==='plan-node' ? {ok:true,plan:{id:entry.job.id}} : {ok:true,nodeId:`remote-${entry.job.id.slice(3)}`}
           return p.entries ? {ok:true,results:p.entries.map(result)} : result(p)
         }
         if(!nativeDraft) assert.equal(selected,p.nodeId,'a peer changed the selected editor')
@@ -74,12 +74,14 @@ export async function testWorkerWindow(nativeDraft = false) {
   }
   globalThis.fetch=async(raw,init)=>{
     const path=new URL(raw).pathname;assert.equal(init.headers['X-Browser-Prepare-Window'],'3')
-    const j=jobs.find(j=>path.includes(`/jobs/${j.id}`));let data
+    const j=jobs.find(j=>(path.endsWith(`/jobs/${j.id}`)||path.includes(`/jobs/${j.id}/`)));let data
     if(j)assert.equal(init.headers['X-Browser-Job-Attempt'],'1')
     if(path.endsWith('/claim')){
       claims++;const pending=jobs.filter(j=>j.phase==='preparing')
       data=pending[0]?{...pending[0],batch:{...pending[0].batch,preparePeers:pending.map(p=>({id:p.id,attempt:1}))}}:null
       if(!data)finished=true
+    }else if(path.endsWith('/batch')){
+      assert.equal(init.headers['X-Browser-Batch-Version'],'2');data={jobs,prepareLimit:30}
     }else if(path.endsWith('/metadata')){
       metadataActive++;metadataPeak=Math.max(metadataPeak,metadataActive);await wait(45);metadataActive--
       data={sha256:'a'.repeat(64),mime:'image/png',width:256,height:256,size:100,preview:'data:image/jpeg;base64,AA=='}
@@ -104,13 +106,13 @@ export async function testWorkerWindow(nativeDraft = false) {
   assert.ok(values.batchCheckpoints['br_1:1']?.local.canvasNodeId,'one recovering peer blocked other preparations')
   values.local.automaticRecovery=null
   // Poll the actual worker through its public alarm entry, preserving checkpoints.
-  for(let i=0;i<120&&!finished;i++){alarm({name:'video-queue'});await wait(30)}
+  for(let i=0;i<(whole?1000:120)&&!finished;i++){alarm({name:'video-queue'});await wait(30)}
   assert.equal(finished,true,JSON.stringify({jobs:jobs.map(j=>({id:j.id,phase:j.phase})),local:values.local,error:values.connectionError,eventCount,claims}))
   assert.ok(metadataPeak>=2,'metadata/preparation did not overlap')
-  assert.equal(uploadCount,1);assert.equal(images.size,1);assert.equal(drafts.size,3);assert.ok(sharedWaits>0,'shared upload must be observed while still in flight')
+  assert.equal(uploadCount,1);assert.equal(images.size,1);assert.equal(drafts.size,count);assert.ok(sharedWaits>0,'shared upload must be observed while still in flight')
   assert.ok(Object.values(values.batchCheckpoints).every(e=>!e.job.promptParts),'archiving duplicates complete prompt payloads')
   for(const j of jobs){assert.equal(j.phase,'prepared');assert.equal(drafts.get(j.target.nodeId),j.promptParts[0].text);assert.ok(writes.some(([id,c])=>id===j.id&&c===(nativeDraft?'prepare-native-draft':'verify')))}
   if(nativeDraft) assert.equal(selected,'','native preparation selected the shared editor')
-  assert.equal(new Set(jobs.map(j=>j.target.nodeId)).size,3)
+  assert.equal(new Set(jobs.map(j=>j.target.nodeId)).size,count)
   assert.ok(Object.values(values.batchCheckpoints).every(e=>!e.local.intent),'preparation recorded a submission')
 }

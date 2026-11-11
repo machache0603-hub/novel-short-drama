@@ -36,6 +36,9 @@ func poolSettings(state *domain.BrowserVideoState) *domain.BrowserPoolSettings {
 	if state.Pool == nil {
 		state.Pool = &domain.BrowserPoolSettings{Concurrency: 1, Prices: map[string]string{}}
 	}
+	if state.Pool.PrepareConcurrency == 0 {
+		state.Pool.PrepareConcurrency = 30
+	}
 	return state.Pool
 }
 
@@ -208,6 +211,9 @@ func (s *service) SaveBrowserPool(ctx context.Context, req domain.BrowserPoolSet
 	if req.Concurrency < 1 || req.Concurrency > 16 {
 		return domain.BrowserPoolDTO{}, browserError("账号池同时生成数须为 1–16")
 	}
+	if req.PrepareConcurrency < 0 || req.PrepareConcurrency > 100 {
+		return domain.BrowserPoolDTO{}, browserError("转发准备并发上限须为 1–100")
+	}
 	for model, price := range req.Prices {
 		if (model != "seedance-2.0" && model != "seedance-2.0-fast") || price != "" && !validPoolPrice(price) {
 			return domain.BrowserPoolDTO{}, browserError("请填写有效的按次售价（大于 0，最多六位小数）")
@@ -224,6 +230,10 @@ func (s *service) SaveBrowserPool(ctx context.Context, req domain.BrowserPoolSet
 	}
 	if poolSettings(&state).Revision != req.Revision {
 		return domain.BrowserPoolDTO{}, browserError("账号池设置已变化，请重新加载后保存")
+	}
+	// 旧管理端未传该字段时保留现值，不覆盖新版设置。
+	if req.PrepareConcurrency == 0 {
+		req.PrepareConcurrency = browserPrepareLimit(state)
 	}
 	req.Revision++
 	state.Pool = &req

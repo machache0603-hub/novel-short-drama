@@ -26,6 +26,12 @@ import { preparationJobs, preparationScopes, runPreparationWindow } from './prep
 import { installNativeVideoRuntime } from './native-video-runtime.js'
 import { nativeVideoPage } from './native-video-page.js'
 import { nodePageBatch } from './node-page-batch.js'
+import { createBatchReader } from './batch-reader.js'
+
+const batchReader = createBatchReader(
+  (config, job) => api(config, `/jobs/${encodeURIComponent(job.id)}/batch`, {}, 'GET', job),
+  (config, job) => api(config, `/jobs/${encodeURIComponent(job.id)}`, {}, 'GET', job),
+)
 
 let working = false
 let canvasTimer
@@ -43,7 +49,7 @@ async function jobCheckpoint(job) {
   return { local: saved?.local, job: preparationActiveJobs.get(`${job.id}:${job.attempt || 0}`) }
 }
 const api = async (config, path, body = {}, method = 'POST', job) => {
-  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', 'X-Browser-Native-References-Version': '1', 'X-Browser-Batch-Version': '1', 'X-Browser-Prepare-Window': '3', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
+  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', 'X-Browser-Native-References-Version': '1', 'X-Browser-Batch-Version': '2', 'X-Browser-Prepare-Window': '3', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
   const envelope = await response.json()
   if (!response.ok || envelope.code !== 0) { const error = new Error(envelope.message || '网站连接失败'); error.code = envelope.code; throw error }
   return envelope.data
@@ -207,7 +213,8 @@ function batchIO(config, job) {
   return {
     read: () => storage.get(['local', 'batchCheckpoints', 'retryWatch']),
     page: batchPageCall,
-    readJob: peer => api(config, `/jobs/${encodeURIComponent(peer.id)}`, {}, 'GET', peer),
+    readJob: peer => batchReader.read(config, job, peer),
+    authorize: request => api(config, `/jobs/${encodeURIComponent(job.id)}/submit-batch`, request, 'POST', job),
     report: (peer, phase, extra) => report(config, peer, phase, extra),
     setWatch: retryWatch => storage.set({ retryWatch }),
     async write(entries) {
@@ -366,7 +373,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
   const confirmActive = async () => {
     window?.check()
     let current
-    try { current = job.batch ? await api(config, `/jobs/${encodeURIComponent(job.id)}`, {}, 'GET', job) : await api(config, '/claim') } catch { throw preparationError('connection', 'check-task') }
+    try { current = job.batch ? await batchReader.read(config, job) : await api(config, '/claim') } catch (error) { if (error.code === 60045) throw error; throw preparationError('connection', 'check-task') }
     if (job.batch && (current?.batch?.command !== job.batch.command || current.batch.command === 'wait' || current.phase !== 'preparing' || (current.batch.resume || 0) !== (job.batch.resume || 0))) throw Object.assign(Error('batch_wait'), { code: 60045 })
     if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted || job.pool && current.attempt !== job.attempt) throw preparationError('uncertain', 'check-task')
   }
@@ -423,7 +430,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
         ...(window ? { claimReference: async (index, state) => {
           const owner = await window.scopes.claimReference(job, state, index)
           if (!owner) return true
-          const source = await api(config, `/jobs/${encodeURIComponent(owner.id)}`, {}, 'GET', owner)
+          const source = await batchReader.read(config, job, owner)
           if (source?.id !== owner.id || source.phase !== 'preparing' || source.batch?.command !== 'prepare') throw preparationError('direct_reference_upload', 'shared-reference', index + 1)
           return false
         } } : {}),
@@ -441,7 +448,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
         },
       } : {}),
     })
-    if (holdsSubmit(job) && holdFresh(job, local) && !local.intent) {
+    if (!window && holdsSubmit(job) && holdFresh(job, local) && !local.intent) {
       const outcome = await submitGroup(job, batchIO(config, job))
       if (outcome !== 'wait') local = (await scope.read()).local
     }
@@ -507,7 +514,7 @@ async function tick() {
     if (action === 'attention' || action === 'idle') return
     if (recoveryDelay(local) && !(action === 'prepare' && job.batch?.preparePeers?.length > 1)) return
     if (action === 'prepare') {
-      const peers = await preparationJobs(job, peer => api(config, `/jobs/${encodeURIComponent(peer.id)}`, {}, 'GET', peer))
+      const peers = await preparationJobs(job, peer => batchReader.read(config, job, peer))
       if (peers.length) {
         const all = await storage.get(['local', 'batchCheckpoints'])
         const canvasURL = job.target?.canvasUrl || job.canvasCache?.url
@@ -518,8 +525,18 @@ async function tick() {
           for (const peer of peers) preparationActiveJobs.set(`${peer.id}:${peer.attempt || 0}`, peer)
           try { await runPreparationWindow(peers, {
             init: peer => scopes.scope(peer).init(),
-            advance: (peer, control) => prepareOne(config, peer, scopes.scope(peer), { ...control, scopes, anchor }),
+            advance: async (peer, control) => {
+              const scope = scopes.scope(peer), started = Date.now()
+              for (let step = 0; step < (peer.batch.submitAll ? 40 : 1); step++) {
+                const before = (await scope.read()).local
+                await prepareOne(config, peer, scope, { ...control, scopes, anchor })
+                const after = (await scope.read()).local
+                if (!after || after.intent || after.submitReady || after.errorCode || after.automaticRecovery || Date.now() - started > 15000 || [after.videoStep, after.referenceIndex, after.canvasNodeId, after.targetReported].join(':') === [before?.videoStep, before?.referenceIndex, before?.canvasNodeId, before?.targetReported].join(':')) break
+                progressPending = true
+              }
+            },
           }) } finally { preparationActiveJobs.clear() }
+          if (holdsSubmit(job)) await submitGroup(job, batchIO(config, job))
           return
         }
       }

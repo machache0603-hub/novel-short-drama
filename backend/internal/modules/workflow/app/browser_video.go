@@ -366,9 +366,13 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
 	if intent, ok := ctx.Value(batchRunKey{}).(batchRunIntent); ok && intent.PrepareAll {
 		j.Batch = &domain.BrowserVideoBatch{ID: intent.BatchID, Order: intent.Order, Command: "prepare", SourceHash: videoBatchFingerprint(f.Workflow, node.ID, nil),
-			Layout: intent.Layout, Row: intent.Cell.Row, Col: intent.Cell.Col, Shape: intent.Shape, Refs: intent.Refs, RetryTarget: intent.RetryTarget}
+			Layout: intent.Layout, Row: intent.Cell.Row, Col: intent.Cell.Col, Shape: intent.Shape, Refs: intent.Refs, RetryTarget: intent.RetryTarget, SubmitAll: intent.SubmitAll, RetryEach: intent.RetryEach}
 	}
 	j.PromptParts = browserPromptParts(req)
+	if j.Batch != nil && j.Batch.SubmitAll && len(j.References) == 0 && len(j.PromptParts) == 0 {
+		// 新纯文字批次也走节点原生草稿；没有图片时无需推断任何引用。
+		j.PromptParts = []domain.BrowserPromptPart{{Text: prompt}}
+	}
 	if storeOwner == 0 {
 		j.Pool, j.OwnerID, j.DeviceID = true, u.ID, ""
 		j.Billing = &domain.BrowserPoolBilling{Price: state.Pool.Prices[model]}

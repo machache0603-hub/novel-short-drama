@@ -13,6 +13,8 @@ const markerOf = (jobId, attempt = 0) => sha(JSON.stringify([sha('fixture'), 'ca
 
 // 假画布：每个视频节点有自己的 controller 与草稿，记录组件方法的调用。
 function canvas() {
+  let now = Date.now()
+  class Clock extends Date { static now() { return now } }
   const itemsById = {}, nodes = [], calls = [], listeners = new Set(), drafts = new Map(), phases = new Map(), submissions = new Map()
   const key = { canvasId: 'canvas', generation: 1 }
   const projection = { key, status: { phase: 'ready' }, viewport: { x: 0, y: 0, zoom: 1 }, document: { itemsById } }
@@ -28,7 +30,7 @@ function canvas() {
     if (draft) drafts.set(id, draft)
     const controller = { generator: true, canRetry: true, phase: 'idle', submitInFlight: false,
       retry() { calls.push(['retry', id]) },
-      submit(payload, options, mode) { calls.push(['submit', id, mode, payload.prompt]); return submitFails ? Promise.reject(Error('refused')) : Promise.resolve() } }
+      submit(payload, options, mode) { calls.push(['submit', id, mode, payload.prompt]); if (submitFails) return Promise.reject(Error('refused')); itemsById[id].asset.status = 'generating'; return Promise.resolve() } }
     const props = { node: { data: { entityId: id }, canEdit: true }, controller, services }
     const resource = { dataset: { canvasOpenResourceId: `video:${id}` }, __reactFiber$t: { memoizedProps: {}, return: { memoizedProps: props } } }
     nodes.push({ dataset: { id }, querySelector: () => resource })
@@ -36,12 +38,12 @@ function canvas() {
   }
   const surface = { getClientRects: () => [1], querySelectorAll: () => nodes, __reactFiber$t: { dependencies: { firstContext: { memoizedValue: env } } } }
   const sandbox = { document: { querySelectorAll: selector => selector.startsWith('[role=') ? [surface] : [] }, location: { href: canvasURL }, __mojianPageRuntimeV1: { get: () => ({ accountOf: () => 'fixture' }) },
-    crypto: webcrypto, TextEncoder, setTimeout, setInterval: () => 1, clearInterval: () => {}, queueMicrotask, Promise, Date, JSON }
+    crypto: webcrypto, TextEncoder, setTimeout, setInterval: () => 1, clearInterval: () => {}, queueMicrotask, Promise, Date: Clock, JSON }
   vm.createContext(sandbox)
   const run = vm.runInContext(`(${batchPage.toString()})`, sandbox)
   const entry = jobId => ({ jobId, attempt: 0, nodeId: 'node-' + jobId })
   const wake = () => { for (const fn of listeners) fn({ reason: 'document' }) }
-  return { run, add, entry, calls, itemsById, drafts, phases, submissions, wake, sandbox, tick: () => new Promise(resolve => setImmediate(resolve)) }
+  return { elapse: ms => { now += ms }, run, add, entry, calls, itemsById, drafts, phases, submissions, wake, sandbox, tick: () => new Promise(resolve => setImmediate(resolve)) }
 }
 
 test('整批提交在同一时刻调用每个节点自己的提交方法，不依赖共享输入框', async () => {
@@ -77,7 +79,7 @@ test('部分节点被拒绝只标记该节点未受理，其余照常', async ()
   const c = canvas()
   c.add('a'); c.add('b', { submitFails: true })
   const sent = await c.run('submit-all', { canvasURL, entries: ['a', 'b'].map(c.entry) })
-  assert.deepEqual(JSON.parse(JSON.stringify(sent.results)), [{ nodeId: 'node-a', accepted: true }, { nodeId: 'node-b', accepted: false }])
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.results)), [{ nodeId: 'node-a', accepted: true }, { nodeId: 'node-b', accepted: false, reason: 'component_rejected' }])
 })
 
 test('生成失败立即调用原节点的重新生成，同一次失败不重复触发', async () => {
@@ -91,13 +93,16 @@ test('生成失败立即调用原节点的重新生成，同一次失败不重�
   result = await c.run('retry-sync', payload)
   c.wake(); await c.tick()
   assert.equal(c.calls.length, 1)
-  // 豆包受理后再次失败（新的生成任务）：事件到达即再次重试。
+  // 新生成 ID 不能清零退避；等候窗口后再重试原节点。
   failed.item.asset.status = 'running'
   c.wake(); await c.tick()
   failed.item.asset.status = 'fail'; failed.item.asset.generationTask.creationTaskId = 'task-2'
   running.item.asset.status = 'fail'; running.item.asset.generationTask.code = '3'
   c.wake(); await c.tick()
-  assert.deepEqual(c.calls.slice(1), [['retry', 'node-a'], ['retry', 'node-b']])
+  assert.deepEqual(c.calls.slice(1), [['retry', 'node-b']])
+  running.item.asset.status = 'running'
+  c.elapse(8000); c.wake(); await c.tick()
+  assert.deepEqual(c.calls.slice(1), [['retry', 'node-b'], ['retry', 'node-a']])
   result = await c.run('retry-sync', payload)
   assert.equal(result.nodes['node-a'].retries, 2)
 })
@@ -293,4 +298,73 @@ test('没有布局信息的旧任务保持原落点方式', async () => {
   assert.equal(plan.cell, undefined)
   await c.run('create-planned-node', { ...payload, plan })
   assert.equal(c.requests[0].placement.intent.collision.type, 'avoid-overlap'); assert.equal(c.requests[0].draft.ext.mojian_cell_v1, undefined)
+})
+
+
+test('100 个原节点全部先调用，再等待回执；不会按准备上限 30 拆组', async () => {
+  const c = canvas(), pending = [], entries = []
+  for (let n = 0; n < 100; n++) {
+    const id = String(n), node = c.add(id); entries.push(c.entry(id))
+    node.controller.submit = () => new Promise(resolve => {
+      pending.push(() => { node.item.asset.status = 'generating'; resolve() })
+      if (pending.length === 100) queueMicrotask(() => pending.forEach(done => done()))
+    })
+  }
+  const sent = await c.run('submit-all', { canvasURL, entries })
+  assert.equal(pending.length, 100); assert.equal(sent.results.length, 100)
+  assert.ok(sent.results.every(r => r.accepted))
+})
+
+test('组件正常返回但原节点没有受理证据，不标记受理、不重发', async () => {
+  const c = canvas(), node = c.add('a'); let calls = 0
+  node.controller.submit = () => { calls++; c.drafts.get(node.id).pendingRequest = 'unknown' }
+  const sent = await c.run('submit-all', { canvasURL, entries: [c.entry('a')] })
+  assert.equal(sent.results[0].accepted, false); assert.equal(sent.results[0].reason, 'no_receipt'); assert.equal(calls, 1)
+})
+
+test('组件拒绝只留下数字错误码，不泄露错误正文', async () => {
+  const c = canvas(), node = c.add('a')
+  node.controller.submit = () => Promise.reject(Object.assign(Error('secret prompt https://private/'), { code: 1234 }))
+  const sent = await c.run('submit-all', { canvasURL, entries: [c.entry('a')] })
+  assert.equal(sent.results[0].upstreamCode, '1234'); assert.ok(!JSON.stringify(sent).includes('secret'))
+})
+
+test('新批次使用一次原子许可；重入合并且全部 100 项同一次页面提交', async () => {
+  const w = worker({ peers: Array.from({ length: 100 }, (_, n) => n ? String(n) : 'a') })
+  w.job.batch.submitAll = true; let permits = 0
+  w.io.authorize = async request => {
+    permits++; assert.equal(request.entries.length, 100)
+    assert.ok(Object.values(w.store.batchCheckpoints).every(c => c.local.intent && c.local.submitPermit === request.permit))
+    return { dispatch: true }
+  }
+  assert.deepEqual(await Promise.all([submitGroup(w.job, w.io), submitGroup(w.job, w.io)]), ['sent', 'sent'])
+  assert.equal(permits, 1); assert.equal(w.log.filter(e => e[1] === 'submit-all').length, 1)
+  assert.equal(w.log.find(e => e[1] === 'submit-all')[2].length, 100)
+  assert.equal(w.log.filter(e => e[2] === 'submitting').length, 0)
+})
+
+test('原子许可明确拒绝撤销整组意图；断线和重放保留整组意图且不发出', async () => {
+  for (const scenario of ['refused', 'lost', 'replayed']) {
+    const w = worker(); w.job.batch.submitAll = true
+    w.io.authorize = async () => { if (scenario === 'replayed') return { dispatch: false }; throw Object.assign(Error('gate'), { code: scenario === 'refused' ? 60045 : 0 }) }
+    assert.equal(await submitGroup(w.job, w.io), scenario === 'refused' ? 'wait' : 'uncertain')
+    assert.ok(Object.values(w.store.batchCheckpoints).every(c => c.local.intent === (scenario !== 'refused')))
+    assert.ok(!w.log.some(e => e[1] === 'submit-all'))
+  }
+})
+
+test('新批次逐项停止重试，新失败 ID 与页面刷新均保留退避', async () => {
+  const c = canvas(), winner = c.add('a', { status: 'success', uri: 'video' }), node = c.add('b', { status: 'fail', code: '3' })
+  const payload = { canvasURL, batchId: 'batch', retryEach: true, left: 1, entries: ['a', 'b'].map(c.entry) }
+  let result = await c.run('retry-sync', payload)
+  assert.equal(result.closed, false); assert.equal(result.nodes[node.id].retries, 1); assert.equal(result.nodes[winner.id].retries, 0)
+  node.item.asset.generationTask.creationTaskId = 'new-failure'
+  result = await c.run('retry-sync', payload); assert.equal(result.nodes[node.id].retries, 1)
+  const backoff = JSON.parse(JSON.stringify(result.nodes[node.id].backoff))
+  c.sandbox.__mojianBatchRetryV1 = undefined
+  payload.entries[1].backoff = backoff
+  result = await c.run('retry-sync', payload); assert.equal(result.nodes[node.id].retries, 0)
+  c.elapse(8000)
+  result = await c.run('retry-sync', payload); assert.equal(result.nodes[node.id].retries, 1); assert.equal(result.nodes[node.id].backoff.failures, 2)
+  assert.equal(result.nodes[node.id].backoff.nextAt - backoff.nextAt, 15000)
 })

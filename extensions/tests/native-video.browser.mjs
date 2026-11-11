@@ -26,7 +26,7 @@ try {
     for(const p of payloads){
       const node=document.createElement('div');node.className='react-flow__node';node.dataset.id=p.nodeId
       const resource=document.createElement('div');resource.dataset.canvasOpenResourceId='video:'+p.nodeId;resource.textContent=p.job.title;node.append(resource);surface.append(node)
-      const controller={generator:true,phase:'idle',submitInFlight:false,updateGeneratorRatio:()=>{},submit:async value=>{submitted.push({id:p.nodeId,value});await Promise.resolve();if(submitted.length!==3)throw Error('未集中调用')}}
+      const controller={generator:true,phase:'idle',submitInFlight:false,updateGeneratorRatio:()=>{},submit:async value=>{submitted.push({id:p.nodeId,value});await Promise.resolve();if(submitted.length!==3)throw Error('未集中调用');items[p.nodeId].asset={status:'generating',generationTask:{creationTaskId:'test-'+p.nodeId}}}}
       resource.__reactFiber$fixture={memoizedProps:{node:{data:{entityId:p.nodeId},canEdit:true},controller,services}}
     }
     window.mount=id=>{

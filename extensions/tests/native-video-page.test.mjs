@@ -5,6 +5,19 @@ import { advanceVideoPreparation } from '../doubao-browser/video-pipeline.js'
 import { nodePageBatch } from '../doubao-browser/node-page-batch.js'
 import { runPreparationWindow } from '../doubao-browser/preparation-window.js'
 
+test('纯文字批次也并行写入原生草稿，无须挂载共享输入框', async () => {
+  const f=nativeFixture(), jobs=Array.from({length:30},(_,i)=>f.add(String(i),0))
+  await Promise.all(jobs.map(async p=>{
+    p.job.promptParts=[{text:`纯文字任务 ${p.job.id}`}]
+    assert.equal((await f.run('configure',p)).ok,true)
+    const result=await f.run('prepare-native-draft',p)
+    assert.equal(result.ok,true,JSON.stringify(result))
+    assert.equal(f.drafts.get(p.nodeId).references.length,0)
+    assert.equal(f.drafts.get(p.nodeId).prompt,`纯文字任务 ${p.job.id}`)
+  }))
+  assert.equal(f.created.length,0);assert.equal(f.submitted.length,0)
+})
+
 test('没有输入框时三个原节点并行准备完整草稿、动态参数和图片引用', async () => {
   const f = nativeFixture(), jobs = ['70','71','72'].map(id => f.add(id,2))
   await Promise.all(jobs.map(async p => {

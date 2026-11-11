@@ -20,6 +20,6 @@ export function nodePageBatch(invoke, delay = 8) {
       group.timer = setTimeout(() => void flush(group), delay)
     }
     group.calls.push({ payload, resolve, reject })
-    if (group.calls.length === 3) void flush(group)
+    if (group.calls.length === (payload.job.batch.submitAll ? 100 : 3)) void flush(group)
   })
 }

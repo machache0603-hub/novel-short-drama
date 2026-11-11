@@ -19,8 +19,10 @@ export default function PoolConfigurationDialog({ ui, setDialogEl }: Props) {
             <div className={styles.fields}>
               <label>Seedance 2.0 · 元 / 次<input inputMode="decimal" value={form.standard} placeholder="留空不开放该型号" onChange={event => ui.change('standard', event.target.value)} /></label>
               <label>Seedance 2.0 Fast · 元 / 次<input inputMode="decimal" value={form.fast} placeholder="留空不开放该型号" onChange={event => ui.change('fast', event.target.value)} /></label>
+              <label>转发准备并发上限<input type="number" min="1" max="100" step="1" required value={form.prepareConcurrency} onChange={event => ui.change('prepareConcurrency', event.target.value)} /></label>
               <label>同时生成数<input type="number" min="1" max="16" step="1" required value={form.concurrency} onChange={event => ui.change('concurrency', event.target.value)} /></label>
             </div>
+            <p className={styles.hint}>转发准备上限由全站个人账号与网站号池共享；整批全部准备完成后，在各自豆包画布一次发送全部任务，不按该上限拆组。旧“同时生成数”用于单项及旧版批次。</p>
             <p className={styles.hint}>提交时预占余额，成片保存后结算，失败或结束等待时释放预占。改价仅影响新任务；账号还需单独启用。</p>
           </> : <>
             <label className={styles.check}><input type="checkbox" checked={form.enabled} disabled={!form.enabled && !!ui.enableIssue} onChange={event => ui.change('enabled', event.target.checked)} />启用该账号</label>

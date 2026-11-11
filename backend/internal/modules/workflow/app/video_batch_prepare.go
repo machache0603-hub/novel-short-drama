@@ -189,7 +189,7 @@ func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile)
 			if e = s.storeDefinition(ctx, f); e != nil {
 				return true, e
 			}
-			intent := batchRunIntent{BatchID: r.Batch.ID, RunID: item.RunID, PrepareAll: true, Order: i, RetryTarget: r.Batch.RetryTarget}
+			intent := batchRunIntent{BatchID: r.Batch.ID, RunID: item.RunID, PrepareAll: true, Order: i, RetryTarget: r.Batch.RetryTarget, SubmitAll: r.Batch.SubmitAll, RetryEach: r.Batch.RetryEach}
 			if cell, ok := batchGrid(f.Workflow, r.Batch.Items)[item.NodeID]; ok {
 				intent.Layout, intent.Cell = true, cell
 				intent.Shape, intent.Refs = batchShape(f.Workflow, r.Batch.Items), batchUsesReferences(f.Workflow, r.Batch.Items)

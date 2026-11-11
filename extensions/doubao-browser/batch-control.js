@@ -21,12 +21,20 @@ export function batchLocals(job, local, checkpoints) {
   if (local?.jobId === job.id) out.set(job.id, { key: checkpointKey(job), local })
   return out
 }
-const entryOf = g => ({ jobId: g.local.jobId, attempt: g.local.attempt || 0, nodeId: g.local.canvasNodeId, ...(g.local.nativeDraftFingerprint ? { fingerprint: g.local.nativeDraftFingerprint } : {}) })
+const entryOf = g => ({ jobId: g.local.jobId, attempt: g.local.attempt || 0, nodeId: g.local.canvasNodeId, ...(g.local.nativeDraftFingerprint ? { fingerprint: g.local.nativeDraftFingerprint } : {}), ...(g.local.retryBackoff ? { backoff: g.local.retryBackoff } : {}) })
 const peerJob = (job, g) => ({ id: g.local.jobId, attempt: g.local.attempt || 0, pool: job.pool })
 const canvasOf = local => local.canvasSessionURL || local.sessionURL
 
 // 名单内全部就绪后，同一时刻调用各节点的提交方法；任何一步不确定都只观察原节点。
+const submittingGroups = new Map()
 export async function submitGroup(job, io) {
+  const key = `${job.workflowId}:${job.deviceId}:${job.batch?.id}`
+  if (submittingGroups.has(key)) return submittingGroups.get(key)
+  const pending = submitGroupOnce(job, io)
+  submittingGroups.set(key, pending)
+  try { return await pending } finally { if (submittingGroups.get(key) === pending) submittingGroups.delete(key) }
+}
+async function submitGroupOnce(job, io) {
   const peers = job.batch?.peers || []
   if (!peers.includes(job.id)) return 'wait'
   const { local, batchCheckpoints } = await io.read()
@@ -46,18 +54,35 @@ export async function submitGroup(job, io) {
   if (states.some((state, i) => state?.id !== group[i].local.jobId || state.phase !== 'preparing' || state.submissionStarted || state.batch?.command !== 'submit')) return 'wait'
   // 先持久保存全部提交意图，再向服务端申请发送许可。
   const startedAt = Date.now()
-  let current = group.map(g => ({ ...g, local: { ...g.local, intent: true, submissionStartedAt: startedAt } }))
+  const permit = job.batch.submitAll ? crypto.randomUUID() : undefined
+  let current = group.map(g => ({ ...g, local: { ...g.local, intent: true, submissionStartedAt: startedAt, ...(permit ? { submitPermit: permit } : {}) } }))
   await io.write(current)
-  const permits = await Promise.allSettled(current.map(g => io.report(peerJob(job, g), 'submitting', { sessionUrl: canvasURL, target: { nodeId: g.local.canvasNodeId, canvasUrl: canvasURL } })))
-  // 只有服务端明确拒绝才撤销意图；回执丢失的项保留意图，不参与本次发送。
-  const refused = current.filter((_, i) => permits[i].status === 'rejected' && permits[i].reason?.code === 60045)
-  if (refused.length) await io.write(refused.map(g => ({ ...g, local: { ...g.local, intent: false, submissionStartedAt: null } })))
-  const sending = current.filter((_, i) => permits[i].status === 'fulfilled')
+  let sending
+  if (job.batch.submitAll) {
+    try {
+      const receipt = await io.authorize({ permit, entries: current.map(g => ({ id: g.local.jobId, attempt: g.local.attempt || 0, nodeId: g.local.canvasNodeId })) })
+      // 许可重放、超时和回执丢失都不能据此再次调用组件。
+      if (receipt?.dispatch !== true) return 'uncertain'
+    } catch (error) {
+      if (error?.code === 60045) {
+        await io.write(current.map(g => ({ ...g, local: { ...g.local, intent: false, submitPermit: undefined, submissionStartedAt: null } })))
+        return 'wait'
+      }
+      return 'uncertain'
+    }
+    sending = current
+  } else {
+    const permits = await Promise.allSettled(current.map(g => io.report(peerJob(job, g), 'submitting', { sessionUrl: canvasURL, target: { nodeId: g.local.canvasNodeId, canvasUrl: canvasURL } })))
+    // 只有服务端明确拒绝才撤销意图；回执丢失的项保留意图，不参与本次发送。
+    const refused = current.filter((_, i) => permits[i].status === 'rejected' && permits[i].reason?.code === 60045)
+    if (refused.length) await io.write(refused.map(g => ({ ...g, local: { ...g.local, intent: false, submissionStartedAt: null } })))
+    sending = current.filter((_, i) => permits[i].status === 'fulfilled')
+  }
   if (!sending.length) return 'wait'
   const sent = await io.page(local.tabId, 'submit-all', { canvasURL, entries: sending.map(entryOf) })
   if (!sent?.ok) return 'uncertain'
   const accepted = new Set((sent.results || []).filter(r => r.accepted).map(r => r.nodeId))
-  current = sending.map(g => ({ ...g, local: { ...g.local, sessionURL: canvasURL, videoStep: 'submitted' } }))
+  current = sending.map(g => ({ ...g, local: { ...g.local, sessionURL: canvasURL, videoStep: 'submitted', submitReceipt: (sent.results || []).find(r => r.nodeId === g.local.canvasNodeId) } }))
   await io.write(current)
   await Promise.allSettled(current.filter(g => accepted.has(g.local.canvasNodeId)).map(g => io.report(peerJob(job, g), 'accepted', { sessionUrl: canvasURL })))
   return 'sent'
@@ -82,7 +107,7 @@ export async function syncRetry(job, io) {
   const members = group.filter(g => g.local.tabId === tabId && canvasOf(g.local) === canvasURL)
   const record = { tabId, canvasURL, batchId: job.batch.id }
   if (JSON.stringify(retryWatch) !== JSON.stringify(record)) await io.setWatch(record)
-  const result = await io.page(tabId, 'retry-sync', { canvasURL, batchId: job.batch.id, left: job.batch.retryLeft || 1, entries: members.map(entryOf) })
+  const result = await io.page(tabId, 'retry-sync', { canvasURL, batchId: job.batch.id, left: job.batch.retryLeft || 1, retryEach: !!job.batch.retryEach, entries: members.map(entryOf) })
   if (!result?.ok) return null
   const changed = []
   for (const g of members) {
@@ -90,8 +115,8 @@ export async function syncRetry(job, io) {
     if (!st) continue
     // 页面刷新后监视器从 0 计数；累计值保存在检查点里，只增不减。
     const seen = g.local.retrySeen || 0, delta = st.retries >= seen ? st.retries - seen : st.retries
-    if (!delta && st.retries === seen && (g.local.retryReported || 0) === (g.local.autoRetries || 0)) continue
-    const next = { ...g, local: { ...g.local, retrySeen: st.retries, autoRetries: (g.local.autoRetries || 0) + delta } }
+    if (!delta && st.retries === seen && (g.local.retryReported || 0) === (g.local.autoRetries || 0) && JSON.stringify(st.backoff) === JSON.stringify(g.local.retryBackoff)) continue
+    const next = { ...g, local: { ...g.local, retrySeen: st.retries, autoRetries: (g.local.autoRetries || 0) + delta, retryBackoff: st.backoff } }
     if (next.local.autoRetries > (next.local.retryReported || 0)) {
       try { await io.report(peerJob(job, next), 'generating', { retries: next.local.autoRetries }); next.local.retryReported = next.local.autoRetries } catch { /* 下一轮按累计值补报 */ }
     }

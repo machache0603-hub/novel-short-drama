@@ -95,6 +95,14 @@ func batchSubmitCapacity(state domain.BrowserVideoState, j domain.BrowserVideoJo
 			return false
 		}
 	}
+	if j.Batch != nil && j.Batch.SubmitAll {
+		for _, d := range state.Devices {
+			if d.ID == j.DeviceID && d.Pool != nil {
+				return d.Pool.Enabled && !d.Revoked && hostedSessionUsable(d, time.Now()) && slices.Contains(d.Pool.Models, j.Model) && !time.Now().Before(d.HostControlUntil) && !time.Now().Before(d.HostSwitchUntil)
+			}
+		}
+		return false
+	}
 	count := 0
 	for _, other := range state.Jobs {
 		if other.SubmissionStarted && !browserTerminal(other) {
@@ -127,6 +135,9 @@ func claimPreparedBrowser(ctx context.Context, state *domain.BrowserVideoState, 
 		if !domain.BrowserBatchCapable(ctx) {
 			return -1, true, browserError("整批准备需要豆包扩展 0.1.32 或更新版本，请更新扩展后继续原批次")
 		}
+		if j.Batch.SubmitAll && !domain.BrowserBatchAllCapable(ctx) {
+			return -1, true, browserError("整批同时提交需要豆包扩展 0.1.39 或更新版本，请先更新扩展")
+		}
 		p := 100
 		switch {
 		case j.Phase == "submitting":
@@ -150,7 +161,7 @@ func claimPreparedBrowser(ctx context.Context, state *domain.BrowserVideoState, 
 		return -1, found, nil
 	}
 	j := &state.Jobs[selected]
-	if j.Phase == "queued" {
+	if j.Phase == "queued" && !(j.Batch.SubmitAll && j.Batch.Command == "prepare") {
 		if owner == 0 {
 			j.DeviceID = device
 			j.Attempt++
@@ -182,6 +193,7 @@ func browserWorkerJob(j domain.BrowserVideoJob, state domain.BrowserVideoState, 
 	}
 	if j.Batch != nil {
 		batch := *j.Batch
+		batch.SubmitPermit = ""
 		batch.SourceHash = ""
 		batch.LastClaim = 0
 		batch.RetryJobs = batchRetryJobs(state, j, device)
@@ -226,8 +238,14 @@ func (s *service) BrowserVideoJob(ctx context.Context, token, id string) (*domai
 	if j.Batch != nil && !domain.BrowserBatchCapable(ctx) {
 		return nil, batchGateError()
 	}
+	if j.Batch != nil && j.Batch.SubmitAll && !domain.BrowserBatchAllCapable(ctx) {
+		return nil, batchGateError()
+	}
 	result := browserWorkerJob(j, state, device)
 	if result.Batch != nil && (!batchOwnsJob(f, j) || f.VideoBatch.Batch.Status != "running") {
+		result.Batch.Command = "wait"
+	}
+	if result.Batch != nil && result.Batch.SubmitAll && result.Batch.Command == "prepare" && result.Batch.PrepareUntil <= time.Now().Unix() {
 		result.Batch.Command = "wait"
 	}
 	return result, nil
@@ -244,6 +262,9 @@ func (s *service) validateBrowserBatchEvent(ctx context.Context, f workflowFile,
 	if !domain.BrowserBatchCapable(ctx) {
 		return batchGateError()
 	}
+	if j.Batch.SubmitAll && (!domain.BrowserBatchAllCapable(ctx) || j.Batch.Command == "prepare" && (event.Phase == "prepared" || event.Phase == "preparing") && j.Batch.PrepareUntil <= time.Now().Unix()) {
+		return batchGateError()
+	}
 	if event.Target != nil {
 		for _, other := range state.Jobs {
 			if browserBatchSame(j, other) && other.DeviceID == j.DeviceID && validBrowserTarget(other.Target) && (other.Target.CanvasURL != event.Target.CanvasURL || other.ID != j.ID && other.Target.NodeID == event.Target.NodeID) {
@@ -254,7 +275,7 @@ func (s *service) validateBrowserBatchEvent(ctx context.Context, f workflowFile,
 	if !slices.Contains([]string{"prepared", "verified", "submitting"}, event.Phase) {
 		return nil
 	}
-	if !batchOwnsJob(f, j) || f.VideoBatch.Batch.Status != "running" {
+	if !batchOwnsJob(f, j) || f.VideoBatch.Batch.Status != "running" || batchItemStopRequested(f, j.NodeID) {
 		return batchGateError()
 	}
 	n := slices.IndexFunc(f.Workflow.Nodes, func(n NodeDTO) bool { return n.ID == j.NodeID })

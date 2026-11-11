@@ -11,6 +11,15 @@ type browserRetryCapabilityKey struct{}
 type browserNativeReferencesKey struct{}
 type browserBatchCapabilityKey struct{}
 type browserPreparationWindowKey struct{}
+type browserBatchAllKey struct{}
+
+func WithBrowserBatchAll(ctx context.Context) context.Context {
+	return context.WithValue(WithBrowserBatchCapability(ctx), browserBatchAllKey{}, true)
+}
+func BrowserBatchAllCapable(ctx context.Context) bool {
+	v, _ := ctx.Value(browserBatchAllKey{}).(bool)
+	return v
+}
 
 func WithBrowserPreparationWindow(ctx context.Context) context.Context {
 	return context.WithValue(ctx, browserPreparationWindowKey{}, true)
@@ -30,14 +39,20 @@ func BrowserBatchCapable(ctx context.Context) bool {
 
 // 批次指令只由网站调度器设置；prepared/verified 是原节点的持久回执。
 type BrowserVideoBatch struct {
-	ID         string `json:"id"`
-	Order      int    `json:"order"`
-	Command    string `json:"command"`
-	Prepared   bool   `json:"prepared,omitempty"`
-	Verified   bool   `json:"verified,omitempty"`
-	LastClaim  int64  `json:"lastClaim,omitempty"`
-	SourceHash string `json:"sourceHash,omitempty"`
-	Resume     uint64 `json:"resume,omitempty"`
+	// 新批次整批发送；准备窗口不截断发送名单，旧批次保持原协议。
+	SubmitAll    bool   `json:"submitAll,omitempty"`
+	SubmitPermit string `json:"submitPermit,omitempty"`
+	RetryEach    bool   `json:"retryEach,omitempty"`
+	PrepareUntil int64  `json:"prepareUntil,omitempty"`
+	PrepareLimit int    `json:"prepareLimit,omitempty"`
+	ID           string `json:"id"`
+	Order        int    `json:"order"`
+	Command      string `json:"command"`
+	Prepared     bool   `json:"prepared,omitempty"`
+	Verified     bool   `json:"verified,omitempty"`
+	LastClaim    int64  `json:"lastClaim,omitempty"`
+	SourceHash   string `json:"sourceHash,omitempty"`
+	Resume       uint64 `json:"resume,omitempty"`
 	// 本站画布上的行列，扩展按统一间距在豆包画布排成同样的网格。
 	Layout bool   `json:"layout,omitempty"`
 	Row    int    `json:"row,omitempty"`
@@ -192,10 +207,11 @@ type BrowserVideoState struct {
 
 // 网站账号池独立保存；每日计数为本站调度上限，不代表网页实际余额。
 type BrowserPoolSettings struct {
-	Enabled     bool              `json:"enabled"`
-	Concurrency int               `json:"concurrency"`
-	Revision    uint64            `json:"revision"`
-	Prices      map[string]string `json:"prices"`
+	PrepareConcurrency int               `json:"prepareConcurrency"`
+	Enabled            bool              `json:"enabled"`
+	Concurrency        int               `json:"concurrency"`
+	Revision           uint64            `json:"revision"`
+	Prices             map[string]string `json:"prices"`
 }
 
 type BrowserPoolAccount struct {

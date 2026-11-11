@@ -32,14 +32,34 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 		if batchSelected < 0 {
 			return nil, nil
 		}
-		if domain.BrowserPreparationWindowCapable(ctx) {
+		if state.Jobs[batchSelected].Batch.SubmitAll && state.Jobs[batchSelected].Batch.Command == "prepare" && (state.Jobs[batchSelected].Phase == "queued" || batchPreparationEligible(state.Jobs[batchSelected])) {
+			granted, e := s.claimWholePreparation(ctx, &state, owner, device, batchSelected)
+			if e != nil {
+				return nil, e
+			}
+			// 其他批次占满全站名额时，仍继续本连接已持有租约的工作。
+			if granted < 0 {
+				for i, pending := range state.Jobs {
+					if pending.DeviceID == device && pending.Batch != nil && pending.Batch.SubmitAll && batchPreparationEligible(pending) && pending.Batch.PrepareUntil > time.Now().Unix() {
+						granted, e = s.claimWholePreparation(ctx, &state, owner, device, i)
+						break
+					}
+				}
+			}
+			if e != nil || granted < 0 {
+				return nil, e
+			}
+			batchSelected = granted
+		} else if domain.BrowserPreparationWindowCapable(ctx) {
 			claimBatchPreparationWindow(&state, owner, device, batchSelected)
 		}
 		if err := s.saveBrowserState(ctx, owner, state); err != nil {
 			return nil, err
 		}
 		job := browserWorkerJob(state.Jobs[batchSelected], state, device)
-		if domain.BrowserPreparationWindowCapable(ctx) {
+		if job.Batch.SubmitAll {
+			job.Batch.PreparePeers = wholePreparationPeers(state, state.Jobs[batchSelected], device)
+		} else if domain.BrowserPreparationWindowCapable(ctx) {
 			job.Batch.PreparePeers = batchPreparationPeers(state, state.Jobs[batchSelected], device)
 		}
 		return job, nil
@@ -245,6 +265,9 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if !validPoolAttempt(ctx, *j) {
 		return ErrRunNotFound
 	}
+	if j.Batch != nil && j.Batch.SubmitAll && event.Phase == "submitting" {
+		return batchGateError()
+	}
 	if err := s.validateBrowserBatchEvent(ctx, f, state, *j, event); err != nil {
 		return err
 	}
@@ -374,20 +397,7 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 		}
 	}
 	if event.Phase == "submitting" {
-		if j.Pool && !j.SubmissionStarted {
-			for k := range state.Devices {
-				if state.Devices[k].ID == device && state.Devices[k].Pool != nil {
-					a := state.Devices[k].Pool
-					day, _ := poolCalendar(time.Now())
-					if a.Day != day {
-						a.Day, a.Submitted = day, 0
-					}
-					a.Submitted++
-					j.QuotaDay = day
-				}
-			}
-		}
-		j.SubmissionStarted = true
+		markBrowserSubmitting(&state, j, device)
 	}
 	j.Revision++
 	st := j.Run.States[j.NodeID]

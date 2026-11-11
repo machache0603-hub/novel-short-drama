@@ -2,7 +2,7 @@
 export async function videoNodePage(command, payload) {
   if (payload.entries) {
     const entries = payload.entries, first = entries[0]
-    if (!Array.isArray(entries) || !entries.length || entries.length > 3 || !['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command) || !first?.job?.batch?.id || entries.some(p => p.entries || p.canvasURL !== payload.canvasURL || p.job?.batch?.id !== first.job.batch.id || p.job.deviceId !== first.job.deviceId || p.job.workflowId !== first.job.workflowId || p.job.referenceMode !== 'canvas-v1') || new Set(entries.map(p => p.job.id)).size !== entries.length) return { ok: false, code: 'uncertain', nodeCreationDispatched: false }
+    if (!Array.isArray(entries) || !entries.length || entries.length > (first?.job?.batch?.submitAll ? 100 : 3) || !['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command) || !first?.job?.batch?.id || entries.some(p => p.entries || p.canvasURL !== payload.canvasURL || p.job?.batch?.id !== first.job.batch.id || p.job.deviceId !== first.job.deviceId || p.job.workflowId !== first.job.workflowId || p.job.referenceMode !== 'canvas-v1' || !!p.job.batch.submitAll !== !!first.job.batch.submitAll) || new Set(entries.map(p => p.job.id)).size !== entries.length) return { ok: false, code: 'uncertain', nodeCreationDispatched: false }
     return { ok: true, results: await Promise.all(entries.map(entry => videoNodePage(command, entry))) }
   }
   let dispatched = false

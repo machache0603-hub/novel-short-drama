@@ -142,6 +142,15 @@ func batchRetryLeft(state domain.BrowserVideoState, j domain.BrowserVideoJob) in
 	if j.Batch == nil || j.Batch.RetryTarget <= 0 {
 		return 0
 	}
+	if j.Batch.RetryEach {
+		left := 0
+		for _, other := range state.Jobs {
+			if browserBatchSame(j, other) && !browserTerminal(other) && !browserResultReady(other) {
+				left++
+			}
+		}
+		return left
+	}
 	ready := 0
 	for _, other := range state.Jobs {
 		if browserBatchSame(j, other) && browserResultReady(other) {
@@ -180,7 +189,7 @@ func batchSubmitPeers(state domain.BrowserVideoState, j domain.BrowserVideoJob, 
 		}
 	}
 	slices.SortStableFunc(peers, func(a, b domain.BrowserVideoJob) int { return a.Batch.Order - b.Batch.Order })
-	if j.Pool {
+	if j.Pool && !j.Batch.SubmitAll {
 		active := 0
 		for _, other := range state.Jobs {
 			if other.SubmissionStarted && !browserTerminal(other) {

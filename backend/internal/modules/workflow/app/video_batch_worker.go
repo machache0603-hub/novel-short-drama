@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+type batchTickKey struct{}
+type batchTick struct{ dispatchPending bool }
+
 func (s *service) videoBatchLoop(user ctxutil.User, id, key string, token *int) {
 	defer s.imageDeliveryWG.Done()
 	defer s.batchWorkers.CompareAndDelete(key, token)
@@ -22,7 +25,8 @@ func (s *service) videoBatchLoop(user ctxutil.User, id, key string, token *int) 
 			}
 			ctx = ctxutil.WithCurrentUser(s.imageDeliveryCtx, active)
 		}
-		keep, err := s.advanceVideoBatch(ctx, id)
+		tick := &batchTick{}
+		keep, err := s.advanceVideoBatch(context.WithValue(ctx, batchTickKey{}, tick), id)
 		if errors.Is(err, ErrNotFound) {
 			return
 		}
@@ -38,7 +42,12 @@ func (s *service) videoBatchLoop(user ctxutil.User, id, key string, token *int) 
 			}
 			return
 		}
-		timer := time.NewTimer(2 * time.Second)
+		delay := 2 * time.Second
+		// 新整批只在创建本站派发记录时快速推进；等待豆包时仍沿用原轮询。
+		if err == nil && tick.dispatchPending {
+			delay = 25 * time.Millisecond
+		}
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -84,6 +93,14 @@ func (s *service) advanceVideoBatch(ctx context.Context, id string) (bool, error
 	}
 	if r.Batch.Mode == browserBatchMode {
 		defer unlock()
+		if tick, ok := ctx.Value(batchTickKey{}).(*batchTick); ok && r.Batch.SubmitAll && r.Batch.Status == "running" {
+			for _, item := range r.Batch.Items {
+				if item.RunID == "" && item.Status == "queued" && !item.StopRequested {
+					tick.dispatchPending = true
+					break
+				}
+			}
+		}
 		return s.advancePreparedVideoBatch(ctx, f)
 	}
 	for i, item := range r.Batch.Items {

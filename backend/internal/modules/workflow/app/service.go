@@ -116,61 +116,63 @@ type Service interface {
 }
 
 type service struct {
-	batchWorkers           sync.Map
-	batchUser              func(context.Context, int64) (ctxutil.User, error)
-	textMaxOutputTokens    int
-	browserHostMu          sync.Mutex
-	browserHost            *browserhost.Client
-	browserMu              sync.Mutex
-	browserEvents          browserRunEvents
-	browserVideos          *repository.BrowserVideoStore
-	browserUploads         map[string]bool
-	browserImageSlots      chan struct{}
-	browserUpload          func(context.Context, doubaoweb.Ticket, string, []byte) error
-	taskDefaults           *repository.TaskDefaultsStore
-	imageSubmissions       *repository.ImageSubmissionStore
-	imageResumeTask        func(context.Context, contract.ImageTaskSubmission) (imagegen.MediaDTO, error)
-	imageDeliveries        *repository.ImageDeliveryStore
-	imageDeliveryCtx       context.Context
-	imageDeliveryCancel    context.CancelFunc
-	imageDeliveryWG        sync.WaitGroup
-	imageDeliveryLifecycle sync.Mutex
-	imageDeliveryClosing   bool
-	imageRecoveryLocks     sync.Map
-	imageDownload          func(context.Context, domain.ImageDeliverySource) (imagegen.MediaDTO, error)
-	imageDeliveryDelay     time.Duration
-	imageDownloadSlots     chan struct{}
-	imageDownloadCacheRoot string
-	resumableImageCharges  map[string]int64
-	usage                  *repository.UsageStore
-	canvasSaveUsage        canvasSaveUsageLimiter
-	concurrencyMu          sync.Mutex
-	concurrencyStore       concurrencyRepository
-	concurrencyDefaults    ConcurrencySettingsDTO
-	userConcurrencyStore   userConcurrencyRepository
-	userConcurrency        map[int64]domain.UserConcurrencyOverride
-	requireExistingUser    func(context.Context, int64) error
-	routes                 *routeRegistry
-	billing                Billing
-	imageFactory           imageGeneratorFactory
-	imageModels            *imageModelRegistry
-	imageJobs              sync.Map
-	imageQueue             sync.Map // generation ID -> immutable live queue counts
-	imageControls          sync.Map // immutable job ID -> *imageJobControl
-	videoLinks             *videoAssetLinks
-	withTx                 func(context.Context, func(context.Context) error) error
-	slots                  *executionSlots
-	repo                   Repository
-	models                 *modelRegistry
-	textProviders          *textProviderRegistry
-	videoModels            *videoModelRegistry
-	templates              templateStore
-	resolve                func(ref string) AIProvider     // 按节点模型引用解析执行器(可在测试中替换)
-	resolveVideo           func(ref string) videoGenerator // 按节点视频模型引用解析执行器(可在测试中替换)
-	assets                 AssetReader                     // 附件内容来源(可为 nil,此时附件运行时跳过)
-	assetSink              AssetWriter                     // 媒体产物写回资产库(可为 nil,此时媒体节点运行失败)
-	chars                  CharacterReader                 // 角色卡来源(可为 nil,此时 {{角色:名字}} 引用保留原文)
-	logger                 *slog.Logger
+	batchWorkers              sync.Map
+	batchUser                 func(context.Context, int64) (ctxutil.User, error)
+	textMaxOutputTokens       int
+	browserHostMu             sync.Mutex
+	browserHost               *browserhost.Client
+	browserMu                 sync.Mutex
+	browserPrepareInitialized bool
+	browserPrepareLeases      map[string]browserPrepareLease
+	browserEvents             browserRunEvents
+	browserVideos             *repository.BrowserVideoStore
+	browserUploads            map[string]bool
+	browserImageSlots         chan struct{}
+	browserUpload             func(context.Context, doubaoweb.Ticket, string, []byte) error
+	taskDefaults              *repository.TaskDefaultsStore
+	imageSubmissions          *repository.ImageSubmissionStore
+	imageResumeTask           func(context.Context, contract.ImageTaskSubmission) (imagegen.MediaDTO, error)
+	imageDeliveries           *repository.ImageDeliveryStore
+	imageDeliveryCtx          context.Context
+	imageDeliveryCancel       context.CancelFunc
+	imageDeliveryWG           sync.WaitGroup
+	imageDeliveryLifecycle    sync.Mutex
+	imageDeliveryClosing      bool
+	imageRecoveryLocks        sync.Map
+	imageDownload             func(context.Context, domain.ImageDeliverySource) (imagegen.MediaDTO, error)
+	imageDeliveryDelay        time.Duration
+	imageDownloadSlots        chan struct{}
+	imageDownloadCacheRoot    string
+	resumableImageCharges     map[string]int64
+	usage                     *repository.UsageStore
+	canvasSaveUsage           canvasSaveUsageLimiter
+	concurrencyMu             sync.Mutex
+	concurrencyStore          concurrencyRepository
+	concurrencyDefaults       ConcurrencySettingsDTO
+	userConcurrencyStore      userConcurrencyRepository
+	userConcurrency           map[int64]domain.UserConcurrencyOverride
+	requireExistingUser       func(context.Context, int64) error
+	routes                    *routeRegistry
+	billing                   Billing
+	imageFactory              imageGeneratorFactory
+	imageModels               *imageModelRegistry
+	imageJobs                 sync.Map
+	imageQueue                sync.Map // generation ID -> immutable live queue counts
+	imageControls             sync.Map // immutable job ID -> *imageJobControl
+	videoLinks                *videoAssetLinks
+	withTx                    func(context.Context, func(context.Context) error) error
+	slots                     *executionSlots
+	repo                      Repository
+	models                    *modelRegistry
+	textProviders             *textProviderRegistry
+	videoModels               *videoModelRegistry
+	templates                 templateStore
+	resolve                   func(ref string) AIProvider     // 按节点模型引用解析执行器(可在测试中替换)
+	resolveVideo              func(ref string) videoGenerator // 按节点视频模型引用解析执行器(可在测试中替换)
+	assets                    AssetReader                     // 附件内容来源(可为 nil,此时附件运行时跳过)
+	assetSink                 AssetWriter                     // 媒体产物写回资产库(可为 nil,此时媒体节点运行失败)
+	chars                     CharacterReader                 // 角色卡来源(可为 nil,此时 {{角色:名字}} 引用保留原文)
+	logger                    *slog.Logger
 
 	mu   sync.Mutex
 	runs map[string]*liveRun // runID → 运行中/刚结束的运行

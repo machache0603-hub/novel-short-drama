@@ -79,13 +79,37 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 	handle := func(pattern string, fn http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			attempt, _ := strconv.ParseUint(r.Header.Get("X-Browser-Job-Attempt"), 10, 64)
-			if r.Header.Get("X-Browser-Batch-Version") == "1" {
+			if r.Header.Get("X-Browser-Batch-Version") == "1" || r.Header.Get("X-Browser-Batch-Version") == "2" {
 				r = r.WithContext(domain.WithBrowserBatchCapability(r.Context()))
+			}
+			if r.Header.Get("X-Browser-Batch-Version") == "2" {
+				r = r.WithContext(domain.WithBrowserBatchAll(r.Context()))
 			}
 			if r.Header.Get("X-Browser-Prepare-Window") == "3" {
 				r = r.WithContext(domain.WithBrowserPreparationWindow(r.Context()))
 			}
 			fn(w, r.WithContext(domain.WithBrowserAttempt(r.Context(), attempt)))
+		})
+	}
+	if batchService, ok := h.svc.(interface {
+		BrowserBatchSnapshot(context.Context, string, string) (domain.BrowserBatchSnapshot, error)
+		SubmitBrowserBatch(context.Context, string, string, domain.BrowserBatchSubmitRequest) (domain.BrowserBatchSubmitReceipt, error)
+	}); ok {
+		handle("GET /api/browser-video/jobs/{jobId}/batch", func(w http.ResponseWriter, r *http.Request) {
+			result, err := batchService.BrowserBatchSnapshot(r.Context(), browserToken(r), r.PathValue("jobId"))
+			browserResponse(w, result, err)
+		})
+		handle("POST /api/browser-video/jobs/{jobId}/submit-batch", func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, 32768)
+			d := json.NewDecoder(r.Body)
+			d.DisallowUnknownFields()
+			var req domain.BrowserBatchSubmitRequest
+			if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+				response.Error(w, errs.ErrBadRequestBody)
+				return
+			}
+			result, err := batchService.SubmitBrowserBatch(r.Context(), browserToken(r), r.PathValue("jobId"), req)
+			browserResponse(w, result, err)
 		})
 	}
 	handle("POST /api/browser-video/pair", func(w http.ResponseWriter, r *http.Request) {

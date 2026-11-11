@@ -4,7 +4,8 @@ import { preparationError, localPreparationCodes } from './preparation-errors.js
 export const preparationLimit = 3
 const same = (a, b) => a?.id === b?.id && (a?.attempt || 0) === (b?.attempt || 0)
 const localFor = (s, job) => same(s.currentJob, job) && s.local?.jobId === job.id ? s.local : s.batchCheckpoints?.[checkpointKey(job)]?.local
-const eligible = job => job?.batch?.command === 'prepare' && job.phase === 'preparing' && !job.submissionStarted && !job.sessionUrl && !job.retryOf
+const eligible = job => (job?.batch?.command === 'prepare' || job?.batch?.submitAll && ['verify', 'submit'].includes(job.batch.command)) && job.phase === 'preparing' && !job.submissionStarted && !job.sessionUrl && !job.retryOf
+const limitFor = job => job?.batch?.submitAll ? 100 : preparationLimit
 const gateError = () => Object.assign(Error('batch_wait'), { code: 60045 })
 
 export function serialQueue() {
@@ -93,15 +94,15 @@ export function preparationScopes(storage, config, activeJobs) {
 
 export async function preparationJobs(job, readJob) {
   const peers = job.batch?.preparePeers
-  if (!eligible(job) || !Array.isArray(peers) || !peers.some(p => same(p, job)) || !peers.length || peers.length > preparationLimit || new Set(peers.map(p => p.id)).size !== peers.length) return []
+  if (!eligible(job) || !Array.isArray(peers) || !peers.some(p => same(p, job)) || !peers.length || peers.length > limitFor(job) || new Set(peers.map(p => p.id)).size !== peers.length) return []
   const jobs = await Promise.all(peers.map(p => readJob({ ...job, id: p.id, attempt: p.attempt || 0 })))
   const canvas = job.target?.canvasUrl || job.canvasCache?.url
-  if (!canvas || jobs.some((peer, i) => !same(peer, peers[i]) || !eligible(peer) || peer.batch.id !== job.batch.id || peer.workflowId !== job.workflowId || peer.deviceId !== job.deviceId || (peer.batch.resume || 0) !== (job.batch.resume || 0) || (peer.target?.canvasUrl || peer.canvasCache?.url) !== canvas)) throw gateError()
+  if (!canvas || jobs.some((peer, i) => !same(peer, peers[i]) || !eligible(peer) || peer.batch.command !== job.batch.command || !!peer.batch.submitAll !== !!job.batch.submitAll || peer.batch.id !== job.batch.id || peer.workflowId !== job.workflowId || peer.deviceId !== job.deviceId || (peer.batch.resume || 0) !== (job.batch.resume || 0) || (peer.target?.canvasUrl || peer.canvasCache?.url) !== canvas)) throw gateError()
   return jobs
 }
 
 export async function runPreparationWindow(jobs, io) {
-  if (!jobs.length || jobs.length > preparationLimit) throw gateError()
+  if (!jobs.length || jobs.length > limitFor(jobs[0])) throw gateError()
   for (const job of jobs) await io.init(job)
   let stopped = false
   const page = serialQueue()
