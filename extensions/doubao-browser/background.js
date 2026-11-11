@@ -8,7 +8,7 @@ import { installPageRuntime } from './page-runtime.js'
 import { advanceVideoPreparation } from './video-pipeline.js'
 import { activateTaskTab, prepareTaskTab } from './task-tab.js'
 import { preparationTabs, createExecutionTab, executionTabs, retryExecutionWindow, pageReply } from './task-window.js'
-import { preparationCodes, preparationFailure, preparationError } from './preparation-errors.js'
+import { preparationCodes, preparationFailure, preparationError, localPreparationCodes } from './preparation-errors.js'
 import { referenceRequest } from './reference-client.js'
 import { inspectTransfer, startTransfer, transferRequest } from './video-transfer-client.js'
 import { sameTransfer, transferDelivery, transferFailure, TRANSFER_TARGET } from './video-transfer-state.js'
@@ -23,6 +23,9 @@ import { videoNodePage } from './video-node-page.js'
 import { batchPage } from './batch-page.js'
 import { holdsSubmit, holdFresh, retryCodes, submitGroup, syncRetry } from './batch-control.js'
 import { preparationJobs, preparationScopes, runPreparationWindow } from './preparation-window.js'
+import { installNativeVideoRuntime } from './native-video-runtime.js'
+import { nativeVideoPage } from './native-video-page.js'
+import { nodePageBatch } from './node-page-batch.js'
 
 let working = false
 let canvasTimer
@@ -47,6 +50,16 @@ const api = async (config, path, body = {}, method = 'POST', job) => {
 }
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra }, 'POST', job)
 const preparePageRuntime = tabId => pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: installPageRuntime }))
+const usesNativeDraft = job => job?.batch?.layout === true && job.referenceMode === 'canvas-v1' && !job.retryOf
+async function prepareNativeVideoRuntime(tabId) {
+  await preparePageRuntime(tabId)
+  await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: installNativeVideoRuntime }))
+}
+const groupedNodes = nodePageBatch(async (tabId, command, payload) => {
+  await preparePageRuntime(tabId)
+  const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: [command, payload] }))
+  return result?.[0]?.result
+})
 async function canvasCall(job, tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('page_changed')
@@ -115,6 +128,23 @@ async function tabCall(tabId, command, payload) {
 async function nodeCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw new Error('page_changed')
+  if (usesNativeDraft(payload.job)) {
+    if (['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command)) return groupedNodes(tabId, command, payload)
+    if (command === 'check-canvas') {
+      await preparePageRuntime(tabId)
+      const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: ['inspect', payload] }))
+      return result?.[0]?.result
+    }
+    if (['configure', 'prepare-native-draft', 'verify-native-draft', 'check-reference'].includes(command)) {
+      const { local } = await jobCheckpoint(payload.job)
+      if (local?.jobId !== payload.job.id || local.canvasNodeId !== payload.nodeId || local.canvasSessionURL !== payload.canvasURL || (local.attempt || 0) !== (payload.job.attempt || 0)) throw preparationError('uncertain', command)
+      const bound = { ...payload, nativeDraft: true, bindings: local.nativeReferences || [] }
+      if (command === 'check-reference') return nativeReferenceCall(tabId, 'verify-reference', bound)
+      await prepareNativeVideoRuntime(tabId)
+      const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: nativeVideoPage, args: [command, bound] }))
+      return result?.[0]?.result
+    }
+  }
   if (['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command)) {
     await preparePageRuntime(tabId)
     const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: [command, payload] }))
@@ -136,7 +166,8 @@ async function nodeCall(tabId, command, payload) {
 async function nativeReferenceCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', 'direct-bind')
-  await preparePageRuntime(tabId)
+  if (usesNativeDraft(payload.job)) { payload = { ...payload, nativeDraft: true }; await prepareNativeVideoRuntime(tabId) }
+  else await preparePageRuntime(tabId)
   const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: nativeReferencePage, args: [command, payload] }), 45000)
   return result?.[0]?.result
 }
@@ -151,7 +182,8 @@ async function verifyNativeReferences(message, sender) {
 async function directReferenceCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', `direct-${command}`, payload.index + 1)
-  await preparePageRuntime(tabId)
+  if (usesNativeDraft(payload.job)) { payload = { ...payload, nativeDraft: true }; await prepareNativeVideoRuntime(tabId) }
+  else await preparePageRuntime(tabId)
   const results = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: directReferencePage, args: [command, payload] }), 120000)
   return results[0]?.result
 }
@@ -165,7 +197,8 @@ async function retryPageCall(tabId, command, payload) {
 async function batchPageCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', command)
-  await preparePageRuntime(tabId)
+  if (payload.entries?.some(e => e.fingerprint)) await prepareNativeVideoRuntime(tabId)
+  else await preparePageRuntime(tabId)
   const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: batchPage, args: [command, payload] }), 60000)
   return result?.[0]?.result
 }
@@ -328,6 +361,7 @@ async function download(config, job, local) {
 async function prepareOne(config, job, scope = primaryScope, window) {
   let { local } = await scope.read()
   let preparingNode = false
+  const nativeDraft = usesNativeDraft(job)
   if (actionFor(job, local) !== 'prepare' || recoveryDelay(local)) return
   const confirmActive = async () => {
     window?.check()
@@ -336,17 +370,17 @@ async function prepareOne(config, job, scope = primaryScope, window) {
     if (job.batch && (current?.batch?.command !== job.batch.command || current.batch.command === 'wait' || current.phase !== 'preparing' || (current.batch.resume || 0) !== (job.batch.resume || 0))) throw Object.assign(Error('batch_wait'), { code: 60045 })
     if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted || job.pool && current.attempt !== job.attempt) throw preparationError('uncertain', 'check-task')
   }
-  const page = (task, select = false) => window ? window.page(async () => {
+  const page = (task, select = false, native = false) => !window && !nativeDraft ? task() : (window ? native && nativeDraft ? window.native : window.page : task => task())(async () => {
     await confirmActive()
-    if (select) {
+    if (select && !nativeDraft) {
       const next = (await scope.read()).local
       const ready = await nodeCall(next.tabId, 'prepare-native', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL })
       if (!ready?.ok) throw preparationError(ready?.code || 'editor_not_ready', 'select-video-node')
     }
     const result = await task()
-    if (result?.ok === false && !['uncertain', 'parameters', 'reference_size', 'reference_decode', 'reference_upload', 'direct_reference_upload', 'node_creation_unconfirmed'].includes(result.code)) window.stop()
+    if (result?.ok === false && !localPreparationCodes.has(result.code)) window?.stop()
     return result
-  }) : task()
+  })
   try {
     if (window && !local.tabId) {
       if (local.canvasNodeId || local.nodeCreateIntent || local.intent) throw preparationError('uncertain', 'check-canvas')
@@ -377,15 +411,15 @@ async function prepareOne(config, job, scope = primaryScope, window) {
     }
     if (!window && await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
     local = await advanceVideoPreparation(job, local, {
-      plannedNodes: true, save: savePreparation,
+      plannedNodes: true, nativeDraft, save: savePreparation,
       restoreRetryNode: payload => page(() => retryPageCall(local.tabId, 'restore', payload)),
       verifyRetryNode: payload => page(() => retryPageCall(local.tabId, 'verify', payload)),
-      call: (command, payload) => page(() => nodeCall(local.tabId, command, payload)),
+      call: (command, payload) => page(() => nodeCall(local.tabId, command, payload), false, true),
       directReference: next => advanceBatchReferences(job, next, {
-        save: savePreparation, progress, confirmActive,
+        save: savePreparation, progress, confirmActive, pageConfirmsActive: !!window || nativeDraft,
         api: (path, body, method) => api(config, path, body, method, job),
-        page: (command, payload) => page(() => directReferenceCall(next.tabId, command, payload), true),
-        native: (command, payload) => page(() => nativeReferenceCall(next.tabId, command, payload), true),
+        page: (command, payload) => page(() => directReferenceCall(next.tabId, command, payload), true, true),
+        native: (command, payload) => page(() => nativeReferenceCall(next.tabId, command, payload), true, true),
         ...(window ? { claimReference: async (index, state) => {
           const owner = await window.scopes.claimReference(job, state, index)
           if (!owner) return true
@@ -393,7 +427,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
           if (source?.id !== owner.id || source.phase !== 'preparing' || source.batch?.command !== 'prepare') throw preparationError('direct_reference_upload', 'shared-reference', index + 1)
           return false
         } } : {}),
-        checkReference: index => page(() => nodeCall(next.tabId, 'check-reference', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL, index }), true).then(result => { if (!result?.ok) throw preparationError(result?.code || 'reference_upload', 'check-reference', index + 1) }),
+        checkReference: index => page(() => nodeCall(next.tabId, 'check-reference', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL, index }), true, true).then(result => { if (!result?.ok) throw preparationError(result?.code || 'reference_upload', 'check-reference', index + 1) }),
         release: payload => page(() => directReferenceCall(next.tabId, 'release', payload)).catch(() => {}),
       }),
       releaseReference: async () => { await referenceRequest('clear').catch(() => {}) },
@@ -402,7 +436,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
       ...(holdsSubmit(job) ? {
         holdReady: current => holdFresh(job, current),
         holdSubmit: async current => {
-          const checked = await batchPageCall(current.tabId, 'submit-check', { canvasURL: current.canvasSessionURL, entries: [{ jobId: job.id, attempt: job.attempt || 0, nodeId: current.canvasNodeId }] })
+          const checked = await batchPageCall(current.tabId, 'submit-check', { canvasURL: current.canvasSessionURL, entries: [{ jobId: job.id, attempt: job.attempt || 0, nodeId: current.canvasNodeId, fingerprint: current.nativeDraftFingerprint }] })
           if (!checked?.ok) throw preparationError(['login', 'verification', 'page_changed', 'uncertain'].includes(checked?.code) ? checked.code : 'controls_not_ready', 'submit-all')
         },
       } : {}),
@@ -421,7 +455,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
     const latest = (await scope.read()).local
     const failure = preparationFailure(error)
     failure.referenceNumber ||= latest.videoStep === 'references' ? (latest.referenceIndex || 0) + 1 : 0
-    if (window && !['node_creation_unconfirmed', 'uncertain', 'parameters', 'reference_size', 'reference_decode', 'reference_upload', 'direct_reference_upload'].includes(failure.code)) window.stop()
+    if (window && !localPreparationCodes.has(failure.code)) window.stop()
     await retryOrPause(config, job, latest, failure, latest.intent ? 'observe' : 'prepare', scope)
   }
 }

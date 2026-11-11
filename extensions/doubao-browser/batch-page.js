@@ -66,10 +66,30 @@ export async function batchPage(command, payload) {
         const owned = item?.kind === 'video' && item.editor === true && item.ext?.[markerKey] === await markerOf(ctx, entry) && (!item.asset || item.asset.status === 'init' && !item.asset.uri)
         const usable = props && typeof props.controller.submit === 'function' && props.controller.phase === 'idle' && !props.controller.submitInFlight && !props.controller.generationBlockReason && props.services.drafts.getPhase(entry.nodeId) === 'idle'
         const submit = owned && usable ? draftOf(props, entry.nodeId) : null
-        if (submit) ready.push({ entry, props, submit })
+        if (submit && entry.fingerprint) {
+          const api = globalThis.__mojianNativeVideoV1, draft = props.services.drafts.get(entry.nodeId)
+          const matching = api && /^[a-f0-9]{64}$/.test(entry.fingerprint) && await api.fingerprint(draft, item.title) === entry.fingerprint
+          const refsMatch = (draft.references || []).every(ref => {
+            const image = context().projection.document.itemsById[ref.itemId]
+            return image?.kind === 'image' && image.asset?.status === 'success' && image.asset.uri === ref.uri && Number(image.asset.meta?.naturalWidth) === ref.width && Number(image.asset.meta?.naturalHeight) === ref.height
+          })
+          let inputMatches = false
+          if (matching) {
+            const input = api.input({ ...ctx, service: props.services }, entry.nodeId)
+            inputMatches = !input || api.signature(input.editorRuntime.getDocument()) === api.signature(draft.editorV2Document?.document) && api.sameParameters(input.runtime.stores.input.getState().actionValue, draft.actionValues)
+          }
+          if (!matching || !refsMatch || !inputMatches) { blocked.push({ nodeId: entry.nodeId, reason: 'draft' }); continue }
+        }
+        if (submit) ready.push({ entry, props, submit, draft: props.services.drafts.get(entry.nodeId), item })
         else blocked.push({ nodeId: entry.nodeId, reason: !owned ? 'node' : !props || typeof props.controller.submit !== 'function' ? 'component' : !usable ? 'busy' : 'draft' })
       }
       if (blocked.length) return { ok: false, code: blocked.some(b => b.reason === 'component') ? 'submit_unavailable' : 'controls_not_ready', dispatched: false, blocked }
+      // 哈希计算会让出执行权；提交前再核对引用身份，迟到编辑不能混入本次发送。
+      const fresh = context()
+      for (const row of ready) {
+        if (row.entry.fingerprint && (fresh.projection.document.itemsById[row.entry.nodeId] !== row.item || row.props.services.drafts.get(row.entry.nodeId) !== row.draft || component(fresh, row.entry.nodeId)?.controller !== row.props.controller)) blocked.push({ nodeId: row.entry.nodeId, reason: 'draft' })
+      }
+      if (blocked.length) return { ok: false, code: 'controls_not_ready', dispatched: false, blocked }
       if (command === 'submit-check') return { ok: true }
       // 同一个任务内连续调用全部节点的提交方法，不等待前一个受理。
       context()

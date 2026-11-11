@@ -35,6 +35,8 @@ export async function directReferencePage(command, payload) {
     const state = globalThis.__mojianDirectReferences ||= { records: new Map() }
     const key = `${payload.job.id}:${payload.nodeId}:${payload.index}`
     if (command === 'release') { state.records.delete(key); return { ok: true } }
+    const nativeScope = payload.nativeDraft ? await globalThis.__mojianNativeVideoV1.node(payload) : null
+    if (nativeScope && !['prepare', 'commit', 'register'].includes(command)) throw new Error('uncertain')
     for (const [k, item] of state.records) if (item.expiresAt && item.expiresAt < Date.now()) state.records.delete(k)
     const name = `mojian-${payload.job.id}-${payload.index + 1}.${payload.meta.mime === 'image/jpeg' ? 'jpg' : payload.meta.mime === 'image/webp' ? 'webp' : 'png'}`
     const encoder = new TextEncoder()
@@ -84,6 +86,7 @@ export async function directReferencePage(command, payload) {
     }
     function context() {
       if (location.href !== payload.canvasURL || accountOf() !== owner) throw new Error('page_changed')
+      if (nativeScope) return nativeScope.read()
       const surfaces = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(e => e.getClientRects().length)
       if (surfaces.length !== 1) throw new Error('direct_reference_adapter')
       const nodes = [...surfaces[0].querySelectorAll('.react-flow__node[data-id]')].filter(e => e.dataset.id === payload.nodeId)
@@ -199,6 +202,6 @@ export async function directReferencePage(command, payload) {
     }
     throw new Error('direct_reference_adapter')
   } catch (error) {
-    return { ok: false, code: ['page_changed', 'uncertain', 'direct_reference_adapter', 'direct_reference_auth', 'direct_reference_upload'].includes(error.message) ? error.message : 'direct_reference_adapter' }
+    return { ok: false, code: ['login', 'verification', 'controls_not_ready', 'node_component_unavailable', 'node_creation_unconfirmed', 'page_changed', 'uncertain', 'direct_reference_adapter', 'direct_reference_auth', 'direct_reference_upload'].includes(error.message) ? error.message : 'direct_reference_adapter' }
   }
 }

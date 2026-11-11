@@ -1,5 +1,5 @@
 import { checkpointKey, checkpointJob } from './batch-checkpoints.js'
-import { preparationError } from './preparation-errors.js'
+import { preparationError, localPreparationCodes } from './preparation-errors.js'
 
 export const preparationLimit = 3
 const same = (a, b) => a?.id === b?.id && (a?.attempt || 0) === (b?.attempt || 0)
@@ -105,19 +105,20 @@ export async function runPreparationWindow(jobs, io) {
   for (const job of jobs) await io.init(job)
   let stopped = false
   const page = serialQueue()
+  const guarded = async task => {
+    control.check()
+    try { return await task() }
+    catch (error) {
+      if (error.code !== 60045 && !localPreparationCodes.has(error.message)) stopped = true
+      throw error
+    }
+  }
   const control = {
     stop: () => { stopped = true },
     check: () => { if (stopped) throw gateError() },
-    page: task => page(async () => {
-      control.check()
-      try { return await task() }
-      catch (error) {
-        // A timed-out MAIN call may still be running. Do not change selection
-        // under it; only a later round may reconcile the original operation.
-        if (error.code !== 60045 && !['uncertain', 'parameters', 'reference_size', 'reference_decode', 'reference_upload', 'direct_reference_upload', 'node_creation_unconfirmed'].includes(error.message)) stopped = true
-        throw error
-      }
-    }),
+    page: task => page(() => guarded(task)),
+    // 原生节点操作不改变选择、视角或共享输入框，可在三个不同节点上并行。
+    native: guarded,
   }
   const results = await Promise.allSettled(jobs.map(job => io.advance(job, control)))
   const failed = results.find(r => r.status === 'rejected')

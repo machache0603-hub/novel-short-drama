@@ -21,7 +21,7 @@ export function batchLocals(job, local, checkpoints) {
   if (local?.jobId === job.id) out.set(job.id, { key: checkpointKey(job), local })
   return out
 }
-const entryOf = g => ({ jobId: g.local.jobId, attempt: g.local.attempt || 0, nodeId: g.local.canvasNodeId })
+const entryOf = g => ({ jobId: g.local.jobId, attempt: g.local.attempt || 0, nodeId: g.local.canvasNodeId, ...(g.local.nativeDraftFingerprint ? { fingerprint: g.local.nativeDraftFingerprint } : {}) })
 const peerJob = (job, g) => ({ id: g.local.jobId, attempt: g.local.attempt || 0, pool: job.pool })
 const canvasOf = local => local.canvasSessionURL || local.sessionURL
 

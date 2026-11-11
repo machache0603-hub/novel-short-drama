@@ -15,7 +15,7 @@ const browserBatchMode = "doubao_prepare_all"
 
 // 节点或素材的局部问题不阻止其他项准备；账号、窗口及持久化故障仍暂停整批。
 func batchLocalPreparationFailure(j domain.BrowserVideoJob) bool {
-	return !j.SubmissionStarted && j.SessionURL == "" && slices.Contains([]string{"node_creation_unconfirmed", "uncertain", "parameters", "reference_size", "reference_decode", "reference_upload", "direct_reference_upload"}, j.ErrorCode)
+	return !j.SubmissionStarted && j.SessionURL == "" && (slices.Contains([]string{"node_creation_unconfirmed", "node_component_unavailable", "node_draft_conflict", "uncertain", "parameters", "reference_size", "reference_decode", "reference_upload", "direct_reference_upload"}, j.ErrorCode) || j.ErrorCode == "editor_not_ready" && j.Target != nil && j.Target.NodeID != "")
 }
 
 func samePreparingBatch(ctx context.Context, j domain.BrowserVideoJob, node string) bool {

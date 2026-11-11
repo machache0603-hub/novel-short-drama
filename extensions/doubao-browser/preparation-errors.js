@@ -8,3 +8,7 @@ export function preparationFailure(error) {
   return { code: preparationCodes.has(error?.message) ? error.message : 'connection', step: error?.step || '', referenceNumber: error?.referenceNumber || 0 }
 }
 preparationCodes.add('node_creation_unconfirmed')
+preparationCodes.add('node_component_unavailable')
+preparationCodes.add('node_draft_conflict')
+// 只影响当前原节点；登录、验证、窗口、账号和存储故障仍停止整个准备窗口。
+export const localPreparationCodes = new Set(['node_creation_unconfirmed', 'node_component_unavailable', 'node_draft_conflict', 'editor_not_ready', 'uncertain', 'parameters', 'reference_size', 'reference_decode', 'reference_upload', 'direct_reference_upload'])

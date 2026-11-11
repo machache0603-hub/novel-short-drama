@@ -9,6 +9,12 @@ import (
 )
 
 func TestPreparedBatchLocalFailureDoesNotStopOtherPreparation(t *testing.T) {
+	for _, code := range []string{"node_creation_unconfirmed", "editor_not_ready", "node_component_unavailable", "node_draft_conflict"} {
+		t.Run(code, func(t *testing.T) { testPreparedBatchLocalFailure(t, code) })
+	}
+}
+
+func testPreparedBatchLocalFailure(t *testing.T, code string) {
 	s, ctx, token, wf, req := preparedFixture(t, 3)
 	submitBatch(t, s, ctx, wf, req)
 	for range 3 {
@@ -18,7 +24,13 @@ func TestPreparedBatchLocalFailureDoesNotStopOtherPreparation(t *testing.T) {
 	if err != nil || first == nil {
 		t.Fatalf("claim: %v", err)
 	}
-	err = s.UpdateBrowserVideo(ctx, token, first.ID, domain.BrowserVideoEvent{Phase: "attention", ErrorCode: "node_creation_unconfirmed", Preparation: &domain.BrowserVideoPreparation{Step: "recover-planned-node"}})
+	if code == "editor_not_ready" {
+		err = s.UpdateBrowserVideo(ctx, token, first.ID, domain.BrowserVideoEvent{Phase: "preparing", Target: &domain.BrowserVideoTarget{NodeID: "remote-" + first.NodeID, CanvasURL: "https://www.doubao.com/chat/12345"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = s.UpdateBrowserVideo(ctx, token, first.ID, domain.BrowserVideoEvent{Phase: "attention", ErrorCode: code, Preparation: &domain.BrowserVideoPreparation{Step: "prepare-native-draft"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +68,29 @@ func TestPreparedBatchLocalFailureDoesNotStopOtherPreparation(t *testing.T) {
 	advanceBatch(t, s, ctx, wf)
 	if readBatch(t, s, ctx, wf).Phase != "verifying" {
 		t.Fatal("verification barrier missing")
+	}
+}
+
+func TestPreparedBatchLocalFailureRequiresUnsubmittedOriginalTask(t *testing.T) {
+	for _, code := range []string{"node_component_unavailable", "node_draft_conflict", "editor_not_ready"} {
+		j := domain.BrowserVideoJob{ErrorCode: code, Target: &domain.BrowserVideoTarget{NodeID: "original"}}
+		if !batchLocalPreparationFailure(j) {
+			t.Fatal(code)
+		}
+		j.SubmissionStarted = true
+		if batchLocalPreparationFailure(j) {
+			t.Fatal("submitted task treated as local preparation")
+		}
+		j.SubmissionStarted = false
+		j.SessionURL = "https://www.doubao.com/chat/123"
+		if batchLocalPreparationFailure(j) {
+			t.Fatal("existing generation treated as preparation")
+		}
+	}
+	for _, code := range []string{"login", "verification", "page_changed", "preparation_storage", "editor_not_ready"} {
+		if batchLocalPreparationFailure(domain.BrowserVideoJob{ErrorCode: code}) {
+			t.Fatal(code)
+		}
 	}
 }
 

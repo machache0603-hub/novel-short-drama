@@ -1,7 +1,7 @@
 // Retry only operations whose durable intent/checkpoint already makes them
 // safe to reconcile. An unknown submission is observed, never sent again.
 export const RECOVERY_LIMIT_MS = 180000
-export const transientPageCodes = new Set(['page_changed', 'page_connection', 'editor_not_ready', 'controls_not_ready', 'connection'])
+export const transientPageCodes = new Set(['page_changed', 'page_connection', 'editor_not_ready', 'node_component_unavailable', 'controls_not_ready', 'connection'])
 
 export function nextRecovery(previous, failure, scope, now = Date.now()) {
   if (!transientPageCodes.has(failure.code)) return null

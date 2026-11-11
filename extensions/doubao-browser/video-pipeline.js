@@ -74,7 +74,7 @@ export async function advanceVideoPreparation(job, initial, io) {
   if (local.videoStep === 'parameters') {
     await call('configure')
     await save({ videoStep: 'references' })
-    return local
+    if (!io.nativeDraft) return local
   }
   if (local.videoStep === 'references') {
     const index = local.referenceIndex || 0
@@ -106,7 +106,11 @@ export async function advanceVideoPreparation(job, initial, io) {
     await io.releaseReference?.()
     return local
   }
-  if (local.videoStep === 'prompt') {
+  if (io.nativeDraft && ['prompt', 'submit'].includes(local.videoStep)) {
+    const prepared = await call('prepare-native-draft')
+    if (!/^[a-f0-9]{64}$/.test(prepared.fingerprint || '')) throw preparationError('node_draft_conflict', 'prepare-native-draft')
+    await save({ videoStep: 'submit', nameVerified: true, nativeDraftFingerprint: prepared.fingerprint })
+  } else if (local.videoStep === 'prompt') {
     await call('prepare-prompt')
     await save({ videoStep: 'submit' })
     return local
@@ -123,10 +127,12 @@ export async function advanceVideoPreparation(job, initial, io) {
   }
   // A page refresh can discard the provider's input draft after our prompt
   // checkpoint. Rebuild only an empty or identical draft before recording intent.
-  if (job.batch) await call('restore-batch-draft')
-  if (job.referenceMode === 'canvas-v1' || job.batch) await call('prepare-prompt')
-  if (job.batch) await call('verify-name')
-  await call('verify')
+  if (!io.nativeDraft) {
+    if (job.batch) await call('restore-batch-draft')
+    if (job.referenceMode === 'canvas-v1' || job.batch) await call('prepare-prompt')
+    if (job.batch) await call('verify-name')
+    await call('verify')
+  }
   await io.confirmActive()
   if (job.batch) {
     if (job.batch.command === 'prepare') { await io.report('prepared'); return local }

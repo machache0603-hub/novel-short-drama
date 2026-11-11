@@ -40,8 +40,14 @@ export async function nativeReferencePage(command, payload) {
     const state = globalThis.__mojianNativeReferencesV1 ||= { epochs: new WeakMap() }
     const extKey = 'mojian_reference_v1'
     const sourceKey = 'mojian_reference_source_v1'
+    const nativeScope = payload.nativeDraft ? await globalThis.__mojianNativeVideoV1.node(payload) : null
     function context() {
       if (location.href !== canvasURL || accountOf() !== account) fail('page_changed')
+      if (nativeScope) {
+        const ctx = globalThis.__mojianNativeVideoV1.component(nativeScope.read(), nodeId)
+        if (!state.epochs.has(ctx.env.binding)) state.epochs.set(ctx.env.binding, crypto.randomUUID())
+        return { ...ctx, epoch: state.epochs.get(ctx.env.binding) }
+      }
       const surfaces = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible)
       if (surfaces.length !== 1) fail('controls_not_ready')
       const surface = surfaces[0]
@@ -168,6 +174,7 @@ export async function nativeReferencePage(command, payload) {
       return { ok: true }
     }
     if (!['prepare-prompt', 'verify-prompt', 'check-draft'].includes(command)) fail()
+    if (nativeScope) fail('uncertain')
     const references = await verifyImages(job.references.length)
     const referenceByAsset = new Map(job.references.map((ref, i) => [ref.assetId, references[i]]))
     if (!Array.isArray(job.promptParts) || !job.promptParts.length || job.promptParts.length > 10000) fail('uncertain')
@@ -236,6 +243,6 @@ export async function nativeReferencePage(command, payload) {
     await verifyImages(job.references.length)
     return { ok: true }
   } catch (error) {
-    return { ok: false, code: ['uncertain', 'page_changed', 'editor_not_ready', 'controls_not_ready', 'login', 'direct_reference_upload'].includes(error.message) ? error.message : 'direct_reference_adapter' }
+    return { ok: false, code: ['node_component_unavailable', 'node_draft_conflict', 'node_creation_unconfirmed', 'verification', 'uncertain', 'page_changed', 'editor_not_ready', 'controls_not_ready', 'login', 'direct_reference_upload'].includes(error.message) ? error.message : 'direct_reference_adapter' }
   }
 }

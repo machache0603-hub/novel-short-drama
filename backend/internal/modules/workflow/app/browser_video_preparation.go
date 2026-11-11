@@ -6,7 +6,8 @@ import (
 )
 
 var browserPreparationSteps = map[string]string{
-	"plan-node": "准备视频节点", "create-planned-node": "创建视频节点", "recover-planned-node": "恢复原视频节点",
+	"prepare-native-draft": "准备并核对节点草稿",
+	"plan-node":            "准备视频节点", "create-planned-node": "创建视频节点", "recover-planned-node": "恢复原视频节点",
 	"rename-node": "同步视频名称", "verify-name": "核对视频名称", "verify-batch": "核对整批草稿",
 	"execution-window": "检查执行窗口",
 	"retry-node":       "核对原视频节点", "reset-retry-references": "更新原节点参考图",

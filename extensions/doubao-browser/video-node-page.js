@@ -1,5 +1,10 @@
 // 原生节点创建与视频发送分开：只创建空草稿，不调用生成接口。
 export async function videoNodePage(command, payload) {
+  if (payload.entries) {
+    const entries = payload.entries, first = entries[0]
+    if (!Array.isArray(entries) || !entries.length || entries.length > 3 || !['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command) || !first?.job?.batch?.id || entries.some(p => p.entries || p.canvasURL !== payload.canvasURL || p.job?.batch?.id !== first.job.batch.id || p.job.deviceId !== first.job.deviceId || p.job.workflowId !== first.job.workflowId || p.job.referenceMode !== 'canvas-v1') || new Set(entries.map(p => p.job.id)).size !== entries.length) return { ok: false, code: 'uncertain', nodeCreationDispatched: false }
+    return { ok: true, results: await Promise.all(entries.map(entry => videoNodePage(command, entry))) }
+  }
   let dispatched = false
   const fail = code => { throw Error(code) }
   try {
@@ -87,7 +92,8 @@ export async function videoNodePage(command, payload) {
       collision = { type: 'allow-overlap' }
       ext = { ...ext, [batchKey]: cell.batchMark, [cellKey]: JSON.stringify({ r: cell.row, c: cell.col, ox: cell.ox, oy: cell.oy, s: cell.shape }) }
     }
-    const request = { key: ctx.env.runtime.key, requestId: plan.requestId, size: { width: 2048, height: 2048 }, selectionMode: 'replace', persistence: 'immediate',
+    const nativeDraft = job.batch?.layout === true && job.referenceMode === 'canvas-v1'
+    const request = { key: ctx.env.runtime.key, requestId: plan.requestId, size: { width: 2048, height: 2048 }, selectionMode: nativeDraft ? 'preserve' : 'replace', persistence: 'immediate',
       placement: { viewportCenter: placed, viewportZoom: viewport.zoom, intent: { anchor: { type: 'world-point', point: placed, alignment: 'center' }, collision, scope: { type: 'root' } } },
       draft: { kind: 'video', editor: true, title: job.title || '视频', status: 'ready', createdBy: 'ai', asset: { id: '', kind: 'video', uri: '', status: 'init', ext: {} }, ext } }
     context()
@@ -95,7 +101,7 @@ export async function videoNodePage(command, payload) {
     const result = ctx.env.runtime.itemCreation.create(request)
     const created = find()
     if (result?.status !== 'created' || !created || created.id !== result.ref?.entityId) fail('node_creation_unconfirmed')
-    ctx.env.viewportRevealRequests?.request({ key: ctx.env.runtime.key, entityId: created.id, policy: { type: 'always-fit', zoom: 'fit', alignment: 'center', paddingScreenPx: { top: 80, right: 80, bottom: 280, left: 80 } } })
+    if (!nativeDraft) ctx.env.viewportRevealRequests?.request({ key: ctx.env.runtime.key, entityId: created.id, policy: { type: 'always-fit', zoom: 'fit', alignment: 'center', paddingScreenPx: { top: 80, right: 80, bottom: 280, left: 80 } } })
     return { ok: true, nodeId: created.id }
   } catch (error) {
     const codes = ['login', 'verification', 'page_changed', 'controls_not_ready', 'node_creation_unconfirmed']

@@ -11,13 +11,13 @@ export async function advanceDirectReference(job, initial, io) {
   }
   const progress = step => io.progress({ step, referenceNumber: index + 1 })
   const page = async (command, extra = {}) => {
-    await io.confirmActive()
+    if (!io.pageConfirmsActive) await io.confirmActive()
     const result = await io.page(command, { job, canvasURL: local.canvasSessionURL, nodeId: local.canvasNodeId, index, meta: local.directReference.meta, ticketId: local.directReference.ticket?.id, ...extra })
     if (!result?.ok) throw preparationError(result?.code || 'direct_reference_adapter', `direct-${command}`, index + 1)
     return result
   }
   const native = async (command, extra = {}) => {
-    await io.confirmActive()
+    if (!io.pageConfirmsActive) await io.confirmActive()
     const result = await io.native(command, { job, canvasURL: local.canvasSessionURL, nodeId: local.canvasNodeId, index, meta: local.directReference.meta, bindings: local.nativeReferences || [], ...extra })
     if (!result?.ok) throw preparationError(result?.code || 'direct_reference_adapter', 'direct-bind', index + 1)
     return result
