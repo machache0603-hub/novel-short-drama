@@ -52,6 +52,12 @@ export async function advanceDirectReference(job, initial, io) {
       }
     }
     if (!direct.ready) {
+      // The batch-wide owner is durable, including while an upload response is
+      // unknown. Followers observe the original canvas image instead of uploading.
+      if (io.claimReference && !await io.claimReference(index, local)) {
+        await progress('shared-reference')
+        return local
+      }
       await progress('direct-prepare')
       // 页面刷新后只恢复同一授权和对象，绝不另开一次上传。
       const prepared = await page('prepare', { savedTicket: direct.ticket })

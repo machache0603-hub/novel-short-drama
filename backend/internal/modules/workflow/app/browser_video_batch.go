@@ -39,6 +39,10 @@ func preparedPoolHasCapacity(state domain.BrowserVideoState, demand map[string]i
 }
 
 func batchPoolCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJob, now time.Time, online bool) string {
+	return batchPoolPreparationCandidate(state, job, now, online, 1)
+}
+
+func batchPoolPreparationCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJob, now time.Time, online bool, limit int) string {
 	if state.Pool == nil || !state.Pool.Enabled || job.Billing == nil || !job.Billing.Ready {
 		return ""
 	}
@@ -54,9 +58,24 @@ func batchPoolCandidate(state domain.BrowserVideoState, job domain.BrowserVideoJ
 		if a == nil || !a.Enabled || d.Revoked || !hostedSessionUsable(d, now) || poolBlocked(*a, now) || !slices.Contains(a.Models, job.Model) || now.Before(d.HostControlUntil) || now.Before(d.HostSwitchUntil) || online && !poolOnline(d, now) {
 			continue
 		}
-		busy := slices.ContainsFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
-			return j.DeviceID == d.ID && browserPending(j) && (!browserBatchSame(j, job) || j.Phase != "prepared" && j.Phase != "verified" && !(j.Phase == "attention" && batchLocalPreparationFailure(j)))
-		})
+		preparing := 0
+		busy := false
+		for _, j := range state.Jobs {
+			if j.DeviceID != d.ID || !browserPending(j) {
+				continue
+			}
+			if browserBatchSame(j, job) {
+				if j.Phase == "prepared" || j.Phase == "verified" || j.Phase == "attention" && batchLocalPreparationFailure(j) {
+					continue
+				}
+				if batchPreparationEligible(j) {
+					preparing++
+					continue
+				}
+			}
+			busy = true
+		}
+		busy = busy || preparing >= limit
 		if !busy {
 			return d.ID
 		}

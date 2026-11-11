@@ -22,16 +22,25 @@ import { switchCheckpoint, pruneBatchCheckpoints } from './batch-checkpoints.js'
 import { videoNodePage } from './video-node-page.js'
 import { batchPage } from './batch-page.js'
 import { holdsSubmit, holdFresh, retryCodes, submitGroup, syncRetry } from './batch-control.js'
+import { preparationJobs, preparationScopes, runPreparationWindow } from './preparation-window.js'
 
 let working = false
 let canvasTimer
 let progressPending = false
 let stoppedWatchKey = ''
+const preparationActiveJobs = new Map()
 const storage = chrome.storage.local
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
+const primaryScope = { read: () => storage.get(['local', 'canvasCreation', 'canvasURL']), set: value => storage.set(value), save: saveLocal }
+async function jobCheckpoint(job) {
+  const snapshot = await storage.get(['local', 'currentJob', 'batchCheckpoints'])
+  if (snapshot.currentJob?.id === job.id && (snapshot.currentJob.attempt || 0) === (job.attempt || 0)) return { local: snapshot.local, job: snapshot.currentJob }
+  const saved = snapshot.batchCheckpoints?.[`${job.id}:${job.attempt || 0}`]
+  return { local: saved?.local, job: preparationActiveJobs.get(`${job.id}:${job.attempt || 0}`) }
+}
 const api = async (config, path, body = {}, method = 'POST', job) => {
-  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', 'X-Browser-Native-References-Version': '1', 'X-Browser-Batch-Version': '1', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
+  const response = await fetch(`${config.origin}/api/browser-video${path}`, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', 'X-Browser-Pool-Version': '1', 'X-Browser-Review-Retry-Version': '1', 'X-Browser-Native-References-Version': '1', 'X-Browser-Batch-Version': '1', 'X-Browser-Prepare-Window': '3', ...(job?.pool ? { 'X-Browser-Job-Attempt': String(job.attempt) } : {}), ...(config.token ? { Authorization: `Bearer ${config.token}` } : {}) }, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
   const envelope = await response.json()
   if (!response.ok || envelope.code !== 0) { const error = new Error(envelope.message || '网站连接失败'); error.code = envelope.code; throw error }
   return envelope.data
@@ -57,9 +66,9 @@ async function canvasCall(job, tabId, command, payload) {
   }
   return result
 }
-async function canvasStep(config, job) {
+async function canvasStep(config, job, scope = primaryScope) {
   if (!job?.id) throw new Error('请从网站视频任务块发送任务')
-  const { canvasCreation: storedCanvas, canvasURL, local } = await storage.get(['canvasCreation', 'canvasURL', 'local'])
+  const { canvasCreation: storedCanvas, canvasURL, local } = await scope.read()
   const saved = job.pool && storedCanvas?.attempt !== job.attempt ? null : storedCanvas
   const revision = job.canvasCache?.revision || 0
   // A different worker may have changed this connection's cache. Restart only
@@ -73,17 +82,17 @@ async function canvasStep(config, job) {
   const initial = target ? startPinnedCanvasPreparation({ ...job, target }, saved, crypto.randomUUID()) : startCanvasPreparation(job.id, reset ? null : saved, preferredCanvas(job, canvasURL), crypto.randomUUID())
   if (job.pool) initial.attempt = job.attempt
   if (initial.cacheRevision === undefined || initial.jobId !== saved?.jobId || ownSave) initial.cacheRevision = revision
-  await storage.set({ canvasCreation: initial })
+  await scope.set({ canvasCreation: initial })
   let tabs
   try { tabs = await preparationTabs(job, initial, local) }
   catch (error) {
     const state = { ...initial, errorCode: preparationCodes.has(error.message) ? error.message : 'execution_window', errorStep: 'execution-window' }
-    await storage.set({ canvasCreation: state })
+    await scope.set({ canvasCreation: state })
     return state
   }
   const state = await advanceCanvasPreparation(initial, {
     now: Date.now,
-    save: canvasCreation => storage.set({ canvasCreation }),
+    save: canvasCreation => scope.set({ canvasCreation }),
     ...tabs,
     call: (tabId, command, payload) => canvasCall(job, tabId, command, payload),
   })
@@ -92,9 +101,9 @@ async function canvasStep(config, job) {
     // Persist before advancing the video task. A failed response is retried on
     // the next claim against the current revision, without recreating a canvas.
     const cache = await api(config, '/canvas', update, 'PUT', job)
-    await storage.set({ currentJob: { ...job, canvasCache: cache }, canvasURL: cache.url, canvasCreation: { ...state, cacheRevision: cache.revision } })
+    await scope.set({ currentJob: { ...job, canvasCache: cache }, canvasURL: cache.url, canvasCreation: { ...state, cacheRevision: cache.revision } })
   }
-  if (state.phase === 'ready') await storage.set({ canvasURL: state.sessionURL })
+  if (state.phase === 'ready') await scope.set({ canvasURL: state.sessionURL })
   return state
 }
 async function tabCall(tabId, command, payload) {
@@ -118,7 +127,7 @@ async function nodeCall(tabId, command, payload) {
       const ready = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command: 'prepare-native', payload }))
       if (!ready?.ok) return ready
     }
-    const { local } = await storage.get('local')
+    const { local } = await jobCheckpoint(payload.job)
     if (local?.jobId !== payload.job.id || local.canvasNodeId !== payload.nodeId || local.canvasSessionURL !== payload.canvasURL || (local.attempt || 0) !== (payload.job.attempt || 0)) throw preparationError('uncertain', command)
     return nativeReferenceCall(tabId, command === 'check-reference' ? 'verify-reference' : command, { ...payload, bindings: local.nativeReferences || [] })
   }
@@ -132,7 +141,10 @@ async function nativeReferenceCall(tabId, command, payload) {
   return result?.[0]?.result
 }
 async function verifyNativeReferences(message, sender) {
-  const { local, currentJob: job } = await storage.get(['local', 'currentJob'])
+  const snapshot = await storage.get(['currentJob'])
+  const candidate = [...preparationActiveJobs.values()].find(j => j.id === message.jobId) || (snapshot.currentJob?.id === message.jobId ? snapshot.currentJob : null)
+  if (!candidate) return { ok: false, code: 'uncertain' }
+  const { local, job } = await jobCheckpoint(candidate)
   if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.tab.id !== local?.tabId || sender.url !== local.canvasSessionURL || job?.referenceMode !== 'canvas-v1' || job.id !== local.jobId || message.jobId !== job.id || message.nodeId !== local.canvasNodeId || message.canvasURL !== local.canvasSessionURL || (job.attempt || 0) !== (local.attempt || 0) || !['preparing', 'submitting'].includes(job.phase)) return { ok: false, code: 'uncertain' }
   return nativeReferenceCall(sender.tab.id, message.checkDraft && job.batch ? 'check-draft' : 'verify-prompt', { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, bindings: local.nativeReferences || [] })
 }
@@ -178,20 +190,20 @@ function batchIO(config, job) {
     },
   }
 }
-async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0) {
+async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0, scope = primaryScope) {
   await stopProgressWatch(local)
   const preparation = { step: errorStep, referenceNumber }
-  await saveLocal({ ...local, errorCode: code, errorStep, preparation, automaticRecovery: null })
+  await scope.save({ ...local, errorCode: code, errorStep, preparation, automaticRecovery: null })
   await report(config, job, 'attention', { errorCode: code, preparation })
 }
-async function retryOrPause(config, job, local, failure, scope) {
-  const recovery = job.phase !== 'attention' && nextRecovery(local.automaticRecovery, failure, scope)
-  if (!recovery) return failAttention(config, job, local, failure.code, failure.step, failure.referenceNumber)
+async function retryOrPause(config, job, local, failure, stage, scope = primaryScope) {
+  const recovery = job.phase !== 'attention' && nextRecovery(local.automaticRecovery, failure, stage)
+  if (!recovery) return failAttention(config, job, local, failure.code, failure.step, failure.referenceNumber, scope)
   const preparation = { step: recovery.step, referenceNumber: recovery.referenceNumber }
-  await saveLocal({ ...local, errorCode: '', errorStep: '', preparation, automaticRecovery: recovery })
+  await scope.save({ ...local, errorCode: '', errorStep: '', preparation, automaticRecovery: recovery })
   // Keep the task running while recovering. No error message, URL or credentials
   // from the page is sent to the server, and a paused task is not auto-resumed.
-  if (scope === 'prepare' && recovery.attempts === 1) await report(config, job, 'preparing', { preparation })
+  if (stage === 'prepare' && recovery.attempts === 1) await report(config, job, 'preparing', { preparation })
 }
 async function restoreObservedCanvas(job, local) {
   const canvasURL = local.canvasSessionURL || local.sessionURL
@@ -313,6 +325,107 @@ async function download(config, job, local) {
   } catch { await pauseTransfer(config, job, next, 'download') }
 }
 
+async function prepareOne(config, job, scope = primaryScope, window) {
+  let { local } = await scope.read()
+  let preparingNode = false
+  if (actionFor(job, local) !== 'prepare' || recoveryDelay(local)) return
+  const confirmActive = async () => {
+    window?.check()
+    let current
+    try { current = job.batch ? await api(config, `/jobs/${encodeURIComponent(job.id)}`, {}, 'GET', job) : await api(config, '/claim') } catch { throw preparationError('connection', 'check-task') }
+    if (job.batch && (current?.batch?.command !== job.batch.command || current.batch.command === 'wait' || current.phase !== 'preparing' || (current.batch.resume || 0) !== (job.batch.resume || 0))) throw Object.assign(Error('batch_wait'), { code: 60045 })
+    if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted || job.pool && current.attempt !== job.attempt) throw preparationError('uncertain', 'check-task')
+  }
+  const page = (task, select = false) => window ? window.page(async () => {
+    await confirmActive()
+    if (select) {
+      const next = (await scope.read()).local
+      const ready = await nodeCall(next.tabId, 'prepare-native', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL })
+      if (!ready?.ok) throw preparationError(ready?.code || 'editor_not_ready', 'select-video-node')
+    }
+    const result = await task()
+    if (result?.ok === false && !['uncertain', 'parameters', 'reference_size', 'reference_decode', 'reference_upload', 'direct_reference_upload', 'node_creation_unconfirmed'].includes(result.code)) window.stop()
+    return result
+  }) : task()
+  try {
+    if (window && !local.tabId) {
+      if (local.canvasNodeId || local.nodeCreateIntent || local.intent) throw preparationError('uncertain', 'check-canvas')
+      local = { ...local, tabId: window.anchor.tabId }
+      await scope.save(local)
+    }
+    const creation = await page(() => canvasStep(config, job, scope))
+    local = { ...local, tabId: creation.tabId }
+    await scope.save(local)
+    if (creation.errorCode) {
+      const code = ['canvas_uncertain', 'uncertain'].includes(creation.errorCode) ? 'page_changed' : preparationCodes.has(creation.errorCode) ? creation.errorCode : 'page_changed'
+      window?.stop()
+      await failAttention(config, job, local, code, creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas', 0, scope)
+      return
+    }
+    if (creation.phase !== 'ready') return
+    local = { ...local, canvasSessionURL: creation.sessionURL, errorCode: '', errorStep: '' }
+    await scope.save(local)
+    preparingNode = true
+    const progress = async preparation => {
+      const latest = (await scope.read()).local
+      await scope.save({ ...latest, preparation })
+      await report(config, job, 'preparing', { preparation })
+    }
+    const savePreparation = async next => {
+      const latest = (await scope.read()).local
+      await scope.save({ ...next, preparation: latest?.jobId === next.jobId ? latest.preparation : next.preparation })
+    }
+    if (!window && await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
+    local = await advanceVideoPreparation(job, local, {
+      plannedNodes: true, save: savePreparation,
+      restoreRetryNode: payload => page(() => retryPageCall(local.tabId, 'restore', payload)),
+      verifyRetryNode: payload => page(() => retryPageCall(local.tabId, 'verify', payload)),
+      call: (command, payload) => page(() => nodeCall(local.tabId, command, payload)),
+      directReference: next => advanceBatchReferences(job, next, {
+        save: savePreparation, progress, confirmActive,
+        api: (path, body, method) => api(config, path, body, method, job),
+        page: (command, payload) => page(() => directReferenceCall(next.tabId, command, payload), true),
+        native: (command, payload) => page(() => nativeReferenceCall(next.tabId, command, payload), true),
+        ...(window ? { claimReference: async (index, state) => {
+          const owner = await window.scopes.claimReference(job, state, index)
+          if (!owner) return true
+          const source = await api(config, `/jobs/${encodeURIComponent(owner.id)}`, {}, 'GET', owner)
+          if (source?.id !== owner.id || source.phase !== 'preparing' || source.batch?.command !== 'prepare') throw preparationError('direct_reference_upload', 'shared-reference', index + 1)
+          return false
+        } } : {}),
+        checkReference: index => page(() => nodeCall(next.tabId, 'check-reference', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL, index }), true).then(result => { if (!result?.ok) throw preparationError(result?.code || 'reference_upload', 'check-reference', index + 1) }),
+        release: payload => page(() => directReferenceCall(next.tabId, 'release', payload)).catch(() => {}),
+      }),
+      releaseReference: async () => { await referenceRequest('clear').catch(() => {}) },
+      confirmActive, progress,
+      report: (phase, extra) => report(config, job, phase, extra),
+      ...(holdsSubmit(job) ? {
+        holdReady: current => holdFresh(job, current),
+        holdSubmit: async current => {
+          const checked = await batchPageCall(current.tabId, 'submit-check', { canvasURL: current.canvasSessionURL, entries: [{ jobId: job.id, attempt: job.attempt || 0, nodeId: current.canvasNodeId }] })
+          if (!checked?.ok) throw preparationError(['login', 'verification', 'page_changed', 'uncertain'].includes(checked?.code) ? checked.code : 'controls_not_ready', 'submit-all')
+        },
+      } : {}),
+    })
+    if (holdsSubmit(job) && holdFresh(job, local) && !local.intent) {
+      const outcome = await submitGroup(job, batchIO(config, job))
+      if (outcome !== 'wait') local = (await scope.read()).local
+    }
+    if (local.automaticRecovery) {
+      const latest = (await scope.read()).local
+      await scope.save({ ...latest, automaticRecovery: null })
+    }
+  } catch (error) {
+    if (!window && !preparingNode) throw error
+    if (error.code === 60045) return
+    const latest = (await scope.read()).local
+    const failure = preparationFailure(error)
+    failure.referenceNumber ||= latest.videoStep === 'references' ? (latest.referenceIndex || 0) + 1 : 0
+    if (window && !['node_creation_unconfirmed', 'uncertain', 'parameters', 'reference_size', 'reference_decode', 'reference_upload', 'direct_reference_upload'].includes(failure.code)) window.stop()
+    await retryOrPause(config, job, latest, failure, latest.intent ? 'observe' : 'prepare', scope)
+  }
+}
+
 async function tick() {
   if (working) return
   working = true
@@ -358,80 +471,25 @@ async function tick() {
       await failAttention(config, job, local, 'uncertain'); return
     }
     if (action === 'attention' || action === 'idle') return
-    if (recoveryDelay(local)) return
+    if (recoveryDelay(local) && !(action === 'prepare' && job.batch?.preparePeers?.length > 1)) return
     if (action === 'prepare') {
-      // Resolve an accessible existing canvas first; create only when absent.
-      // Old chat-video submission is intentionally not a fallback for a canvas.
-      const creation = await canvasStep(config, job)
-      local = { ...local, tabId: creation.tabId }
-      await saveLocal(local)
-      if (creation.errorCode) {
-        // This branch has not prepared/submitted a video. Uncertainty about a
-        // canvas creation must not be presented as an unknown video submission.
-        await failAttention(config, job, local, ['canvas_uncertain', 'uncertain'].includes(creation.errorCode) ? 'page_changed' : preparationCodes.has(creation.errorCode) ? creation.errorCode : 'page_changed', creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas')
-        return
+      const peers = await preparationJobs(job, peer => api(config, `/jobs/${encodeURIComponent(peer.id)}`, {}, 'GET', peer))
+      if (peers.length) {
+        const all = await storage.get(['local', 'batchCheckpoints'])
+        const canvasURL = job.target?.canvasUrl || job.canvasCache?.url
+        const anchor = [all.local, ...Object.values(all.batchCheckpoints || {}).map(e => e.local)].find(l => l?.canvasNodeId && l.tabId && l.canvasSessionURL === canvasURL)
+        if (anchor) {
+          if (await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
+          const scopes = preparationScopes(storage, config, peers)
+          for (const peer of peers) preparationActiveJobs.set(`${peer.id}:${peer.attempt || 0}`, peer)
+          try { await runPreparationWindow(peers, {
+            init: peer => scopes.scope(peer).init(),
+            advance: (peer, control) => prepareOne(config, peer, scopes.scope(peer), { ...control, scopes, anchor }),
+          }) } finally { preparationActiveJobs.clear() }
+          return
+        }
       }
-      if (creation.phase !== 'ready') return
-      local = { ...local, canvasSessionURL: creation.sessionURL, errorCode: '', errorStep: '' }
-      await saveLocal(local)
-      try {
-        const confirmActive = async () => {
-          let current
-          try { current = job.batch ? await api(config, `/jobs/${encodeURIComponent(job.id)}`, {}, 'GET', job) : await api(config, '/claim') } catch { throw preparationError('connection', 'check-task') }
-          if (job.batch && (current?.batch?.command !== job.batch.command || current.batch.command === 'wait')) { const error = new Error('batch_wait'); error.code = 60045; throw error }
-          if (current?.id !== job.id || current.phase !== 'preparing' || current.submissionStarted || job.pool && current.attempt !== job.attempt) throw preparationError('uncertain', 'check-task')
-        }
-        const progress = async preparation => {
-          const latest = (await storage.get('local')).local
-          await saveLocal({ ...latest, preparation })
-          await report(config, job, 'preparing', { preparation })
-        }
-        const savePreparation = async next => {
-            const latest = (await storage.get('local')).local
-            await saveLocal({ ...next, preparation: latest?.jobId === next.jobId ? latest.preparation : next.preparation })
-        }
-        // 清理旧版完整图片缓存；新版不再启动原图读取和分块传输。
-        if (await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
-        local = await advanceVideoPreparation(job, local, {
-          plannedNodes: true,
-          save: savePreparation,
-          restoreRetryNode: payload => retryPageCall(local.tabId, 'restore', payload),
-          verifyRetryNode: payload => retryPageCall(local.tabId, 'verify', payload),
-          call: (command, payload) => nodeCall(local.tabId, command, payload),
-          directReference: next => advanceBatchReferences(job, next, {
-            save: savePreparation, progress, confirmActive,
-            api: (path, body, method) => api(config, path, body, method, job),
-            page: (command, payload) => directReferenceCall(next.tabId, command, payload),
-            native: (command, payload) => nativeReferenceCall(next.tabId, command, payload),
-            checkReference: index => nodeCall(next.tabId, 'check-reference', { job, nodeId: next.canvasNodeId, canvasURL: next.canvasSessionURL, index }).then(result => { if (!result?.ok) throw preparationError(result?.code || 'reference_upload', 'check-reference', index + 1) }),
-            release: payload => directReferenceCall(next.tabId, 'release', payload).catch(() => {}),
-          }),
-          releaseReference: async () => { await referenceRequest('clear').catch(() => {}) },
-          confirmActive, progress,
-          report: (phase, extra) => report(config, job, phase, extra),
-          ...(holdsSubmit(job) ? {
-            holdReady: current => holdFresh(job, current),
-            holdSubmit: async current => {
-              const checked = await batchPageCall(current.tabId, 'submit-check', { canvasURL: current.canvasSessionURL, entries: [{ jobId: job.id, attempt: job.attempt || 0, nodeId: current.canvasNodeId }] })
-              if (!checked?.ok) throw preparationError(['login', 'verification', 'page_changed', 'uncertain'].includes(checked?.code) ? checked.code : 'controls_not_ready', 'submit-all')
-            },
-          } : {}),
-        })
-        if (holdsSubmit(job) && holdFresh(job, local) && !local.intent) {
-          const outcome = await submitGroup(job, batchIO(config, job))
-          if (outcome !== 'wait') local = (await storage.get('local')).local
-        }
-        if (local.automaticRecovery) {
-          const latest = (await storage.get('local')).local
-          await saveLocal({ ...latest, automaticRecovery: null })
-        }
-      } catch (error) {
-        if (error.code === 60045) return // 明确未获发送许可，等待原批次；不是未知提交。
-        const latest = (await storage.get('local')).local
-        const failure = preparationFailure(error)
-        failure.referenceNumber ||= latest.videoStep === 'references' ? (latest.referenceIndex || 0) + 1 : 0
-        await retryOrPause(config, job, latest, failure, latest.intent ? 'observe' : 'prepare')
-      }
+      await prepareOne(config, job)
       return
     }
     if (action === 'observe') {
@@ -536,7 +594,8 @@ async function tick() {
       const { config, currentJob, canvasCreation, local } = await storage.get(['config', 'currentJob', 'canvasCreation', 'local'])
       if (config?.token && currentJob && (currentJob.batch || !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local)))) {
         clearTimeout(canvasTimer)
-        const delay = local?.automaticRecovery ? Math.max(1000, recoveryDelay(local)) : currentJob.phase === 'preparing' ? Math.max(1000, (canvasCreation?.probeRetryAt || 0) - Date.now(), (canvasCreation?.recovery?.nextAt || 0) - Date.now()) : currentJob.batch ? 1000 : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000
+        const concurrentPreparation = currentJob.batch?.command === 'prepare' && currentJob.batch.preparePeers?.length > 1
+        const delay = concurrentPreparation ? 1000 : local?.automaticRecovery ? Math.max(1000, recoveryDelay(local)) : currentJob.phase === 'preparing' ? Math.max(1000, (canvasCreation?.probeRetryAt || 0) - Date.now(), (canvasCreation?.recovery?.nextAt || 0) - Date.now()) : currentJob.batch ? 1000 : ['accepted', 'generating'].includes(currentJob.phase) && local?.canvasNodeId ? 30000 : 5000
         canvasTimer = setTimeout(() => { void tick() }, progressPending && !local?.automaticRecovery ? 150 : delay)
         canvasTimer.unref?.()
       }
@@ -568,6 +627,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('')) || ['transfer', 'reference-transfer', TRANSFER_TARGET].includes(message.target)) return false
   const run = async () => {
+    if (working && ['continue', 'pair', 'disconnect'].includes(message.type)) throw new Error('正在同步任务进度，请稍后再操作。')
     if (message.type === 'video-transfer-changed') {
       const { local, batchCheckpoints } = await storage.get(['local', 'batchCheckpoints'])
       if (sameTransfer(local?.transfer, message) || Object.values(batchCheckpoints || {}).some(v => sameTransfer(v.local?.transfer, message))) { progressPending = true; if (!working) void tick() }

@@ -32,10 +32,17 @@ func (s *service) ClaimBrowserVideo(ctx context.Context, token string) (*domain.
 		if batchSelected < 0 {
 			return nil, nil
 		}
+		if domain.BrowserPreparationWindowCapable(ctx) {
+			claimBatchPreparationWindow(&state, owner, device, batchSelected)
+		}
 		if err := s.saveBrowserState(ctx, owner, state); err != nil {
 			return nil, err
 		}
-		return browserWorkerJob(state.Jobs[batchSelected], state, device), nil
+		job := browserWorkerJob(state.Jobs[batchSelected], state, device)
+		if domain.BrowserPreparationWindowCapable(ctx) {
+			job.Batch.PreparePeers = batchPreparationPeers(state, state.Jobs[batchSelected], device)
+		}
+		return job, nil
 	}
 	for i, j := range state.Jobs {
 		if j.Batch != nil {

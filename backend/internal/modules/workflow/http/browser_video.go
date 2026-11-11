@@ -79,7 +79,12 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 	handle := func(pattern string, fn http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			attempt, _ := strconv.ParseUint(r.Header.Get("X-Browser-Job-Attempt"), 10, 64)
-			if r.Header.Get("X-Browser-Batch-Version") == "1" { r=r.WithContext(domain.WithBrowserBatchCapability(r.Context())) }
+			if r.Header.Get("X-Browser-Batch-Version") == "1" {
+				r = r.WithContext(domain.WithBrowserBatchCapability(r.Context()))
+			}
+			if r.Header.Get("X-Browser-Prepare-Window") == "3" {
+				r = r.WithContext(domain.WithBrowserPreparationWindow(r.Context()))
+			}
 			fn(w, r.WithContext(domain.WithBrowserAttempt(r.Context(), attempt)))
 		})
 	}
@@ -109,9 +114,9 @@ func (h *Handler) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 		result, err := svc.ClaimBrowserVideo(ctx, browserToken(r))
 		browserResponse(w, result, err)
 	})
-	handle("GET /api/browser-video/jobs/{jobId}",func(w http.ResponseWriter,r *http.Request){
-		result,err:=svc.BrowserVideoJob(r.Context(),browserToken(r),r.PathValue("jobId"))
-		browserResponse(w,result,err)
+	handle("GET /api/browser-video/jobs/{jobId}", func(w http.ResponseWriter, r *http.Request) {
+		result, err := svc.BrowserVideoJob(r.Context(), browserToken(r), r.PathValue("jobId"))
+		browserResponse(w, result, err)
 	})
 	handle("PUT /api/browser-video/canvas", func(w http.ResponseWriter, r *http.Request) {
 		var req domain.BrowserVideoCanvasUpdate

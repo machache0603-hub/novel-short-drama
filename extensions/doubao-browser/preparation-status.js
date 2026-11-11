@@ -14,7 +14,7 @@ const stages = { 'read-reference': '读取参考图', 'decode-reference': '检�
 export function preparationStatus(local, job) {
   const p = local?.preparation || job?.preparation
   if ((local?.errorCode || job?.errorCode) === 'uncertain' && !local?.intent && !job?.submissionStarted && ['create-node', 'recover-node'].includes(p?.step)) return notices.node_creation_unconfirmed
-  const message = notices[local?.errorCode || job?.errorCode] || (!local?.errorCode && stages[p?.step])
+  const message = notices[local?.errorCode || job?.errorCode] || (!local?.errorCode && (p?.step === 'shared-reference' ? '等待共享参考图' : stages[p?.step]))
   if (!message) return ''
   const prefix = p?.referenceNumber ? `第 ${p.referenceNumber}/${job.references?.length || p.referenceNumber} 张参考图 · ` : ''
   const bytes = !local?.errorCode && p?.receivedBytes ? `（已读取 ${(p.receivedBytes / 1048576).toFixed(1)} MB${p.totalBytes ? ` / ${(p.totalBytes / 1048576).toFixed(1)} MB` : ''}）` : ''

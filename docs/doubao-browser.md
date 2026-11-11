@@ -1,5 +1,22 @@
 # 豆包个人账号浏览器连接
 
+## 0.1.37：同账号三项准备窗口
+
+0.1.36 的 prepared/verified/submit 屏障仍保留。`browser_video_prepare_window.go` 在原目标已持久登记后，最多领取同账号同批 3 项，preparePeers 仅作工作端回执（ID + attempt）。整批未完成核验前不能取得 submitting 许可，旧版本无新头部则仍领一项。
+
+`preparation-window.js` 以每项原检查点推进流水线，合并并发写入，活动窗口完整草稿仅保存在运行时；归档仅保留去重所需的账号/画布/素材身份摘要。`background.js` 的 canvasStep、页面引用回调和故障回执按 job/attempt 定位，不读写其他项的 currentJob；所有页面操作走互斥队列，期间重新检查批次、派发、画布和节点。窗口/登录/通信等共同故障阻止本轮后续页面操作，局部素材、参数、节点待核故障不阻挡独立项。
+
+跨任务共用 4 个服务器上传槽，每项参考仍有两个准备槽。相同资产与内容通过持久 referenceClaims 指定唯一所有者；先接续旧票据/已开始上传，再按最前引用序号与批次顺序分配。原生图片已存在时直接复用，未知上传从不换所有者重传。取消/暂停所有者可能让依赖项进入素材待核，其他独立素材继续；不会为凑并发自动继续旧任务。
+
+新增测试：`browser_video_prepare_window_test.go`、`TestBrowserDirectUploadFourSharedSlotsAndWaitingReceipt`、`preparation-window.test.mjs`、`worker-window.test.mjs`；原整批提交、重试、节点适配器与画布回归继续执行。真实生产页面不创建节点、不上传、不提交生成作为验收。
+
+用户界面与操作见 [canvas-batch.md](canvas-batch.md)，发布记录见 [deployment-aivideo.md](deployment-aivideo.md)。
+
+
+Linux 全量 `go vet ./...`、`go test ./...`、`go build ./...` 和 Prepared/VideoBatch/BrowserPool/BatchGrid/BatchRetry/BatchSubmitPeers/BrowserDirectUpload 专项 race 通过；扩展 159 项、托管 23 项、前端批量/分段 24 项单测通过；用户端 npm ci/lint/build、12 个扩展浏览器脚本和 22 组批量交互回归通过。最终工作器回归包含异步共享上传的派发鉴权与单项退避不阻塞其他项。
+
+08:55:40（UTC+8）已发布后端、用户端、下载包与托管扩展 0.1.37。发布前无活动生成及 running/dispatching 批次；109 份浏览器检查点、原暂停批次及 13 份图片/钱包保护记录保持，不恢复或重提旧任务。个人扩展原目录已更新并校验，用户已确认 Chrome 重新加载后显示 0.1.37。
+
 ## 0.1.36：整批网格、同刻提交与原节点自动重试（2026-11-11）
 
 新增 `batch-page.js` / `batch-control.js`，与后端批次布局、提交名单和成片目标字段配合，覆盖历史版本的逐项发送及失败不自动重做规则；普通单项不变。完整操作语义见 [批量任务说明](canvas-batch.md)。

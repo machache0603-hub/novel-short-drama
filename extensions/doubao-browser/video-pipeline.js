@@ -10,7 +10,7 @@ export async function advanceVideoPreparation(job, initial, io) {
   const call = async (command, extra = {}) => {
     let result
     try { result = await io.call(command, { job, nodeId: local.canvasNodeId, canvasURL: local.canvasSessionURL, ...extra }) }
-    catch (error) { if (!error.step) error.step = command; if (extra.index !== undefined) error.referenceNumber = extra.index + 1; if (!preparationCodes.has(error.message)) throw preparationError('page_connection', command, extra.index + 1 || 0); throw error }
+    catch (error) { if (error.code === 60045) throw error; if (!error.step) error.step = command; if (extra.index !== undefined) error.referenceNumber = extra.index + 1; if (!preparationCodes.has(error.message)) throw preparationError('page_connection', command, extra.index + 1 || 0); throw error }
     if (!result?.ok) { const error = new Error(result?.code || 'page_changed'); error.step = result?.step || command; error.referenceNumber = extra.index + 1 || 0; error.safeToRetryUpload = result?.uploadDispatched === false; error.nodeCreationDispatched = result?.nodeCreationDispatched; throw error }
     return result
   }

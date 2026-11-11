@@ -10,6 +10,15 @@ type browserAttemptKey struct{}
 type browserRetryCapabilityKey struct{}
 type browserNativeReferencesKey struct{}
 type browserBatchCapabilityKey struct{}
+type browserPreparationWindowKey struct{}
+
+func WithBrowserPreparationWindow(ctx context.Context) context.Context {
+	return context.WithValue(ctx, browserPreparationWindowKey{}, true)
+}
+func BrowserPreparationWindowCapable(ctx context.Context) bool {
+	v, _ := ctx.Value(browserPreparationWindowKey{}).(bool)
+	return v && BrowserBatchCapable(ctx)
+}
 
 func WithBrowserBatchCapability(ctx context.Context) context.Context {
 	return context.WithValue(ctx, browserBatchCapabilityKey{}, true)
@@ -39,10 +48,16 @@ type BrowserVideoBatch struct {
 	RetryTarget int `json:"retryTarget,omitempty"`
 	Retries     int `json:"retries,omitempty"`
 	// 仅在领取/查询回执中计算，不代表持久状态。
-	Retry     bool     `json:"retry,omitempty"`
-	RetryLeft int      `json:"retryLeft,omitempty"`
-	RetryJobs []string `json:"retryJobs,omitempty"`
-	Peers     []string `json:"peers,omitempty"`
+	Retry        bool                     `json:"retry,omitempty"`
+	RetryLeft    int                      `json:"retryLeft,omitempty"`
+	RetryJobs    []string                 `json:"retryJobs,omitempty"`
+	Peers        []string                 `json:"peers,omitempty"`
+	PreparePeers []BrowserPreparationPeer `json:"preparePeers,omitempty"`
+}
+
+type BrowserPreparationPeer struct {
+	ID      string `json:"id"`
+	Attempt uint64 `json:"attempt,omitempty"`
 }
 
 func WithBrowserNativeReferences(ctx context.Context) context.Context {

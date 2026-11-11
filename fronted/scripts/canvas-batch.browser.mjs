@@ -130,13 +130,15 @@ try{
  await btn('关闭批量任务').click();await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByText('等待准备',{exact:true}).waitFor();await open()
  checks.push('queue status is visible on the existing canvas task card')
  const originalItems=structuredClone(batch.items)
- batch={...batch,version:batch.version+1,items:batch.items.map((item,i)=>i===0?{...item,status:'prepared',prepared:true}:i===1?{...item,status:'attention',message:'视频节点创建结果待核对，尚未提交生成；请保留原画布后继续检查'}:item)}
+ batch={...batch,version:batch.version+1,items:batch.items.map((item,i)=>i===0?{...item,status:'prepared',prepared:true}:i===1?{...item,status:'attention',message:'视频节点创建结果待核对，尚未提交生成；请保留原画布后继续检查'}:i<5?{...item,status:'preparing'}:item)}
  await btn('关闭批量任务').click();await page.reload()
  await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByText('已准备，等待整批核对',{exact:true}).waitFor()
  await page.locator(`[data-node-id="${workflow.nodes[1].id}"]`).getByText('准备需要处理',{exact:true}).waitFor()
  assert.equal(await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByText(/视频节点创建结果待核对/).count(),0)
  await shot('batch-independent-status')
  await open();assert.ok((await modal().innerText()).includes('待处理 1'))
+ assert.match(await modal().innerText(),/已准备 1\/100 · 正在准备 3 项 · 等待 95 项/)
+ await shot('batch-concurrent-preparation')
  batch={...batch,version:batch.version+1,items:originalItems}
  checks.push('one failed preparation keeps other cards distinct and unsubmitted, with a per-item notice and summary')
  holdBatch=true;await until(()=>!!releaseBatch)

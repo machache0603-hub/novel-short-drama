@@ -1,6 +1,13 @@
 // A claim can switch among prepared nodes. Keep each node's upload/submit
 // intents atomically with the active checkpoint; never evict unfinished work.
 export const checkpointKey = job => `${job?.id || job?.jobId}:${job?.attempt || 0}`
+// Persist ownership metadata, not another copy of every prompt and payload.
+// Full drafts are fetched for the active window and discarded after that round.
+export function checkpointJob(job) {
+  const { id, attempt, pool, phase, deviceId, workflowId, submissionStarted, sessionUrl, retryOf, canvasCache, target } = job
+  const batch = job.batch && { id: job.batch.id, order: job.batch.order, resume: job.batch.resume, command: job.batch.command }
+  return { id, attempt, pool, phase, deviceId, workflowId, submissionStarted, sessionUrl, retryOf, canvasCache, target, batch, references: job.references?.map(({ assetId, sha256 }) => ({ assetId, sha256 })) || [] }
+}
 // A cancelled batch may never be claimed again. Reconcile a bounded number of
 // archived jobs so its finished checkpoints do not fill the next batch's slots.
 export async function pruneBatchCheckpoints(snapshot, job, readJob) {
@@ -25,7 +32,7 @@ export function switchCheckpoint(snapshot, job, previousEnded = false) {
   if (previous?.batch && snapshot.local?.jobId === previous.id) {
     const key = checkpointKey(previous)
     if (previousEnded) delete checkpoints[key]
-    else checkpoints[key] = { local: snapshot.local, canvasCreation: snapshot.canvasCreation, batchId: previous.batch.id }
+    else checkpoints[key] = { ...checkpoints[key], job: checkpointJob(previous), local: snapshot.local, canvasCreation: snapshot.canvasCreation, batchId: previous.batch.id }
   }
   let local = snapshot.local, canvasCreation = snapshot.canvasCreation
   if (job && (local?.jobId !== job.id || (local.attempt || 0) !== (job.attempt || 0))) {
@@ -36,7 +43,7 @@ export function switchCheckpoint(snapshot, job, previousEnded = false) {
   if (job?.batch) {
     const key = checkpointKey(job)
     if (!checkpoints[key] && Object.keys(checkpoints).length >= 128) throw Error('preparation_storage')
-    checkpoints[key] = { local, canvasCreation, batchId: job.batch.id }
+    checkpoints[key] = { ...checkpoints[key], job: checkpointJob(job), local, canvasCreation, batchId: job.batch.id }
     if ((local.batchResume || 0) < (job.batch.resume || 0) && !local.intent) {
       local = { ...local, batchResume: job.batch.resume, errorCode: '', errorStep: '', automaticRecovery: null }
       if (canvasCreation) canvasCreation = { ...canvasCreation, errorCode: '', errorStep: '', recovery: null }

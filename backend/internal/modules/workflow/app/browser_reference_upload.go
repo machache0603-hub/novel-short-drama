@@ -120,7 +120,7 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 		s.browserMu.Unlock()
 		return old, nil
 	}
-	if len(s.browserUploads) >= 2 {
+	if len(s.browserUploads) >= 4 {
 		s.browserMu.Unlock()
 		return waiting, nil
 	}
@@ -152,7 +152,7 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 			return empty, browserError("参考图正在上传，请读取本次上传进度")
 		}
 	}
-	if len(s.browserUploads) >= 2 {
+	if len(s.browserUploads) >= 4 {
 		return waiting, nil
 	}
 	receipt := domain.BrowserReferenceUpload{ID: req.ID, AssetID: assetID, SHA256: meta.SHA256, Target: target, Phase: "uploading", UpdatedAt: nowStr()}

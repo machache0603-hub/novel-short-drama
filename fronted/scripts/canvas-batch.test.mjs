@@ -22,6 +22,14 @@ const {createBatchPreferenceStore,inferBatchPreferences,defaultBatchPreferences}
 const {batchControlConfirmed,reconcileBatchControl}=load(resolve(root,'canvasBatchControl.ts'))
 const config={count:100,start:'1',prefix:'',columns:5}
 
+test('并发准备汇总区分三个工作槽、排队、完成及局部故障',()=>{
+ const items=[...Array.from({length:3},(_,i)=>({nodeId:'p'+i,status:'preparing'})),{nodeId:'q',status:'queued'},{nodeId:'d',status:'dispatching'},{nodeId:'r',status:'prepared',prepared:true},{nodeId:'a',status:'attention'},{nodeId:'c',status:'cancelled'}]
+ const summary=batchSummary({mode:'doubao_prepare_all',status:'running',items})
+ assert.match(summary,/已准备 1\/7 · 正在准备 3 项 · 等待 2 项/);assert.match(summary,/待处理 1/);assert.match(summary,/已取消 1/)
+ items[0]={...items[0],status:'prepared',prepared:true}
+ assert.match(batchSummary({mode:'doubao_prepare_all',status:'running',items}),/已准备 2\/7 · 正在准备 2 项 · 等待 2 项/)
+})
+
 test('单项准备故障只标记本项，已准备与排队项保留真实状态',()=>{
  const items=[{nodeId:'70',status:'prepared',prepared:true},{nodeId:'71',status:'attention',message:'视频节点创建结果待核对，尚未提交生成'},{nodeId:'72',status:'queued'}]
  for(const status of ['running','paused']){

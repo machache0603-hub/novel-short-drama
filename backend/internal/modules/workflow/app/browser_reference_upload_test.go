@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"strings"
@@ -14,6 +15,64 @@ import (
 	"backend/internal/modules/workflow/domain"
 	doubaoweb "backend/internal/modules/workflow/internal/task/video/doubao_web"
 )
+
+func TestBrowserDirectUploadFourSharedSlotsAndWaitingReceipt(t *testing.T) {
+	s, ctx, token, _, id, req := directUploadFixture(t)
+	owner, _ := workflowUser(ctx)
+	state, _ := s.browserVideos.Load(ctx, owner.ID)
+	for n := 1; n < 5; n++ {
+		state.Jobs[0].References = append(state.Jobs[0].References, domain.BrowserVideoReference{AssetID: fmt.Sprint("image-", n), Mime: "image/png"})
+	}
+	if err := s.browserVideos.Save(ctx, owner.ID, state); err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	defer close(gate)
+	var active, peak atomic.Int32
+	s.browserUpload = func(ctx context.Context, _ doubaoweb.Ticket, _ string, _ []byte) error {
+		n := active.Add(1)
+		for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+		}
+		defer active.Add(-1)
+		select {
+		case <-gate:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	for n := range 5 {
+		asset := "owned-image"
+		if n > 0 {
+			asset = fmt.Sprint("image-", n)
+		}
+		next := req
+		next.ID = fmt.Sprintf("11111111-2222-3333-4444-%012d", n)
+		next.URL = fmt.Sprintf("https://tos-hl-x.snssdk.com/upload/v1/service/object-%d.png", n)
+		result, err := s.BrowserReferenceUpload(ctx, token, id, asset, next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "uploading"
+		if n == 4 {
+			want = "waiting"
+		}
+		if result.Phase != want || result.ID != next.ID || result.SHA256 != next.SHA256 {
+			t.Fatalf("slot %d: %+v", n, result)
+		}
+	}
+	deadline := time.Now().Add(time.Second)
+	for peak.Load() < 4 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if peak.Load() != 4 {
+		t.Fatal("uploads did not overlap", peak.Load())
+	}
+	state, _ = s.browserVideos.Load(ctx, owner.ID)
+	if len(state.Jobs[0].ReferenceUploads) != 4 {
+		t.Fatal("waiting slot must not record an upload intent")
+	}
+}
 
 func directUploadFixture(t *testing.T) (*service, context.Context, string, string, string, domain.BrowserReferenceUploadRequest) {
 	t.Helper()
@@ -138,7 +197,7 @@ func TestBrowserDirectUploadStopsWithTask(t *testing.T) {
 
 func TestBrowserDirectUploadWaitsForCapacityWithoutSavingIntent(t *testing.T) {
 	s, ctx, token, _, id, req := directUploadFixture(t)
-	s.browserUploads = map[string]bool{"another:1": true, "another:2": true}
+	s.browserUploads = map[string]bool{"another:1": true, "another:2": true, "another:3": true, "another:4": true}
 	r, err := s.BrowserReferenceUpload(ctx, token, id, "owned-image", req)
 	if err != nil || r.Phase != "waiting" || r.ID != req.ID || r.SHA256 != req.SHA256 {
 		t.Fatal(r, err)
