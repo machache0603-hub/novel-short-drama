@@ -17,7 +17,7 @@ function load(path){
   return module.exports
 }
 const {batchNames,parseBatchPrompts,createBatchNodes,batchNodeIssue,mergeBatchReferences,patchBatchSettings,batchHasResult,batchCost}=load(resolve(root,'canvasBatch.ts'))
-const {batchExecution,batchNodeViews,batchSummary,batchTracksRuns,batchFailureStates}=load(resolve(root,'canvasBatchProgress.ts'))
+const {batchExecution,batchNodeViews,batchSummary,batchTracksRuns,batchFailureStates,batchOccupiesCanvas,batchPendingReview,batchBlocksRuns,batchShortStatus}=load(resolve(root,'canvasBatchProgress.ts'))
 const {createBatchPreferenceStore,inferBatchPreferences,defaultBatchPreferences}=load(resolve(root,'batchPreferences.ts'))
 const {batchControlConfirmed,reconcileBatchControl}=load(resolve(root,'canvasBatchControl.ts'))
 const config={count:100,start:'1',prefix:'',columns:5}
@@ -176,4 +176,20 @@ test('成片目标默认 1、按分组记忆并拒绝越界值；汇总显示累
  const batch={id:'b',mode:'doubao_prepare_all',status:'running',version:1,createdAt:'',retryTarget:1,items:[{nodeId:'a',title:'a',status:'running',prepared:true,verified:true,submitted:true,retries:3},{nodeId:'b',title:'b',status:'running',prepared:true,verified:true,submitted:true,retries:2}]}
  assert.match(batchSummary(batch),/已发送 2.*自动重试 5 次/)
  assert.doesNotMatch(batchSummary({...batch,items:batch.items.map(i=>({...i,retries:0}))}),/自动重试/)
+})
+
+test('已取消批次只剩待核对项时不锁画布，可结束等待',()=>{
+  const items=[{nodeId:'a',title:'1',status:'review',submitted:true},{nodeId:'b',title:'2',status:'failed'}]
+  const stuck={id:'b1',mode:'doubao_prepare_all',status:'cancelled',version:3,createdAt:'2026-11-11T00:00:00Z',items}
+  assert.equal(batchOccupiesCanvas(stuck),false);assert.equal(batchBlocksRuns(stuck),false)
+  assert.equal(batchTracksRuns(stuck),true)
+  assert.deepEqual(batchPendingReview(stuck).map(i=>i.nodeId),['a']);assert.equal(batchShortStatus(stuck),'待核对 1')
+  const other={id:'c',title:'其他',role:'video'}
+  assert.equal(batchNodeViews([other],stuck,true)[0].runDisabled,undefined)
+  const paused={...stuck,status:'paused'}
+  assert.equal(batchOccupiesCanvas(paused),false);assert.equal(batchBlocksRuns(paused),true);assert.deepEqual(batchPendingReview(paused),[])
+  assert.equal(batchNodeViews([other],paused,true)[0].runDisabled,true)
+  const generating={...stuck,items:[{...items[0],status:'running'}]}
+  assert.equal(batchOccupiesCanvas(generating),true)
+  assert.deepEqual(batchPendingReview({...stuck,items:[{...items[0],stopRequested:true}]}),[])
 })

@@ -27,7 +27,7 @@ import { imageSaveIssueHint, mergeSavedImageSelections } from './imageSelectionR
 import { useCanvasLeaveGuard } from './useCanvasLeaveGuard'
 import { useCanvasBatch } from './useCanvasBatch'
 import type { VideoBatch } from '../../../api/videoBatch'
-import { batchNodeViews, batchTracksRuns, batchFailureStates } from './canvasBatchProgress'
+import { batchNodeViews, batchOccupiesCanvas, batchFailureStates } from './canvasBatchProgress'
 import type { DragEvent, ChangeEvent } from 'react'
 import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
 import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
@@ -3920,7 +3920,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   async function onStop() {
-    if(batch.locked){await batch.control('pause');return}
+    if(batch.locked){
+      if(batch.batch?.status==='running'){await batch.control('pause');return}
+      showToast('批次没有可暂停的后续任务；已提交的任务仍在生成，可在对应任务块上结束本站等待')
+      return
+    }
     if (!wfId || !runId) return
     try {
       await stopRun(wfId, runId)
@@ -4005,7 +4009,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const terminalKey=(item:VideoBatch['items'][number])=>`${item.nodeId}:${item.runId??''}:${item.status}`
     const completed=value.items.filter(i=>['done','failed','cancelled'].includes(i.status)).map(terminalKey).join(',')
     const running=value.items.find(i=>i.status==='running'&&i.runId)
-    const tracking=value.mode==='doubao_prepare_all'&&batchTracksRuns(value)
+    // 只有批次真正在派发/执行时画布才处于运行中；暂停或只剩待核对项时不锁编辑栏，也不显示无效的停止按钮。
+    const tracking=value.mode==='doubao_prepare_all'&&batchOccupiesCanvas(value)
     if(value.mode==='doubao_prepare_all'&&(tracking||ticket.tracking)){
       cancelPollRef.current()
       setRunStatus(tracking?'running':value.status==='done'?'done':'idle')

@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
+
+	"backend/internal/modules/workflow/domain"
 )
 
 // saveWithout 模拟画布删除任务块后的保存；explicit 为 false 时模拟不带删除清单的过期页面。
@@ -101,5 +104,64 @@ func TestSerialBatchDeletedNodesCancelQueuedAndStopRunning(t *testing.T) {
 	b = readBatch(t, s, ctx, wf)
 	if b.Items[1].Status == "cancelled" || b.Items[2].RunID != "" {
 		t.Fatalf("remaining item lost or deleted item dispatched: %+v", b)
+	}
+}
+
+func TestFinishedBatchReviewItemsDoNotBlockOtherTasks(t *testing.T) {
+	s, ctx, _, wf, req := preparedFixture(t, 2)
+	req.NodeIDs = req.NodeIDs[:1]
+	submitBatch(t, s, ctx, wf, req)
+	f, _ := s.loadDefinition(ctx, wf)
+	f.VideoBatch.Batch.Status = "cancelled"
+	f.VideoBatch.Batch.Items[0].Status = "review"
+	if err := s.storeDefinition(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(ctx, wf, "video-1", "single"); err != nil && strings.Contains(err.Error(), "正在处理批次") {
+		t.Fatalf("finished batch with review items still locks the canvas: %v", err)
+	}
+	if _, err := s.StartRun(ctx, wf, "video-0", "single"); err == nil || !strings.Contains(err.Error(), "待核对") {
+		t.Fatalf("review node must stay protected: %v", err)
+	}
+	f, _ = s.loadDefinition(ctx, wf)
+	if !batchBusy(f.VideoBatch) || batchExecuting(f.VideoBatch) {
+		t.Fatal("new batches must still wait for review items; single runs must not")
+	}
+}
+
+func TestStopItemEndsReviewWaitInCancelledBatch(t *testing.T) {
+	s, ctx, _, wf, req := preparedFixture(t, 2)
+	submitBatch(t, s, ctx, wf, req)
+	advanceBatch(t, s, ctx, wf)
+	advanceBatch(t, s, ctx, wf)
+	u, _ := workflowUser(ctx)
+	state, _ := s.browserVideos.Load(ctx, u.ID)
+	for i := range state.Jobs {
+		state.Jobs[i].Phase, state.Jobs[i].SubmissionStarted = "attention", true
+	}
+	if err := s.saveBrowserState(ctx, u.ID, state); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.loadDefinition(ctx, wf)
+	f.VideoBatch.Batch.Status = "cancelled"
+	if err := s.storeDefinition(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	advanceBatch(t, s, ctx, wf)
+	if b := readBatch(t, s, ctx, wf); b.Items[0].Status != "review" || b.Items[1].Status != "review" {
+		t.Fatalf("fixture not in review: %+v", b)
+	}
+	for _, id := range req.NodeIDs {
+		if _, err := s.ControlVideoBatch(ctx, wf, domain.VideoBatchAction{ID: req.ID, Action: "stop-item", NodeID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := readBatch(t, s, ctx, wf)
+	if b.Items[0].Status != "cancelled" || b.Items[1].Status != "cancelled" || b.Status != "cancelled" {
+		t.Fatalf("review wait not ended: %+v", b)
+	}
+	f, _ = s.loadDefinition(ctx, wf)
+	if batchBusy(f.VideoBatch) {
+		t.Fatal("batch still blocks new batches after ending review waits")
 	}
 }

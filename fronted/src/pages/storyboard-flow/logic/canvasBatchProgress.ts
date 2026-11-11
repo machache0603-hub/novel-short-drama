@@ -22,6 +22,18 @@ export function batchSummary(batch:VideoBatch){
 export function batchTracksRuns(batch:VideoBatch){
   return ['running','paused'].includes(batch.status)||batch.items.some(i=>['running','dispatching','submitting','review'].includes(i.status))
 }
+// 批次正在派发或执行时才把整张画布视为运行中；暂停或只剩待核对项时不锁住画布其他操作。
+export function batchOccupiesCanvas(batch:VideoBatch){
+  return batch.status==='running'||batch.items.some(i=>['running','dispatching','submitting'].includes(i.status))
+}
+// 与后端 batchExecuting 一致：运行中、暂停或仍有项在派发/执行时，画布其他任务不能单独提交。
+export function batchBlocksRuns(batch:VideoBatch){
+  return ['running','paused'].includes(batch.status)||batch.items.some(i=>['running','dispatching','submitting'].includes(i.status))
+}
+// 已取消/完成的批次中仍在等待核对的项；可结束本站等待，不重新生成。
+export function batchPendingReview(batch:VideoBatch|null){
+  return batch&&!['running','paused'].includes(batch.status)?batch.items.filter(i=>i.status==='review'&&!i.stopRequested):[]
+}
 export function batchFailureStates(batch:VideoBatch,nodes:FlowNode[],lastRun?:{id:string;startedAt?:string;states:Record<string,NodeRun>}):Record<string,NodeRun>{
   if(batch.mode!=='doubao_prepare_all')return {}
   const since=Date.parse(batch.createdAt),byId=new Map(nodes.map(n=>[n.id,n]))
@@ -47,7 +59,8 @@ export function batchNodeViews(nodes:NodeView[],batch:VideoBatch|null,locked:boo
   const items=new Map(batch.items.map(i=>[i.nodeId,i]))
   return nodes.map(node=>{
     const item=items.get(node.id)
-    if(!item||['done','failed','cancelled'].includes(item.status))return node.role==='video'?{...node,runDisabled:true}:node
+    // 与后端 batchExecuting 一致：只剩待核对项的已结束批次不阻止其他视频任务单独运行。
+    if(!item||['done','failed','cancelled'].includes(item.status))return node.role==='video'&&batchBlocksRuns(batch)?{...node,runDisabled:true}:node
     const ownAttention=['review','attention'].includes(item.status)||item.status==='preparing'&&!!item.message
     const paused=ownAttention||batch.status==='paused'&&!item.submitted
     const progress=item.progress?videoGenerationProgress({status:'running',output:'',tokens:0,durationMs:0,videoProgress:item.progress},'running'):undefined
@@ -66,21 +79,24 @@ export function batchActiveNodeIds(batch:VideoBatch|null,locked:boolean){
 }
 // 分组标题栏使用的简短状态，完整统计放在悬停提示里。
 export function batchShortStatus(batch:VideoBatch){
+  const review=batchPendingReview(batch).length
+  if(review)return `待核对 ${review}`
   const remaining=batch.items.filter(i=>i.status!=='cancelled'),done=remaining.filter(i=>i.status==='done').length
   const attention=remaining.some(i=>['attention','review'].includes(i.status))
   const state=batch.status==='paused'?(attention?'需处理':'已暂停'):batch.mode==='doubao_prepare_all'&&!remaining.some(i=>i.submitted)?'准备中':'生成中'
   return `${state} ${done}/${remaining.length}`
 }
-export interface BatchGroupAction { active:boolean; status:string; hint:string; sendBlocked:boolean; sendHint:string; canPause:boolean; canResume:boolean; canCancel:boolean }
+export interface BatchGroupAction { active:boolean; status:string; hint:string; sendBlocked:boolean; sendHint:string; canPause:boolean; canResume:boolean; canCancel:boolean; reviewCount:number }
 export function batchGroupActions(groups:FlowGroup[],byId:ReadonlyMap<string,FlowNode>,batch:VideoBatch|null,locked:boolean){
   const video=(id:string)=>{const node=byId.get(id);return node?.role==='video'&&!node.mediaDisplayOnly}
   return new Map(groups.filter(g=>g.nodeIds.some(video)).map(g=>{
     const active=!!batch&&locked&&batch.items.some(item=>g.nodeIds.includes(item.nodeId))
-    const sendBlocked=locked&&!active
+    const sendBlocked=locked&&!active,review=batchPendingReview(batch)
     const action:BatchGroupAction={active,status:active&&batch?batchShortStatus(batch):'',
-      hint:active&&batch?batchSummary(batch):'设置本批次的提示词、模型、参数与参考图',
-      sendBlocked,sendHint:sendBlocked?'画布上另一个批次正在处理，完成或取消后才能发送本批次':'检查本批次的任务并一次提交',
-      canPause:active&&batch?.status==='running',canResume:active&&batch?.status==='paused',canCancel:active&&batch?.status!=='cancelled'}
+      hint:active&&batch?batchSummary(batch)+(review.length?` · ${review.length} 项提交结果待核对，可「结束等待」`:''):'设置本批次的提示词、模型、参数与参考图',
+      sendBlocked,sendHint:sendBlocked?(review.length?`上一批有 ${review.length} 项提交结果待核对；在本批次「设置」窗口底部结束等待后即可发送`:'画布上另一个批次正在处理，完成或取消后才能发送本批次'):'检查本批次的任务并一次提交',
+      canPause:active&&batch?.status==='running',canResume:active&&batch?.status==='paused',canCancel:active&&!!batch&&['running','paused'].includes(batch.status),
+      reviewCount:active?review.filter(item=>g.nodeIds.includes(item.nodeId)).length:0}
     return [g.id,action] as const
   }))
 }

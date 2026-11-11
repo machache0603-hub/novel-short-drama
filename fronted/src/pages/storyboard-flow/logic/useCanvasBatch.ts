@@ -10,7 +10,7 @@ import { changeVideoMode, currentVideoMode, videoModes } from './videoModes'
 import { videoModelSelectLabels } from './videoModels'
 import { fillVideoDefaults } from './videoDefaults'
 import { ApiError } from '../../../api/http'
-import { batchExecution, batchGroupActions, batchStatusLabels, batchSummary, batchActiveNodeIds } from './canvasBatchProgress'
+import { batchExecution, batchGroupActions, batchStatusLabels, batchSummary, batchActiveNodeIds, batchPendingReview } from './canvasBatchProgress'
 import { useBatchPreferences } from './useBatchPreferences'
 import { defaultBatchPreferences } from './batchPreferences'
 import { batchControlConfirmed, batchControlMessage, reconcileBatchControl, type BatchControlIntent } from './canvasBatchControl'
@@ -110,10 +110,16 @@ export function useCanvasBatch(options:Options){
     options.flush();setScope('group');setGroupId(id);setUnchecked(new Set());setOpened(true);setPreview('tasks');setFailure('');setMessage('');setConfirm(send&&!locked&&!action?.sendBlocked)
   }
   // 分组工具栏的暂停/继续/取消只作用于包含本分组任务的当前批次。
-  async function groupControl(id:string,action:Exclude<VideoBatchAction,'stop-item'>){
+  async function groupControl(id:string,action:Exclude<VideoBatchAction,'stop-item'>|'end-review'){
     if(!groupActions.get(id)?.active)return
     // 失败时打开本批次窗口展示核对结果；不会重新提交生成。
-    if(!await control(action))openGroup(id)
+    if(!await (action==='end-review'?endReview():control(action)))openGroup(id)
+  }
+  // 结束已取消/完成批次中待核对项的本站等待，逐项沿用单项结束；不重新生成，网页已提交的生成不受影响。
+  async function endReview(){
+    for(const item of batchPendingReview(batch)){if(!await control('stop-item',item.nodeId))return false}
+    setMessage('已结束待核对任务的本站等待；豆包网页中已提交的生成请在原网页查看')
+    return true
   }
   function chooseModel(ref:string){
     const model=options.models.find(m=>m.ref===ref),capability=videoModes(model).find(m=>m.id===model?.defaultMode)??videoModes(model)[0]
@@ -195,7 +201,7 @@ export function useCanvasBatch(options:Options){
   async function stopItem(nodeId:string){if(!await control('stop-item',nodeId))throw Error('请打开批量设置查看核对结果；不会重新提交生成。')}
   function resetSettings(){preferences.patch(defaultBatchPreferences());setConfirm(false);setMessage('已重置本分组的批量设置；画布任务和已导入提示词保留')}
   return {enabled:options.enabled,opened,open,openGroup,groupActions,execution,close:()=>{if(!working.current)setOpened(false)},reset,count,setCount,start,setStart,prefix,setPrefix,columns,setColumns,text,setText,overwrite,setOverwrite,importer,preview,setPreview,importTargets,changePromptText:(value:string)=>{setText(value);setPreview('import')},
-    creationError,names,parsed,create,groupId,scope,groupName:group?.name??'',groupControl,chosenActive,sendBlocked:locked&&!chosenActive,groupActive:scope==='group'&&!!groupActions.get(groupId)?.active,batchInGroup:!!batch&&!!group&&batch.items.some(i=>group.nodeIds.includes(i.nodeId)),rows,chosenCount:chosen.length,toggleNode,selectAll:()=>setUnchecked(new Set()),clearSelection:()=>setUnchecked(new Set(targets.map(n=>n.id))),
+    creationError,names,parsed,create,groupId,scope,groupName:group?.name??'',groupControl,endReview,reviewCount:batchPendingReview(batch).length,chosenActive,sendBlocked:locked&&!chosenActive,groupActive:scope==='group'&&!!groupActions.get(groupId)?.active,batchInGroup:!!batch&&!!group&&batch.items.some(i=>group.nodeIds.includes(i.nodeId)),rows,chosenCount:chosen.length,toggleNode,selectAll:()=>setUnchecked(new Set()),clearSelection:()=>setUnchecked(new Set(targets.map(n=>n.id))),
     modelRef,chooseModel,params,editParams,modelChoices:options.models.map(m=>({value:m.ref,label:videoModelSelectLabels(m).label,badge:videoModelSelectLabels(m).badge,disabled:m.ready===false})),mode,modes,
     references:references.map(r=>({...r,selected:referenceIds.has(r.nodeId)})),toggleReference,applyReferences,applySettings,importPrompts,readFile,
     retryTarget,setRetryTarget,regenerate,setRegenerate,confirm,cancelConfirm:()=>setConfirm(false),review,submit,pendingCount:pending.length,issues,estimate,busy,message,failure:failure||controlError||syncError,preferenceError:preferences.error,resetSettings,loaded,locked,batch,summary,statusLabels,control,stopItem,locate:(id:string)=>{if(!working.current){setOpened(false);options.locate(id)}},

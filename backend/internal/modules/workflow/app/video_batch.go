@@ -55,6 +55,21 @@ func batchBusy(record *repository.VideoBatchRecord) bool {
 	})
 }
 
+// batchExecuting 批次仍在派发、准备或执行。已结束（取消/完成）批次中只剩“提交结果待核对”项时
+// 不阻止画布上其他任务单独运行；待核对节点由 batchNodeAwaitingReview 单独保护，
+// 新批次仍按 batchBusy 等待这些项处理完毕。
+func batchExecuting(record *repository.VideoBatchRecord) bool {
+	if record == nil {
+		return false
+	}
+	if record.Batch.Status == "running" || record.Batch.Status == "paused" {
+		return true
+	}
+	return slices.ContainsFunc(record.Batch.Items, func(item domain.VideoBatchItem) bool {
+		return item.Status == "running" || item.Status == "dispatching" || item.Status == "submitting"
+	})
+}
+
 func batchNodeAwaitingReview(f workflowFile, id string) bool {
 	check := func(batch domain.VideoBatchDTO) bool {
 		return slices.ContainsFunc(batch.Items, func(item domain.VideoBatchItem) bool { return item.NodeID == id && item.Status == "review" })

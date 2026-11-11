@@ -246,6 +246,17 @@ try{
  singleRun=null;batch={...batch,version:batch.version+1,status:'cancelled',items:batch.items.map(i=>({...i,status:'cancelled'}))};await page.reload()
  await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).waitFor()
  assert.ok(await page.locator('[data-node-id]').count()>0)
+ // 已取消批次只剩“待核对”项（其任务块已删除）：画布不再显示无效的停止，发送说明原因，可一键结束等待。
+ batch={...batch,version:batch.version+1,status:'cancelled',items:[{nodeId:'deleted-node',title:'已删除',status:'review',submitted:true,message:'执行窗口已关闭或无法确认'}]}
+ await page.reload();await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).waitFor();await pause(3500)
+ assert.equal(await page.getByRole('button',{name:'停止',exact:true}).count(),0)
+ assert.equal(await page.getByRole('button',{name:`一键发送 ${groupName()}`,exact:true}).isDisabled(),true)
+ await open();await btn('结束上一批待核对的 1 项等待').click()
+ await until(()=>controls.at(-1)?.action==='stop-item'&&controls.at(-1).nodeId==='deleted-node');assert.equal(posts.length,2)
+ await btn('关闭批量任务').click()
+ batch={...batch,version:batch.version+1,status:'cancelled',items:[{nodeId:'deleted-node',title:'已删除',status:'cancelled'}]};await page.reload()
+ await page.getByRole('button',{name:`一键发送 ${groupName()}`,exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:`一键发送 ${groupName()}`,exact:true}).isEnabled(),true)
+ checks.push('a cancelled batch with only review leftovers does not mark the canvas running; ending the wait is one explicit click and unblocks sending')
  await page.getByRole('button',{name:'切换到浅色模式',exact:true}).click();await open();await shot('batch-light')
  await page.setViewportSize({width:390,height:844});await shot('batch-mobile')
  assert.ok(await modal().evaluate(el=>el.getBoundingClientRect().right<=innerWidth&&el.getBoundingClientRect().left>=0))
