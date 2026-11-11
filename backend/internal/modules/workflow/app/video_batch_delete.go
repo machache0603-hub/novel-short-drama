@@ -67,3 +67,26 @@ func stopDeletedBatchItems(r *repository.VideoBatchRecord, deleted []string, kep
 	r.Batch.Version++
 	return true, runs
 }
+
+// stopOrphanedBatchItems 已结束（取消/完成）批次中，任务块已不在画布上的未结束项按删除处理：
+// 落盘结束意图，由批次监视器结束本站等待（已提交的不撤回网页生成）。
+// 进行中的批次不在此处理，仍只认明确删除，避免过期页面误停。
+func stopOrphanedBatchItems(f workflowFile) bool {
+	r := f.VideoBatch
+	if r == nil || r.Batch.Mode != browserBatchMode || (r.Batch.Status != "cancelled" && r.Batch.Status != "done") {
+		return false
+	}
+	present := make(map[string]bool, len(f.Workflow.Nodes))
+	for _, n := range f.Workflow.Nodes {
+		present[n.ID] = true
+	}
+	changed := false
+	for i := range r.Batch.Items {
+		item := &r.Batch.Items[i]
+		if !present[item.NodeID] && !item.StopRequested && !batchItemTerminal(item.Status) {
+			item.StopRequested = true
+			changed = true
+		}
+	}
+	return changed
+}

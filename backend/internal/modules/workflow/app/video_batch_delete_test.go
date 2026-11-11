@@ -197,3 +197,56 @@ func TestFinishedBatchLeftoverJobsAreNotTheCanvasRun(t *testing.T) {
 		t.Fatalf("finished batch leftovers still occupy the canvas: %+v %v", detail.LastRun, err)
 	}
 }
+
+func TestFinishedBatchOrphanedReviewItemsEndAndOthersExplainBlock(t *testing.T) {
+	s, ctx, _, wf, req := preparedFixture(t, 3)
+	req.NodeIDs = req.NodeIDs[:2]
+	submitBatch(t, s, ctx, wf, req)
+	advanceBatch(t, s, ctx, wf)
+	advanceBatch(t, s, ctx, wf)
+	u, _ := workflowUser(ctx)
+	state, _ := s.browserVideos.Load(ctx, u.ID)
+	for i := range state.Jobs {
+		state.Jobs[i].Phase, state.Jobs[i].SubmissionStarted = "attention", true
+	}
+	if err := s.saveBrowserState(ctx, u.ID, state); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.loadDefinition(ctx, wf)
+	f.VideoBatch.Batch.Status = "cancelled"
+	if err := s.storeDefinition(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	advanceBatch(t, s, ctx, wf)
+	// 修复上线前删除的任务块：定义里已没有该节点，也没有删除清单。
+	f, _ = s.loadDefinition(ctx, wf)
+	f.Workflow.Nodes = slices.DeleteFunc(f.Workflow.Nodes, func(n NodeDTO) bool { return n.ID == req.NodeIDs[0] })
+	if err := s.storeDefinition(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	// 另一项任务块仍在：发送其他任务时说明原因，而不是笼统的“已在运行中”。
+	if _, err := s.StartRun(ctx, wf, "video-2", "single"); err == nil || !strings.Contains(err.Error(), "上一批有") {
+		t.Fatalf("leftover block must explain itself: %v", err)
+	}
+	advanceBatch(t, s, ctx, wf)
+	b := readBatch(t, s, ctx, wf)
+	if b.Items[0].Status != "cancelled" || !b.Items[0].StopRequested || b.Items[1].Status != "review" || b.Items[1].StopRequested {
+		t.Fatalf("orphan not ended or present item touched: %+v", b.Items)
+	}
+	state, _ = s.browserVideos.Load(ctx, u.ID)
+	for _, j := range state.Jobs {
+		if j.NodeID == req.NodeIDs[0] && j.Phase != "stopped" {
+			t.Fatalf("orphan job still observed: %+v", j.Phase)
+		}
+		if j.NodeID == req.NodeIDs[1] && j.Phase != "attention" {
+			t.Fatalf("present review job changed: %+v", j.Phase)
+		}
+	}
+	// 结束剩余待核对项后，同画布其他任务可以正常发送。
+	if _, err := s.ControlVideoBatch(ctx, wf, domain.VideoBatchAction{ID: req.ID, Action: "stop-item", NodeID: req.NodeIDs[1]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(ctx, wf, "video-2", "single"); err != nil && (strings.Contains(err.Error(), "上一批有") || strings.Contains(err.Error(), "已在运行中")) {
+		t.Fatalf("canvas still blocked after ending leftovers: %v", err)
+	}
+}

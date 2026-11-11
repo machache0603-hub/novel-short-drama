@@ -44,6 +44,12 @@ func batchHasStopRequests(f workflowFile) bool {
 // 调用者持有工作流锁。浏览器任务各自持久化，批次只管理准备屏障，不另行生成或结算。
 func (s *service) advancePreparedVideoBatch(ctx context.Context, f workflowFile) (bool, error) {
 	r := f.VideoBatch
+	if stopOrphanedBatchItems(f) {
+		r.Batch.Version++
+		if err := s.storeDefinition(ctx, f); err != nil {
+			return true, err
+		}
+	}
 	before, _ := json.Marshal(r.Batch)
 	owner := preparedBatchOwner(f)
 	s.browserMu.Lock()

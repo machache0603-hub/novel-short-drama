@@ -498,6 +498,32 @@ func finishedBatchJobs(f workflowFile, nodes []NodeDTO) func(domain.BrowserVideo
 	}
 }
 
+// finishedBatchLeftoverCount 本画布上已结束批次留下、仍未结束的浏览器任务数。
+// 它们会继续占用个人连接的领取，发送新任务前需先「结束等待」。
+func (s *service) finishedBatchLeftoverCount(ctx context.Context, f workflowFile) (int, error) {
+	if s.browserVideos == nil {
+		return 0, nil
+	}
+	u, err := workflowUser(ctx)
+	if err != nil {
+		return 0, err
+	}
+	s.browserMu.Lock()
+	defer s.browserMu.Unlock()
+	state, err := s.userBrowserState(ctx, u.ID)
+	if err != nil {
+		return 0, err
+	}
+	leftover := finishedBatchJobs(f, f.Workflow.Nodes)
+	count := 0
+	for _, j := range state.Jobs {
+		if (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == f.Workflow.ID && browserPending(j) && leftover(j) {
+			count++
+		}
+	}
+	return count, nil
+}
+
 func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *WorkflowDetail, f workflowFile) error {
 	if s.browserVideos == nil {
 		return nil

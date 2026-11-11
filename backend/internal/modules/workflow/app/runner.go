@@ -116,6 +116,10 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	if active, err := s.browserActive(ctx, id); err != nil {
 		return "", err
 	} else if active {
+		// 仅剩已结束批次的待核对残留时说明原因，避免前端只能提示“任务状态已更新”。
+		if n, e := s.finishedBatchLeftoverCount(ctx, f); e == nil && n > 0 {
+			return "", batchError(fmt.Sprintf("上一批有 %d 项提交结果待核对，请在批次「设置」窗口底部点「结束等待」后再发送", n))
+		}
 		return "", ErrAlreadyRun
 	}
 	for _, node := range f.Workflow.Nodes {
