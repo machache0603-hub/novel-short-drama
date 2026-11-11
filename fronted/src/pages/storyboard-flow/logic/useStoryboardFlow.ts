@@ -27,7 +27,8 @@ import { imageSaveIssueHint, mergeSavedImageSelections } from './imageSelectionR
 import { useCanvasLeaveGuard } from './useCanvasLeaveGuard'
 import { useCanvasBatch } from './useCanvasBatch'
 import type { VideoBatch } from '../../../api/videoBatch'
-import { batchNodeViews, batchOccupiesCanvas, batchFailureStates } from './canvasBatchProgress'
+import { batchNodeViews, batchOccupiesCanvas, batchFailureStates, batchActiveNodeIds } from './canvasBatchProgress'
+import { deleteConfirmSummary, runningDeleteTitles, type DeleteConfirmState } from './deleteRunning'
 import type { DragEvent, ChangeEvent } from 'react'
 import { nearbyCanvasDropTarget, canvasSide, connectCanvasNodes, edgeTouchesSide, type CanvasDrop } from './canvasConnections'
 import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
@@ -1927,10 +1928,29 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     else toggleNodeSettings(id)
   }
 
+  // 删除运行中的视频/文字/豆包任务块前确认；确认后保存时由后端按原停止流程结束（图片继续出图，批次按批次规则）。
+  const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null)
+  function needsDeleteConfirm(ids: Iterable<string>) {
+    return runningDeleteTitles(ids, graphRef.current.nodes, runStates, runStatus, batchActiveNodeIds(batch.batch, batch.locked))
+  }
+  function confirmDelete() {
+    const pending = deleteConfirm
+    setDeleteConfirm(null)
+    if (!pending) return
+    if (pending.multi) performRemoveNodes(new Set(pending.ids))
+    else performRemoveNode(pending.ids[0])
+  }
+
   // 批量删除 Ctrl+框选的任务块
   function removeMultiSelectedNodes() {
     const ids = multiSelected
     if (ids.size === 0) return
+    const running = needsDeleteConfirm(ids)
+    if (running.length) { setDeleteConfirm({ ids: [...ids], summary: deleteConfirmSummary(running), multi: true }); return }
+    performRemoveNodes(ids)
+  }
+
+  function performRemoveNodes(ids: ReadonlySet<string>) {
     setNodes((prev) => prev.filter((n) => !ids.has(n.id)))
     setEdges((prev) => prev.filter((e) => !ids.has(e.from) && !ids.has(e.to)))
     ids.forEach((id) => posRef.current.delete(id))
@@ -1941,6 +1961,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   function removeNode(id: string) {
+    const running = needsDeleteConfirm([id])
+    if (running.length) { setDeleteConfirm({ ids: [id], summary: deleteConfirmSummary(running), multi: false }); return }
+    performRemoveNode(id)
+  }
+
+  function performRemoveNode(id: string) {
     // 快照取自 graphRef(每次渲染同步),避免键盘监听闭包里的旧数据
     const g = graphRef.current
     const node = g.nodes.find((n) => n.id === id)
@@ -3921,19 +3947,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }
   }
 
-  async function onStop() {
-    if(batch.locked){
-      if(batch.batch?.status==='running'){await batch.control('pause');return}
-      showToast('批次没有可暂停的后续任务；已提交的任务仍在生成，可在对应任务块上结束本站等待')
-      return
-    }
-    if (!wfId || !runId) return
-    try {
-      await stopRun(wfId, runId)
-    } catch (err) {
-      showToast(errMsg(err, '停止失败'))
-    }
-  }
+
 
   async function stopPausedVideo(nodeId: string) {
     if(batch.locked&&batch.batch?.mode==='doubao_prepare_all'&&!isAdminView()&&loaded){
@@ -4182,7 +4196,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     runStarting,
     runActivityHint: runActivityReason([...nodes, ...(remoteRunImages.workflowId === wfId ? remoteRunImages.nodes.filter(node => !nodeById.has(node.id)) : [])], { status: runStatus, states: runStates }),
     arrangeNodes,
-    onStop,
+    deleteConfirm,
+    confirmDelete,
+    cancelDelete: () => setDeleteConfirm(null),
     stopPausedVideo,
     retryRejectedVideo,
     canRetryVideo: loaded && !!wfId && !isAdminView(),

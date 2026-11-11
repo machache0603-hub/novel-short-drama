@@ -20,6 +20,7 @@ import RunCheckDialog from './RunCheckDialog'
 import FlowToast from './FlowToast'
 import CanvasSaveNotice from './CanvasSaveNotice'
 import CanvasLeaveDialog from './CanvasLeaveDialog'
+import DeleteRunningDialog from './DeleteRunningDialog'
 import CanvasBatchDialog from './CanvasBatchDialog'
 import FlowTopBar from './FlowTopBar'
 import TaskInstrDialog from './TaskInstrDialog'
@@ -173,6 +174,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       </div>
       {flow.batch.opened&&<CanvasBatchDialog ui={flow.batch}/>}
       {flow.canvasLeave.showDialog && <CanvasLeaveDialog flow={flow} />}
+      {flow.deleteConfirm && <DeleteRunningDialog flow={flow} />}
     </div></DownloadHistoryContext></TaskCardFeedbackProvider>
   )
 }

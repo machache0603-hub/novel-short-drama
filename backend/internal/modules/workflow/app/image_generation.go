@@ -438,9 +438,11 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 		}
 		index := slices.IndexFunc(latest.Workflow.Nodes, func(n NodeDTO) bool { return n.ID == nodeID })
 		if index < 0 {
-			finalErr = ErrNodeNotFound
+			// 任务块已删除：图片已存入资产库「工作流产物」，与持久化取回路径一致按正常生成结算；
+			// 保存失败（e != nil）时上面已按失败退款。
 			if e == nil {
-				usage = s.finishGenerationBilling(finishCtx, u.ID, job.ID, usage, true)
+				usage = s.finishGenerationBilling(finishCtx, u.ID, job.ID, usage, false)
+				trace.event("info", "任务块已删除，图片已保存到资产库「工作流产物」")
 			}
 			return
 		}

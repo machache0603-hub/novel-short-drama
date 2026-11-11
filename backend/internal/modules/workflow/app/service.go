@@ -521,7 +521,8 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 			s.watchVideoBatch(u, id)
 		}
 	}
-	stopBatchRuns = runs
+	// 删除仍在执行的普通运行与豆包单项任务：释放工作流锁后按原停止流程结束（前端删除前已二次确认）。
+	stopBatchRuns = append(runs, s.deletedRunTargets(ctx, id, req.DeletedNodeIDs, req.Nodes)...)
 	*result = imageSelectionRepairs(req.Nodes, repaired)
 	return nil
 }

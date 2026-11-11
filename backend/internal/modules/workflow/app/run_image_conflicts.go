@@ -38,7 +38,11 @@ func (s *service) imageJobsConflictWithRun(owner int64, workflowID string, nodes
 			return true
 		}
 		generation, valid := value.(string)
-		node := byID[job.nodeID]
+		node, exists := byID[job.nodeID]
+		if !exists {
+			// 任务块已删除的图片继续出图并存入资产库，完成时不再写画布定义，不阻挡同画布其他运行。
+			return true
+		}
 		state := node.ImageGeneration
 		_, skipped := retained[job.nodeID]
 		if valid && skipped && state != nil && state.ID == generation && state.Status == "running" && state.Paused && !imageDeliveryPhase(state.Phase) {

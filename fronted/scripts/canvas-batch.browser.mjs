@@ -240,6 +240,18 @@ try{
  checks.push('batch failures stay on their own cards; completed batch polling cannot cancel a later single task or overwrite its state')
  singleRun={id:'br_after_batch',status:'running',startedAt:'2026-11-10T03:00:00Z',states:{[workflow.nodes[0].id]:{status:'running',output:'',tokens:0,durationMs:0,videoProgress:{phase:'browser_disconnected',kind:'stage',progress:10}}}}
  await page.reload()
+ // 顶栏已无停止按钮；删除运行中的单项任务块先弹窗确认，取消则保留任务块且不发出删除保存。
+ await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByRole('button',{name:'结束本次任务',exact:true}).waitFor()
+ assert.equal(await page.getByRole('button',{name:'停止',exact:true}).count(),0)
+ const savesBeforeDelete=saves.length
+ await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).click({button:'right',position:{x:10,y:10}})
+ await page.getByRole('menuitem',{name:/^删除(任务块|节点)$/}).click()
+ const deleteDialog=page.getByRole('dialog',{name:'确认删除运行中的任务'})
+ await deleteDialog.waitFor();assert.match(await deleteDialog.innerText(),/正在生成/)
+ await deleteDialog.getByRole('button',{name:'取消',exact:true}).click();await deleteDialog.waitFor({state:'detached'});await pause(1500)
+ assert.equal(await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).count(),1)
+ assert.ok(saves.slice(savesBeforeDelete).every(body=>!(body.deletedNodeIds||[]).length))
+ checks.push('no canvas-wide stop button; deleting a running single task asks first and cancelling keeps it')
  await page.locator(`[data-node-id="${workflow.nodes[0].id}"]`).getByRole('button',{name:'结束本次任务',exact:true}).click()
  await until(()=>singleStops===1)
  checks.push('an ended batch does not intercept the stop control of a later individual browser task')

@@ -251,3 +251,50 @@ func TestImageQuoteRecoveryKeepsUnknownAndSettledLiabilities(t *testing.T) {
 		t.Fatal("wire size must determine historical tier, not UI label", got)
 	}
 }
+
+func TestDeletedImageNodeStillDeliversAndSettlesNormally(t *testing.T) {
+	s, _ := parameterImageService(t, imagegen.ProtocolTasks, "gpt-image-2")
+	s.imageModels.managed[0].Prices["gpt-image-2"] = modelPrice{Mode: "per_request", ResolutionPrices: map[string]string{"1K": "0.1", "2K": "0.2", "4K": "0.3"}}
+	b := &imageQuoteBilling{}
+	s.billing = b
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	s.imageFactory = func(string, string) (imagegen.Generator, error) {
+		return submissionTestGenerator{func(ctx context.Context) (imagegen.MediaDTO, error) {
+			entered <- struct{}{}
+			<-release
+			return imagegen.MediaDTO{Name: "image.png", Mime: "image/png", Data: []byte("image")}, nil
+		}}, nil
+	}
+	ctx := testWorkflowContext()
+	wf, node := makeSubmissionNode(t, s)
+	if err := s.GenerateImage(ctx, wf, node); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("image request not started")
+	}
+	// 生成中删除任务块（用户选择：继续出图并存资产库，正常结算）。
+	f, _ := s.loadDefinition(ctx, wf)
+	f.Workflow.Nodes = nil
+	if err := s.storeDefinition(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		b.quoteMu.Lock()
+		done := b.finishes+b.refunds > 0
+		b.quoteMu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	b.quoteMu.Lock()
+	defer b.quoteMu.Unlock()
+	if b.finishes != 1 || b.refunds != 0 {
+		t.Fatalf("deleted image node must settle normally: finishes=%d refunds=%d", b.finishes, b.refunds)
+	}
+}

@@ -1,6 +1,6 @@
 import type { FlowController } from '../logic/useStoryboardFlow'
 import type { Theme } from '../../../hooks/useTheme'
-import { IconArrange, IconStop } from './FlowIcons'
+import { IconArrange } from './FlowIcons'
 import CanvasToolbarMenu from './CanvasToolbarMenu'
 import CanvasThemeToggle from './CanvasThemeToggle'
 import CanvasMenu from './CanvasMenu'
@@ -23,6 +23,5 @@ export default function FlowTopBar({ flow, theme, onToggleTheme }: FlowTopBarPro
         <MediaStorage />
       </CanvasToolbarMenu>
     </div>
-    {flow.runStatus === 'running' && <button className={styles.btn} onClick={flow.onStop}><IconStop />停止</button>}
   </header>
 }
