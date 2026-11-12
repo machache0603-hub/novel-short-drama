@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
+const { webcrypto } = require('node:crypto');
 const root = path.resolve(__dirname, '../../..');
 
 function harness() {
@@ -14,7 +15,7 @@ function harness() {
     alarms: { create: async () => {}, onAlarm: { addListener() {} } },
     permissions: { contains: async () => true }, tabs: { create: async () => ({ id: 1 }) }
   };
-  const context = vm.createContext({ chrome, URL, AbortSignal, structuredClone, console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, fetch: async (url, options) => {
+  const context = vm.createContext({ chrome, crypto: webcrypto, URL, AbortSignal, structuredClone, console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, fetch: async (url, options) => {
     requests.push({ url, options });
     if (values.networkFailure) throw Error('offline');
     return { ok: true, json: async () => ({ code: 0, data: url.endsWith('/pair') ? { token: 'cv.secret', deviceId: 'fixture-device' } : url.includes('/jobs/') ? values.remoteJob || null : null }) };
@@ -59,5 +60,7 @@ test('pending original job blocks re-pair through pauses, restart state and netw
   }
   h.values.networkFailure = true; assert.equal((await h.send(message)).ok, false); h.values.networkFailure = false;
   assert.equal(h.requests.filter(request => request.url.endsWith('/pair')).length, 1);
-  h.values.remoteJob.phase = 'done'; assert.equal((await h.send(message)).ok, true);
+  h.values.remoteJob.phase = 'done'; assert.equal((await h.send(message)).ok, false);
+  assert.equal(h.values.connection.pendingJob.id, 'cv_original');
+  h.values.remoteJob.reclaimable = true; assert.equal((await h.send(message)).ok, true);
 });
