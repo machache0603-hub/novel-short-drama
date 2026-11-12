@@ -1,0 +1,56 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { createClient } = require('./client.js');
+const { uploadReference, CHUNK } = require('./reference-transfer.js');
+const bytes = Buffer.alloc(CHUNK + 23, 7);
+const reference = { assetId: 'owned-image', referenceIndex: 0, kind: 'image', name: 'image.png', mime: 'image/png', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+test('reference downloads are job/attempt scoped, bounded and SHA256 checked without redirects or cookies', async () => {
+  const calls = [];
+  const client = createClient({ baseUrl: 'https://canvas.example', token: 'cv.private-fixture', version: '0.1.3', referencesVersion: 1, fetch: async (url, options) => {
+    calls.push({ url, options });
+    return new Response(bytes, { headers: { 'content-type': reference.mime, 'content-length': String(bytes.length) } });
+  } });
+  assert.deepEqual(Buffer.from(await client.reference('cv_job', 3, reference)), bytes);
+  assert.equal(calls[0].url, 'https://canvas.example/api/canvas-video/jobs/cv_job/references/owned-image');
+  assert.equal(calls[0].options.headers['X-Canvas-Job-Attempt'], '3');
+  assert.equal(calls[0].options.credentials, 'omit');
+  assert.equal(calls[0].options.redirect, 'error');
+  await assert.rejects(client.reference('cv_job', 3, { ...reference, sha256: '0'.repeat(64) }), { reason: 'reference_invalid' });
+});
+test('worker handshake advertises the running client capability and version', async () => {
+  let headers;
+  const client = createClient({ baseUrl: 'https://canvas.example', token: 'cv.fixture', version: '0.1.3', referencesVersion: 1, fetch: async (url, options) => { headers = options.headers; return Response.json({ code: 0, data: null }); } });
+  await client.claim();
+  assert.equal(headers['X-Canvas-References-Version'], '1');
+  assert.equal(headers['X-Canvas-Client-Version'], '0.1.3');
+});
+test('binary bridge never serializes more than one chunk and SDK start follows durable authorization', async () => {
+  const events = [], parts = [];
+  const result = await uploadReference({ worker: { reference: async () => new Uint8Array(bytes) }, job: { id: 'cv_fixture', attempt: 1 }, reference, requestId: 'cv_fixture:1:ref:0', authorize: async () => { events.push('authorized'); }, page: async (action, input) => {
+    events.push(action);
+    assert.equal(input.token, undefined);
+    if (action === 'append') { const part = Buffer.from(input.data, 'base64'); assert.ok(part.length <= CHUNK); assert.equal(input.offset, parts.reduce((n, p) => n + p.length, 0)); parts.push(part); }
+    return { ok: true, ...(action === 'start' ? { phase: 'uploaded', receipt: { uri: 'tos-cn-fixture/image' } } : action === 'prepare' ? { phase: 'prepared' } : {}) };
+  } });
+  assert.deepEqual(Buffer.concat(parts), bytes);
+  assert.ok(events.indexOf('prepare') < events.indexOf('authorized'));
+  assert.ok(events.indexOf('authorized') < events.indexOf('start'));
+  assert.equal(events.filter(e => e === 'start').length, 1);
+  assert.equal(result.uri, 'tos-cn-fixture/image');
+});
+test('failed authorization or reference preparation never calls native upload', async () => {
+  for (const target of ['prepare', 'authorize']) {
+    let starts = 0;
+    await assert.rejects(uploadReference({ worker: { reference: async () => new Uint8Array(bytes) }, job: { id: 'cv_fixture', attempt: 1 }, reference, requestId: 'cv_fixture:1:ref:0', authorize: async () => { if (target === 'authorize') throw Error('denied'); }, page: async action => { if (action === 'start') starts++; return { ok: action !== target, reason: 'reference_invalid' }; } }));
+    assert.equal(starts, 0);
+  }
+});
+test('lost or disposed prepared-page state cannot consume a write grant', async () => {
+  for (const phase of ['unknown', 'disposed', 'uploading']) {
+    let authorized = 0;
+    await assert.rejects(uploadReference({ worker: { reference: async () => new Uint8Array(bytes) }, job: { id: 'cv_fixture', attempt: 1 }, reference, requestId: 'cv_fixture:1:ref:0', authorize: async () => { authorized++; }, page: async () => ({ ok: true, phase }) }), { reason: 'reference_upload_unavailable' });
+    assert.equal(authorized, 0);
+  }
+});

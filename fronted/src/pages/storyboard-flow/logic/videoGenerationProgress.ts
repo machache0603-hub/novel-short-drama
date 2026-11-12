@@ -1,4 +1,5 @@
 import type { NodeRun, RunStatus } from './types'
+import { canvasVideoPaused } from './videoExecutionAdapters'
 
 const stages: Record<string, string> = {
   queued: '等待执行', preparing: '准备参考素材', provider_queue: '等待处理',
@@ -12,10 +13,15 @@ const stages: Record<string, string> = {
   browser_uncertain: '提交待确认，请勿重复生成', browser_download: '视频回传待重试',
   browser_download_timeout: '成片传输已暂停', browser_download_permission: '等待成片下载授权', browser_result_parameters: '成片参数待核对',
   browser_disconnected: '等待浏览器重新连接', browser_generation: '请检查个人账号任务',
+  canvas_queued: '视频生成中', canvas_preparing: '视频生成中', canvas_submitting: '视频生成中',
+  canvas_accepted: '视频生成中', canvas_generating: '视频生成中', canvas_downloading: '视频生成中',
+  canvas_saving: '视频生成中', canvas_review: '提交结果待核对', canvas_attention: '客户端需要处理',
 }
 
-export type VideoProgressKind = 'stage' | 'browser' | 'indeterminate'
-export interface VideoProgressView { value?: number; label: string; kind?: VideoProgressKind }
+export type VideoProgressKind = 'stage' | 'browser' | 'indeterminate' | 'upload'
+export interface VideoProgressView { value?: number; label: string; kind?: VideoProgressKind; compact?: boolean }
+
+const canvasActivePhases = new Set(['canvas_queued', 'canvas_preparing', 'canvas_submitting', 'canvas_accepted', 'canvas_generating', 'canvas_downloading', 'canvas_saving'])
 
 export function videoGenerationProgress(state: NodeRun | undefined, runStatus: RunStatus): VideoProgressView | undefined {
   if (!state) return undefined
@@ -23,6 +29,21 @@ export function videoGenerationProgress(state: NodeRun | undefined, runStatus: R
   if (state.status === 'done') return state.outputAssetId ? { value: 100, label: stages.done } : undefined
   if (runStatus !== 'running' || !['queued', 'running'].includes(state.status)) return undefined
   const progress = state.videoProgress
+  if (progress && canvasActivePhases.has(progress.phase)) {
+    if (progress.phase === 'canvas_generating' && progress.kind === 'browser' && Number.isFinite(progress.progress) && progress.progress >= 0 && progress.progress <= 100) {
+      return { value: progress.progress, label: '视频生成中', kind: 'browser', compact: true }
+    }
+    if (['canvas_queued', 'canvas_preparing'].includes(progress.phase) && progress.kind === 'upload') {
+      const count = /^上传素材 (\d+)\/(\d+)$/.exec(progress.label ?? '')
+      const done = Number(count?.[1]), total = Number(count?.[2])
+      if (count && total >= 1 && total <= 11 && done >= 0 && done <= total) {
+        return { value: done * 100 / total, label: `上传素材 ${done}/${total}`, kind: 'upload', compact: true }
+      }
+    }
+    // Older saved labels may still name the provider or implementation. Active
+    // cards use the same neutral presentation after a refresh.
+    return { label: '视频生成中', kind: 'indeterminate', compact: true }
+  }
   if (progress?.kind === 'browser' && progress.phase === 'generating') {
     return Number.isFinite(progress.progress) && progress.progress >= 0 && progress.progress <= 100
       ? { value: progress.progress, label: progress.progress === 100 ? '等待成片就绪' : stages.generating, kind: 'browser' }
@@ -47,10 +68,12 @@ export function videoGenerationProgress(state: NodeRun | undefined, runStatus: R
 // actions. Older servers persisted them as running + a fixed 10% milestone.
 export function videoTaskPaused(state: { status: string; videoProgress?: { phase: string } } | undefined, runStatus: RunStatus) {
   return runStatus === 'running' && (state?.status === 'running' || state?.status === 'queued')
-    && !!state.videoProgress?.phase.startsWith('browser_')
+    && (!!state.videoProgress?.phase.startsWith('browser_') || canvasVideoPaused(state.videoProgress?.phase))
 }
 
 const pauseReasons: Record<string, string> = {
+  canvas_review: '提交结果尚未确认。请在原客户端核对任务，再点击“继续核对”；不会重新提交生成。',
+  canvas_attention: '请在对应的 EXE 辅助程序或 Chrome 桥接页面处理登录、验证或连接问题，再继续核对原任务。',
   browser_canvas_adapter: '画布已就绪，视频提交与回传尚未接通。可结束本次任务后重新测试。',
   browser_login: '个人账号需要登录。请在浏览器中登录后，使用扩展继续检查。',
   browser_verification: '个人账号需要验证。请在浏览器中完成验证后，使用扩展继续检查。',

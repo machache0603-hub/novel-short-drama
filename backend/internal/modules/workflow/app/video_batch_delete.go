@@ -36,7 +36,7 @@ func stopDeletedBatchItems(r *repository.VideoBatchRecord, deleted []string, kep
 		if !gone[item.NodeID] || batchItemTerminal(item.Status) {
 			continue
 		}
-		if r.Batch.Mode == browserBatchMode {
+		if r.Batch.Mode == browserBatchMode || r.Batch.Mode == canvasBatchMode {
 			// 与单项取消相同的持久意图：未提交项取消，已提交项结束本站等待；
 			// 批次监视器负责停止原浏览器任务、释放预占，不重新生成。
 			if !item.StopRequested {
@@ -73,7 +73,7 @@ func stopDeletedBatchItems(r *repository.VideoBatchRecord, deleted []string, kep
 // 进行中的批次不在此处理，仍只认明确删除，避免过期页面误停。
 func stopOrphanedBatchItems(f workflowFile) bool {
 	r := f.VideoBatch
-	if r == nil || r.Batch.Mode != browserBatchMode || (r.Batch.Status != "cancelled" && r.Batch.Status != "done") {
+	if r == nil || (r.Batch.Mode != browserBatchMode && r.Batch.Mode != canvasBatchMode) || (r.Batch.Status != "cancelled" && r.Batch.Status != "done") {
 		return false
 	}
 	present := make(map[string]bool, len(f.Workflow.Nodes))

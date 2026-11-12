@@ -1,0 +1,16 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('canvasHelper', Object.freeze({
+  state: () => ipcRenderer.invoke('canvas-helper:state'),
+  pair: value => ipcRenderer.invoke('canvas-helper:pair', value),
+  setEnabled: enabled => ipcRenderer.invoke('canvas-helper:enabled', enabled === true),
+  openDoubao: () => ipcRenderer.invoke('canvas-helper:open'),
+  checkForUpdates: () => ipcRenderer.invoke('canvas-helper:update-check'),
+  downloadUpdate: () => ipcRenderer.invoke('canvas-helper:update-download'),
+  installUpdate: () => ipcRenderer.invoke('canvas-helper:update-install'),
+  onState: callback => {
+    const listener = (_, value) => callback(value);
+    ipcRenderer.on('canvas-helper:state', listener);
+    return () => ipcRenderer.removeListener('canvas-helper:state', listener);
+  }
+}));

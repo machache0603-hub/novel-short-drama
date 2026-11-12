@@ -5,7 +5,9 @@ import ts from 'typescript'
 
 const code = ts.transpileModule(readFileSync('src/pages/storyboard-flow/logic/videoModes.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
 const module = { exports: {} }
-new Function('module', 'exports', 'require', code)(module, module.exports, () => ({}))
+const adapter = { exports: {} }
+new Function('module', 'exports', ts.transpileModule(readFileSync('src/pages/storyboard-flow/logic/videoExecutionAdapters.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(adapter, adapter.exports)
+new Function('module', 'exports', 'require', code)(module, module.exports, name => name === './videoExecutionAdapters' ? adapter.exports : {})
 const { videoReferenceLimits, referenceFileError, BROWSER_VIDEO_REFERENCE_HINT } = module.exports
 test('personal account uploads accept 10MB and retain independent count and size limits', () => {
   const limits = videoReferenceLimits({ protocol: 'doubao-browser' })

@@ -9,7 +9,7 @@ export default function TaskCardFeedback({ node, onStopVideo, onRetryVideo }: { 
   const status = taskCardStatus(node)
   const control = usePausedVideoControl(node, onStopVideo, onRetryVideo)
   return <div className={styles.slot} data-task-card-feedback data-primary={!!node.submissionFeedback} data-video-playback={node.mediaItems[0]?.kind === 'video' || undefined}>
-    <div className={styles.base}>{status && <TaskCardNotice {...status} message={control.available && control.error ? control.error : status.message} actionLabel={control.actionLabel} actionDisabled={node.statePreview || control.busy || node.videoReviewRejected && node.runDisabled} onAction={control.stop} />}</div>
+    <div className={styles.base}>{status && <TaskCardNotice {...status} message={control.available && control.error ? control.error : status.message} actionLabel={control.actionLabel} secondaryActionLabel={control.resumeLabel} onSecondaryAction={control.resume} actionDisabled={node.statePreview || control.busy || node.videoReviewRejected && node.runDisabled} onAction={control.stop} />}</div>
     <div className={styles.overrides} ref={setTarget} />
   </div>
 }

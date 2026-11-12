@@ -2,6 +2,8 @@ import type { ApiVideoMode, ApiVideoModel } from '../../../api/workflow'
 import { assetPreviewUrl } from '../../../api/asset'
 import { currentImage } from './imageTask'
 import type { FlowEdge, FlowNode, NodeAttachment, VideoParams } from './types'
+import { isCanvasVideoModel } from './videoExecutionAdapters'
+import { CANVAS_IMAGE_BYTES, canvasVideoReferenceMode } from './canvasVideoReferences'
 
 export const BROWSER_VIDEO_REFERENCE_HINT = '最多 9 张参考图 · JPG / PNG / WebP。本站个人账号连接单张 ≤30MB、合计 ≤200MB；豆包网页是否接受仍以页面校验为准。'
 
@@ -91,6 +93,7 @@ export function referenceFileError(files: File[], limits = {count: 9, bytes: 5 *
 }
 
 export function videoReferenceLimits(model?: ApiVideoModel) {
+  if (isCanvasVideoModel(model)) return {count: canvasVideoReferenceMode(model)?.imageMax ?? 0, bytes: CANVAS_IMAGE_BYTES}
   if (model?.protocol === 'doubao-browser') return {count: 9, bytes: 30 * 1024 * 1024}
   if (model?.protocol === 'yihong-seedance') return {count: Math.max(0, ...videoModes(model).map(mode => mode.imageMax)), bytes: 25 * 1024 * 1024}
   if (model?.protocol === 'miaowu-seedance') return {count: Math.max(0, ...videoModes(model).map(mode => mode.imageMax)), bytes: 30 * 1024 * 1024}

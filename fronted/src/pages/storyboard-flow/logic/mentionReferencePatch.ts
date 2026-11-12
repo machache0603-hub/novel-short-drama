@@ -3,6 +3,7 @@ import type { FlowEdge, FlowNode, NodeAttachment } from './types'
 import { collectImageReferences } from './imageReferences'
 import { imageReferenceSizeError } from './imageTask'
 import { collectVideoReferences, videoReferenceLimits, videoModes } from './videoModes'
+import { canvasVideoMediaError, canvasVideoReferenceMode } from './canvasVideoReferences'
 
 export function mentionReferencePatch(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[], items: NodeAttachment[], model?: ApiVideoModel, imageMax = 14): Partial<FlowNode> {
   if (!items.length || items.some(item => item.kind !== 'img')) throw new Error('请选择图片参考素材。')
@@ -23,6 +24,8 @@ export function mentionReferencePatch(node: FlowNode, nodes: FlowNode[], edges: 
     return { image: { ...node.image, references: [...node.image?.references ?? [], ...fresh] } }
   }
   const limits = videoReferenceLimits(model)
+  const canvasError = canvasVideoMediaError(model, canvasVideoReferenceMode(model), all)
+  if (canvasError) throw new Error(canvasError)
   const modes = videoModes(model)
   const count = modes.length ? Math.min(limits.count, Math.max(...modes.map(mode => mode.imageMax))) : limits.count
   if (all.length > count) throw new Error(`当前模型最多支持 ${count} 张参考图。`)

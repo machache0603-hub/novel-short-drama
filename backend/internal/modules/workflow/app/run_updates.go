@@ -19,6 +19,13 @@ func (r *liveRun) touch(id string) {
 }
 
 func (s *service) RunUpdates(ctx context.Context, id, runID string, since uint64) (RunUpdateDTO, error) {
+	if strings.HasPrefix(runID, "cv_") {
+		run, err := s.canvasVideoRun(ctx, id, runID)
+		if err != nil {
+			return RunUpdateDTO{}, err
+		}
+		return browserRunUpdate(run, since), nil
+	}
 	if strings.HasPrefix(runID, "br_") {
 		run, err := s.browserRun(ctx, id, runID)
 		if err != nil {

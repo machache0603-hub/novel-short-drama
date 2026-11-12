@@ -149,6 +149,12 @@ func (s *service) checkWorkflowTrash(ctx context.Context, f workflowFile) error 
 		}
 	}
 	if s.browserVideos != nil {
+		// The new protocol is stored separately; read errors also block deletion.
+		if active, err := s.canvasActive(ctx, id); err != nil {
+			return err
+		} else if active {
+			return trashBlocked("有画布协议任务未完成或待核对")
+		}
 		s.browserMu.Lock()
 		defer s.browserMu.Unlock()
 		for _, owner := range []int64{u.ID, 0} {
@@ -161,6 +167,13 @@ func (s *service) checkWorkflowTrash(ctx context.Context, f workflowFile) error 
 					return trashBlocked("有豆包任务未完成、已暂停或待核对")
 				}
 			}
+		}
+	}
+	if s.browserVideos == nil {
+		if active, err := s.canvasActive(ctx, id); err != nil {
+			return err
+		} else if active {
+			return trashBlocked("有画布协议任务未完成或待核对")
 		}
 	}
 	return nil

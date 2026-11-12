@@ -332,6 +332,9 @@ export function deleteModel(id: string) {
 }
 
 export interface ApiVideoModel {
+  executionKind?: string
+  runtime?: 'electron' | 'chrome'
+  connectionName?: string
   price?: ApiModelPrice
   requestPrice?: ApiModelRequestPrice
  icon?: string

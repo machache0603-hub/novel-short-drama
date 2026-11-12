@@ -77,11 +77,28 @@ func (s *service) archivedRun(ctx context.Context, id, runID string) (RunDTO, er
 }
 
 func (s *service) RunPreview(ctx context.Context, id, runID string) (RunDTO, error) {
+	if strings.HasPrefix(runID, "cv_") {
+		run, err := s.canvasVideoRun(ctx, id, runID)
+		return previewRun(run), err
+	}
 	run, err := s.archivedRun(ctx, id, runID)
 	return previewRun(run), err
 }
 
 func (s *service) RunOutputs(ctx context.Context, id, runID string, nodes []string) (map[string]NodeRunDTO, error) {
+	if strings.HasPrefix(runID, "cv_") {
+		run, err := s.canvasVideoRun(ctx, id, runID)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]NodeRunDTO{}
+		for _, node := range nodes {
+			if st, ok := run.States[node]; ok {
+				out[node] = st
+			}
+		}
+		return out, nil
+	}
 	if strings.HasPrefix(runID, "br_") {
 		run, err := s.browserRun(ctx, id, runID)
 		if err == nil {

@@ -25,6 +25,7 @@ import (
 // 这里只通过消费者 AssetReader 读取当前用户可访问的资产，绝不暴露公开下载路由。
 func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upstream []string, nodes map[string]NodeDTO, req *contract.RequestDTO) error {
 	_, _, browser := browserModel(node.Model)
+	_, canvas := canvasModel(node.Model)
 	seedance := s.videoModels != nil && s.videoModels.isSeedance(node.Model)
 	remoteMedia := s.videoModels != nil && s.videoModels.usesRemoteMedia(node.Model)
 	uploadedMedia := s.videoModels != nil && s.videoModels.usesUploadedMedia(node.Model)
@@ -41,7 +42,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 		miaowuMedia = p.Protocol == miaowu.Protocol
 		publicBase = p.PublicBase
 	}
-	multimedia := remoteMedia || uploadedMedia
+	multimedia := remoteMedia || uploadedMedia || canvas
 	maxImages, maxImageBytes, maxAudioBytes := 9, maxAttachmentImgLen, maxAttachmentAudLen
 	if seedance || remoteMedia {
 		maxImages = 30
@@ -53,6 +54,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	}
 	if browser {
 		maxImages, maxImageBytes = 9, browserReferenceImageBytes
+	}
+	if canvas {
+		maxImages, maxImageBytes = 10, canvasReferenceImageBytes
 	}
 	aliases := followImageAssets(node, upstream, nodes)
 	// Prompt, hidden instructions, and editable input can all contain media
@@ -153,6 +157,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	}
 	texts := map[string]string{}
 	imageLabels := map[string]string{}
+	canvasReferenceIndices := map[string]int{}
 	totalMediaBytes := 0
 	for _, att := range refs {
 		if att.Kind == "video" && !multimedia {
@@ -169,6 +174,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			return fmt.Errorf("读取视频参考资料失败: %w", err)
 		}
 		item := contract.MediaInputDTO{AssetID: att.AssetID, Name: att.Name, Mime: file.Mime, Data: file.Data}
+		if canvas {
+			item.ReferenceIndex = len(req.Images) + len(req.Videos)
+		}
 		if browser {
 			totalMediaBytes += len(file.Data)
 			if totalMediaBytes > browserReferenceTotalBytes {
@@ -224,7 +232,16 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 					}
 				}
 			}
+			if canvas {
+				item, err = compactCanvasReference(item, "image")
+				if err != nil {
+					return err
+				}
+			}
 			req.Images = append(req.Images, item)
+			if canvas {
+				canvasReferenceIndices[att.AssetID] = item.ReferenceIndex
+			}
 			label := fmt.Sprintf("图片%d", len(req.Images))
 			if frames {
 				if att.AssetID == req.Video.FirstFrameAssetID {
@@ -235,6 +252,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			}
 			imageLabels[att.AssetID] = label
 		case att.Kind == "audio" || strings.HasPrefix(file.Mime, "audio/"):
+			if canvas {
+				return canvasError("开发文档未提供音频上传协议，画布协议当前不支持参考音频")
+			}
 			if len(file.Data) > maxAudioBytes {
 				return fmt.Errorf("参考音频不能超过 %dMB", maxAudioBytes>>20)
 			}
@@ -243,13 +263,25 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 				imageLabels[att.AssetID] = fmt.Sprintf("音频%d", len(req.Audios))
 			}
 		case att.Kind == "video" || strings.HasPrefix(file.Mime, "video/"):
+			if canvas && (len(file.Data) > canvasReferenceVideoBytes || len(req.Videos) >= 1) {
+				return canvasError("画布协议最多支持 1 段不超过 100MB 的 MP4 参考视频")
+			}
 			if uploadedMedia && len(file.Data) > 100<<20 {
 				return fmt.Errorf("易红参考视频不能超过 100MB")
 			}
 			if len(file.Data) == 0 || len(file.Data) > 200<<20 {
 				return fmt.Errorf("参考视频不能为空且不超过 200MB")
 			}
+			if canvas {
+				item, err = compactCanvasReference(item, "video")
+				if err != nil {
+					return err
+				}
+			}
 			req.Videos = append(req.Videos, item)
+			if canvas {
+				canvasReferenceIndices[att.AssetID] = item.ReferenceIndex
+			}
 			if multimedia {
 				imageLabels[att.AssetID] = fmt.Sprintf("视频%d", len(req.Videos))
 			}
@@ -266,6 +298,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	markers, markerLabels := map[string]string{}, map[string]string{}
 	markerPrefix := "\ue000" + randHex(16) + ":"
 	renderReference := func(assetID string) string {
+		if canvas {
+			return fmt.Sprintf("{{ref %d}}", canvasReferenceIndices[assetID]+1)
+		}
 		label := "【" + imageLabels[assetID] + "】"
 		if !browser {
 			return label
@@ -306,6 +341,18 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	for _, field := range textFields {
 		*field = attRefRe.ReplaceAllStringFunc(*field, func(token string) string {
 			name := strings.TrimSpace(attRefRe.FindStringSubmatch(token)[1])
+			if canvas {
+				matches := 0
+				for _, att := range refs {
+					if att.Name == name && imageLabels[att.AssetID] != "" {
+						matches++
+					}
+				}
+				if matches > 1 {
+					refErr = canvasError("附件引用存在重名，请改用参考素材的固定序号或资产引用")
+					return token
+				}
+			}
 			if text, ok := texts[name]; ok {
 				used[name] = true
 				return text

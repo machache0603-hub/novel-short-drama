@@ -21,3 +21,5 @@ backend/community-data/
 /0
 # Generated extension archive; its reviewed source is under extensions/.
 fronted/public/extensions/doubao-browser.zip
+fronted/public/extensions/doubao-canvas-bridge.zip
+fronted/public/clients/

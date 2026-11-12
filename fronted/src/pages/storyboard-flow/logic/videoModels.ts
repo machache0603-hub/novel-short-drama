@@ -2,6 +2,7 @@ import type { ApiVideoModel } from '../../../api/workflow'
 import { H3_MODES, collectVideoReferences, currentVideoMode, videoParameterError, videoReferenceError } from './videoModes'
 import type { FlowEdge, FlowNode, VideoParams } from './types'
 import { executionNodeIds } from './runScope'
+import { isCanvasVideoModel, canvasVideoSelectLabels, canvasVideoRuntimeLabel } from './videoExecutionAdapters'
 
 export const MODEL_SOURCE_TEXT: Record<string, string> = { builtin: '内置', platform: '平台', user: '自定义', personal: '个人账号' }
 export const SEEDANCE_PROTOCOL = 'seedance-video-tasks'
@@ -25,7 +26,7 @@ export function selectableVideoProtocols(protocols: string[]) {
 
 // 展示名称与接口标识分离，不改写模型引用、工作流 ID 或用户命名。
 export function videoModelDisplayName(model: ApiVideoModel) {
-  if (model.protocol === 'doubao-browser') return model.name
+  if (model.protocol === 'doubao-browser' || isCanvasVideoModel(model)) return model.name
   if (model.ref?.startsWith('route-video:')) return model.name
   const seedance = model.model?.replace(/^doubao-seedance-(\d+)-(\d+)/i, 'seedance-$1.$2').match(/^(?:doubao-)?seedance-(\d+(?:\.\d+)?)(?:-(fast|mini|pro|lite))?(?:-([cz]))?(?:-\d+)?$/i)
   if (seedance) return `Seedance ${seedance[1]}${seedance[2] ? ` ${seedance[2][0].toUpperCase()}${seedance[2].slice(1).toLowerCase()}` : ''}${seedance[3] ? ` · ${seedance[3].toUpperCase()} 线` : ''}`
@@ -38,6 +39,7 @@ export function videoModelDisplayName(model: ApiVideoModel) {
 
 // 选择器先展示型号，账号单独放在说明中，避免 Fast 等区别被长连接名称挤掉。
 export function videoModelSelectLabels(model: ApiVideoModel): { label: string; description: string; badge?: string } {
+  if (isCanvasVideoModel(model)) return canvasVideoSelectLabels(model)
   if (model.protocol !== 'doubao-browser') return {
     label: videoModelDisplayName(model),
     description: model.protocol === H3_PROTOCOL ? '文生视频、多图参考与首尾帧生成' : '视频生成模型',
@@ -52,6 +54,7 @@ export function videoModelSelectLabels(model: ApiVideoModel): { label: string; d
 }
 
 export function videoProtocolLabel(protocol: string) {
+  if (isCanvasVideoModel({ protocol, ref: '' })) return '豆包画布协议'
   if (protocol === 'yihong-seedance') return '易红 API · Seedance'
   if (protocol === 'miaowu-seedance') return '喵呜 API · Seedance'
   if (protocol === H3_PROTOCOL) return 'AutoDL · MiniMax H3'
@@ -76,7 +79,7 @@ export function videoModelDialogOptions(models: ApiVideoModel[], nodes: FlowNode
       selected: !!target && target.model === model.ref,
       canUse: !!target && model.ready !== false,
       useLabel: model.source === 'platform' ? '使用系统模型' : '使用此模型',
-      credentialNotice: model.ref.startsWith('browser:pool:') ? '网站自动分配账号 · 按次收费 · 无需连接个人浏览器' : model.source === 'platform' && model.protocol !== 'mock' && model.ready === true ? '系统密钥已配置 · 无需填写 Token' : '',
+      credentialNotice: isCanvasVideoModel(model) ? `${canvasVideoRuntimeLabel(model.runtime)} · 使用本地个人会话 · 本站不收模型费` : model.ref.startsWith('browser:pool:') ? '网站自动分配账号 · 按次收费 · 无需连接个人浏览器' : model.source === 'platform' && model.protocol !== 'mock' && model.ready === true ? '系统密钥已配置 · 无需填写 Token' : '',
     })),
   }
 }
@@ -135,6 +138,7 @@ export function videoNodeOptions(models: ApiVideoModel[], ref: string, params: V
       : '尚未选择视频模型，不会发起真实生成。请在视频编辑器的生成配置中选择已有模型；系统模型由管理员在管理后台配置，也可添加自己的模型。'
       : !model ? '原视频模型已失效，请重新配置或选择。'
       : model.ready === false ? '当前模型暂不可用，请重新选择模型或联系本站客服。'
+      : isCanvasVideoModel(model) ? `通过${canvasVideoRuntimeLabel(model.runtime)}执行，请保持客户端在线。支持单项和批量队列任务，本站不收模型费。`
       : model.ref.startsWith('browser:pool:') ? '使用网站账号池，按显示价格收取本站费用；提示词与参考素材将发送到网站维护的账号。'
       : model.source === 'platform' && model.ready === true ? '当前使用系统模型，后端自动使用管理员配置的密钥，无需在页面填写 Token。' : '',
     resolutionOptions,
@@ -144,7 +148,9 @@ export function videoNodeOptions(models: ApiVideoModel[], ref: string, params: V
     durationPlaceholder: mode?.durationDefault ? `默认 ${mode.durationDefault} 秒` : h3 ? '默认 5 秒' : '厂商默认',
     defaultLabel: h3 ? '默认 768p' : '厂商默认',
     ratioDefaultLabel: h3 ? '默认竖屏' : '厂商默认',
-    hint: model?.protocol === 'miaowu-seedance'
+    hint: isCanvasVideoModel(model)
+      ? 'Seedance 2.0 Fast · 1～15 秒，默认 5 秒、16:9，提示词最多 4000 字符。支持单项与批量队列任务，批量按可用会话执行，画质由上游决定。提交待核对或下载失败时继续原任务，不重新生成。'
+      : model?.protocol === 'miaowu-seedance'
       ? `${model.model}：${mode?.durationOptions?.join(' / ') || `${mode?.durationMin}～${mode?.durationMax}`} 秒，${resolutions.join('/')}。参考图最多 ${mode?.imageMax ?? 0} 张、音频 ${mode?.audioMax ?? 0} 段、视频 ${mode?.videoMax ?? 0} 段；参考视频总时长不能超过输出时长。最多等待 90 分钟，停止本地等待不代表上游取消，请勿重复提交。`
       : model?.protocol === 'yihong-seedance'
       ? `${model.model}：${mode?.durationOptions?.join(' / ') || (mode?.durationMin === mode?.durationMax ? mode?.durationMax : `${mode?.durationMin}～${mode?.durationMax}`)} 秒，${resolutions.join('/')}。参考图最多 ${mode?.imageMax ?? 0} 张、音频 ${mode?.audioMax ?? 0} 段、视频 ${mode?.videoMax ?? 0} 段。每 15 秒查询，最多等待 45 分钟；停止本地等待不代表上游已取消，请勿重复提交。`

@@ -1,0 +1,251 @@
+'use strict';
+// Actual MV3 worker, popup, MAIN transport and offscreen page. Every HTTP and
+// Doubao/media response is isolated fixture data; no real account is accessed.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const { createHash } = require('node:crypto');
+const root = path.resolve(__dirname, '../../..');
+const protocol = require(path.join(root, 'packages/canvas-protocol/core.js'));
+const { chromium } = require(require.resolve('playwright', { paths: [path.join(root, 'services/doubao-host')] }));
+const clone = value => JSON.parse(JSON.stringify(value));
+const referenceFixture = require(path.join(root, 'packages/canvas-protocol/tests/reference-browser-fixture.cjs'));
+async function main() {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mojian-bridge-browser-'));
+  const extension = path.join(directory, 'extension');
+  const source = path.join(root, 'extensions/doubao-canvas-bridge');
+  await fs.cp(source, extension, { recursive: true, filter: item => item !== path.join(source, 'tests') });
+  await fs.mkdir(path.join(extension, 'shared'), { recursive: true });
+  for (const name of ['core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js']) await fs.copyFile(path.join(root, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
+  const referenceFixtures = await referenceFixture.references(), referenceReads = [], nativeUploads = [], registrations = [];
+  let job, node, progressJob = false, rejectExec = false, loseExec = false, rejectUpload = true, remoteBlocked = false, sdkUnknown = false, blockedCalls = 0, creates = 0, submits = 0, uploads = 0;
+  const mediaArg = process.argv.indexOf('--media-file'), sourceArg = process.argv.indexOf('--media-source');
+  const mediaFile = mediaArg >= 0 ? process.argv[mediaArg + 1] : null;
+  if (mediaArg >= 0 && (!mediaFile || mediaFile.startsWith('--'))) throw Error('media_file_required');
+  const mediaSource = sourceArg >= 0 ? process.argv[sourceArg + 1] : mediaFile ? 'provided-video-artifact' : 'synthetic-fixture';
+  if (!['synthetic-fixture','provided-video-artifact','real-generated-artifact'].includes(mediaSource) || !mediaFile && mediaSource !== 'synthetic-fixture') throw Error('invalid_media_source');
+  if (mediaFile) { const info = await fs.stat(mediaFile); assert.ok(info.isFile() && info.size >= 12 && info.size <= protocol.MEDIA_LIMIT, 'media_file_size'); }
+  const movie = mediaFile ? await fs.readFile(mediaFile) : Buffer.from('0000ftypisom00000000000000000000');
+  const mediaFormat = protocol.validateMediaBytes(movie), mediaHash = createHash('sha256').update(movie).digest('hex');
+  const events = [], errors = [], routed = [], permits = new Set(), uploadedHashes = []; let mediaMetadata = null;
+  const server = http.createServer(async (request, response) => {
+    const chunks = []; for await (const chunk of request) chunks.push(chunk);
+    const data = Buffer.concat(chunks); let body; try { body = JSON.parse(data); } catch {}
+    let result = null;
+    if (request.url === '/api/canvas-video/pair') { assert.equal(body.runtime, 'chrome'); result = { token: 'cv.isolated-fixture', deviceId: 'fixture-device' }; }
+    else {
+      assert.equal(request.headers.authorization, 'Bearer cv.isolated-fixture');
+      if (request.url.endsWith('/claim-next') || job?.references?.length && (request.url.endsWith('/result') || request.method === 'GET' && request.url.includes('/jobs/') && !request.url.includes('/references/'))) {
+        assert.equal(request.headers['x-canvas-references-version'], '1', 'reference capability required for claim, job read and result upload');
+        assert.equal(request.headers['x-canvas-client-version'], require('../manifest.json').version);
+      }
+      if (request.url.endsWith('/claim-next')) {
+        if (job) job.sessionId = body.sessionId;
+        result = { job: job && !body.active.includes(job.id) && !['done','failed','attention','review'].includes(job.phase) ? clone(job) : null, session:{id:body.sessionId,attempts:0,retired:false} };
+      }
+      else if (request.url.includes('/references/')) {
+        assert.equal(request.headers['x-canvas-job-attempt'], '1');
+        const fixture = referenceFixtures.find(value => request.url.endsWith('/' + value.reference.assetId)); assert.ok(fixture);
+        referenceReads.push(fixture.reference.assetId);
+        response.writeHead(200, { 'content-type': fixture.reference.mime, 'content-length': fixture.bytes.length }); response.end(fixture.bytes); return;
+      }
+      else if (request.url.endsWith('/permit')) { const key = job.id + ':' + body.stage; result = { allowed: !permits.has(key) }; permits.add(key); }
+      else if (request.url.endsWith('/events')) { assert.equal(request.headers['x-canvas-job-attempt'], '1'); events.push(clone(body)); job.phase = body.phase; if (body.checkpoint) job.checkpoint = clone(body.checkpoint); if (body.generationPercent != null) { assert.equal(body.generationPercent,37.5); assert.equal(job.id,'cv_progress-fixture'); node.asset.status=2; } }
+      else if (request.url.endsWith('/result')) {
+        assert.equal(protocol.validateMediaBytes(data).mime, mediaFormat.mime);
+        const uploadedHash = createHash('sha256').update(data).digest('hex');
+        assert.equal(data.length, movie.length); assert.equal(uploadedHash, mediaHash);
+        if (rejectUpload) { response.writeHead(503, { 'content-type': 'application/json' }); response.end(JSON.stringify({ code: 999 })); return; }
+        uploads++; uploadedHashes.push(uploadedHash); job.phase = 'done';
+      }
+      else if (request.url.includes('/jobs/')) result = { ...clone(job),reclaimable:['done','failed'].includes(job.phase) };
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json' }); response.end(JSON.stringify({ code: 0, data: result }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const site = 'http://127.0.0.1:' + server.address().port;
+  const manifest = JSON.parse(await fs.readFile(path.join(extension, 'manifest.json'), 'utf8'));
+  // Test fixture origins are pregranted in the temporary copy to avoid a native
+  // permission prompt; shipped host permissions remain unchanged.
+  manifest.host_permissions.push(site + '/*', 'https://media.doubaocdn.com/*');
+  await fs.writeFile(path.join(extension, 'manifest.json'), JSON.stringify(manifest));
+  const offscreenSource = await fs.readFile(path.join(extension, 'offscreen.js'), 'utf8');
+  const fixtureMediaName = 'fixture-media' + mediaFormat.extension;
+  await fs.writeFile(path.join(extension, fixtureMediaName), movie);
+  // Offscreen targets are outside Playwright page routing. Substitute only their
+  // media network transport in this temporary package; upload still uses HTTP.
+  await fs.writeFile(path.join(extension, 'offscreen.js'), `const fixtureFetch = globalThis.fetch.bind(globalThis); globalThis.fetch = (url, options) => String(url).startsWith('https://media.doubaocdn.com/') ? fixtureFetch(chrome.runtime.getURL(${JSON.stringify(fixtureMediaName)})) : fixtureFetch(url, options);\nchrome.runtime.onMessage.addListener((message,sender,respond)=>{if(message?.target==='fixture-offscreen'){respond({manifestType:typeof chrome.runtime.getManifest,version:typeof chrome.runtime.getManifest==='function'?chrome.runtime.getManifest().version:''});}});\n` + offscreenSource);
+  let context;
+  const launchOptions = { channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension, '--host-resolver-rules=MAP www.doubao.com ~NOTFOUND, MAP media.doubaocdn.com ~NOTFOUND'] };
+  try {
+    context = await chromium.launchPersistentContext(path.join(directory, 'profile'), launchOptions);
+    const fixtureRoute = async route => {
+      const request = route.request(), url = new URL(request.url());
+      routed.push(url.hostname + url.pathname);
+      if (url.origin === 'https://media.doubaocdn.com') return route.fulfill({ contentType: mediaFormat.mime, body: movie });
+      if (url.origin !== 'https://www.doubao.com') return route.abort();
+      if (remoteBlocked) { blockedCalls++; return route.abort(); }
+      assert.equal(request.headers().authorization, undefined, 'website token must never reach Doubao');
+      if (/^\/chat(?:\/conversation-1)?\/?$/.test(url.pathname)) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><title>Isolated Doubao fixture</title><h1>Local protocol fixture</h1><script>' + referenceFixture.pageScript() + referenceFixture.progressScript() + ';window.__fixtureSdkMode=' + JSON.stringify(sdkUnknown ? 'unknown' : 'normal') + ';fetch("/samantha/environment?aid=fixture&device_id=isolated-device")</script>' });
+      if (url.pathname === '/fixture/progress-state') return route.fulfill({ json: { node, percent: 37.5 } });
+      if (url.pathname.startsWith('/samantha/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
+      if (url.pathname === '/fixture/native-upload') {
+        const fixture = referenceFixtures.find(value => value.reference.kind === url.searchParams.get('kind'));
+        const bytes = request.postDataBuffer(), hash = createHash('sha256').update(bytes).digest('hex');
+        assert.equal(hash, fixture.reference.sha256); assert.equal(bytes.length, fixture.bytes.length);
+        const receipt = job.checkpoint.references.find(value => value.assetId === fixture.reference.assetId);
+        assert.equal(receipt.phase, 'intent'); assert.ok(permits.has(job.id + ':reference:' + fixture.reference.assetId));
+        nativeUploads.push({ jobId: job.id, kind: fixture.reference.kind, sha256: hash });
+        return route.fulfill({ contentType: 'application/json', body: '{}' });
+      }
+      const body = request.postDataJSON(); let value;
+      if (url.pathname === '/alice/resource/register') {
+        const resource = body.resource_list[0], index = registrations.filter(value => value.jobId === job.id).length;
+        const ref = job.references[index], receipt = job.checkpoint.references[index];
+        assert.equal(receipt.phase, 'register_intent'); assert.equal(ref.kind === 'video' ? 4 : 2, resource.resource_type);
+        assert.ok(permits.has(job.id + ':register:' + ref.assetId)); registrations.push({ jobId: job.id, kind: ref.kind });
+        value = { [resource.uri]: { resource_id: 'resource-' + index } };
+      }
+      else if (url.pathname.endsWith('/doc/create')) { creates++; value = { conversation_id: 'conversation-1', snapshot: { canvas_workspace_id: 'workspace-1' } }; }
+      else if (url.pathname.endsWith('/doc/get')) value = { snapshot: { canvas_workspace_id: 'workspace-1', version: '3', doc: { items: node ? { [node.id]: clone(node) } : {} } }, idgen_session: 'Abc1234567' };
+      else if (url.pathname.endsWith('/doc/actions')) { node = clone(body.req.actions[0].target_item); value = { is_success: true, results: [{ result_code: 0, result_item: clone(node) }] }; }
+      else if (url.pathname.endsWith('/tool/exec')) {
+        submits++;
+        if (job.references?.length) {
+          const operation = body.req.execute_request.operation;
+          assert.deepEqual(operation.video_param, { duration: 15, ratio: '16:9' });
+          assert.equal(operation.use_model, 'seedance_v2.0'); assert.equal(operation.prompt, 'video {{ref:1}} image {{ref:2}}');
+          assert.deepEqual(operation.attachments.map(value => value.attachment_type), [2,1]);
+          assert.deepEqual(operation.attachments.map(value => value.prompt_placeholder), ['{{ref:1}}','{{ref:2}}']);
+          assert.ok(job.checkpoint.references.every(value => value.phase === 'registered'));
+        }
+        if (rejectExec) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 4567, data: {} }) });
+        const taskIds = { canvas_id: 'canvas-1', canvas_sub_id: 'sub-1' };
+        node.asset = { status: 2, gen_task_info: { extras: taskIds }, video_info: { video_model: JSON.stringify({ video_list: { main: { main_url: Buffer.from('https://media.doubaocdn.com/result.mp4?lr=unwatermarked').toString('base64') } } }) } };
+        if (progressJob) node.asset.status = 1;
+        if (loseExec) return route.abort('failed');
+        value = { canvas_workspace_id: 'workspace-1', binding_item: clone(node), task_snapshot: { request_id: body.req.execute_request.request_id } };
+      } else throw Error('Unexpected fixture request ' + url.pathname);
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 0, data: value }) });
+    };
+    await context.route('https://**/*', fixtureRoute);
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    // First navigation of a chrome.tabs-created target can precede Playwright's
+    // attachment. Create an inert target first so fixture interception is ready.
+    await worker.evaluate(() => {
+      const original = chrome.tabs.create.bind(chrome.tabs);
+      chrome.tabs.create = async details => {
+        if (!details.url?.startsWith('https://www.doubao.com/')) return original(details);
+        const tab = await original({ ...details, url: 'about:blank' });
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        return chrome.tabs.update(tab.id, { url: details.url });
+      };
+    });
+    const id = new URL(worker.url()).host;
+    const popup = await context.newPage(); popup.on('pageerror', error => errors.push(error.message));
+    await popup.setViewportSize({ width: 380, height: 720 });
+    await popup.goto('chrome-extension://' + id + '/popup.html');
+    assert.equal(await popup.title(), '画布协议连接');
+    if (mediaFile) {
+      mediaMetadata = await popup.evaluate(url => new Promise((resolve, reject) => {
+        const video = document.createElement('video'), timer = setTimeout(() => reject(Error('media_metadata_timeout')), 15000);
+        video.onloadedmetadata = () => { clearTimeout(timer); resolve({ width: video.videoWidth, height: video.videoHeight, duration: video.duration }); video.remove(); };
+        video.onerror = () => { clearTimeout(timer); reject(Error('media_metadata_failed')); };
+        video.preload = 'metadata'; video.src = url; document.body.append(video);
+      }), 'chrome-extension://' + id + '/' + fixtureMediaName);
+      assert.ok(Number.isInteger(mediaMetadata.width) && mediaMetadata.width > 0 && Number.isInteger(mediaMetadata.height) && mediaMetadata.height > 0 && Number.isFinite(mediaMetadata.duration) && mediaMetadata.duration > 0, 'valid browser video metadata');
+    }
+    await popup.locator('#code').fill(JSON.stringify({ site, code: 'isolated-code' }));
+    assert.equal(await popup.locator('#site').inputValue(), site);
+    await popup.locator('#form button[type=submit]').click();
+    await popup.waitForFunction(() => document.getElementById('badge').textContent === '正在领取');
+    const offscreenRuntime = await worker.evaluate(async () => { await ensureOffscreen(); return chrome.runtime.sendMessage({ target: 'fixture-offscreen' }); });
+    assert.deepEqual(offscreenRuntime, { manifestType: 'undefined', version: '' }, 'real offscreen API restriction is preserved; version must come from background');
+    job = { id: 'cv_browser-fixture', attempt: 1, deviceId: 'fixture-device', title: '隔离协议测试', model: 'seedance-2.0-fast', prompt: 'fixture only', params: { mode: 'text', durationSec: 5, aspectRatio: '16:9' }, phase: 'preparing' };
+    await worker.evaluate(() => chrome.alarms.create('canvas-protocol-work', { when: Date.now() + 50 }));
+    await new Promise((resolve, reject) => { const start = Date.now(); const timer = setInterval(() => { if (job.phase === 'attention') { clearInterval(timer); resolve(); } else if (['failed','review'].includes(job.phase) || Date.now() - start > 45000) { clearInterval(timer); reject(Error('Fixture failed: ' + job.phase + ' ' + JSON.stringify(events.at(-1)))); } }, 100); });
+    assert.equal(job.checkpoint.stage, 'received');
+    const cachedResult = await worker.evaluate(value => chrome.runtime.sendMessage({ target: 'canvas-transfer', type: 'has-cache', ...value }), { baseUrl: site, deviceId: 'fixture-device', job: { id: job.id, attempt: job.attempt } });
+    assert.deepEqual(cachedResult, { ok: true, exists: true }, 'failed result upload retains its original media cache');
+    assert.equal(await worker.evaluate(async value => sameAcceptedReceipt(value, (await chrome.storage.local.get('checkpoint:' + value.id + ':' + value.attempt))['checkpoint:' + value.id + ':' + value.attempt], value.checkpoint), clone(job)), true, 'cached recovery retains the same accepted receipt');
+    rejectUpload = false; remoteBlocked = true; job.phase = 'generating';
+    await worker.evaluate(() => chrome.alarms.create('canvas-protocol-work', { when: Date.now() + 100 }));
+    await new Promise((resolve, reject) => { const start = Date.now(); const timer = setInterval(() => { if (job.phase === 'done') { clearInterval(timer); resolve(); } else if (Date.now() - start > 15000) { clearInterval(timer); reject(Error('Cached Chrome media did not recover: ' + job.phase + ' ' + events.at(-1)?.reason)); } }, 100); });
+    assert.equal(blockedCalls, 0); remoteBlocked = false;
+    assert.equal(creates, 1); assert.equal(submits, 1); assert.equal(uploads, 1);
+    assert.equal(events.find(event => event.phase === 'submitting').checkpoint.stage, 'exec_intent');
+    assert.equal(JSON.stringify(await worker.evaluate(() => chrome.storage.local.get('view'))).includes('cv.isolated-fixture'), false);
+    await popup.locator('#toggle').click();
+    await popup.screenshot({ path: path.join(directory, 'popup.png') });
+    rejectExec = true; node = null;
+    job = { ...job, id: 'cv_rejected-fixture', phase: 'preparing', checkpoint: undefined };
+    await popup.locator('#toggle').click();
+    await new Promise((resolve, reject) => { const start = Date.now(); const timer = setInterval(() => { if (job.phase === 'failed') { clearInterval(timer); resolve(); } else if (job.phase === 'review' || Date.now() - start > 30000) { clearInterval(timer); reject(Error('Rejected MAIN envelope lost: ' + job.phase)); } }, 100); });
+    await new Promise((resolve, reject) => { const start = Date.now(); const timer = setInterval(() => { if (events.at(-1)?.reason === 'generation_failed') { clearInterval(timer); resolve(); } else if (Date.now() - start > 3000) { clearInterval(timer); reject(Error('Final failure reason missing')); } }, 50); });
+    assert.equal(events.at(-1).reason, 'generation_failed');
+    assert.equal(events.at(-1).checkpoint.submission, 'rejected');
+    assert.equal(submits, 2); assert.equal(uploads, 1); assert.deepEqual(errors, []);
+    await popup.locator('#toggle').click(); rejectExec = false; loseExec = true; node = null;
+    job = { ...job, id: 'cv_unknown-fixture', phase: 'preparing', checkpoint: undefined };
+    await popup.locator('#toggle').click();
+    await new Promise((resolve, reject) => { const start = Date.now(); const timer = setInterval(() => { if (job.phase === 'review') { clearInterval(timer); resolve(); } else if (Date.now() - start > 30000) { clearInterval(timer); reject(Error('Unknown fixture did not pause')); } }, 100); });
+    assert.equal(submits, 3); assert.equal(job.checkpoint.submission, 'unknown');
+    await popup.locator('#toggle').click();
+    await context.close();
+    context = await chromium.launchPersistentContext(path.join(directory, 'profile'), launchOptions);
+    await context.route('https://**/*', fixtureRoute);
+    const restartedWorker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    await restartedWorker.evaluate(() => {
+      const original = chrome.tabs.create.bind(chrome.tabs);
+      chrome.tabs.create = async details => {
+        if (!details.url?.startsWith('https://www.doubao.com/')) return original(details);
+        const tab = await original({ ...details, url: 'about:blank' });
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        return chrome.tabs.update(tab.id, { url: details.url });
+      };
+    });
+    const restoredPopup = await context.newPage();
+    await restoredPopup.goto('chrome-extension://' + id + '/popup.html');
+    job.phase = 'generating';
+    await restoredPopup.locator('#toggle').click();
+    await new Promise((resolve, reject) => { const start = Date.now(); const timer = setInterval(() => { if (job.phase === 'review') { clearInterval(timer); resolve(); } else if (Date.now() - start > 30000) { clearInterval(timer); reject(Error('Restart did not preserve unknown submission')); } }, 100); });
+    assert.equal(submits, 3); assert.equal(creates, 3); assert.equal(uploads, 1);
+    assert.deepEqual(uploadedHashes, [mediaHash]);
+    const waitPhase = async wanted => {
+      const start = Date.now(); while (!wanted.includes(job.phase)) { if (Date.now() - start > 45000) throw Error('Reference fixture timeout: ' + job.phase + ' ' + JSON.stringify(events.at(-1))); await new Promise(resolve => setTimeout(resolve, 100)); }
+    };
+    await restoredPopup.locator('#toggle').click(); loseExec = false; node = null;
+    job = { id: 'cv_reference-fixture', attempt: 1, deviceId: 'fixture-device', title: 'Local PNG and MP4', model: 'seedance-2.0-fast', prompt: 'video {{ref 1}} image {{ref 2}}', params: { mode: 'omni', durationSec: 15, aspectRatio: '16:9' }, references: referenceFixtures.map(value => clone(value.reference)), phase: 'preparing' };
+    await restoredPopup.locator('#toggle').click(); await waitPhase(['done','attention','review','failed']);
+    assert.equal(job.phase, 'done', JSON.stringify(events.at(-1)));
+    assert.equal(submits, 4); assert.equal(uploads, 2);
+    assert.deepEqual(nativeUploads.map(value => value.kind), ['video','image']); assert.equal(registrations.length, 2);
+    await restoredPopup.locator('#toggle').click(); node = null;
+    job = { ...job, id: 'cv_reference-hash', prompt: 'video {{ref 1}}', phase: 'preparing', checkpoint: undefined, references: [{ ...referenceFixtures[0].reference, sha256: 'f'.repeat(64) }] };
+    await restoredPopup.locator('#toggle').click(); await waitPhase(['attention','review','failed']);
+    assert.equal(events.at(-1).reason, 'reference_invalid'); assert.equal(nativeUploads.length, 2); assert.equal(submits, 4);
+    await restoredPopup.locator('#toggle').click(); node = null; sdkUnknown = true;
+    for (const page of context.pages()) if (page.url().startsWith('https://www.doubao.com/')) await page.evaluate(() => { window.__fixtureSdkMode = 'unknown'; });
+    job = { ...job, id: 'cv_reference-unknown', phase: 'preparing', checkpoint: undefined, references: [clone(referenceFixtures[0].reference)] };
+    await restoredPopup.locator('#toggle').click(); await waitPhase(['review','attention','failed']);
+    assert.equal(job.phase, 'review'); assert.equal(job.checkpoint.references[0].phase, 'intent');
+    assert.equal(nativeUploads.length, 3); assert.equal(submits, 4);
+    await restoredPopup.locator('#toggle').click(); job.phase = 'preparing';
+    await restoredPopup.locator('#toggle').click(); await waitPhase(['review','attention','failed']);
+    assert.equal(nativeUploads.length, 3); assert.equal(submits, 4); assert.equal(registrations.length, 2);
+    await restoredPopup.locator('#toggle').click(); node = null; sdkUnknown = false; progressJob = true;
+    job = { id: 'cv_progress-fixture', attempt: 1, title: 'Native progress fixture', model: 'seedance-2.0-fast', prompt: 'fixture only', params: { mode: 'text', durationSec: 5, aspectRatio: '16:9' }, phase: 'preparing' };
+    await restoredPopup.locator('#toggle').click(); await waitPhase(['done','attention','review','failed']);
+    assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
+    assert.deepEqual(events.filter(event=>event.generationPercent!=null).map(event=>event.generationPercent),[37.5]);
+    assert.equal(submits,5); assert.equal(uploads,3);
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ passed: true, checks: ['actual MV3 popup pairing','MAIN request envelope and fixed rejection metadata','single submission','offscreen binary upload hash','checkpoint before write','website token absent from popup view','cached media upload without remote session or remote requests','browser restart preserves unknown submission without another write','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result retains original intent and prevents reupload','website token absent from all Doubao requests','original native overlay percentage reaches worker API without resubmission', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'popup.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, nativeUploads, registrations }));
+  } catch (error) {
+    console.error(JSON.stringify({ routes: routed, pages: context ? await Promise.all(context.pages().map(async page => ({ url: page.url(), resources: await page.evaluate(() => performance.getEntriesByType('resource').map(value => value.name)).catch(() => []) }))) : [] }));
+    throw error;
+  } finally { if (context) await context.close(); await new Promise(resolve => server.close(resolve)); }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -5,7 +5,9 @@ import ts from 'typescript'
 
 const code = ts.transpileModule(readFileSync('src/pages/storyboard-flow/logic/useVideoSubmission.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
 const module = { exports: {} }
-new Function('module', 'exports', code)(module, module.exports)
+const adapter = { exports: {} }
+new Function('module', 'exports', ts.transpileModule(readFileSync('src/pages/storyboard-flow/logic/videoExecutionAdapters.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(adapter, adapter.exports)
+new Function('module', 'exports', 'require', code)(module, module.exports, name => { if (name === './videoExecutionAdapters') return adapter.exports; throw Error('Unexpected dependency '+name) })
 const { useVideoSubmission } = module.exports
 const node = { runDisabled: false, statusCls: 'stIdle', error: '' }
 const view = { canGenerate: true, generationLabel: '生成视频', generationHint: '仅生成当前视频' }
@@ -19,6 +21,12 @@ test('paused browser task explains how to retry and keeps the card control visib
   assert.match(paused.hint, /结束本次任务后重新发送/)
   assert.equal(paused.cardMessage, '', 'editor must not cover the task card stop button')
   assert.equal(useVideoSubmission(node, view, flow, composer, '').disabled, false)
+})
+
+test('paused canvas protocol refers to its original EXE or Chrome client and keeps recovery controls visible', () => {
+  const paused = useVideoSubmission({...node,modelRef:'canvas-protocol:device:seedance-2.0-fast',videoPaused:true,runDisabled:true}, {...view,canGenerate:false}, flow, composer, '')
+  assert.match(paused.hint,/EXE.*Chrome/)
+  assert.equal(paused.cardMessage,'')
 })
 
 test('autosave does not disable video submission; actual submission blocks repeat clicks with a visible reason', () => {

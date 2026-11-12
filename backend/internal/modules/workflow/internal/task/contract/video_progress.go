@@ -3,7 +3,7 @@ package contract
 import "context"
 
 // Kind distinguishes stage milestones, browser-reported generation percentages,
-// and indeterminate phases. A browser percentage alone never completes a task.
+// uploaded-file counts, and indeterminate phases. Percentages alone never complete a task.
 type VideoProgressDTO struct {
 	Label    string  `json:"label,omitempty"`
 	Phase    string  `json:"phase"`

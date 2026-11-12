@@ -236,6 +236,9 @@ type UserModelReq struct {
 
 // VideoModelDTO 可选视频模型(key 打码后返回)。
 type VideoModelDTO struct {
+	ExecutionKind  string                  `json:"executionKind,omitempty"`
+	Runtime        string                  `json:"runtime,omitempty"`
+	ConnectionName string                  `json:"connectionName,omitempty"`
 	Price          *ModelPriceDTO          `json:"price,omitempty"`
 	RequestPrice   *ModelRequestPriceDTO   `json:"requestPrice,omitempty"`
 	Icon           string                  `json:"icon,omitempty"`

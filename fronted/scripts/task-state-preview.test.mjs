@@ -31,6 +31,24 @@ const { buildNodeViews } = logic('nodeViews')
 const { taskCardStatus } = logic('taskCardFeedback')
 const { videoTaskPaused, videoGenerationProgress, videoPauseReason } = logic('videoGenerationProgress')
 
+test('compact canvas feedback shows one progress label and keeps upload completion distinct from task completion',()=>{
+  const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
+  const node={role:'video',mediaItems:[],statusCls:'stRunning',videoProgressKind:'upload',videoProgress:100,videoProgressLabel:'上传素材 3/3',videoProgressCompact:true}
+  const status=taskCardStatus(node)
+  assert.equal(status.label,'上传素材 3/3')
+  assert.notEqual(status.tone,'done')
+  const html=renderToString(React.createElement(Notice,status))
+  assert.match(html,/value="100"/)
+  assert.match(html,/上传素材 3\/3/)
+  assert.doesNotMatch(html,/<small>|处理中|阶段进度|100%|豆包|画布协议/)
+  const generating=renderToString(React.createElement(Notice,{label:'视频生成中',progressKind:'indeterminate',compactProgress:true}))
+  assert.match(generating,/aria-label="视频生成进度"/)
+  assert.doesNotMatch(generating,/<small>|value=|处理中|豆包|画布协议/)
+  const existing=renderToString(React.createElement(Notice,{label:'生成中',progressKind:'browser',progress:45}))
+  assert.match(existing,/45(?:<!-- -->)?%/)
+  assert.match(existing,/<small>生成进度<\/small>/)
+})
+
 test('background browser pauses hide progress and retain the server recovery instructions', () => {
   for (const reason of ['execution_window', 'window_minimized', 'editor_not_ready', 'controls_not_ready']) {
     const label = '请在扩展打开执行窗口后继续检查，原任务已保留'

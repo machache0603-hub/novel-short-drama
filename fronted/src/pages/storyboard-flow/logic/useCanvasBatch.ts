@@ -73,7 +73,7 @@ export function useCanvasBatch(options:Options){
   },[options.enabled,options.workflowId,accept])
   const batch=stored.workflowId===options.workflowId?stored.batch:null
   const loaded=stored.workflowId===options.workflowId
-  const locked=!!batch&&(['running','paused'].includes(batch.status)||batch.items.some(i=>['running','dispatching','submitting'].includes(i.status)||batch.mode==='doubao_prepare_all'&&i.status==='review'))
+  const locked=!!batch&&(['running','paused'].includes(batch.status)||batch.items.some(i=>['running','dispatching','submitting'].includes(i.status)||['doubao_prepare_all','canvas_protocol_batch'].includes(batch.mode??'')&&i.status==='review'))
   const config={count,start,prefix,columns}
   let names:string[]=[],creationError=''
   try{names=batchNames(config)}catch(error){creationError=(error as Error).message}
@@ -182,7 +182,7 @@ export function useCanvasBatch(options:Options){
       if(!submission.current||submission.current.workflowId!==wf||submission.current.ids.join()!==ids.join()||submission.current.regenerate!==regenerate||submission.current.mode!==execution.mode||submission.current.retryTarget!==retryTarget)submission.current={workflowId:wf,id:crypto.randomUUID(),ids,regenerate,previousId:batch?.id??'',mode:execution.mode,retryTarget}
       const intent=submission.current
       const result=await submitVideoBatch(wf,intent.id,intent.ids,intent.regenerate,intent.previousId,intent.mode,intent.retryTarget)
-      if(ticket===epoch.current){accept(result,wf);setConfirm(false);setMessage(intent.mode?'已开始整批准备，全部核对完成后自动发送':'批次已加入队列，将按列表顺序生成')}
+      if(ticket===epoch.current){accept(result,wf);setConfirm(false);setMessage(intent.mode==='canvas_protocol_batch'?'已加入批量队列，按可用会话分别生成并保存成片':intent.mode?'已开始整批准备，全部核对完成后自动发送':'批次已加入队列，将按列表顺序生成')}
     }catch(error){if(ticket===epoch.current)setFailure(errMsg(error,'批次提交结果待确认，请刷新批次状态后检查，勿重新生成'))}finally{revision.current++;working.current=false;setBusy(false)}
   }
   async function control(action:VideoBatchAction,nodeId?:string){

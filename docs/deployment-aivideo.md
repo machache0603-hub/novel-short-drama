@@ -1,5 +1,74 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-12：原画布百分比同步（20261112-canvas-percent，已上线）
+
+EXE 0.1.4 与 Chrome 桥接 0.1.3 共用独立只读进度适配器，在原文档身份核验后读取原生同一视频节点的 loading 百分比，单独上报 generationPercent。网站仅显示「视频生成中」、页面百分比及进度条，100% 仍等成片校验入库。服务端只接受当前 generating 的原完整回执和逐字段相同检查点；迟到、跨节点、非法数值及暂停/结束拒绝，原生成只增不减。schema 1 检查点、预算、一次提交、回传缓存、费用与钱包保持，无配置、环境变量或迁移。
+
+访客边界：原隔离访客页只读核验跳到 from_logout，未得到实际运行中的原画布百分比。访客执行页不自动导航或打开原画布、不清 Cookie/切换身份；免登录生成保持，但不可访问原画布时仍显示动态条。明确已登录才自动打开独立观察页和唯一既有卡片。网页自身为展示进度，不承诺真实渲染比例，不复制其估算 hook。此次没有生产真实生成或恢复旧任务。
+
+2026-11-12 20:10:01（UTC+8）已发布至 releases/20261112-canvas-percent，排空/备份/切换 31.12 秒，API PID 2782175，托管 PID 2756015/0.1.40 保持。895 份元数据备份逐份读回，32 份原任务及 13 份图片/账务保护记录保持；45 份公网资源、2119 份旧静态文件、签名更新源及 11 组公网静态/loopback 业务验收通过，页面错误/生产业务请求/新生成均为 0。
+
+- 冻结 1506 份源码/9483470 字节，清单 `576c3542a6a30f52407194a21ab531b05d44af5deb526dc1c588a415ac55f1cf`，归档 `48f6e348c28bef530203b669143c70a3844b9b442f5eb0749a1cf4d46a5850e0`。87 项 CJS、MAIN 原生 DOM 读取专项、两客户端原节点 37.5% 完整隔离链路、桌面和 440 窄屏、100% 未完成均通过。Linux 全量 Go 与专项 race、前端构建等 10 项发布检查通过；未把原完整工作流的 20 项历史失败列为通过。
+- 正式安装器 114455920 字节，SHA256 `2e3aab0de36bf937657efe1ec4b36693bc07cf2e6d8decaca25d80e60e681c4a`；便携 ZIP `bed31d09dd31150eb72a44e12dab2c63710d94239d4afc65ee1dd39612729c8f`；Chrome 桥接 `f9c07f81e0690cdc5004931e9dac937539e79bc06d3bc3e6c8eba0558a95718f`；签名更新清单 `3686bb5f4137344fa1d16b8f85c319684e16f8561555b0bd4b2de18e40d70c27`。原生 0.1.40 包与托管服务保持。用户需更新 EXE 或重新加载新版桥接；旧运行进程未强制退出。
+- 八项隔离 QA 安装、中文空格目录、原 0.1.1 配对/Cookie/未知检查点保留、重装和卸载通过。D 盘直接执行首次返回 0xC0000005 的证据保留，同 SHA 安装器复制到 C 盘隔离目录后通过；未修改安装器实现、未操作真实用户 profile。更新签名为 Ed25519，安装器仍无 Authenticode 证书。
+- 大包传输慢时仅复用旧包的相同压缩数据；便携 ZIP 补充数据压缩后 21877 字节，安装器 BSDIFF 为 61573 字节。两者在服务器重建完整原包，逐完整 SHA256、CRC、包内源码与签名清单复核后才发布，用户下载仍为完整安装包。预留空间检查首次阻止发布后，核对 `/root/.cache/go-build` 并执行 `go clean -cache` 清理可重建的约 6.7GiB 编译缓存，保留 384MiB 发布预留；未清会话、删除 release 或业务数据。新公共包使用校验后的同盘硬链接，旧 release 文件不原地修改。
+- 备份 `/var/backups/dreamfactory/20261112-canvas-percent`，后端 SHA256 `d4cb9b0d4c69b4a3a72e0450710513ff4d0f323339dd3a988f4c9b3ba538078a`，文件存储模式与原迁移软链保持。任务指纹仅排除空闲领取会刷新的派生 usageRecord.progress.updatedAt，其余原身份、检查点、回执和账务完整核对。公网实际静态资源配 loopback 业务的 11 组验收通过，39 份 Linux UI 镜像逐 hash 核验，相关截图已查看。
+
+输入、日志及发布脚本在私有 `/tmp/novel-canvas-percent-20261112`；本机汇总在 `artifacts/deployment/20261112-canvas-percent`，详细截图在 Temp `novel-canvas-percent-20261112/published-ui`。回滚用该目录 `release.py rollback`，复核活动任务/原配置后切回 `releases/20261112-canvas-progress` 并重启 API，托管保持；不从备份覆盖发布后的业务数据。
+
+## 2026-11-12：任务卡片进度简化（20261112-canvas-progress，已上线）
+
+正常画布协议任务仅展示「上传素材 N/M」及「视频生成中」，移除平台/协议名称和重复进度说明。后端按不可变原素材身份与已确认上传回执派生文件数量，生成不伪造百分比；上传全部完成不标记视频任务完成。前端兼容已保存的旧标签，取消/结束等待、错误及恢复路径保持，原生组件和API模型进度保持。无需更新EXE0.1.3或Chrome桥接0.1.2，无配置、环境变量或迁移。
+
+- 本机17项前端专项、两项新增Go上传进度测试及完整workflow/middleware回归通过；桌面与440×900进度卡片交互和截图已核验。Linux全量Go vet/test/build、专项CanvasVideo race、正式二进制、同锁依赖树核验、前端lint/build/专项单测共9项发布检查通过。复用同锁依赖并隔离可写缓存；两种客户端及其签名源/包内源码/CRC重新核对，不重新打包。
+- 冻结1503份源码，清单SHA256 `a86c492c14f9c886f481565d69b982fb39a9471783afa92bcefc29a1f743545e`，归档 `1dcb2fd9287e752672737b724fce63269bc8935ada71ca353cafb343c029ca7c`。2026-11-12 **18:28:42（UTC+8）** 从 `releases/20261112-canvas-references-ui` 切至 `releases/20261112-canvas-progress`，排空、元数据备份及切换29.45秒；备份 `/var/backups/dreamfactory/20261112-canvas-progress` 的895份元数据逐份读回一致。API PID `2776517`，二进制SHA256 `390384a19a978e8dbe384f1fadcf20379fa43e7b0418c2de0e05fbc7343a8d98`；托管PID `2756015`及0.1.40保持。
+- 32份原任务/检查点（30份原生、2份画布协议）、13份图片/账务保护记录及原配置、凭据保持。只从任务指纹排除每次空闲领取刷新、无业务含义的 `usageRecord.progress.updatedAt`，其余原任务字段完整核对；没有自动恢复/重提、清理会话或生产生成。文件存储模式，无SQL执行，迁移软链保持。
+- 45份公网文件、2116份旧静态文件、固定更新清单、未认证401与扩展CORS隔离核验通过。EXE安装包SHA256仍为 `aafa97074ed1435717ca61018a3e12c2cd1746f61f733873994aa76f53b62531`，桥接ZIP仍为 `17cb91a1f755e59378236101cc6f3e123b66f352ea55434b8c2686c95d80aed1`，六份下载源均未变化。
+- 公网实际静态资源与39份Linux镜像逐hash一致，配loopback业务完成11组界面验收；上传0/3、1/3、3/3与生成动态条均实测，素材上传100%不误标任务完成，旧正常标签不再露出平台词，原取消/继续操作保持。1440×1000及440×900截图已查看，页面错误、生产业务请求、新生成均为0。QA证据在本机Temp `novel-canvas-progress-deploy-20261112/published-ui`，不存用户profile或凭据。
+
+发布输入、脚本及日志在私有 `/tmp/novel-canvas-progress-20261112`。回滚使用该目录 `release.py rollback`，先核对活动任务及原配置再切回 `releases/20261112-canvas-references-ui` 并重启API；托管保持，不从备份覆盖发布后业务数据。
+
+## 2026-11-12：画布协议全能参考（20261112-canvas-references-013，已上线）
+
+独立画布协议增加全能参考，EXE 0.1.3、Chrome 桥接 0.1.2：最多 10 张 PNG/JPEG/WebP（20MiB/张）及 1 个 MP4（100MiB），Fast 支持 1～15 秒和 16:9 等画幅。开发文档的本协议明确不提供音频上传，音频不开放。旧客户端继续文生视频，新版领取心跳声明参考能力后才展示全能参考，无需重新配对。固定顺序素材、摘要校验、逐素材上传/登记检查点及独立一次许可见 `doubao-canvas-protocol.md`。API、原生组件/托管 0.1.40、网站号池和原计费路径保持分离；无新增配置、环境变量或 SQL 迁移。
+
+- 未登录真实引用验收复用原 Chrome 访客 profile，未导入 Cookie 或轮换身份：一张参考图上传/登记后，仅创建工作区、节点和提交生成各一次，实际 MP4 1280×720、15.071995 秒、2143847 字节，SHA256 `a6032656b86b866e3f8b50730993c96a03cedda0bc2a5c9d876638438da2770e`。画布帧回调及独立完整解码通过；初次回传暴露并修复 offscreen 能力头遗漏、该上下文没有 `getManifest` 的问题，原成片从缓存继续保存，恢复期间豆包请求与新增生成均为 0。证据在 `artifacts/guest-validation/20261112-reference`。独立视频上传探针回执未知后停止，未重传或生成第二段视频；后续修正 SDK 不透明取消句柄不得按字符串判定受理，数字/对象/空句柄回归通过，仍不宣称视频参考真实上传验收通过。
+- 本机 83 项 CJS、1 项真实 Chromium MAIN、EXE 13 组及 Chrome 14 组隔离链路通过，含混合引用顺序、真实本地 PNG/MP4 解码、15 秒/16:9、上传屏障、未知操作不重传、缓存恢复及能力请求头。最终 QA 安装包 8 项真实隔离安装/旧版迁入/重装/卸载检查通过，原配对、会话和待核对检查点保留，原用户程序未关闭或覆盖。83 项及包内源码/CRC在 Linux 再核对。前端专项与渲染检查通过；另跑完整 workflow-performance 为 187/207，20 项既有失败不计作通过。
+- 冻结源码 1501 份（9301821 字节），清单 SHA256 `f01de033dc96256ea7d6d5db6197664e50c60474983e644543950d321958e8a5`，源归档 `64c161343e4b07bfa67f5c73be1908ea74fd0896721f6a5be9df0072c48eb85c`。服务器 11 项检查通过：全量 Go vet/test/build、画布专项 race、正式二进制、共享单测、前端 ci/lint/prebuild/build/专项单测；前端 public/dist 与大包使用核验后的硬链接避免重复磁盘占用，旧 release 不删。
+- 2026-11-12 **17:17:26（UTC+8）** 从 `releases/20261112-canvas-installer-012` 切至 `releases/20261112-canvas-references-013`，写请求短暂排空、备份与切换共 33.73 秒。备份 `/var/backups/dreamfactory/20261112-canvas-references-013` 含 893 份元数据及原配置，tar 逐份读回核对；不在公开目录。API PID `2770937`，正式二进制 SHA256 `cb3dcc4bfa5c14a13fbc826530bbe61f98e04e8ba4ce7425de28e99964a1a64d`；托管 PID `2756015`、原生扩展/托管 release 保持。文件存储模式，无 SQL 执行，迁移软链保持 `current/migrations`。
+- 45 份公网文件和无查询参数的固定更新源逐一核验，2112 份旧静态文件、30 份旧浏览器检查点、13 份图片/账务保护记录、原配置和凭据保持。未恢复或重提旧任务，生产未发起真实生成。未认证工作器/素材/用户设备路由均 401，扩展 CORS 仅允许工作器来源和固定能力头。正式打包程序在独立数据目录实际点击线上「检查更新」，签名核验后显示 current/0.1.3，仅清单 GET 一次，无下载、安装或生成；回执在 Temp `mojian-reference-live-update-SmF7QY/report.json`。
+- 最终下载：[安装包](https://aivideo.qiongzt.com/clients/mojian-canvas-helper-setup.exe)（114452085 字节，SHA256 `aafa97074ed1435717ca61018a3e12c2cd1746f61f733873994aa76f53b62531`）、[Chrome 桥接](https://aivideo.qiongzt.com/extensions/doubao-canvas-bridge.zip)（88809 字节，SHA256 `17cb91a1f755e59378236101cc6f3e123b66f352ea55434b8c2686c95d80aed1`）。便携 ZIP 为 158494609 字节，SHA256 `288b49e2daaf9ee5603b5b50112bc45d971b29b598c0a3fa20c92978d8598595`；固定更新清单 SHA256 `efd2fdc2088d277517f8e106583660f2747d07f077351abee07effa81401245b`。私钥不进包或服务器；Windows 安装器仍未作 Authenticode 签名。
+
+- **17:34:10（UTC+8）静态跟进**：上线后的视觉检查发现连接弹窗仍有旧文生视频说明，已修正为文生视频及全能参考、新版客户端要求、10图/1MP4和无音频。仅 `CanvasVideoDialog.tsx` 文案变化，新源码清单 `7f17f07f6b85a437c08401cba5c97a7a0c61f12a359888c592f05f42dc897819`、归档 `1b1f4d14d61e86487e12de8e7679e5d30b967fbfd5c18ef953b1fe3ce875beb5`；同锁依赖缓存核验、lint、tsc/Vite和专项单测四项通过，未重新打包客户端。4.16秒纯静态切到最终 `releases/20261112-canvas-references-ui`，两个PID、后端和六份下载摘要保持，无服务重启/业务写入。45份公网文件、2114份旧静态文件、30份检查点、13份图片/账务保护记录核对通过。39份实际Linux静态文件与公网资源配loopback业务完成10组验收，新说明在1440×1000和440×900均已视觉核对，页面错误/生产业务请求/新生成均为0；回执在 Temp `novel-canvas-references-ui-deploy-20261112/newpublished-ui/isolation-report.json`。
+
+发布脚本、构建和冻结输入位于私有 `/tmp/novel-canvas-references-20261112`；本机安全汇总在 `artifacts/deployment/20261112-canvas-references`。仅回滚最终文案时，使用 `/tmp/novel-canvas-references-ui-20261112/release.py rollback` 切回功能版 `releases/20261112-canvas-references-013`，不重启服务。需要回滚参考功能时，先完成上述静态回滚，再用 `/tmp/novel-canvas-references-20261112/release.py rollback` 检查活动任务及原配置后切回 `releases/20261112-canvas-installer-012` 并重启 API；托管保持，不还原业务数据。不要从元数据备份覆盖发布后新增业务记录。
+
+## 2026-11-12：EXE 安装包与手动检查更新（20261112-canvas-installer-012 / 0.1.2，已上线）
+
+Windows 辅助程序新增 NSIS 安装向导，可选择专用安装目录并创建快捷方式；安装、重装及卸载保留 `%APPDATA%\MojianCanvasHelper` 中的网页会话、配对与任务数据。旧 0.1.1 ZIP 首次需手动下载安装新版，原程序目录不覆盖。软件内显示版本，提供「检查更新」「下载更新」「安装更新并重启」，不会自动下载或安装。Chrome 桥接 0.1.1、原生组件扩展及托管 0.1.40 保持。
+
+- 更新只访问固定官方 HTTPS 源，内置公钥核验 Ed25519 清单并以大小及 SHA256 绑定安装包，不接受重定向或降级。私有发布密钥不进入源码、安装包或服务器。安装前同步暂停新领取，再核对在途领取、配对、活动任务、原待核对任务及持久连接；未知状态不启动安装，不重提生成。安装及卸载不强杀运行中的程序、不清理用户数据。启动安装程序沿用 `shell.openPath`；本机 D 盘路径通过 Node `stdio=ignore` 直接启动出现的 `0xC0000005` 已作为测试异常记录，未记作通过。
+- 0.1.2 安装包为 114443317 字节，SHA256 `379e8a5a6d9d2dc513a3fd567f6967fc258f9f5f32b33763980c30bb8a51f3f7`；便携 ZIP 为 158485023 字节，SHA256 `584525371499ce96cc75f1c4ac0a541b93df69ca9e0fd28ecc4ef0ad22ad6ab3`。固定 `latest.json` SHA256 `e5466b137e2d52c45e4ac9db1f0309ac57d7ab2a72eeeea3615305fb56b01669`。Windows 安装包当前为 `NotSigned`，不将清单签名称为 Windows Authenticode 签名。
+- 隔离安装身份的 8 项真实安装、重装、卸载及旧版兼容检查通过，另复核普通无 `--updated` 重装；原隔离 DPAPI 配对、Cookie 与 review 检查点保持。桌面 35 项单测和更新界面 8 组检查通过，相关错误与真实生成均为 0。本机 CUA native pipe 不可用，未自动验收安装向导外观；安装生命周期由独立目录的实际安装/卸载验证，不操作用户原程序或原 profile。
+- 服务器仅构建用户端，4 项 Linux 发布检查通过。初次源码清单遗漏共享 `backend/image_notices.json`，补齐后整套重跑通过，未修改产品逻辑或跳过检查；便携 ZIP 成员在 Linux 的反斜杠表示已作严格归一化校验，CRC 与包内源码摘要仍完整核验。冻结源码 713 份，清单 SHA256 `16632504102fd4640e5db5b1c60a215c2c0d1a458808f71de63a3d539fd08054`。构建、脚本及回执位于私有 `/tmp/novel-canvas-installer-20261112`。
+- 2026-11-12 **16:08:21（UTC+8）** 从 `releases/20261112-canvas-protocol-011` 原子切到 `releases/20261112-canvas-installer-012`，纯静态切换与核对共 2.92 秒，无写入门禁或服务重启。API PID `2763334`、托管 PID `2756015` 保持；后端二进制仍为 `3ce4b26643c737b4619997617af032bed4d30e439ca8d62ec0c4f8ecbd756eb5`。后台与历史哈希资源保留，新文件以临时文件和原子替换写入，未原位覆盖旧版本硬链接。
+- 45 份公网文件及无查询参数的固定更新源全部核验通过，2109 份旧静态资源、30 份旧任务检查点、13 份图片/账务记录、原配置与凭据保持。正式 0.1.2 打包程序点击线上「检查更新」返回 `current`，只请求更新清单一次（HTTPS 200），没有下载、安装或生成；本机报告位于 Temp `mojian-live-update-tSehaf/report.json`。上线后以 Linux 实际静态资源和 loopback 隔离业务 API 完成 8 组画布 UI 检查，1440×1000 桌面与 440×900 窄屏通过，页面错误、生产业务请求及新增生成均为 0；回执在 Temp `novel-canvas-installer-deploy-20261112/published-ui/isolation-report.json`，本机汇总在 `artifacts/deployment/20261112-canvas-installer/`。健康码 0、ready，API `NRestarts=0`；其他站点 200/410 与发布前一致。
+- 私有备份 `/var/backups/dreamfactory/20261112-canvas-installer-012` 保存本次静态发布前置快照，旧 release 原样保留；这不是新增的全量业务数据备份。无业务数据写入、迁移、旧任务恢复或真实生成。回滚只把 current 原子切回 `releases/20261112-canvas-protocol-011` 并核验健康，无需重启服务，不还原业务数据或账务，不删除新通道状态。
+
+## 2026-11-12：独立画布协议双客户端与访客 Fast（20261112-canvas-protocol-011 / 0.1.1，已上线）
+
+新增独立 `doubao-canvas-workspace` 视频通道与 0.1.1 EXE/Chrome 桥接下载，首版为个人会话单项 Seedance 2.0 Fast 文生视频（1～15 秒、默认 5 秒），暂不支持参考素材或批量。本站采用 `personal_unbilled`；原 `browser:` 原生组件、网站账号池与 API 驱动保持各自执行和检查点。真实访客出片、双端回传与包审计见 `docs/guest-seedance-plan.md`、`docs/doubao-canvas-protocol.md`，本次上线未发起生产真实生成或恢复旧任务。
+
+- Linux 隔离构建完成全部 9 项发布检查。首次全量 Go 测试因 Unix socket 临时目录过长失败，缩短 TMPDIR 后整套 9 项重跑通过；未修改产品、跳过测试或放宽断言，首次日志保留在 `first-attempt/`。冻结清单含 1455 份文件，SHA256 `ef22449736684d73b723e8453e9bd7eba4f1069184faf71e80bbd8ae165c8ccd`。
+- 2026-11-12 **14:24:11（UTC+8）** 切换到 `releases/20261112-canvas-protocol-011`，前版 `releases/20261112-canvas-recovery`；限制新写请求、排空与切换共 31.5 秒，原 Nginx 配置已恢复，API 健康通过。API PID `2763334`，二进制 SHA256 `3ce4b26643c737b4619997617af032bed4d30e439ca8d62ec0c4f8ecbd756eb5`。
+- 仅重启 API。托管 PID `2756015`、版本 0.1.40 与 `/opt/dreamfactory-browser/releases/20261112-canvas-recovery-0140` 保持，未重启托管浏览器。旧通道扩展、账号、凭据与配置未改动。
+- 当前服务器使用文件存储模式，未执行 SQL 迁移；新 release 包含 `0041_workflow_canvas_video`，原 `migrations -> current/migrations` 软链保持。独立任务写入既有工作流数据根下的 `canvas-video`；PostgreSQL 部署仍需执行 0041。无新增环境变量或账务配置。
+- 私有备份 `/var/backups/dreamfactory/20261112-canvas-protocol-011` 含 892 份业务元数据与原配置；目录权限 0700，环境及元数据备份权限 0600。切换前后 30 份浏览器检查点、13 份图片/账务保护记录、原凭据和配置一致，2107 份受保护静态文件保持。
+- 上线后 42 份公网文件（含两个完整 ZIP）逐一 SHA256 校验通过，2107 份受保护静态文件、30 份检查点及 13 份图片/账务记录保持。新端点未认证返回 401，扩展 CORS 预检返回 204 且不启用携 Cookie 跨域，其他来源返回 403，隔离核验通过。API 为 active/running、`NRestarts=0`，健康码 0、ready。
+- 使用公网实际静态资源与 loopback 隔离业务 API 完成全部 8 组画布 UI 检查，覆盖 1440×1000 桌面与 440×900 窄屏；页面错误、生产业务请求与新增生成均为 0，首次未配对入口及原 API 模型保持。其他站点 `qiongzt` 200、`word` 410，与发布前一致。脚本、冻结清单、9 项检查日志及发布/核验回执在服务器 `/tmp/novel-canvas-protocol-20261112`；本地 UI 回执在 Temp `mojian-canvas-production-ui-20261112/published/isolation-report.json`。
+- 本机汇总回执与桌面/窄屏截图保存在 `artifacts/deployment/20261112-canvas-protocol/`，包括 `release-result.json`、`verify-result.json`、`checks-result.json`、冻结构建 `payload.json` 和界面隔离报告。
+- 回滚：确认没有活动生成后限制新写请求，current 切回 `releases/20261112-canvas-recovery`，仅重启 API 并核验健康，再恢复原 Nginx 配置。托管服务保持；只回滚程序，不回写业务或账务备份，不恢复或重提旧任务。保留新通道状态目录和 0041 表，不执行删除状态的 down 迁移。
+
 ## 2026-11-12：画布分层核验与安全原页恢复（20261112-canvas-recovery / 0.1.40，已上线）
 
 基于实现提交 `e4af32d`。本次完成个人与托管共用扩展的会话有效性、原生画布运行时、原生参数分层检查，以及有安全屏障的一次原页刷新。复用和新建观察入口均接入核验；只有明确失效且无绑定节点、无未确认操作的新准备才能清除缓存后重新查找。详情见 docs/doubao-browser.md。

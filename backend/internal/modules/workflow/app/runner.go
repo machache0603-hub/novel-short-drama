@@ -90,7 +90,9 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	if f.Workflow.PreviewKind != "" {
 		return "", ErrWorkflowPreview
 	}
-	if batchNodeAwaitingReview(f, from) { return "", batchError("此任务的原生成结果尚待核对，不能再次提交；可先处理其他任务") }
+	if batchNodeAwaitingReview(f, from) {
+		return "", batchError("此任务的原生成结果尚待核对，不能再次提交；可先处理其他任务")
+	}
 	if batchExecuting(f.VideoBatch) {
 		intent, _ := ctx.Value(batchRunKey{}).(batchRunIntent)
 		if intent.BatchID != f.VideoBatch.Batch.ID {
@@ -113,6 +115,11 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	if s.imageJobsConflictWithRun(u.ID, id, f.Workflow.Nodes, retained) {
 		return "", ErrAlreadyRun
 	}
+	if active, err := s.canvasActive(ctx, id); err != nil {
+		return "", err
+	} else if active {
+		return "", ErrAlreadyRun
+	}
 	if active, err := s.browserActive(ctx, id); err != nil {
 		return "", err
 	} else if active {
@@ -123,6 +130,12 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 		return "", ErrAlreadyRun
 	}
 	for _, node := range f.Workflow.Nodes {
+		if _, kept := retained[node.ID]; !kept && strings.HasPrefix(node.Model, "canvas-protocol:") {
+			if mode != runModeSingle || node.ID != from || node.Role != roleVideo {
+				return "", canvasError("画布协议视频请在该任务块单独发送")
+			}
+			return s.startCanvasVideo(ctx, f, node, retained)
+		}
 		if _, kept := retained[node.ID]; !kept && strings.HasPrefix(node.Model, "browser:") {
 			if mode != runModeSingle || node.ID != from || node.Role != roleVideo {
 				return "", browserError("个人账号视频请在该任务块单独发送，完成后可继续运行下游")
@@ -211,6 +224,9 @@ func nodeTitle(nodes []NodeDTO, id string) string {
 }
 
 func (s *service) RunStatus(ctx context.Context, id, runID string) (RunDTO, error) {
+	if strings.HasPrefix(runID, "cv_") {
+		return s.canvasVideoRun(ctx, id, runID)
+	}
 	if strings.HasPrefix(runID, "br_") {
 		return s.browserRun(ctx, id, runID)
 	}
@@ -228,6 +244,9 @@ func (s *service) RunStatus(ctx context.Context, id, runID string) (RunDTO, erro
 }
 
 func (s *service) StopRun(ctx context.Context, id, runID string) error {
+	if strings.HasPrefix(runID, "cv_") {
+		return s.stopCanvasVideo(ctx, id, runID)
+	}
 	if strings.HasPrefix(runID, "br_") {
 		return s.stopBrowserVideo(ctx, id, runID)
 	}

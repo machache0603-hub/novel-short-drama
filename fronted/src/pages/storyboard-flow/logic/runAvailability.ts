@@ -1,4 +1,5 @@
 import type { FlowNode } from './types'
+import { canvasVideoPaused } from './videoExecutionAdapters'
 
 export type RunActivityNode = Pick<FlowNode, 'id' | 'title' | 'role' | 'imageGeneration'>
 type RunActivity = { status: string; states?: Record<string, { status: string; videoProgress?: { phase: string } }> }
@@ -21,6 +22,7 @@ export function runActivityReason(nodes: readonly RunActivityNode[], run?: RunAc
     const current = nodes.find(node => run.states?.[node.id]?.status === 'running')
       ?? nodes.find(node => run.states?.[node.id]?.status === 'queued')
     if (current && run.states?.[current.id]?.videoProgress?.phase.startsWith('browser_')) return `任务「${current.title || '未命名任务'}」已暂停，请结束本次任务后重新发送，或在浏览器扩展中继续检查。`
+    if (current && canvasVideoPaused(run.states?.[current.id]?.videoProgress?.phase)) return `任务「${current.title || '未命名任务'}」需要处理，请在 EXE 辅助程序或 Chrome 桥接页面核对，再继续原任务或结束等待。`
     return current ? `任务「${current.title || '未命名任务'}」正在运行，完成后可继续生成。` : '当前画布还有任务正在运行，完成后可继续生成。'
   }
   const image = nodes.find(imageRunActive)

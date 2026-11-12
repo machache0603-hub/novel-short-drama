@@ -1,0 +1,221 @@
+package domain
+
+import (
+	"context"
+	"time"
+)
+
+// Canvas protocol jobs deliberately have no dependency on BrowserVideoState.
+const CanvasVideoProtocol = "doubao-canvas-workspace"
+
+type CanvasVideoDevice struct {
+	ID                string    `json:"id"`
+	Name              string    `json:"name"`
+	Runtime           string    `json:"runtime"`
+	Version           string    `json:"version"`
+	LastSeen          time.Time `json:"lastSeen"`
+	TokenHash         string    `json:"tokenHash,omitempty"`
+	Busy              bool      `json:"busy,omitempty"`
+	ReferencesVersion int       `json:"referencesVersion,omitempty"`
+	SchedulerVersion  int       `json:"schedulerVersion,omitempty"`
+}
+
+// Reference snapshots authorize only the bytes selected for this job. They
+// contain no public URLs, credentials, or upstream upload authorization.
+type CanvasVideoReference struct {
+	AssetID        string `json:"assetId"`
+	ReferenceIndex int    `json:"referenceIndex"`
+	Kind           string `json:"kind"`
+	Name           string `json:"name"`
+	Mime           string `json:"mime"`
+	Size           int64  `json:"size"`
+	SHA256         string `json:"sha256"`
+	MD5            string `json:"md5"`
+	Width          int    `json:"width,omitempty"`
+	Height         int    `json:"height,omitempty"`
+}
+
+// Upload and registration each have a separate durable intent/grant. Only
+// stable upstream resource identities belong in receipts, never signed URLs.
+type CanvasVideoReferenceCheckpoint struct {
+	AssetID        string  `json:"assetId"`
+	ReferenceIndex int     `json:"referenceIndex"`
+	SHA256         string  `json:"sha256"`
+	Phase          string  `json:"phase"`
+	URI            string  `json:"uri,omitempty"`
+	VID            string  `json:"vid,omitempty"`
+	Width          int     `json:"width,omitempty"`
+	Height         int     `json:"height,omitempty"`
+	Format         string  `json:"format,omitempty"`
+	Codec          string  `json:"codec,omitempty"`
+	Duration       float64 `json:"duration,omitempty"`
+	ResourceID     string  `json:"resourceId,omitempty"`
+}
+
+type CanvasVideoTaskIDs struct {
+	CanvasID    string `json:"canvas_id,omitempty"`
+	CanvasSubID string `json:"canvas_sub_id,omitempty"`
+}
+
+// Numeric protocol diagnostics only. Raw response text, exception messages and
+// credential-bearing URLs must never cross the worker diagnostic boundary.
+type CanvasVideoDiagnostic struct {
+	HTTPStatus   *int   `json:"httpStatus,omitempty"`
+	BusinessCode *int64 `json:"businessCode,omitempty"`
+}
+
+// Only identity and closed protocol state may cross the worker checkpoint API.
+// Cookies, page text, exception bodies and signed media URLs never belong here.
+type CanvasVideoCheckpoint struct {
+	SchemaVersion    int                              `json:"schemaVersion"`
+	JobID            string                           `json:"jobId"`
+	Attempt          uint64                           `json:"attempt"`
+	Phase            string                           `json:"phase"`
+	Stage            string                           `json:"stage"`
+	Submission       string                           `json:"submission"`
+	ConversationID   string                           `json:"conversationId,omitempty"`
+	WorkspaceID      string                           `json:"workspaceId,omitempty"`
+	WorkspaceVersion string                           `json:"workspaceVersion,omitempty"`
+	IDGenSession     string                           `json:"idgenSession,omitempty"`
+	ItemID           string                           `json:"itemId,omitempty"`
+	RequestID        string                           `json:"requestId,omitempty"`
+	TaskIDs          CanvasVideoTaskIDs               `json:"taskIds,omitempty"`
+	DeadlineAt       int64                            `json:"deadlineAt"`
+	References       []CanvasVideoReferenceCheckpoint `json:"references,omitempty"`
+}
+
+type CanvasVideoJob struct {
+	ClaimHistory      []CanvasVideoClaimReceipt `json:"claimHistory,omitempty"`
+	Paused            bool                      `json:"paused,omitempty"`
+	BatchID           string                    `json:"batchId,omitempty"`
+	SessionID         string                    `json:"sessionId,omitempty"`
+	WorkerID          string                    `json:"workerId,omitempty"`
+	ClaimID           string                    `json:"claimId,omitempty"`
+	LeaseUntil        time.Time                 `json:"leaseUntil,omitzero"`
+	ID                string                    `json:"id"`
+	Attempt           uint64                    `json:"attempt"`
+	WorkflowID        string                    `json:"workflowId"`
+	NodeID            string                    `json:"nodeId"`
+	DeviceID          string                    `json:"deviceId"`
+	Title             string                    `json:"title"`
+	Prompt            string                    `json:"prompt"`
+	Params            VideoParamsDTO            `json:"params"`
+	References        []CanvasVideoReference    `json:"references,omitempty"`
+	Phase             string                    `json:"phase"`
+	Submission        string                    `json:"submission"`
+	Reason            string                    `json:"reason,omitempty"`
+	Diagnostic        *CanvasVideoDiagnostic    `json:"diagnostic,omitempty"`
+	GenerationPercent *float64                  `json:"generationPercent,omitempty"`
+	Checkpoint        *CanvasVideoCheckpoint    `json:"checkpoint,omitempty"`
+	Revision          uint64                    `json:"revision"`
+	BillingPolicy     string                    `json:"billingPolicy"`
+	WriteGrants       map[string]bool           `json:"writeGrants,omitempty"`
+	Run               RunDTO                    `json:"run"`
+	ResultAssetID     string                    `json:"resultAssetId,omitempty"`
+	ResultName        string                    `json:"resultName,omitempty"`
+	ResultHash        string                    `json:"resultHash,omitempty"`
+	ResultWriteIntent bool                      `json:"resultWriteIntent,omitempty"`
+	Published         bool                      `json:"published,omitempty"`
+	UsageRecord       *UsageRecord              `json:"usageRecord,omitempty"`
+	UsageSyncPending  bool                      `json:"usageSyncPending,omitempty"`
+}
+
+type CanvasVideoClaimReceipt struct {
+	ID       string `json:"id"`
+	WorkerID string `json:"workerId"`
+}
+
+type CanvasVideoWork struct {
+	Reclaimable bool                   `json:"reclaimable"`
+	Paused      bool                   `json:"paused,omitempty"`
+	BatchID     string                 `json:"batchId,omitempty"`
+	SessionID   string                 `json:"sessionId,omitempty"`
+	ID          string                 `json:"id"`
+	Attempt     uint64                 `json:"attempt"`
+	DeviceID    string                 `json:"deviceId"`
+	Title       string                 `json:"title"`
+	Prompt      string                 `json:"prompt"`
+	Params      VideoParamsDTO         `json:"params"`
+	References  []CanvasVideoReference `json:"references,omitempty"`
+	Phase       string                 `json:"phase"`
+	Submission  string                 `json:"submission"`
+	Diagnostic  *CanvasVideoDiagnostic `json:"diagnostic,omitempty"`
+	Checkpoint  *CanvasVideoCheckpoint `json:"checkpoint,omitempty"`
+	Revision    uint64                 `json:"revision"`
+}
+
+type CanvasVideoEvent struct {
+	Phase      string                 `json:"phase"`
+	Reason     string                 `json:"reason,omitempty"`
+	Diagnostic *CanvasVideoDiagnostic `json:"diagnostic,omitempty"`
+	Checkpoint *CanvasVideoCheckpoint `json:"checkpoint,omitempty"`
+	// Observed on the original native node; never an elapsed-time estimate.
+	GenerationPercent *float64 `json:"generationPercent,omitempty"`
+}
+
+type CanvasVideoState struct {
+	PairHash    string               `json:"pairHash,omitempty"`
+	PairExpires time.Time            `json:"pairExpires"`
+	Devices     []CanvasVideoDevice  `json:"devices"`
+	Jobs        []CanvasVideoJob     `json:"jobs"`
+	Sessions    []CanvasVideoSession `json:"sessions,omitempty"`
+}
+
+// 会话 ID 仅绑定客户端既有存储分区，不包含 Cookie、指纹或其他凭据。
+// 计数在授予提交许可时持久递增，失败和丢失回执均不退回。
+type CanvasVideoSession struct {
+	ID       string `json:"id"`
+	DeviceID string `json:"deviceId"`
+	Attempts int    `json:"attempts"`
+	Retired  bool   `json:"retired,omitempty"`
+}
+
+type CanvasVideoClaim struct {
+	RequestID string   `json:"requestId"`
+	WorkerID  string   `json:"workerId"`
+	SessionID string   `json:"sessionId"`
+	Active    []string `json:"active"`
+}
+
+type CanvasVideoClaimResult struct {
+	Job     *CanvasVideoWork   `json:"job"`
+	Session CanvasVideoSession `json:"session"`
+}
+
+type canvasWorkerKey struct{}
+type CanvasVideoWorker struct{ SessionID, WorkerID string }
+
+func WithCanvasWorker(ctx context.Context, sessionID, workerID string) context.Context {
+	return context.WithValue(ctx, canvasWorkerKey{}, CanvasVideoWorker{sessionID, workerID})
+}
+func CanvasWorker(ctx context.Context) CanvasVideoWorker {
+	worker, _ := ctx.Value(canvasWorkerKey{}).(CanvasVideoWorker)
+	return worker
+}
+
+type canvasAttemptKey struct{}
+type canvasClientKey struct{}
+
+type CanvasVideoClient struct {
+	Version           string
+	ReferencesVersion int
+}
+
+func WithCanvasClient(ctx context.Context, version string, referencesVersion int) context.Context {
+	return context.WithValue(ctx, canvasClientKey{}, CanvasVideoClient{Version: version, ReferencesVersion: referencesVersion})
+}
+func CanvasClient(ctx context.Context) CanvasVideoClient {
+	client, _ := ctx.Value(canvasClientKey{}).(CanvasVideoClient)
+	return client
+}
+func CanvasReferencesCapable(ctx context.Context) bool {
+	return CanvasClient(ctx).ReferencesVersion == 1
+}
+
+func WithCanvasAttempt(ctx context.Context, attempt uint64) context.Context {
+	return context.WithValue(ctx, canvasAttemptKey{}, attempt)
+}
+func CanvasAttempt(ctx context.Context) uint64 {
+	attempt, _ := ctx.Value(canvasAttemptKey{}).(uint64)
+	return attempt
+}

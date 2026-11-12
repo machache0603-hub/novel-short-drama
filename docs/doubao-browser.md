@@ -1,5 +1,35 @@
 # 豆包个人账号浏览器连接
 
+## 渠道分类与问题描述
+
+从 2026-11-13 起，Seedance 2.0 Fast 使用以下固定渠道编号，便于描述故障和定位实现。编号与软件版本、账号名称、是否携带参考图无关；本节是维护称呼约定，网站当前模型菜单仍使用原来的名称。
+
+| 编号 | 固定名称 | 当前运行位置 | 网站现有识别文字 |
+| --- | --- | --- | --- |
+| **DB1** | **网站账号池** | 服务器托管浏览器 | 「账号池」「网站账号池」 |
+| **DB2** | **个人原生插件** | 本机 Chrome，使用个人登录账号 | 「个人」「豆包个人账号」 |
+| **DB3** | **画布协议 EXE** | 本机 EXE 自带的 Chromium | 「画布协议」「EXE 辅助程序」 |
+| **DB4** | **画布协议 Chrome** | 本机 Chrome 的桥接扩展 | 「画布协议」「Chrome 桥接」 |
+
+DB3、DB4 是按开发文档新增的访客生成实现，可分别叫「免登 EXE」「免登桥接」；访客可用性仍取决于上游返回，不能把“免登”当成独立协议或永久权限保证。DB2 指原生组件插件，DB4 指画布协议桥接插件；只说「Chrome 插件」不足以区分。
+
+API 接口模型另外用「API + 页面显示的服务商或线路名」描述，例如「API-易红」「API-喵呜」。如果选择的是网站聚合模型，就提供聚合模型/线路的完整显示名称；不把“平台模型”直接当作 DB1。具体配置是否存在以当前模型列表为准。
+
+反馈时直接说：**「DB4，连接『工作浏览器』，任务 79，参考图上传完成后一直没有生成进度。」** 同一渠道只有一个连接时可以省略连接名；附任务编号、可见错误或截图即可。单说「豆包 Fast 出错」或「免登版出错」时，应先核对渠道。
+
+维护定位：
+
+| 渠道 | 模型识别 | 主要实现入口 |
+| --- | --- | --- |
+| DB1 | `browser:pool:seedance-2.0-fast` | `backend/internal/modules/workflow/app/browser_pool*.go`、`services/doubao-host/`、`extensions/doubao-browser/` |
+| DB2 | `browser:<deviceId>:seedance-2.0-fast`，排除 pool | `backend/internal/modules/workflow/app/browser_video*.go`、`extensions/doubao-browser/` |
+| DB3 | `canvas-protocol:<deviceId>:seedance-2.0-fast`，runtime=electron | `backend/internal/modules/workflow/app/canvas_video*.go`、`packages/canvas-protocol/`、`clients/desktop-canvas-helper/` |
+| DB4 | 同上模型引用，runtime=chrome | `backend/internal/modules/workflow/app/canvas_video*.go`、`packages/canvas-protocol/`、`extensions/doubao-canvas-bridge/` |
+
+DB1/DB2 共用原生组件适配器；DB3/DB4 共用画布协议核心、素材和进度模块。问题只发生在一端时先检查该端的执行器，确认涉及共用模块时对同组两端回归。`br_` 和 `cv_` 前缀只能区分实现族，不能单独判定具体渠道。编号是维护名称，原模型引用与任务身份继续保留。
+
+参见 [网站托管说明](doubao-host.md)、[画布协议双客户端说明](doubao-canvas-protocol.md)。
+
 ## 0.1.40：画布分层核验与原页恢复（已发布）
 
 个人与托管扩展共用原生组件路径，不引入 AI 识别、模型调用或额外框架。已保存的网址先核对当前账号的只读会话元数据，再检查唯一原生画布的真实 ID、可编辑投影及运行时状态；参数准备直接读取节点的原生 instructionSets，不要求展开模型菜单。可见按钮或画布外壳只作为 DOM 线索，不能单独放行后续准备。元数据请求按当前页面、账号、地址和检查模式合并，正常运行时不读取消息链。

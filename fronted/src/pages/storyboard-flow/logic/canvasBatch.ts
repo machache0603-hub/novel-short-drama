@@ -61,6 +61,7 @@ export function batchCost(nodes:FlowNode[],models:ApiVideoModel[]) {
   let low=0,high=0,unknown=false
   for(const node of nodes){
     const model=models.find(m=>m.ref===node.model)
+    if(model?.protocol==='doubao-canvas-workspace')continue
     if(model?.protocol==='doubao-browser'&&!model.ref.startsWith('browser:pool:'))continue
     const p=model?.price
     if(!p||p.mode==='per_token'){unknown=true;continue}

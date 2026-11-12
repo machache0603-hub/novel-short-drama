@@ -2,6 +2,7 @@ import TaskStatePreviewBar from './TaskStatePreviewBar'
 import { previewNoop, preventPreviewAction, previewSelectionTools } from '../logic/taskStatePreview'
 import TaskDefaultsDialog from './TaskDefaultsDialog'
 import BrowserVideoDialog from './BrowserVideoDialog'
+import CanvasVideoDialog from './CanvasVideoDialog'
 import TaskCardFeedbackProvider from './TaskCardFeedbackProvider'
 import { CANVAS_MEDIA_ACCEPT } from '../logic/canvasImages'
 import type { Theme } from '../../../hooks/useTheme'
@@ -42,6 +43,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       <div className={styles.interactive} inert={flow.canvasLeave.phase !== 'idle'||flow.batch.opened}>
       {flow.statePreview ? <TaskStatePreviewBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} /> : <FlowTopBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} />}
       {flow.browserVideoOpen && <BrowserVideoDialog onClose={flow.closeBrowserVideo} />}
+      {flow.canvasVideoOpen && <CanvasVideoDialog onClose={flow.closeCanvasVideo} />}
       {flow.taskDefaultsOpen && <TaskDefaultsDialog key={userId} initialValue={flow.taskDefaultsValue} initialCatalog={flow.taskDefaultsCatalog} onCatalogLoaded={flow.loadedTaskDefaultsCatalog} onLoaded={flow.loadedTaskDefaults} onSaved={flow.savedTaskDefaults} onClose={flow.closeTaskDefaults} />}
       <NodeResultsPanel history={flow.resultHistory} onDownload={flow.downloadResult} downloadBusy={flow.downloads.isBusy} />
       <div className={styles.body}>

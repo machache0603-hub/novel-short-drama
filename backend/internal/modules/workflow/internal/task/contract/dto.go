@@ -8,11 +8,15 @@ import (
 
 type AttachmentDTO struct{ Name, Kind string }
 type MediaInputDTO struct {
-	URL        string
-	AssetID    string
-	SHA256     string // Browser jobs pin the bytes authorized at submission time.
-	Name, Mime string
-	Data       []byte
+	ReferenceIndex int // Canvas protocol preserves mixed media selection order.
+	URL            string
+	AssetID        string
+	SHA256         string // Browser jobs pin the bytes authorized at submission time.
+	MD5            string // Canvas references keep validated metadata, not buffers.
+	Size           int64
+	Width, Height  int
+	Name, Mime     string
+	Data           []byte
 }
 type VideoParamsDTO struct {
 	GenerateAudio                       *bool

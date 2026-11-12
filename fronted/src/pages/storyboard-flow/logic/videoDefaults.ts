@@ -2,8 +2,10 @@ import type { ApiVideoModel } from '../../../api/workflow'
 import type { FlowNode, VideoParams } from './types'
 import { H3_PROTOCOL } from './videoModels'
 import { videoModes } from './videoModes'
+import { isCanvasVideoModel } from './videoExecutionAdapters'
 
 export function fillVideoDefaults(params: VideoParams, model?: ApiVideoModel): VideoParams {
+  if (isCanvasVideoModel(model)) return { ...params, mode: params.mode || 'text', durationSec: params.durationSec || 5, aspectRatio: params.aspectRatio || '16:9' }
   if (model?.protocol === 'yihong-seedance' || model?.protocol === 'miaowu-seedance') {
     const mode = params.mode || 'text'
     const capability = videoModes(model).find(item => item.id === mode)

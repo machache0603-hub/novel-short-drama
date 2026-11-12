@@ -90,6 +90,7 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 	svc := newService(repo, registry, videoRegistry, templates, nil, assets, assetSink, chars, logger)
 	svc.taskDefaults = repository.NewTaskDefaultsStore(filepath.Join(fsRepo.Root(), "task-defaults"), pool)
 	svc.browserVideos = repository.NewBrowserVideoStore(filepath.Join(fsRepo.Root(), "browser-video"), pool)
+	svc.canvasVideos = repository.NewCanvasVideoStore(filepath.Join(fsRepo.Root(), "canvas-video"), pool)
 	svc.imageDownloadCacheRoot = filepath.Join(fsRepo.Root(), "image-download-cache")
 	svc.imageDeliveries, err = repository.NewImageDeliveryStore(context.Background(), filepath.Join(fsRepo.Root(), "image-deliveries"), pool)
 	if err != nil {
@@ -128,6 +129,17 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 				if job.Pool && job.Billing != nil {
 					svc.resumableImageCharges[job.ID] = job.OwnerID
 				}
+			}
+		}
+	}
+	canvasStates, err := svc.canvasVideos.List(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("load canvas protocol jobs: %w", err)
+	}
+	for owner, state := range canvasStates {
+		for _, job := range state.Jobs {
+			if canvasPending(job) {
+				resumableUsage = append(resumableUsage, "ur_canvas_"+browserHash(fmt.Sprintf("%d:%s", owner, job.ID))[:32])
 			}
 		}
 	}
@@ -275,11 +287,13 @@ func (m *Module) Service() Service { return m.svc }
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	m.h.RegisterRoutes(mux)
 	m.h.RegisterBrowserRoutes(mux)
+	m.h.RegisterCanvasVideoRoutes(mux)
 	m.registerExampleRoutes(mux)
 }
 
 func (m *Module) RegisterBrowserWorkerRoutes(mux *http.ServeMux) {
 	m.h.RegisterBrowserWorkerRoutes(mux)
+	m.h.RegisterCanvasVideoWorkerRoutes(mux)
 }
 
 // SetTextMaxOutputTokens configures the OpenAI-compatible request budget before serving.

@@ -1,9 +1,11 @@
 import type { VideoBatch } from '../../../api/videoBatch'
 import type { FlowGroup, FlowNode, NodeView, NodeRun } from './types'
 import { videoGenerationProgress } from './videoGenerationProgress'
+import { CANVAS_VIDEO_BATCH_MODE, CANVAS_VIDEO_BATCH_NOTICE, isCanvasVideoRef } from './videoExecutionAdapters'
 
 export const batchStatusLabels:Record<string,string>={queued:'等待准备',dispatching:'受理中',preparing:'准备素材与提示词',prepared:'已准备，等待整批核对',verified:'已核对，等待发送',submitting:'正在发送',running:'生成中',done:'已完成',failed:'失败',cancelled:'已取消',review:'提交结果待核对',attention:'准备需要处理'}
 export function batchExecution(nodes:FlowNode[]){
+  if(nodes.some(n=>isCanvasVideoRef(n.model)))return nodes.every(n=>isCanvasVideoRef(n.model))?{mode:CANVAS_VIDEO_BATCH_MODE,issue:new Set(nodes.map(n=>n.model)).size>1?'画布协议批次请使用同一个执行连接':''}:{mode:'',issue:CANVAS_VIDEO_BATCH_NOTICE}
   const browser=nodes.length>0&&nodes.every(n=>n.model.startsWith('browser:'))
   const sources=new Set(nodes.map(n=>n.model.split(':')[1]))
   return {mode:browser?'doubao_prepare_all':'',issue:browser&&sources.size>1?'整批豆包任务请选择同一个个人连接，或全部使用网站账号池':''}
@@ -11,6 +13,7 @@ export function batchExecution(nodes:FlowNode[]){
 export function batchSummary(batch:VideoBatch){
   const count=(key:'prepared'|'verified'|'submitted')=>batch.items.filter(i=>i[key]).length
   const completed=batch.items.filter(i=>i.status==='done').length
+  if(batch.mode===CANVAS_VIDEO_BATCH_MODE)return `完成 ${completed}/${batch.items.length} · 准备或生成 ${batch.items.filter(i=>['running','dispatching','preparing'].includes(i.status)).length} · 等待 ${batch.items.filter(i=>i.status==='queued').length} · 待处理 ${batch.items.filter(i=>['attention','review'].includes(i.status)).length} · 失败 ${batch.items.filter(i=>i.status==='failed').length}`
   if(batch.mode==='doubao_prepare_all'){
     const remaining=batch.items.filter(i=>i.status!=='cancelled'),cancelled=batch.items.length-remaining.length
     const attention=remaining.filter(i=>['attention','review'].includes(i.status)).length,retries=batch.items.reduce((sum,i)=>sum+(i.retries||0),0)
@@ -35,7 +38,7 @@ export function batchPendingReview(batch:VideoBatch|null){
   return batch&&!['running','paused'].includes(batch.status)?batch.items.filter(i=>i.status==='review'&&!i.stopRequested):[]
 }
 export function batchFailureStates(batch:VideoBatch,nodes:FlowNode[],lastRun?:{id:string;startedAt?:string;states:Record<string,NodeRun>}):Record<string,NodeRun>{
-  if(batch.mode!=='doubao_prepare_all')return {}
+  if(batch.mode!=='doubao_prepare_all'&&batch.mode!==CANVAS_VIDEO_BATCH_MODE)return {}
   const since=Date.parse(batch.createdAt),byId=new Map(nodes.map(n=>[n.id,n]))
   return Object.fromEntries(batch.items.flatMap(item=>{
     if(!['failed','cancelled'].includes(item.status))return []
@@ -48,7 +51,7 @@ export function batchFailureStates(batch:VideoBatch,nodes:FlowNode[],lastRun?:{i
 }
 export function batchNodeViews(nodes:NodeView[],batch:VideoBatch|null,locked:boolean):NodeView[]{
   if(!batch||!locked)return nodes
-  if(batch.mode!=='doubao_prepare_all'){
+  if(batch.mode!=='doubao_prepare_all'&&batch.mode!==CANVAS_VIDEO_BATCH_MODE){
     const waiting=batch.items.filter(i=>i.status==='queued'),positions=new Map(waiting.map((i,index)=>[i.nodeId,index+1]))
     return nodes.map(node=>{
       const position=positions.get(node.id)
@@ -64,11 +67,12 @@ export function batchNodeViews(nodes:NodeView[],batch:VideoBatch|null,locked:boo
     const ownAttention=['review','attention'].includes(item.status)||item.status==='preparing'&&!!item.message
     const paused=ownAttention||batch.status==='paused'&&!item.submitted
     const progress=item.progress?videoGenerationProgress({status:'running',output:'',tokens:0,durationMs:0,videoProgress:item.progress},'running'):undefined
-    const label=item.stopRequested?'正在结束此项':ownAttention&&!item.submitted?'准备需要处理':batchStatusLabels[item.status]||'批量排队中'
-    const message=item.message||(paused&&!ownAttention?'批次已暂停，本项进度已保留；处理待核对任务后可继续':'整批素材、提示词和名称核对完成后自动发送')
+    const canvas=batch.mode===CANVAS_VIDEO_BATCH_MODE
+    const label=item.stopRequested?'正在结束此项':ownAttention&&!item.submitted?'准备需要处理':canvas?progress?.label||'视频生成中':batchStatusLabels[item.status]||'批量排队中'
+    const message=item.message||(paused&&!ownAttention?'批次已暂停，本项进度已保留；处理待核对任务后可继续':batch.mode===CANVAS_VIDEO_BATCH_MODE?'等待原会话名额；已受理任务分别同步进度和成片':'整批素材、提示词和名称核对完成后自动发送')
     return {...node,runDisabled:true,statusCls:paused?'stIdle':item.submitted?'stRunning':'stQueued',statusText:label,
       videoPaused:paused,videoStopLabel:item.stopRequested?undefined:item.submitted?'结束本站等待':'取消此项',videoProgress:progress?.value,videoProgressLabel:progress?.label||label,videoProgressKind:progress?.kind,
-      submissionFeedback:item.submitted&&!paused?undefined:{label,message}}
+      submissionFeedback:(canvas||item.submitted)&&!paused?undefined:{label,message}}
   })
 }
 
@@ -91,10 +95,12 @@ export function batchGroupActions(groups:FlowGroup[],byId:ReadonlyMap<string,Flo
   const video=(id:string)=>{const node=byId.get(id);return node?.role==='video'&&!node.mediaDisplayOnly}
   return new Map(groups.filter(g=>g.nodeIds.some(video)).map(g=>{
     const active=!!batch&&locked&&batch.items.some(item=>g.nodeIds.includes(item.nodeId))
-    const sendBlocked=locked&&!active,review=batchPendingReview(batch)
+    const issue=batchExecution(g.nodeIds.flatMap(id=>{const n=byId.get(id);return n&&video(id)?[n]:[]})).issue
+    const unsupported=!!issue
+    const sendBlocked=unsupported||locked&&!active,review=batchPendingReview(batch)
     const action:BatchGroupAction={active,status:active&&batch?batchShortStatus(batch):'',
       hint:active&&batch?batchSummary(batch)+(review.length?` · ${review.length} 项提交结果待核对，可「结束等待」`:''):'设置本批次的提示词、模型、参数与参考图',
-      sendBlocked,sendHint:sendBlocked?(review.length?`上一批有 ${review.length} 项提交结果待核对；在本批次「设置」窗口底部结束等待后即可发送`:'画布上另一个批次正在处理，完成或取消后才能发送本批次'):'检查本批次的任务并一次提交',
+      sendBlocked,sendHint:unsupported?issue:sendBlocked?(review.length?`上一批有 ${review.length} 项提交结果待核对；在本批次「设置」窗口底部结束等待后即可发送`:'画布上另一个批次正在处理，完成或取消后才能发送本批次'):'检查本批次的任务并一次提交',
       canPause:active&&batch?.status==='running',canResume:active&&batch?.status==='paused',canCancel:active&&!!batch&&['running','paused'].includes(batch.status),
       reviewCount:active?review.filter(item=>g.nodeIds.includes(item.nodeId)).length:0}
     return [g.id,action] as const

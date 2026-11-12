@@ -7,6 +7,9 @@ import { assembleEffectiveInput } from './nodeViews'
 import { currentVideoMode, collectVideoReferences, videoParameterError, videoReferenceError } from './videoModes'
 import { videoRunIssue } from './videoModels'
 import { selectedResultState } from './nodeResultSelection'
+import { isCanvasVideoModel } from './videoExecutionAdapters'
+import { canvasVideoMediaError } from './canvasVideoReferences'
+import { composerMedia } from './composerMedia'
 
 export interface RunIntent { retryRunId?: string; from: string; mode: 'single' | 'downstream' }
 export interface RunIssue { nodeId: string; title: string; message: string; category: string }
@@ -44,6 +47,13 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
       const primary = videoRunIssue([node], [], videoModels, node.id, 'single')
       if (!model || !node.model || model.ready === false || model.protocol === 'mock') { if (primary) add(node.id, primary.message, '模型') }
       if (model && model.protocol !== 'mock') {
+        if (isCanvasVideoModel(model)) {
+          const refs = collectVideoReferences(node.id, nodes, edges)
+          const media = composerMedia(node.id, nodes, edges, refs, 'all')
+          const mediaError = canvasVideoMediaError(model, currentVideoMode(model, node.video ?? {}), [...refs, ...media.extras])
+          if (mediaError) add(node.id, mediaError, '参考素材')
+          if (knownInput && input.length > 4000) add(node.id, '画布协议提示词最多 4000 字符。', '输入')
+        }
         const parameterError = videoParameterError(model, node.video ?? {})
         if (parameterError) add(node.id, parameterError, '参数')
         const refs = collectVideoReferences(node.id, nodes, edges)
@@ -75,7 +85,15 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
       const source = byId.get(match[1])
       if (!source || !(source.attachments ?? []).some(item => item.kind === 'img' && (source.role === 'image' || item.name === match[2]))) add(node.id, `引用图片「${match[2]}」不存在，请重新插入引用。`, '引用')
     }
-    for (const match of input.matchAll(/\{\{附件:([^}]+)\}\}/g)) if (!(node.attachments ?? []).some(item => item.name === match[1])) add(node.id, `本任务附件「${match[1]}」不存在，请重新添加。`, '引用')
+    const model = node.role === 'video' ? videoModels.find(item => item.ref === node.model) : undefined
+    const referenceAttachments = isCanvasVideoModel(model)
+      ? [...new Map([...(node.attachments ?? []), ...composerMedia(node.id, nodes, edges, refs, 'all').extras].map(item => [item.assetId, item])).values()]
+      : node.attachments ?? []
+    for (const match of input.matchAll(/\{\{附件:([^}]+)\}\}/g)) {
+      const matches = referenceAttachments.filter(item => item.name === match[1])
+      if (!matches.length) add(node.id, `本任务附件「${match[1]}」不存在，请重新添加。`, '引用')
+      else if (isCanvasVideoModel(model) && matches.length > 1) add(node.id, `附件「${match[1]}」对应多个素材，请移除重名素材后重新引用。`, '引用')
+    }
   }
   return { intent, issues, count: nodes.filter(node => execute.has(node.id)).length, videoCount: nodes.filter(node => execute.has(node.id) && node.role === 'video').length }
 }

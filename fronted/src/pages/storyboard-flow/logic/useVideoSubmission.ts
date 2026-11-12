@@ -2,12 +2,13 @@ import type { NodeView } from './types'
 import type { videoEditorView } from './useVideoEditor'
 import type { FlowController } from './useStoryboardFlow'
 import type { useVideoComposer } from './useVideoComposer'
+import { isCanvasVideoRef } from './videoExecutionAdapters'
 
 // Autosave is deliberately absent: startRunFlow waits for the save queue and
 // persists the latest editor draft before submitting. Only a real submission
 // locks the button; its synchronous ref guard still prevents double clicks.
 export function useVideoSubmission(
-  node: Pick<NodeView, 'runDisabled' | 'statusCls' | 'error' | 'videoPaused'>,
+  node: Pick<NodeView, 'runDisabled' | 'statusCls' | 'error' | 'videoPaused'> & Partial<Pick<NodeView, 'modelRef'>>,
   view: Pick<ReturnType<typeof videoEditorView>, 'canGenerate' | 'generationHint' | 'generationLabel'>,
   flow: Pick<FlowController, 'runStarting' | 'referenceUploading' | 'runActivityHint'>,
   composer: Pick<ReturnType<typeof useVideoComposer>, 'loading' | 'restoring' | 'pastingImages'>,
@@ -15,7 +16,7 @@ export function useVideoSubmission(
 ) {
   const currentRunning = node.statusCls === 'stRunning' || node.statusCls === 'stQueued'
   const waiting = flow.runStarting ? '正在保存并提交视频任务，请稍候。'
-    : node.videoPaused ? '当前任务已暂停；请在任务块结束本次任务后重新发送，或在浏览器扩展中继续检查。'
+    : node.videoPaused ? isCanvasVideoRef(node.modelRef ?? '') ? '请先在原 EXE 辅助程序或 Chrome 桥接页面处理，再在任务块继续核对或结束等待。' : '当前任务已暂停；请在任务块结束本次任务后重新发送，或在浏览器扩展中继续检查。'
     : node.runDisabled ? (currentRunning
       ? '当前视频正在生成，请等待完成。' : flow.runActivityHint || '当前画布还有任务正在运行，请等待完成后再生成。')
     : flow.runActivityHint ? flow.runActivityHint

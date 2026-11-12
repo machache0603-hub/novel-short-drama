@@ -19,6 +19,7 @@ export default function FlowTopBar({ flow, theme, onToggleTheme }: FlowTopBarPro
         <button disabled={!flow.loaded || !flow.nodeViews.length} onClick={flow.arrangeNodes}><IconArrange />整理</button>
         <button disabled={!flow.canSetTaskDefaults} onClick={flow.openTaskDefaults}>模板设置</button>
         <button disabled={!flow.canSetTaskDefaults} onClick={flow.openBrowserVideo}>豆包个人账号</button>
+        <button disabled={!flow.canSetTaskDefaults} onClick={flow.openCanvasVideo}>画布协议连接</button>
         <button disabled={!flow.hasVideoNodes} onClick={flow.compareVideos}>版本对比</button>
         <MediaStorage />
       </CanvasToolbarMenu>

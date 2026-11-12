@@ -1,0 +1,63 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../../..');
+
+function harness() {
+  const values = {}, listeners = [], requests = [];
+  const chrome = {
+    runtime: { id: 'fixture', getManifest: () => JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8')), getURL: file => 'chrome-extension://fixture/' + file, getPlatformInfo: async () => ({}), onMessage: { addListener: fn => listeners.push(fn) }, onInstalled: { addListener() {} }, onStartup: { addListener() {} } },
+    storage: { local: { get: async key => ({ [key]: values[key] }), set: async update => Object.assign(values, structuredClone(update)), setAccessLevel: async () => {} } },
+    alarms: { create: async () => {}, onAlarm: { addListener() {} } },
+    permissions: { contains: async () => true }, tabs: { create: async () => ({ id: 1 }) }
+  };
+  const context = vm.createContext({ chrome, URL, AbortSignal, structuredClone, console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, fetch: async (url, options) => {
+    requests.push({ url, options });
+    if (values.networkFailure) throw Error('offline');
+    return { ok: true, json: async () => ({ code: 0, data: url.endsWith('/pair') ? { token: 'cv.secret', deviceId: 'fixture-device' } : url.includes('/jobs/') ? values.remoteJob || null : null }) };
+  } });
+  context.importScripts = (...names) => { for (const name of names) vm.runInContext(fs.readFileSync(path.join(root, 'packages/canvas-protocol', path.basename(name)), 'utf8'), context); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8'), context);
+  return { values, requests, send: (message, sender = { id: 'fixture', url: chrome.runtime.getURL('popup.html') }) => new Promise(resolve => { let handled = false; for (const listener of listeners) if (listener(message, sender, value => { handled = true; resolve(value); }) === true) handled = true; if (!handled) resolve(undefined); }) };
+}
+
+test('worker rejects web and unrelated extension senders before any network access', async () => {
+  const h = harness();
+  const message = { target: 'canvas-worker', type: 'pair', baseUrl: 'https://canvas.example', code: 'one-time', name: 'fixture' };
+  assert.equal(await h.send(message, { id: 'evil-extension', url: 'https://canvas.example/' }), undefined);
+  assert.equal(await h.send(message, { id: 'fixture', url: 'https://www.doubao.com/chat/' }), undefined);
+  assert.equal(h.requests.length, 0);
+});
+test('pairing scopes identity and never exposes stored bearer in popup view', async () => {
+  const h = harness();
+  const result = await h.send({ target: 'canvas-worker', type: 'pair', baseUrl: 'https://canvas.example', code: 'one-time', name: 'fixture' });
+  assert.equal(result.ok, true);
+  assert.equal(h.values.connection.token, 'cv.secret');
+  assert.equal(JSON.stringify(result).includes('cv.secret'), false);
+  assert.equal(JSON.parse(h.requests[0].options.body).runtime, 'chrome');
+  assert.equal(h.requests[0].options.credentials, 'omit');
+});
+test('manifest grants fixed Doubao hosts only and keeps website/media hosts optional', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.host_permissions, ['https://www.doubao.com/*', 'https://doubao.com/*']);
+  assert.equal(manifest.externally_connectable, undefined);
+  assert.equal(manifest.permissions.includes('cookies'), false);
+  assert.equal(manifest.permissions.includes('debugger'), false);
+});
+test('pending original job blocks re-pair through pauses, restart state and network failure', async () => {
+  const h = harness(), message = { target: 'canvas-worker', type: 'pair', baseUrl: 'https://canvas.example', code: 'new-code', name: 'fixture' };
+  await h.send(message);
+  await new Promise(resolve => setImmediate(resolve));
+  h.values.connection.pendingJob = { id: 'cv_original', attempt: 1 };
+  for (const phase of ['attention','review','generating']) {
+    h.values.remoteJob = { id: 'cv_original', attempt: 1, phase };
+    assert.equal((await h.send(message)).ok, false);
+    assert.equal(h.values.connection.pendingJob.id, 'cv_original');
+  }
+  h.values.networkFailure = true; assert.equal((await h.send(message)).ok, false); h.values.networkFailure = false;
+  assert.equal(h.requests.filter(request => request.url.endsWith('/pair')).length, 1);
+  h.values.remoteJob.phase = 'done'; assert.equal((await h.send(message)).ok, true);
+});

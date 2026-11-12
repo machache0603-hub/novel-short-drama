@@ -1,4 +1,6 @@
 import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
+import { resumeCanvasVideo } from '../../../api/canvasVideo'
+import { isCanvasVideoModel, isCanvasVideoRun, canvasVideoPaused } from './videoExecutionAdapters'
 import { useAssetPicker } from './useAssetPicker'
 import { useTaskDefaults } from './useTaskDefaults'
 import { applyImageTaskPreset, applyTaskDefaults, clearImageTaskPrompt, imageTaskPresets } from './taskDefaults'
@@ -47,6 +49,8 @@ import { assistModelNotice, preferredAssistModel } from './assistModels'
 import { H3_PROTOCOL, patchVideoModelForm, selectableVideoModels, selectableVideoProtocols, videoModelDialogOptions, videoModelFormError } from './videoModels'
 import { taskModelSelectOptions, workflowSelectOptions } from './flowSelect'
 import { changeVideoMode, collectVideoReferences, currentVideoMode, referenceFileError, videoReferenceLimits, videoModes } from './videoModes'
+import { canvasVideoFileError, canvasVideoMediaError, canvasVideoReferenceMode } from './canvasVideoReferences'
+import { composerMedia } from './composerMedia'
 import { inputSources, type InputSourceView } from './inputSources'
 import { preferVideo, videoFamilies } from './videoComparison'
 import { checkWorkflow, type RunCheck } from './runPreflight'
@@ -192,6 +196,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const taskDefaults = useTaskDefaults(userId, isAdminView())
   const [taskDefaultsOpen, setTaskDefaultsOpen] = useState(false)
 	const [browserVideoOpen, setBrowserVideoOpen] = useState(false)
+	const [canvasVideoOpen, setCanvasVideoOpen] = useState(false)
+	function openCanvasVideo() { if (userId && !isAdminView()) setCanvasVideoOpen(true) }
+	function closeCanvasVideo() { setCanvasVideoOpen(false); void listVideoModels().then(value => setVideoModels(selectableVideoModels(value.list))).catch(() => {}) }
 	function openBrowserVideo() { if (userId && !isAdminView()) setBrowserVideoOpen(true) }
 	function closeBrowserVideo() { setBrowserVideoOpen(false); void listVideoModels().then(value => setVideoModels(selectableVideoModels(value.list))).catch(() => {}) }
   function openTaskDefaults() { if (userId && !isAdminView()) setTaskDefaultsOpen(true) }
@@ -2472,7 +2479,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   /* ---------- 节点附件(上传进资产库 / 从资产库挑选,运行时由后端注入) ---------- */
 
   function addAttachments(nodeId: string, items: NodeAttachment[]) {
-    const imageNode = graphRef.current.nodes.find(node => node.id === nodeId && node.role === 'image')
+    const node = graphRef.current.nodes.find(node => node.id === nodeId)
+    const imageNode = node?.role === 'image' ? node : undefined
     if (imageNode) {
       if (items.length !== 1 || items[0].kind !== 'img') { showToast('一个图片块每次只能选择一张图片'); return }
       const sizeError = imageReferenceSizeError(items)
@@ -2482,6 +2490,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       return
     }
     if (items.length === 0) return
+    const model = videoModels.find(model => model.ref === node?.model)
+    if (node?.role === 'video' && isCanvasVideoModel(model) && items.some(item => ['img', 'video', 'audio'].includes(item.kind))) {
+      const refs = collectVideoReferences(nodeId, graphRef.current.nodes, graphRef.current.edges)
+      const media = composerMedia(nodeId, graphRef.current.nodes, graphRef.current.edges, refs, 'all')
+      const error = canvasVideoMediaError(model, canvasVideoReferenceMode(model), [...refs, ...media.extras, ...items])
+      if (error) { showToast(error); return false }
+      const seen = new Set((node.attachments ?? []).map(item => item.assetId))
+      const fresh = items.filter(item => !seen.has(item.assetId))
+      const omni = canvasVideoReferenceMode(model)
+      const video = omni && currentVideoMode(model, node.video ?? {})?.id === 'text' ? fillVideoDefaults(changeVideoMode(node.video ?? {}, omni), model) : node.video
+      if (fresh.length) commitNodeFields(nodeId, { attachments: [...node.attachments ?? [], ...fresh], video })
+      return true
+    }
     setNodes((prev) =>
       prev.map((n) => {
         if (n.id !== nodeId) return n
@@ -2940,12 +2961,27 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       try { await uploadImageFiles(nodeId, files) } catch (error) { showToast(errMsg(error, '上传素材失败')) }
       return
     }
+    let lockedCanvasUpload = false
     try {
+      const node = graphRef.current.nodes.find(node => node.id === nodeId)
+      const model = videoModels.find(model => model.ref === node?.model)
+      if (node?.role === 'video' && isCanvasVideoModel(model)) {
+        if (referenceUploadRef.current) throw new Error('参考素材正在上传，请稍候。')
+        const refs = collectVideoReferences(nodeId, graphRef.current.nodes, graphRef.current.edges)
+        const media = composerMedia(nodeId, graphRef.current.nodes, graphRef.current.edges, refs, 'all')
+        const error = canvasVideoFileError(model, files, [...refs, ...media.extras])
+        if (error) throw new Error(error)
+        referenceUploadRef.current = true
+        lockedCanvasUpload = true
+        setReferenceUploading(true)
+      }
       const assets = await uploadAssets(ATTACH_DIR, files, files.map((f) => f.name), 'rename')
-      addAttachments(nodeId, assets.map(attachmentOf))
+      if (addAttachments(nodeId, assets.map(attachmentOf)) === false) return
       showToast(`已上传 ${assets.length} 个附件(存入资产库「${ATTACH_DIR}」)`)
     } catch (err) {
       showToast(errMsg(err, '上传附件失败'))
+    } finally {
+      if (lockedCanvasUpload) { referenceUploadRef.current = false; setReferenceUploading(false) }
     }
   }
 
@@ -3587,7 +3623,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   async function uploadVideoReferences(id: string, files: File[], frame?: 'firstFrameAssetId' | 'lastFrameAssetId'): Promise<NodeAttachment[]> {
     if (!files.length) return []
     if (referenceUploadRef.current) throw new Error('参考图正在上传，请稍候。')
-    const limits = videoReferenceLimits(videoModels.find(m => m.ref === graphRef.current.nodes.find(n => n.id === id)?.model))
+    const model = videoModels.find(m => m.ref === graphRef.current.nodes.find(n => n.id === id)?.model)
+    const canvasError = canvasVideoFileError(model, files)
+    if (canvasError) throw new Error(canvasError)
+    const limits = videoReferenceLimits(model)
     const error = referenceFileError(files, limits)
     if (error) throw new Error(error)
     const graph = graphRef.current
@@ -3950,14 +3989,15 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
 
   async function stopPausedVideo(nodeId: string) {
-    if(batch.locked&&batch.batch?.mode==='doubao_prepare_all'&&!isAdminView()&&loaded){
+    if(batch.locked&&batch.batch&&['doubao_prepare_all','canvas_protocol_batch'].includes(batch.batch.mode??'')&&!isAdminView()&&loaded){
       const item=batch.batch.items.find(i=>i.nodeId===nodeId)
       if(!item)throw Error('任务不属于当前批次，请刷新状态后重试。')
       if(['done','cancelled'].includes(item.status))return
       await batch.stopItem(nodeId);return
     }
     const active = activeRunRef.current
-    if (isAdminView() || !loaded || !active.workflowId || !active.runId.startsWith('br_') || !videoTaskPaused(runStates[nodeId], runStatus)) {
+    const canvasActive = isCanvasVideoRun(active.runId) && runStatus === 'running' && ['queued', 'running'].includes(runStates[nodeId]?.status ?? '')
+    if (isAdminView() || !loaded || !active.workflowId || !(active.runId.startsWith('br_') || isCanvasVideoRun(active.runId)) || !(canvasActive || videoTaskPaused(runStates[nodeId], runStatus))) {
       throw new Error('任务状态已变化，请刷新后重试。')
     }
     // Stop only this recorded run. Keep local edits while the terminal status
@@ -3971,6 +4011,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   async function retryRejectedVideo(nodeId: string, sourceRunId: string) {
+    const active = activeRunRef.current
+    if (isCanvasVideoRun(sourceRunId)) {
+      if (isAdminView() || !loaded || active.runId !== sourceRunId || !canvasVideoPaused(runStates[nodeId]?.videoProgress?.phase) || !videoTaskPaused(runStates[nodeId], runStatus)) throw new Error('任务状态已变化，请刷新后重试。')
+      await resumeCanvasVideo(sourceRunId)
+      if (activeRunRef.current === active) startPolling(active.workflowId, active.runId, true)
+      return
+    }
     const state = runStates[nodeId]
     if (isAdminView() || !loaded || state?.status !== 'failed' || state.videoFailureCode !== 'content_review' || state.videoRetryRunId !== sourceRunId) {
       throw new Error('任务状态已变化，请刷新后重试。')
@@ -4026,13 +4073,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const completed=value.items.filter(i=>['done','failed','cancelled'].includes(i.status)).map(terminalKey).join(',')
     const running=value.items.find(i=>i.status==='running'&&i.runId)
     // 只有批次真正在派发/执行时画布才处于运行中；暂停或只剩待核对项时不锁编辑栏，也不显示无效的停止按钮。
-    const tracking=value.mode==='doubao_prepare_all'&&batchOccupiesCanvas(value)
-    if(value.mode==='doubao_prepare_all'&&(tracking||ticket.tracking)){
+    const parallel=['doubao_prepare_all','canvas_protocol_batch'].includes(value.mode??'')
+    const tracking=parallel&&batchOccupiesCanvas(value)
+    if(parallel&&(tracking||ticket.tracking)){
       cancelPollRef.current()
       setRunStatus(tracking?'running':value.status==='done'?'done':'idle')
     }
     ticket.tracking=tracking
-    if(value.mode!=='doubao_prepare_all'&&running?.runId&&activeRunRef.current.runId!==running.runId){
+    if(!parallel&&running?.runId&&activeRunRef.current.runId!==running.runId){
       activeRunRef.current={workflowId:wfId,runId:running.runId};setRunId(running.runId);setRunStatus('running')
       setRunStates(previous=>({...previous,[running.nodeId]:{status:'queued',output:'',tokens:0,durationMs:0}}))
       startPolling(wfId,running.runId,true)
@@ -4062,7 +4110,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
   const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
-  const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
+  const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
   const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])
   const nodeViews = useMemo(() => {
     if(statePreview)return taskStatePreviewViews(liveNodeViews)
@@ -4162,6 +4210,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,
     dismissSaveFailure, revealSaveFailure, retrySave, canvasLeave,
     browserVideoOpen, openBrowserVideo, closeBrowserVideo,
+    canvasVideoOpen, openCanvasVideo, closeCanvasVideo,
     taskDefaultsOpen, openTaskDefaults, closeTaskDefaults, savedTaskDefaults, loadedTaskDefaults: taskDefaults.accept, canSetTaskDefaults: !!userId && !isAdminView(),
     taskDefaultsValue: taskDefaults.value, loadedTaskDefaultsCatalog: taskDefaults.acceptCatalog,
     taskDefaultsCatalog: { ...(loaded ? { text: { items: models, loadedAt: 0 }, video: { items: videoModels, loadedAt: 0 } } : {}), ...taskDefaults.catalog },
@@ -4202,7 +4251,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     stopPausedVideo,
     retryRejectedVideo,
     canRetryVideo: loaded && !!wfId && !isAdminView(),
-    canStopVideo: loaded && !!wfId && !isAdminView() && (runId.startsWith('br_')||batch.batch?.mode==='doubao_prepare_all'),
+    canStopVideo: loaded && !!wfId && !isAdminView() && (runId.startsWith('br_')||isCanvasVideoRun(runId)||['doubao_prepare_all','canvas_protocol_batch'].includes(batch.batch?.mode??'')),
     // 任务指令(节点级)
     instrNode,
     instrNodeView,

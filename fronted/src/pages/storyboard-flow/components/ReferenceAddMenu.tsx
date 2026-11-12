@@ -2,11 +2,11 @@ import type { ReactNode } from 'react'
 import type { FlowController } from '../logic/useStoryboardFlow'
 import { useReferenceAddMenu } from '../logic/useReferenceAddMenu'
 import styles from '../styles/referenceAddMenu.module.css'
-interface Props { flow: FlowController; nodeId: string; disabled?: boolean; onUpload: () => void; onAsset: () => void; label?: string; children?: ReactNode; frame?: 'firstFrameAssetId' | 'lastFrameAssetId' }
-export default function ReferenceAddMenu({ flow, nodeId, disabled, onUpload, onAsset, label = '添加参考', children, frame }: Props) {
+interface Props { flow: FlowController; nodeId: string; disabled?: boolean; onUpload: () => void; onAsset: () => void; label?: string; hint?: string; children?: ReactNode; frame?: 'firstFrameAssetId' | 'lastFrameAssetId' }
+export default function ReferenceAddMenu({ flow, nodeId, disabled, onUpload, onAsset, label = '添加参考', hint, children, frame }: Props) {
   const { canvas, candidates, setMenuEl, upload, asset, showCanvas, reset, select, onKeyDown } = useReferenceAddMenu(flow, nodeId, onUpload, onAsset, frame)
   return <details ref={setMenuEl} className={styles.menu} data-reference-add="true" onKeyDown={onKeyDown}>
-    <summary aria-label={label} onClick={reset}>{children || '＋'}</summary>
+    <summary aria-label={label} title={hint} onClick={reset}>{children || '＋'}</summary>
     <div className={styles.options} aria-label={canvas ? '从画布选择图片' : '添加参考内容'}>
       {canvas ? <><button className={styles.back} onClick={reset}>‹ 返回</button><div className={styles.candidates}>{candidates.map(item => <button key={item.nodeId} disabled={disabled} onClick={() => select(item.nodeId)} title={`${item.title} · ${item.name}`}><img loading="lazy" decoding="async" src={item.url} alt="" /><span>{item.title}<small>{item.name}</small></span></button>)}</div>{!candidates.length && <p>画布中暂无可选图片</p>}</> : <>
         <button disabled={disabled} onClick={upload}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 16h12" /></svg><span>上传参考内容</span></button>

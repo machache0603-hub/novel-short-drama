@@ -47,6 +47,18 @@ func (s *service) deletedRunTargets(ctx context.Context, wf string, deleted []st
 		r.mu.Unlock()
 	}
 	s.mu.Unlock()
+	if s.canvasVideos != nil {
+		s.canvasMu.Lock()
+		state, loadErr := s.canvasVideos.Load(ctx, u.ID)
+		if loadErr == nil {
+			for _, j := range state.Jobs {
+				if j.WorkflowID == wf && gone[j.NodeID] && !canvasTerminal(j) {
+					targets = append(targets, j.ID)
+				}
+			}
+		}
+		s.canvasMu.Unlock()
+	}
 	if s.browserVideos == nil {
 		return targets
 	}

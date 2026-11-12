@@ -8,7 +8,8 @@ export interface TaskCardMessage {
   helpLabel?: string
   tone?: 'status' | 'error' | 'done' | 'paused'
   progress?: number
-  progressKind?: 'browser' | 'indeterminate'
+  progressKind?: 'browser' | 'indeterminate' | 'upload'
+  compactProgress?: boolean
   queue?: string
   full?: boolean
 }
@@ -57,12 +58,13 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
   if (error && node.statusCls === 'stFailed') return { label: node.role === 'video' ? '视频生成失败' : node.role === 'image' ? '图片生成失败' : '任务执行失败', message: error, tone: 'error', full }
   if (node.imagePaused) return { label: '已暂停', message: '可继续原任务', full }
   if (Number.isInteger(node.queuePosition) && Number.isInteger(node.queueTotal) && node.queuePosition! > 0 && node.queueTotal! >= node.queuePosition!) return { label: '排队中', queue: `${node.queuePosition}/${node.queueTotal}`, full }
-  if (node.videoProgressKind === 'indeterminate' || node.videoProgress != null && (node.videoProgress < 100 || node.videoProgressKind === 'browser')) {
+  if (node.videoProgressKind === 'indeterminate' || node.videoProgressKind === 'upload' || node.videoProgress != null && (node.videoProgress < 100 || node.videoProgressKind === 'browser')) {
     const label = node.videoProgressLabel || '处理中'
-    const progressKind = node.videoProgressKind === 'browser' || node.videoProgressKind === 'indeterminate' ? node.videoProgressKind : undefined
+    const progressKind = node.videoProgressKind === 'browser' || node.videoProgressKind === 'indeterminate' || node.videoProgressKind === 'upload' ? node.videoProgressKind : undefined
+    const compactProgress = node.videoProgressCompact
     return /^第 \d+\/\d+ 张参考图/.test(label)
       ? { label: '准备参考素材', message: label, progress: node.videoProgress, progressKind, full }
-      : { label, progress: node.videoProgress, progressKind, full }
+      : { label, progress: node.videoProgress, progressKind, compactProgress, full }
   }
   if (node.imageProgress != null) return { label: node.imageProgressCompact ? '新图生成中' : '图片生成中', progress: node.imageProgress, full }
   if (node.statusCls === 'stRunning' || node.statusCls === 'stQueued') return { label: node.statusCls === 'stQueued' ? '排队中' : '处理中', full }
@@ -70,7 +72,9 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
   if (node.mediaNotice === '已停止本地等待' || node.statusText === '已停止等待') return { label: '已停止等待' }
 }
 
-export function useTaskProgressDescription(progressKind: TaskCardMessage['progressKind'], progress?: number) {
+export function useTaskProgressDescription(progressKind: TaskCardMessage['progressKind'], progress?: number, compact = false) {
+  if (progressKind === 'upload') return { label: '上传素材进度', title: '按已完成上传的素材数量更新' }
+  if (compact && progressKind === 'indeterminate') return { label: '视频生成进度', title: '视频完成并保存后结束任务' }
   if (progressKind === 'browser') return { label: '生成进度', title: '同步生成页面显示的百分比；成片下载并保存后才完成任务' }
   if (progressKind === 'indeterminate') return { label: '处理中', title: '等待当前阶段完成；未提供可确认的百分比' }
   return { label: '阶段进度', title: progress != null ? '按实际处理阶段更新，不代表视频或图片的渲染完成比例' : '' }

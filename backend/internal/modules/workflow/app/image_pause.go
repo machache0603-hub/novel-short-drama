@@ -250,7 +250,7 @@ func (s *service) controlImageGeneration(ctx context.Context, id, nodeID, genera
 	}
 	// Fetch after draining so a late upstream task ID/receipt is never discarded.
 	// Resuming keeps the original request and only conflicts with this node.
-	browserBusy, err := s.browserActive(ctx, id, nodeID)
+	browserBusy, err := s.videoConnectorActive(ctx, id, nodeID)
 	if err != nil {
 		unlock()
 		return NodeDTO{}, err

@@ -13,6 +13,7 @@ import { upstreamTextReferences } from './upstreamTextReferences'
 import { imageGenerationProgress } from './imageGenerationProgress'
 import { currentImage } from './imageTask'
 import { videoGenerationProgress, videoPauseReason, videoTaskPaused } from './videoGenerationProgress'
+import { canvasVideoPaused, isCanvasVideoRun } from './videoExecutionAdapters'
 
 function compactPreview(text: string, max = 180): string {
   // 只清理有限长度的头部,避免画布每次渲染都扫描数万字的完整提示词。
@@ -65,6 +66,7 @@ export interface NodeViewOptions {
   upstreamIdsByNode: Map<string, string[]>
   runStates: Record<string, NodeRun>
   runStatus: RunStatus
+  runId?: string
   selected: string | null
   multiSelected: ReadonlySet<string>
   settingsOpen: boolean
@@ -78,7 +80,7 @@ export interface NodeViewOptions {
 }
 
 // 纯函数，供显式 useMemo 缓存与大图回归测试共同使用。
-export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges = [] }: NodeViewOptions): NodeView[] {
+export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId = '', selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges = [] }: NodeViewOptions): NodeView[] {
   const canResume = Object.keys(runStates).length > 0 && runStatus !== 'running'
   const connections = portConnections(nodeById, edges)
   const resultIndex = selectedResultIndex(nodes)
@@ -182,6 +184,7 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       videoRetryRunId: n.role === 'video' && !n.mediaDisplayOnly && rs?.status === 'failed' && rs.videoFailureCode === 'content_review' ? rs.videoRetryRunId : undefined,
       videoProgressLabel: videoProgress?.label,
       videoProgressKind: videoProgress?.kind,
+      videoProgressCompact: videoProgress?.compact,
       usage,
       imageError: n.role === 'image' && n.imageGeneration?.status === 'failed' ? generationError(n.imageGeneration.error || '图片生成失败') : undefined,
       imageFeedback: n.role === 'image' ? imageNodeFeedback(n, rs) : undefined,
@@ -242,6 +245,8 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       mediaItems,
       mediaEmptyText: mediaEmptyText(n.role, status),
       mediaNotice: videoStopped ? '已停止本地等待' : videoPaused ? '已暂停' : videoProgress ? videoProgress.label : n.role === 'image' ? imagePaused ? '已暂停' : imageProgress?.label ?? '' : mediaNotice(n, rs) + (n.role === 'video' && mediaResult && mediaResult !== rs && (status === 'failed' || status === 'queued' || status === 'running') ? ' · 预览历史结果' : ''),
+      videoResumeRunId: videoPaused && canvasVideoPaused(live?.videoProgress?.phase) && isCanvasVideoRun(runId) ? runId : undefined,
+      videoStopLabel: n.role === 'video' && isCanvasVideoRun(runId) && runStatus === 'running' && (live?.status === 'running' || live?.status === 'queued') ? ['canvas_queued', 'canvas_preparing'].includes(live.videoProgress?.phase ?? '') ? '取消本次任务' : '结束本站等待' : undefined,
       settingsOpen: selected === n.id && settingsOpen,
       renaming: renamingNodeId === n.id,
       hasInstr: false,

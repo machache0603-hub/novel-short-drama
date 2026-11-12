@@ -1,0 +1,53 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createUpdateBarrier } = require('../app/update-barrier.cjs');
+
+function fixture(options = {}) {
+  let frozen = false;
+  const connection = options.connection || {};
+  const barrier = createUpdateBarrier({ freeze: () => { frozen = true; }, currentConnection: () => connection, readConnection: async () => connection, getJob: async () => options.job, ...options, activity: () => typeof options.activity === 'function' ? options.activity() : options.activity || {} });
+  return { barrier, frozen: () => frozen };
+}
+test('installation freezes claims before any asynchronous work and rejects in-flight operations', async () => {
+  for (const [field, reason] of [['active','task_active'],['claimInFlight','claim_in_flight'],['pairInFlight','pairing_in_flight']]) {
+    const f = fixture({ activity: { [field]: true }, readConnection: () => { throw Error('must not read'); } });
+    const result = f.barrier(); assert.equal(f.frozen(), true); assert.equal(await result, reason);
+  }
+});
+test('installation requires exact durable connection and pending task identity', async () => {
+  assert.equal(await fixture({ connection: { token: 'private' }, readConnection: async () => ({ token: 'changed' }) }).barrier(), 'connection_unknown');
+  assert.equal(await fixture({ readConnection: async () => { throw Error('private error'); } }).barrier(), 'storage_unknown');
+  assert.equal(await fixture({ connection: { pendingJob: { id: 'cv_original', attempt: 1 } }, readConnection: async () => ({}) }).barrier(), 'storage_unknown');
+});
+test('review, attention and unknown original task states never permit installer launch', async () => {
+  const connection = { pendingJob: { id: 'cv_original', attempt: 1 } };
+  for (const phase of ['review', 'attention', 'preparing', 'accepted', 'generating', 'downloading']) {
+    const expected = ['review','attention'].includes(phase) ? 'pending_review' : 'pending_task';
+    assert.equal(await fixture({ connection, job: { id: 'cv_original', attempt: 1, phase } }).barrier(), expected);
+  }
+  assert.equal(await fixture({ connection, job: { id: 'cv_original', attempt: 2, phase: 'done' } }).barrier(), 'state_unknown');
+  assert.equal(await fixture({ connection, getJob: async () => { throw Error('offline'); } }).barrier(), 'state_unknown');
+});
+test('unpaired idle state or confirmed original terminal state permits explicit installation', async () => {
+  assert.equal(await fixture().barrier(), null);
+  for (const phase of ['done', 'failed', 'stopped']) assert.equal(await fixture({ connection: { pendingJob: { id: 'cv_original', attempt: 1 } }, job: { id: 'cv_original', attempt: 1, phase } }).barrier(), null);
+});
+test('a late claim or task appearing while durable storage is read still blocks installation', async () => {
+  let activity = {};
+  let release;
+  const stored = new Promise(resolve => { release = resolve; });
+  const f = fixture({ activity: () => activity, readConnection: () => stored });
+  const result = f.barrier();
+  assert.equal(f.frozen(), true);
+  activity = { claimInFlight: true };
+  release({});
+  assert.equal(await result, 'claim_in_flight');
+});
+test('安装更新检查全部并行任务及停止后仍未知的原提交',async()=>{
+  const connection={scheduler:{pending:{a:{id:'cv_a',attempt:1},b:{id:'cv_b',attempt:1}}}};
+  const checked=[];
+  const result=await fixture({connection,getJob:async(id,attempt)=>{checked.push(id);return {id,attempt,phase:id==='cv_a'?'done':'stopped',reclaimable:id==='cv_a'};}}).barrier();
+  assert.deepEqual(checked,['cv_a','cv_b']);assert.equal(result,'pending_review');
+  assert.equal(await fixture({connection:{scheduler:{claim:'unknown-claim',pending:{}}}}).barrier(),'claim_in_flight');
+});

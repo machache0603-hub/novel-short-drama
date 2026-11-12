@@ -14,3 +14,4 @@ for (const file of (await readdir(root)).filter(name => /\.(js|json|html|css)$/.
 }
 const central = Buffer.concat(directory); const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(directory.length / 2, 8); end.writeUInt16LE(directory.length / 2, 10); end.writeUInt32LE(central.length, 12); end.writeUInt32LE(offset, 16)
 await mkdir(output, { recursive: true }); await writeFile(path.join(output, 'doubao-browser.zip'), Buffer.concat([...entries, central, end]))
+await import('../../scripts/build-canvas-clients.mjs')

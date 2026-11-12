@@ -313,6 +313,11 @@ func (s *service) VideoModels(ctx context.Context) (VideoModelsResp, error) {
 	if err != nil {
 		return VideoModelsResp{}, err
 	}
+	canvas, err := s.canvasVideoModels(ctx)
+	if err != nil {
+		return VideoModelsResp{}, err
+	}
+	personal = append(personal, canvas...)
 	return VideoModelsResp{List: append(personal, s.videoModels.List(u.ID)...), Protocols: videoProtocols()}, nil
 }
 

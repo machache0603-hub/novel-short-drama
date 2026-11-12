@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -117,6 +117,8 @@ type Service interface {
 }
 
 type service struct {
+	canvasMu                  sync.Mutex
+	canvasVideos              *repository.CanvasVideoStore
 	batchWorkers              sync.Map
 	batchUser                 func(context.Context, int64) (ctxutil.User, error)
 	textMaxOutputTokens       int
@@ -372,6 +374,9 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 		detail.Workflow.Nodes[i] = s.projectImageQueue(detail.Workflow.Nodes[i])
 	}
 	if err := s.projectBrowserRun(ctx, id, &detail, f); err != nil {
+		return WorkflowDetail{}, err
+	}
+	if err := s.projectCanvasRun(ctx, id, &detail); err != nil {
 		return WorkflowDetail{}, err
 	}
 	return detail, nil

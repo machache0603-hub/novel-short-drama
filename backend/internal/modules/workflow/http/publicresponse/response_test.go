@@ -56,6 +56,8 @@ func TestPublicErrorsKeepStatusCodeAndLocalWalletMessage(t *testing.T) {
 		{domain.InvalidVideoConfiguration(errors.New("喵呜 https://private.example key=secret")), 60020, 400, publicerr.Parameters},
 		{errors.New("generate video task: 喵呜 HTTP 403：insufficient user quota"), 10000, 500, publicerr.Unavailable},
 		{errs.InvalidParam(60041, "第 1 张参考图为 31.0MB，超过本站个人账号连接的单张 30MB 上限，请压缩后重试"), 60041, 400, "第 1 张参考图为 31.0MB，超过本站个人账号连接的单张 30MB 上限，请压缩后重试"},
+		{errs.InvalidParam(60047, "请先连接 EXE 辅助程序或 Chrome 桥接扩展"), 60047, 400, "请先连接 EXE 辅助程序或 Chrome 桥接扩展"},
+		{errs.InvalidParam(60047, "资产写入结果待核对，禁止重复入库"), 60047, 400, "资产写入结果待核对，禁止重复入库"},
 	} {
 		w := httptest.NewRecorder()
 		Error(w, tc.err)

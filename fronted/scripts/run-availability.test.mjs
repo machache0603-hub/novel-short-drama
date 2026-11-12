@@ -5,7 +5,9 @@ import ts from 'typescript'
 
 const source = readFileSync('src/pages/storyboard-flow/logic/runAvailability.ts', 'utf8')
 const module = { exports: {} }
-new Function('module', 'exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module, module.exports)
+const adapter = { exports: {} }
+new Function('module', 'exports', ts.transpileModule(readFileSync('src/pages/storyboard-flow/logic/videoExecutionAdapters.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(adapter, adapter.exports)
+new Function('module', 'exports', 'require', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module, module.exports, name => { if (name === './videoExecutionAdapters') return adapter.exports; throw Error('Unexpected dependency '+name) })
 const { runActivityReason, nodeRunActive } = module.exports
 const image = (phase, paused = false) => ({ id: 'image', title: '营地', role: 'image', imageGeneration: { status: 'running', phase, paused } })
 

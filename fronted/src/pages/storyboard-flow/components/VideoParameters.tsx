@@ -39,9 +39,9 @@ export function VideoAdvancedSettings({ flow, node, view }: Props) {
       <label className={styles.field}><span>任务名称</span><input value={node.title} onChange={(e) => flow.updateTitle(node.id, e.target.value)} /></label>
       <section className={styles.section}>
         <div className={styles.sectionHeading}><h3>视频文件</h3></div>
-        <p className={styles.hint}>{view.mode?.videoMax ? '上传的视频将作为全能参考素材发送给所选模型。' : '上传视频用于画布预览，不作为 H3 的参考输入；生成结果优先显示。'}</p>
+        <p className={styles.hint}>{view.videoAttachmentHint}</p>
         {view.attachments.map((item) => <div className={styles.file} key={item.assetId}><span>{item.name}</span><button className={styles.textButton} onClick={() => flow.removeAttachment(node.id, item.assetId)}>移除</button></div>)}
-        <div className={styles.actions}><button className={styles.button} onClick={() => flow.pickAttachFilesFor(node.id, 'video/*')}>上传视频</button><button className={styles.button} onClick={() => flow.openAssetPickerFor(node.id, 'video')}>从资产库选择</button></div>
+        <div className={styles.actions}><button className={styles.button} disabled={!view.videoMediaAllowed} onClick={() => flow.pickAttachFilesFor(node.id, view.videoUploadAccept)}>上传视频</button><button className={styles.button} disabled={!view.videoMediaAllowed} onClick={() => flow.openAssetPickerFor(node.id, 'video')}>从资产库选择</button></div>
       </section>
     </div>
   )

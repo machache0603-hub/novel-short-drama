@@ -91,6 +91,10 @@ func (s *service) advanceVideoBatch(ctx context.Context, id string) (bool, error
 		unlock()
 		return false, nil
 	}
+	if r.Batch.Mode == canvasBatchMode {
+		defer unlock()
+		return s.advanceCanvasVideoBatch(ctx, f)
+	}
 	if r.Batch.Mode == browserBatchMode {
 		defer unlock()
 		if tick, ok := ctx.Value(batchTickKey{}).(*batchTick); ok && r.Batch.SubmitAll && r.Batch.Status == "running" {

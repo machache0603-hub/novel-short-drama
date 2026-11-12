@@ -88,7 +88,7 @@ func CORS(origins []string) func(http.Handler) http.Handler {
 			// Extension workers have no cookie privileges. Only the dedicated
 			// narrow-token routes accept extension origins; normal APIs retain
 			// the configured site whitelist.
-			extensionWorker := strings.HasPrefix(r.URL.Path, "/api/browser-video/") && validExtensionOrigin(origin)
+			extensionWorker := (strings.HasPrefix(r.URL.Path, "/api/browser-video/") || strings.HasPrefix(r.URL.Path, "/api/canvas-video/")) && validExtensionOrigin(origin)
 			if origin != "" {
 				if _, ok := allowed[origin]; !ok && !extensionWorker {
 					response.Error(w, errs.Forbidden(10005, "不允许的跨域来源"))
@@ -104,7 +104,7 @@ func CORS(origins []string) func(http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Remote-Session")
 			if extensionWorker {
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Browser-Job-Attempt, X-Browser-Pool-Version, X-Browser-Review-Retry-Version, X-Browser-Native-References-Version, X-Browser-Batch-Version")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Canvas-Job-Attempt, X-Canvas-References-Version, X-Canvas-Client-Version, X-Canvas-Session-ID, X-Canvas-Worker-ID, X-Browser-Job-Attempt, X-Browser-Pool-Version, X-Browser-Review-Retry-Version, X-Browser-Native-References-Version, X-Browser-Batch-Version")
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)

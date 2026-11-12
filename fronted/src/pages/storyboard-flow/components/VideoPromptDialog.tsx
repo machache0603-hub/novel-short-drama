@@ -48,7 +48,7 @@ export default function VideoPromptDialog({ flow, node }: Props) {
       </div>
       <div className={styles.promptTools} role="group" aria-label="提示词工具">
         <button className={styles.referenceButton} aria-label="引用参考" title="输入 @ 引用参考" disabled={composer.readOnly || composer.loading || composer.restoring || composer.pastingImages} onMouseDown={composer.preserveCaret} onClick={composer.openReferences}>@</button>
-        <ReferenceMatchButton flow={flow} nodeId={node.id} disabled={composer.readOnly || composer.loading || composer.restoring || composer.pastingImages} />
+        <ReferenceMatchButton flow={flow} nodeId={node.id} disabled={!references.mediaAllowed || composer.readOnly || composer.loading || composer.restoring || composer.pastingImages} />
         <FormatInputButton inline onFormat={composer.formatInput} disabled={composer.readOnly || composer.loading || composer.restoring || composer.pastingImages} />
       </div>
       <span className={styles.spacer} />

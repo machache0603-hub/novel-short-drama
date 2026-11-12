@@ -51,7 +51,7 @@ func batchBusy(record *repository.VideoBatchRecord) bool {
 		return true
 	}
 	return slices.ContainsFunc(record.Batch.Items, func(item domain.VideoBatchItem) bool {
-		return item.Status == "running" || item.Status == "dispatching" || item.Status == "submitting" || record.Batch.Mode == browserBatchMode && item.Status == "review"
+		return item.Status == "running" || item.Status == "dispatching" || item.Status == "submitting" || (record.Batch.Mode == browserBatchMode || record.Batch.Mode == canvasBatchMode) && item.Status == "review"
 	})
 }
 
@@ -171,7 +171,7 @@ func (s *service) validateBatchNode(ctx context.Context, f workflowFile, id stri
 	if n.VideoInputOverride != nil && strings.TrimSpace(*n.VideoInputOverride) == "" || n.VideoInputOverride == nil && strings.TrimSpace(n.Input+n.Instr+n.Instructions) == "" {
 		return n, "", batchError("批次中有任务未填写提示词，请检查后重试")
 	}
-	if !strings.HasPrefix(n.Model, "browser:") {
+	if !strings.HasPrefix(n.Model, "browser:") && !strings.HasPrefix(n.Model, "canvas-protocol:") {
 		if err := s.validateVideoRun(ctx, []NodeDTO{n}, nil); err != nil {
 			return n, "", err
 		}
@@ -193,7 +193,7 @@ func (s *service) VideoBatch(ctx context.Context, id string) (*domain.VideoBatch
 }
 
 func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.VideoBatchRequest) (*domain.VideoBatchDTO, error) {
-	if req.Mode != "" && req.Mode != browserBatchMode || req.SubmitAll && req.Mode != browserBatchMode {
+	if req.Mode != "" && req.Mode != browserBatchMode && req.Mode != canvasBatchMode || req.SubmitAll && req.Mode != browserBatchMode {
 		return nil, batchError("批次执行方式无效")
 	}
 	u, err := workflowUser(ctx)
@@ -235,6 +235,24 @@ func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.Vi
 	if batchBusy(f.VideoBatch) {
 		return nil, batchError("当前画布已有未结束批次，请先暂停或取消剩余任务并核对当前任务")
 	}
+	if req.Mode == canvasBatchMode {
+		if active, err := s.videoConnectorActive(ctx, id); err != nil {
+			return nil, err
+		} else if active {
+			return nil, ErrAlreadyRun
+		}
+		s.mu.Lock()
+		busy := false
+		for _, run := range s.runs {
+			run.mu.Lock()
+			busy = busy || run.ownerID == u.ID && run.wfID == id && run.status == "running"
+			run.mu.Unlock()
+		}
+		s.mu.Unlock()
+		if busy {
+			return nil, ErrAlreadyRun
+		}
+	}
 	models, err := s.videoBatchModels(ctx)
 	if err != nil {
 		return nil, err
@@ -264,6 +282,20 @@ func (s *service) SubmitVideoBatch(ctx context.Context, id string, req domain.Vi
 		n, hash, err := s.validateBatchNode(ctx, f, nodeID, models)
 		if err != nil {
 			return nil, err
+		}
+		_, canvas := canvasModel(n.Model)
+		if (req.Mode == canvasBatchMode) != canvas {
+			return nil, batchError("画布协议批次只能包含 DB3/DB4 任务，请与其他通道分组发送")
+		}
+		if canvas && s.canvasVideos != nil {
+			device, _ := canvasModel(n.Model)
+			if batchSource != "" && batchSource != device {
+				return nil, batchError("画布协议批次请使用同一个执行连接")
+			}
+			batchSource = device
+			if err := s.checkCanvasBatchDevice(ctx, n.Model); err != nil {
+				return nil, err
+			}
 		}
 		if req.Mode == browserBatchMode {
 			device, _, ok := browserModel(n.Model)
@@ -335,6 +367,9 @@ func (s *service) ControlVideoBatch(ctx context.Context, id string, req domain.V
 	}
 	if r.Batch.Mode == browserBatchMode {
 		return s.controlPreparedVideoBatch(ctx, f, req, u)
+	}
+	if r.Batch.Mode == canvasBatchMode {
+		return s.controlCanvasVideoBatch(ctx, f, req, u)
 	}
 	switch req.Action {
 	case "pause":

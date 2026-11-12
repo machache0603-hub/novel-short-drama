@@ -127,7 +127,9 @@ export interface NodeView {
   videoProgress?: number
   videoProgressLabel?: string
   videoProgressKind?: import('./videoGenerationProgress').VideoProgressKind
+  videoProgressCompact?: boolean
   videoPaused?: boolean
+  videoResumeRunId?: string
   videoStopLabel?: string
   videoReviewRejected?: boolean
   videoRetryRunId?: string
