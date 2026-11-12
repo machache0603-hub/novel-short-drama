@@ -46,6 +46,25 @@ export interface UsageRecord {
   executionMode?: string
   progress?: { phase: string; label: string; percent?: number; updatedAt: string; queue?: { position: number; total: number } }
   browser?: { connectionName: string; lastSeen?: string; canvasSaved: boolean; submissionStarted: boolean; referenceCount: number }
+  canvas?: CanvasUsage
+}
+
+export interface CanvasUsage {
+  logVersion?: number
+  snapshotOnly?: boolean
+  connectionId?: string
+  connectionName?: string
+  runtime?: string
+  clientVersion?: string
+  checkpointStage?: string
+  submission: string
+  submissionGranted?: boolean
+  paused?: boolean
+  referenceCount: number
+  uploadedCount: number
+  registeredCount: number
+  taskIds?: { canvas_id?: string; canvas_sub_id?: string }
+  diagnostic?: { stage?: string; httpStatus?: number; businessCode?: number; assetStatus?: number; taskCode?: number; assetCode?: number }
 }
 
 export interface UsageFilters {

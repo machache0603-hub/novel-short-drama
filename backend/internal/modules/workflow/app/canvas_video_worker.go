@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -736,44 +735,8 @@ func (s *service) stopCanvasVideoLocked(ctx context.Context, wf, id string) erro
 func (s *service) saveCanvasState(ctx context.Context, owner int64, state domain.CanvasVideoState) error {
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
-		phase := j.Phase
-		if canvasTerminal(*j) && !j.Published {
-			phase = "saving"
-		}
-		record := domain.UsageRecord{ID: "ur_canvas_" + browserHash(fmt.Sprintf("%d:%s", owner, j.ID))[:32], UserID: owner, UserName: fmt.Sprintf("用户 #%d", owner), Kind: "video", Title: cleanUsageText(j.Title, nil), Model: "seedance-2.0-fast", Provider: "豆包画布协议", WorkflowID: j.WorkflowID, NodeID: j.NodeID, RunID: j.ID, ExecutionMode: "canvas_protocol_personal", WalletTracked: false, CreatedAt: j.Run.StartedAt, Status: "running"}
-		if j.UsageRecord != nil {
-			record.UserName = j.UsageRecord.UserName
-		}
-		if u, ok := ctxutil.CurrentUser(ctx); ok && u.ID == owner && u.Name != "" {
-			record.UserName = cleanUsageText(u.Name, nil)
-		}
-		progress := canvasJobProgress(*j)
-		if phase != j.Phase {
-			progress = canvasProgress(phase, j.Reason)
-		}
-		record.Progress = &domain.UsageProgress{Phase: "canvas_" + phase, Label: progress.Label}
-		if j.UsageRecord != nil && j.UsageRecord.Progress != nil {
-			record.Progress.UpdatedAt = j.UsageRecord.Progress.UpdatedAt
-		}
-		switch phase {
-		case "queued":
-			record.Status = "queued"
-		case "attention", "review":
-			record.Status = "paused"
-			record.Error = canvasReasons[j.Reason]
-		case "done":
-			record.Status = "succeeded"
-			record.FinishedAt = j.Run.FinishedAt
-		case "failed":
-			record.Status = "failed"
-			record.Error = canvasReasons[j.Reason]
-			record.FinishedAt = j.Run.FinishedAt
-		case "stopped":
-			record.Status = "cancelled"
-			record.FinishedAt = j.Run.FinishedAt
-		}
+		record := canvasUsageRecord(ctx, owner, *j, state, time.Now())
 		if !reflect.DeepEqual(j.UsageRecord, &record) {
-			record.Progress.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 			j.UsageRecord = &record
 			j.UsageSyncPending = s.usage != nil
 		}

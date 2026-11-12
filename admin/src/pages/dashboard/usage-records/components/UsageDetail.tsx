@@ -2,6 +2,8 @@ import type { UsageRecord } from '../../../../api/usageRecords'
 import { receiptFields, receiptNotice, usageDuration, usageKindLabel, usageModelLabel, usageProviderLabel, usageStatusLabel, usageTaskLabel, usageTime } from '../logic/format'
 import styles from '../styles/usageRecords.module.css'
 import UsageProgress from './UsageProgress'
+import UsageCanvas from './UsageCanvas'
+import { usageHistoryNotice, usageLogEmptyMessage } from '../logic/canvasUsage'
 
 interface Props {
   record: UsageRecord | null
@@ -33,7 +35,7 @@ export default function UsageDetail({ record, busy, error, copied, checkedAt, se
         {record && <>
           <div className={styles.requestHeading}><span className={styles.status} data-status={record.status}>{usageStatusLabel(record)}</span><span>{usageKindLabel(record)}</span><h3>{record.title}</h3></div>
           <div className={styles.copyRow}><code>{record.id}</code><button onClick={onCopy}>复制编号</button><span role="status">{copied}</span></div>
-          {record.historical && <p className={styles.notice}>历史导入记录：仅包含当时保存的数据，部分时间、费用和日志可能缺失。</p>}
+          {record.historical && <p className={styles.notice}>{usageHistoryNotice(record)}</p>}
           {record.progress && <section className={styles.detailSection}><h3>当前进度</h3><UsageProgress record={record} checkedAt={checkedAt} expanded /></section>}
           {record.error && !record.progress && <section className={styles.failure}><h3>失败 / 中断原因</h3><p>{record.error}</p></section>}
           <dl className={styles.facts}>
@@ -49,6 +51,7 @@ export default function UsageDetail({ record, busy, error, copied, checkedAt, se
             {record.workflowId && <div><dt>工作流 / 节点</dt><dd>{record.workflowId} / {record.nodeId || '整个工作流'}</dd></div>}
             {record.runId && <div><dt>运行编号</dt><dd>{record.runId}</dd></div>}
           </dl>
+          <UsageCanvas record={record} />
           {record.internalReason && <p>内部原因码：<code>{record.internalReason}</code></p>}
           {record.imageDelivery && <section className={styles.detailSection}>
             <h3>图片结果取回</h3>
@@ -67,7 +70,7 @@ export default function UsageDetail({ record, busy, error, copied, checkedAt, se
             {receiptNotice(record) ? <p className={styles.muted}>{receiptNotice(record)}</p> : <dl className={styles.facts}>{receiptFields(record).map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}
           </section>
           <section className={styles.detailSection}><h3>执行日志 <span>{record.events?.length ?? 0} 条</span></h3>
-            {record.events?.length ? <ol className={styles.timeline}>{record.events.map((event, index) => <li key={`${event.time}-${index}`} data-level={event.level}><time>{usageTime(event.time)}</time><p>{event.message}</p></li>)}</ol> : <p className={styles.muted}>这条历史记录没有保存详细日志。</p>}
+            {record.events?.length ? <ol className={styles.timeline}>{record.events.map((event, index) => <li key={`${event.time}-${index}`} data-level={event.level}><time>{usageTime(event.time)}</time><p>{event.message}</p></li>)}</ol> : <p className={styles.muted}>{usageLogEmptyMessage(record)}</p>}
           </section>
         </>}
       </div>

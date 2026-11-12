@@ -28,8 +28,29 @@ type UsageRecord struct {
 	ExecutionMode  string               `json:"executionMode,omitempty"`
 	Progress       *UsageProgress       `json:"progress,omitempty"`
 	Browser        *BrowserUsage        `json:"browser,omitempty"`
+	Canvas         *CanvasUsage         `json:"canvas,omitempty"`
 	InternalReason string               `json:"internalReason,omitempty"`
 	ImageDelivery  *ImageDeliveryReview `json:"imageDelivery,omitempty"`
+}
+
+// CanvasUsage 仅保存 DB3/DB4 的审计投影，不含凭据或媒体地址，也不是任务检查点。
+type CanvasUsage struct {
+	LogVersion        int                    `json:"logVersion,omitempty"`
+	SnapshotOnly      bool                   `json:"snapshotOnly,omitempty"`
+	ConnectionID      string                 `json:"connectionId,omitempty"`
+	ConnectionName    string                 `json:"connectionName,omitempty"`
+	Runtime           string                 `json:"runtime,omitempty"`
+	ClientVersion     string                 `json:"clientVersion,omitempty"`
+	CheckpointStage   string                 `json:"checkpointStage,omitempty"`
+	Submission        string                 `json:"submission"`
+	SubmissionGranted bool                   `json:"submissionGranted,omitempty"`
+	Paused            bool                   `json:"paused,omitempty"`
+	ReferenceCount    int                    `json:"referenceCount"`
+	UploadedCount     int                    `json:"uploadedCount"`
+	RegisteredCount   int                    `json:"registeredCount"`
+	TaskIDs           CanvasVideoTaskIDs     `json:"taskIds,omitempty"`
+	Diagnostic        *CanvasVideoDiagnostic `json:"diagnostic,omitempty"`
+	LoggedPercent     *float64               `json:"loggedPercent,omitempty"`
 }
 
 // Percent is the last confirmed browser generation percentage, or 100 after

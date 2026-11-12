@@ -71,6 +71,10 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 			return
 		}
 		items := []domain.UsageRecord{out}
+		if err = m.svc.attachCanvasUsage(r.Context(), &items[0]); err != nil {
+			response.Error(w, err)
+			return
+		}
 		if err = m.svc.attachDeliveryReviews(r.Context(), items); err != nil {
 			response.Error(w, err)
 			return

@@ -1,5 +1,6 @@
 import UsageDetail from './components/UsageDetail'
 import UsageProgress from './components/UsageProgress'
+import { usageHistoryLabel } from './logic/canvasUsage'
 import { useUsageRecords } from './logic/useUsageRecords'
 import { money, usageCost, usageDuration, usageKindLabel, usageKinds, usageModelLabel, usageStatusLabel, usageStatuses, usageTime } from './logic/format'
 import styles from './styles/usageRecords.module.css'
@@ -28,7 +29,7 @@ export default function UsageRecordsPage() {
           <table><thead><tr><th>提交时间 / 用户</th><th>请求 / 模型</th><th>状态</th><th>费用回执</th><th>总耗时</th><th><span className={styles.srOnly}>操作</span></th></tr></thead>
             <tbody>{view.data?.list.map(record => <tr key={record.id}>
               <td><time>{usageTime(record.createdAt)}</time><small>{record.userName || '未命名用户'} · #{record.userId}</small></td>
-              <td className={styles.modelCell}><strong title={record.title}>{record.title}</strong><small title={usageModelLabel(record)}>{usageKindLabel(record)} · {usageModelLabel(record)}</small>{record.historical && <span className={styles.history}>历史导入</span>}</td>
+              <td className={styles.modelCell}><strong title={record.title}>{record.title}</strong><small title={usageModelLabel(record)}>{usageKindLabel(record)} · {usageModelLabel(record)}</small>{record.historical && <span className={styles.history}>{usageHistoryLabel(record)}</span>}</td>
               <td><span className={styles.status} data-status={record.status}>{usageStatusLabel(record)}</span>{record.progress ? <UsageProgress record={record} checkedAt={view.checkedAt} /> : record.error && <small className={styles.reason} title={record.error}>{record.error}</small>}</td>
               <td className={styles.amount}><span className={styles.costText}>{usageCost(record)}</span>{record.usage?.refundedCost && <small>已退 {money(record.usage.refundedCost)}</small>}</td>
               <td>{usageDuration(record)}</td>

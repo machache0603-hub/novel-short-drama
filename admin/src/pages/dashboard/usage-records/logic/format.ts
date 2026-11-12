@@ -28,10 +28,16 @@ export function usageKindLabel(record: UsageRecord) { return isCanvasSaveValidat
 export function usageStatusLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '保存失败' : statusLabel(record.status) }
 export function usageModelLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '不涉及模型' : record.model || '未选择模型' }
 export function usageProviderLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '未调用上游' : record.provider || '未记录' }
-export function usageTaskLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '不涉及上游任务' : record.usage?.taskId || '未取得' }
+export function usageTaskLabel(record: UsageRecord) {
+  if (isCanvasSaveValidation(record)) return '不涉及上游任务'
+  const ids = record.canvas?.taskIds
+  if (record.executionMode === 'canvas_protocol_personal' && ids?.canvas_id && ids.canvas_sub_id) return `${ids.canvas_id} / ${ids.canvas_sub_id}`
+  return record.usage?.taskId || '未取得'
+}
 export function receiptNotice(record: UsageRecord) {
   if (isCanvasSaveValidation(record)) return '未调用上游，未产生费用。这是画布保存校验记录。'
   if (record.executionMode === 'personal_browser') return '使用个人账号网页额度，本站不扣模型费用；不记录或推算个人账号的费用回执。'
+  if (record.executionMode === 'canvas_protocol_personal') return '画布协议个人通道：本站不扣模型费用；上游额度与权限以上游实际返回为准。'
   return record.usage ? '' : '没有费用回执。未记录不等于免费，请以钱包流水为准。'
 }
 export function usageTime(value?: string) {
@@ -45,7 +51,9 @@ export function usageDuration(record: UsageRecord) {
   if (record.status === 'queued') return '等待执行'
   if (record.status === 'running') return '执行中'
   if (record.durationMs === 0 && record.historical) return '未记录'
-  const seconds = record.durationMs / 1000
+  // 旧画布协议已有起止时间时只读计算，不回写旧记录或补造执行开始时间。
+  const derived = record.executionMode === 'canvas_protocol_personal' && record.durationMs === 0 ? Date.parse(record.finishedAt || '') - Date.parse(record.createdAt) : NaN
+  const seconds = (Number.isFinite(derived) && derived >= 0 ? derived : record.durationMs) / 1000
   return seconds < 60 ? `${seconds.toFixed(1)} 秒` : `${Math.floor(seconds / 60)} 分 ${Math.floor(seconds % 60)} 秒`
 }
 export function money(value?: string) {
