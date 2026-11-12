@@ -1,6 +1,6 @@
 # DB3 / DB4 原连接批量执行与会话保护
 
-状态：2026-11-13，本地实现与隔离验证；EXE 0.1.5、Chrome 桥接 0.1.4。用户已明确要求将当前完成范围部署到服务器，现进入配套发布；不会恢复、重提或修改生产旧任务。
+状态：2026-11-13 06:53:20（UTC+8）已配套上线后端、网站、EXE 0.1.5 和 Chrome 桥接 0.1.4；最终网站 release 为 `20261113-canvas-batch-ui`。完整发布、保护核验及回滚见 [部署记录](deployment-aivideo.md)。未恢复、重提或修改生产旧任务。
 
 ## 范围与限制
 
@@ -36,16 +36,16 @@ DB3 使用本机 EXE 原来的持久分区 `persist:canvas-protocol-v1`，升级
 ## 验证
 
 - 新增服务端隔离回归：两项领取、请求重放、旧客户端隔离、失败及未知仍消耗两次、换编号不重置、租约接管隔离、30 项保持原连接并受限等待、暂停许可与取消后原提交保留。
-- 共用核心及辅助程序共 90 项 CJS 单测通过，包括多项持久登记、写入失败、未知领取、两项并行、单项故障与传输名额。
+- 共用核心、辅助程序及扩展共 94 项 CJS 单测通过，包括多项持久登记、写入失败、未知领取、两项并行、单项故障与传输名额。
 - EXE、真实 MV3 / offscreen 的原参考素材完整回归通过；新增双运行时浏览器测试均确认第二项在第一项完成前提交、两个独立工作区与 requestId、成片摘要对应原任务。
 - 用户端 71 项专项单测、lint/build 和 12 组隔离浏览器检查通过，覆盖独立批次请求、两项不同百分比、刷新不重提及停止一项不影响另一项。
 - 没有向真实豆包提交生成，没有消耗真实生成次数，没有读取或修改生产 Cookie、钱包及旧任务。Windows 后端全量测试仅 `mailsettings.TestSaveReloadAndSecret` 因既有 Unix 权限位断言失败，工作流全量测试通过；Linux 全量与 race 记录在隔离构建目录。
 
-最终原连接版本的 753 份后端文件冻结归档 SHA256 为 `5ee4d264025885dbd38d7683156cbdcd10e0019c461d5a9d01d0e72c3b020816`。Linux `go vet ./...`、`go test ./... -count=1`、`go build ./...` 和 Canvas(Scheduler|Video|References) / VideoBatch 专项 race 全部通过，分别耗时 17.37 / 86.19 / 3.00 / 81.07 秒。服务端记录：`/tmp/novel-canvas-batch-20261113/original-session-checks.json`；本机副本：`C:/Users/macha/AppData/Local/Temp/novel-canvas-batch-20261113/linux-checks.json`。这些仅是隔离测试，没有发布生产。
+最终原连接版本的 753 份后端文件冻结归档 SHA256 为 `5ee4d264025885dbd38d7683156cbdcd10e0019c461d5a9d01d0e72c3b020816`。Linux `go vet ./...`、`go test ./... -count=1`、`go build ./...` 和 Canvas(Scheduler|Video|References) / VideoBatch 专项 race 全部通过，分别耗时 17.37 / 86.19 / 3.00 / 81.07 秒。服务端记录：`/tmp/novel-canvas-batch-20261113/original-session-checks.json`；本机副本：`C:/Users/macha/AppData/Local/Temp/novel-canvas-batch-20261113/linux-checks.json`。上述记录是发布前隔离测试；正式上线另完成冻结源码的 10 项 Linux 发布检查和 4 项静态跟进检查，见部署记录。
 
-## 发布前提
+## 发布与升级
 
-客户端、后端和网站必须配套升级。生产服务器和公开更新源仍保持上一版；不能单独推送新版客户端后期待旧服务器支持 `claim-next`。正式安装包与 Chrome ZIP 已在本机产出，须连同后端发布验证后再更新公开下载与签名清单。
+客户端、后端和网站已配套发布，公开安装包、Chrome ZIP 和签名更新清单均核验通过。使用批量功能需更新至 EXE 0.1.5 或 Chrome 桥接 0.1.4；已有原配对和会话保留，Chrome 解压后重新加载扩展。旧 0.1.1 辅助程序需手动安装新版。
 
 用户于本轮明确要求发布当前已完成版本并提交 GitHub，已覆盖此前的条件发布要求。本次仅发布原连接批量与会话保护范围，不包含自动换新访客续额。发布与公网核验状态见 docs/deployment-aivideo.md。
 

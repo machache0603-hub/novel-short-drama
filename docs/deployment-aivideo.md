@@ -1,5 +1,21 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-13：DB3 / DB4 原连接批量与会话保护（20261113-canvas-batch / batch-ui，已上线）
+
+新增独立 `canvas_protocol_batch`：同一执行连接支持 1～100 项队列，EXE 0.1.5 / Chrome 桥接 0.1.4 最多两项并行，每会话最多两次提交许可，失败、超时及未知同样消耗，达到后其余项等待。每项固定原会话、工作区、节点与提交身份；领取重放、租约接管、独立百分比、单路成片回传、未知缓存保留、单项停止和刷新恢复见 [DB3 / DB4 批量执行](canvas-protocol-batch.md)。不包含自动新建/切换访客、清 Cookie 或改指纹续额，不宣称批次队列全部成片。DB1/DB2 原生 0.1.40、托管、原计费与钱包保持。
+
+- 实现提交 `132ed99`，扩展测试环境修正 `99f5f41`，连接说明修正 `62c3ace`。冻结 1512 份源码 / 9470280 字节，清单 `45905a8b41d599358465970c342b049097017613a4234586cde7e1a6327e33dc`，归档 `bf7a420f2efdaafa065174e1cd9ee2292c16892767ecd4a40a99dfe6ae74eceb`。Linux 全量 Go vet/test/build、Canvas(Scheduler|Video|References)/VideoBatch race、正式二进制、94 项共享/桌面/扩展单测、前端同锁依赖/lint/build/71 项专项等 10 项发布检查全部通过。原完整工作流 20 项历史失败未计作通过。
+- 首轮发布检查保留两项失败记录：扩展 VM 测试环境缺少 `crypto.randomUUID`，旧终态断言未提供新版明确 `reclaimable` 回执。补齐真实浏览器接口并增加 done 但不可回收仍禁止重新配对的断言，94 项全过后重新冻结并完整重跑 10 项，未跳过检查；产品包未因测试修正变化。
+- **2026-11-13 06:53:20（UTC+8）** 从 `releases/20261112-canvas-percent` 切到 `releases/20261113-canvas-batch`，排空/备份/切换 34.28 秒。917 份元数据备份逐份读回，41 份原任务/检查点、13 份图片及账务记录与 2123 份旧静态资源保持；API PID `2822931`，托管 PID `2756015` / 0.1.40 未重启。后端 SHA256 `02ba87d10cacce285057989491b5598388e177f0525116a0f4aa37efd05cb719`；文件存储模式，无迁移、配置或环境变量新增。
+- 第一次切换在任何服务操作前被完整凭据保护拦截：既有托管程序刚完成定期会话核验，原 session 文件自然更新为 valid。确认下一次定期检查仍有 28 分钟、原 PID/账号/任务/配置保持后，重新取得只读发布快照；不修改会话文件、不忽略凭据字段，随后继续完整文件哈希保护。原失败快照与日志保留。
+- 上线视觉验收发现连接弹窗仍写“单项文生视频”，补充同连接批量排队、最多两项并行、所需版本和两次许可边界。仅该 TSX 文案变化，新清单 `9e3878ff6804be9b5ef05ad765e3f90dd656685cccdfa6e1673034162950c973`、归档 `64e2e52611c8d57446a8f8f50cddd42ec9c01453d3847204a4ff24e91d7a843b`；同锁依赖/lint/build/专项单测四项通过，全部客户端和构建脚本摘要保持。**2026-11-13 07:03:18（UTC+8）** 以 4.82 秒纯静态切到最终 `releases/20261113-canvas-batch-ui`，后端/托管两个 PID、二进制与六份下载保持，无服务重启或业务写入。
+- 最终 45 份公网文件、固定签名更新源、2125 份旧静态文件、41 份原检查点和 13 份图片/账务记录逐一核验。工作器/素材/设备未认证 401、新 `claim-next` 有效结构但无凭据为 401、空结构为 400；扩展 CORS 允许固定能力头及会话/工作器头、拒绝其他来源。未恢复/重提旧任务、清理 Cookie 或发起生产真实生成。
+- 正式 [EXE 安装包 0.1.5](https://aivideo.qiongzt.com/clients/mojian-canvas-helper-setup.exe) 为 114458891 字节，SHA256 `922b70b1a53625aede2fb86449506ec262f8555a3647926eb117ba0a4e524b85`；便携 ZIP `0d4544efd08bb389dd0c5ef0cadfee9a44d3c41ba306dc845d040cc36276b324`；[Chrome 桥接 0.1.4](https://aivideo.qiongzt.com/extensions/doubao-canvas-bridge.zip) 为 `2400f4568553a549edc9b60dd24bb08547dedfdc439727317f28b0eb58359bab`；Ed25519 签名清单 `1305a9031a9eefc222cf1e7f9de31d39fb78451b2e96fced43e817d5ac12aab1`。包内源码、ZIP CRC、签名与 8 项隔离安装/重装/卸载回执全部核对，保留旧 0.1.1 配对/Cookie/未知检查点；不操作真实用户程序或 profile。安装器无 Authenticode 证书。
+
+界面 QA：公网 https://aivideo.qiongzt.com/ 的 39 份实际 Linux 静态文件逐 hash 镜像核验，以 loopback 业务接口隔离验证 `#/storyboard-flow → 连接说明/参考图 → 批次发送 → 两项百分比 → 刷新 → 单项结束等待`。Browser plugin not available，使用现有 Playwright/Chrome headless，1440×1000 与 440×900。12 组检查通过，页面身份/非空/框架错误层/控制台/截图/实际交互全部通过；两项显示 37.5% / 62.5%，刷新不重复提交，停止一项后另一项保持；页面错误、生产业务请求和新生成均为 0。截图已查看，相关证据在本机 Temp `novel-canvas-batch-ui-deploy-20261113/published-ui`。未以真实并发视频生成作验收。
+
+发布输入和日志在私有 `/tmp/novel-canvas-batch-deploy-20261113`、`/tmp/novel-canvas-batch-ui-20261113`；本机安全汇总在 `artifacts/deployment/20261113-canvas-batch`。备份 `/var/backups/dreamfactory/20261113-canvas-batch` 保留元数据及原配置，静态跟进另有 `20261113-canvas-batch-ui` 前置快照。回滚先用 UI 目录 `release.py rollback` 回到功能版、不重启服务；需回滚功能时，再用功能目录 `release.py rollback` 复核活动任务与原配置后切回 `releases/20261112-canvas-percent` 并重启 API，托管保持。不从备份覆盖发布后业务记录。
+
 ## 2026-11-12：原画布百分比同步（20261112-canvas-percent，已上线）
 
 EXE 0.1.4 与 Chrome 桥接 0.1.3 共用独立只读进度适配器，在原文档身份核验后读取原生同一视频节点的 loading 百分比，单独上报 generationPercent。网站仅显示「视频生成中」、页面百分比及进度条，100% 仍等成片校验入库。服务端只接受当前 generating 的原完整回执和逐字段相同检查点；迟到、跨节点、非法数值及暂停/结束拒绝，原生成只增不减。schema 1 检查点、预算、一次提交、回传缓存、费用与钱包保持，无配置、环境变量或迁移。
