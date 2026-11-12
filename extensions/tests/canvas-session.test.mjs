@@ -30,8 +30,27 @@ function harness(response = { code: 712017001 }, options = {}) {
   })
   vm.runInContext(`(${installPageRuntime.toString()})()`, context)
   const probe = vm.runInContext(`(${canvasSessionPage.toString()})`, context)
-  return { requests, chainRequests, env, context, require, call: async (sessionURL = url) => JSON.parse(JSON.stringify(await probe({ sessionURL }))) }
+  return { requests, chainRequests, env, context, require, call: async (sessionURL = url, extra = {}) => JSON.parse(JSON.stringify(await probe({ sessionURL, ...extra }))) }
 }
+
+test('正常运行时只核验元数据，复用请求且不重复读取消息链', async () => {
+  const h = harness(present)
+  const result = await h.call(url, { detailed: true, checkChain: false })
+  assert.deepEqual(result, { ok: true, valid: true })
+  await h.call(url, { detailed: true, checkChain: false })
+  assert.equal(h.requests.length, 1); assert.equal(h.chainRequests.length, 0)
+  h.env.now += 15000; await h.call(url, { detailed: true, checkChain: false })
+  assert.equal(h.requests.length, 2)
+})
+
+test('运行时已确认未就绪时，残留消息外壳不能掩盖明确的失效证据', async () => {
+  const h = harness(); h.env.messages = true
+  assert.equal((await h.call()).unavailable, undefined)
+  assert.equal((await h.call(url, { detailed: true, confirmUnready: true })).reason, 'session_missing')
+  const unknown = harness(undefined, { ambiguous: true })
+  assert.deepEqual(await unknown.call(url, { detailed: true }), { ok: true, waiting: true, reason: 'session_probe_unavailable' })
+  assert.equal(unknown.requests.length, 0)
+})
 
 test('missing blank conversation is confirmed by the exact read-only metadata status, using string IDs', async () => {
   const h = harness()

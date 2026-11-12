@@ -1,3 +1,5 @@
+import { canvasReasons } from './canvas-diagnostics.js'
+
 const notices = {
   node_component_unavailable: '当前视频节点组件尚未就绪，其他任务可继续准备；请核对原节点后继续检查',
   node_draft_conflict: '当前视频节点的名称、正文、参考图或参数与任务不一致，请核对原节点后继续检查',
@@ -16,6 +18,7 @@ const stages = { 'read-reference': '读取参考图', 'decode-reference': '检�
 stages['prepare-native-draft'] = '准备并核对节点草稿'
 export function preparationStatus(local, job) {
   const p = local?.preparation || job?.preparation
+  if (canvasReasons[p?.reason]) return `${canvasReasons[p.reason]}${p.reloadCount ? '；已自动刷新原页面一次' : ''}${local?.errorCode || job?.phase === 'attention' ? '，请核对原页面后继续检查' : '，正在自动恢复原页面'}`
   if ((local?.errorCode || job?.errorCode) === 'uncertain' && !local?.intent && !job?.submissionStarted && ['create-node', 'recover-node'].includes(p?.step)) return notices.node_creation_unconfirmed
   const message = notices[local?.errorCode || job?.errorCode] || (!local?.errorCode && (p?.step === 'shared-reference' ? '等待共享参考图' : stages[p?.step]))
   if (!message) return ''

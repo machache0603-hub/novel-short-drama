@@ -1,7 +1,7 @@
 // MAIN 世界只读核验空白会话；仅凭 DOM 不能区分已删除与尚未加载。
 // 只读取当前会话的元数据与一页消息状态，不写入网页状态、不提交生成。
 export async function canvasSessionPage(payload) {
-  const waiting = { ok: true, waiting: true }
+  const waiting = { ok: true, waiting: true, ...(payload?.detailed ? { reason: 'session_probe_unavailable' } : {}) }
   const url = payload?.sessionURL
   const visible = el => !!el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
   const guard = () => {
@@ -43,8 +43,9 @@ export async function canvasSessionPage(payload) {
     }
     // 同页、同账号、同地址合并有界只读请求，避免每轮准备反复查询。
     // 每页仅保留最近一次摘要，不收集其他账号或会话内容。
-    if (!saved.probe || saved.probe.url !== url || saved.probe.account !== account || Date.now() >= saved.probe.expiresAt) {
-      const probe = { url, account, expiresAt: Date.now() + 15000 }
+    const checkChain = payload.checkChain !== false
+    if (!saved.probe || saved.probe.url !== url || saved.probe.account !== account || saved.probe.checkChain !== checkChain || Date.now() >= saved.probe.expiresAt) {
+      const probe = { url, account, checkChain, expiresAt: Date.now() + 15000 }
       saved.probe = probe
       probe.result = (async () => {
         let timer, rejected = false
@@ -60,6 +61,7 @@ export async function canvasSessionPage(payload) {
           // 登录错误和超时都不是会话不存在的证据。
           if (String(response?.code) === '712017001') return { ok: true, unavailable: true, reason: 'session_missing' }
           if (String(response?.code) !== '0' || response?.data?.conversation_info?.conversation_id !== conversationID) return waiting
+          if (!checkChain) return { ok: true, valid: true }
           saved.chain ||= resolveAPI('/im/chain/single', 'pull_singe_chain_uplink_body', 'pull_singe_chain_downlink_body')
           if (!saved.chain) return waiting
           const chain = await read(saved.chain.api, { conversation_id: conversationID, anchor_index: Number.MAX_SAFE_INTEGER, conversation_type: 3, direction: 1, limit: 20,
@@ -67,6 +69,7 @@ export async function canvasSessionPage(payload) {
           current()
           // 实测的消息链拒绝不是“会话已删除”。同账号同地址两次独立检查
           // 均明确拒绝，才认定当前无法读取；网络、权限与未知错误仍等待。
+          if (String(chain?.code) === '0' && payload.detailed) return { ok: true, valid: true, readable: true }
           if (String(chain?.code) !== '712017004') return waiting
           const previous = saved.rejected
           const consecutive = previous?.url === url && previous.account === account && Date.now() - previous.at < 60000
@@ -81,7 +84,7 @@ export async function canvasSessionPage(payload) {
     const result = await saved.probe.result
     current()
     // 核验期间若消息或画布已经挂载，优先交回 DOM 重新确认，不能清理缓存。
-    if (result.unavailable && [...document.querySelectorAll('[role="application"][aria-label="无限画布"],[data-testid="send_message"],[data-testid="receive_message"],[data-message-author-role]')].some(visible)) {
+    if (result.unavailable && !payload.confirmUnready && [...document.querySelectorAll('[role="application"][aria-label="无限画布"],[data-testid="send_message"],[data-testid="receive_message"],[data-message-author-role]')].some(visible)) {
       saved.rejected = null; saved.probe = null
       return waiting
     }

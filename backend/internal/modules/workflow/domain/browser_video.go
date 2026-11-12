@@ -310,6 +310,8 @@ type BrowserVideoDelivery struct {
 // prompts, asset names, page addresses or credentials in diagnostics.
 type BrowserVideoPreparation struct {
 	Step            string `json:"step"`
+	Reason          string `json:"reason,omitempty"`
+	ReloadCount     int    `json:"reloadCount,omitempty"`
 	ReferenceNumber int    `json:"referenceNumber,omitempty"`
 	ReceivedBytes   int64  `json:"receivedBytes,omitempty"`
 	TotalBytes      int64  `json:"totalBytes,omitempty"`

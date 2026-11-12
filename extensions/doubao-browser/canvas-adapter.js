@@ -354,7 +354,7 @@
         restoreConversationScroll()
         return { ok: true, ready: true, sessionURL: currentSession() }
       }
-      return { ok: true, waiting: true }
+      return { ok: true, waiting: true, checkSession: true, reason: 'canvas_runtime_not_ready' }
     }
     if (payload.inspectOnly) return { ok: true, needsReveal: true }
     // 已失效会话也会永久残留 aria-busy。空会话先查只读元数据，不能被
@@ -366,7 +366,7 @@
       if (message.length < 1000 && /未找到页面/.test(message) && /页面不存在/.test(message)) return { ok: true, unavailable: true }
       return { ok: true, waiting: true, checkSession: true }
     }
-    if (!existingEntries().length && (pageBusy() || [...document.querySelectorAll('canvas,.react-flow,iframe')].some(visible))) return { ok: true, waiting: true }
+    if (!existingEntries().length && (pageBusy() || [...document.querySelectorAll('canvas,.react-flow,iframe')].some(visible))) return { ok: true, waiting: true, checkSession: true, reason: 'canvas_runtime_not_ready' }
     const { entries, complete } = await findExistingEntry(payload)
     if (entries.length > 1) { restoreConversationScroll(); throw new Error('canvas_uncertain') }
     if (entries.length === 1) return { ok: true, openCanvas: true, entryId: canvasArtifact(entries[0])?.getAttribute('data-block-id') || '' }
@@ -378,7 +378,7 @@
     // structure; do not return message contents or send anything into its draft.
     if (userMessages().length && replies().length && !document.querySelector('[role="application"][aria-label="无限画布"]')) {
       try { editor() } catch { return { ok: true, waiting: true } }
-      return payload.knownCanvas ? { ok: true, waiting: true } : { ok: true, notCanvas: true }
+      return payload.knownCanvas ? { ok: true, waiting: true, checkSession: true, noCanvasEntry: true, reason: 'canvas_runtime_not_ready' } : { ok: true, notCanvas: true }
     }
     const pageText = document.body.innerText
     if (!userMessages().length && !replies().length && pageText.length < 1000 && /未找到页面/.test(pageText) && /页面不存在/.test(pageText)) return { ok: true, unavailable: true }

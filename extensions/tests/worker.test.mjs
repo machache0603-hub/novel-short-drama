@@ -10,6 +10,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   let tabActive = false, activations = 0
   let executionAnchor, windowCreates = 0
   let canvasPaneOpen = true, canvasReopens = 0
+  let nativeCanvasReady = true
   let missingURL = '', sidebarURLs = [], sessionChecks = 0, sessionReason = 'session_missing', sessionWaits = 0
   let generationPercent, loseProgressResponse = false, generationKey = 'a'.repeat(64), nodeCreates = 0
   let eventGate
@@ -34,11 +35,13 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
     permissions: { contains: async () => downloadAllowed },
     offscreen: { hasDocument: async () => hasDocument, createDocument: async () => { hasDocument = true } },
     scripting: { executeScript: async ({ func, args }) => {
+      if (func?.name === 'canvasReadinessPage') return [{ result: { ok: true, ready: nativeCanvasReady && canvasSubmitted && canvasPaneOpen && tabURL !== missingURL, reason: nativeCanvasReady ? '' : 'canvas_runtime_not_ready', sessionURL: tabURL } }]
       if (func?.name === 'videoNodePage') {
         if (args[0] === 'plan-node') return [{ result: { ok: true, plan: { marker: 'fixture' } } }]
         return [{ result: await chrome.tabs.sendMessage(1, { channel: 'mojian-video-node-v1', command: args[0] === 'create-planned-node' ? 'create-node' : 'recover-node', payload: args[1] }) }]
       }
       if (func?.name === 'canvasSessionPage') {
+        if (args[0].sessionURL !== missingURL) return [{ result: { ok: true, valid: true } }]
         assert.equal(args[0].sessionURL, missingURL); sessionChecks++
         return [{ result: sessionWaits-- > 0 ? { ok: true, waiting: true } : { ok: true, unavailable: true, reason: sessionReason } }]
       }
@@ -173,6 +176,13 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(downloads, 4, 'explicit continue recovers the original video only')
   assert.equal(submits, 0)
   job = { ...job, id: 'br_canvas', phase: 'queued', sessionUrl: undefined }
+  nativeCanvasReady = false
+  for (let i = 0; i < 12; i++) await tick()
+  assert.equal(canvasSubmits, 1)
+  assert.equal(nodeCreates, 0, 'new canvas shell cannot authorize node creation')
+  assert.equal(cacheWrites, 0, 'new canvas shell cannot be saved as a verified cache')
+  assert.equal(values.canvasCreation.sessionURL, tabURL, 'retain the created session while native runtime loads')
+  nativeCanvasReady = true; values.canvasCreation.recovery = null
   for (let i = 0; i < 20; i++) await tick()
   assert.equal(job.phase, 'generating')
   assert.equal(values.local.errorCode, '')
@@ -395,8 +405,9 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   cache = { url: missingURL, revision: cache.revision + 1 }
   values.canvasCreation = null; values.local = null; tabURL = 'https://www.doubao.com/chat/'
   job = { id: 'personal-stale-cache', phase: 'queued', references: [], prompt: 'fixture', params: { durationSec: 15 } }
+  values.canvasCreation = { id: 'confirmed-created-canvas', jobId: job.id, phase: 'ready', sessionURL: missingURL, selectIntent: true, submitIntent: true, completedAt: 100, cacheRevision: cache.revision }
   for (let i = 0; i < 28; i++) await tick()
-  assert.equal(job.phase, 'generating')
+  assert.equal(job.phase, 'generating', JSON.stringify({ local: values.local, canvas: values.canvasCreation, cache, connectionError: values.connectionError }))
   assert.equal(sessionChecks, 1)
   assert.equal(cache.url, recoveredURL)
   assert.equal(cacheWrites, oldWrites + 2, 'clear the invalid URL and save only the verified replacement')
@@ -415,7 +426,7 @@ test('worker resumes existing videos and automatically prepares a Work canvas fo
   assert.equal(sessionChecks, poolChecks, '升级或轮询不会自动恢复暂停任务')
   assert.equal((await message({ type: 'continue', jobId: job.id, attempt: 1 })).ok, true)
   for (let i = 0; i < 32; i++) await tick()
-  assert.equal(job.phase, 'generating')
+  assert.equal(job.phase, 'generating', JSON.stringify({ local: values.local, canvas: values.canvasCreation, connectionError: values.connectionError, sessionChecks, cache }))
   assert.equal(job.id, 'pool-chain-rejected'); assert.equal(job.attempt, 1)
   assert.equal(values.canvasCreation.id, 'pool-original-preparation')
   assert.equal(cache.url, recoveredURL)

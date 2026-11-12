@@ -21,11 +21,32 @@ var browserPreparationSteps = map[string]string{
 	"shared-reference": "等待共享参考图",
 }
 
+var browserCanvasReasons = map[string]string{
+	"session_missing":            "会话明确不存在",
+	"session_unreadable":         "当前账号无法读取原会话",
+	"session_probe_unavailable":  "会话有效性核验暂不可用",
+	"canvas_runtime_not_ready":   "画布运行时尚未就绪",
+	"video_parameters_not_ready": "视频模型参数尚未加载",
+	"page_connection_timeout":    "页面通信超时",
+	"refresh_blocked":            "存在未确认操作或页面状态不明，暂不能自动刷新",
+}
+
+func browserCanvasDiagnostic(p *domain.BrowserVideoPreparation) string {
+	if p == nil {
+		return ""
+	}
+	label := browserCanvasReasons[p.Reason]
+	if label != "" && p.ReloadCount == 1 {
+		label += "；已自动刷新原页面一次"
+	}
+	return label
+}
+
 func validBrowserPreparation(p *domain.BrowserVideoPreparation, references int) bool {
 	if p == nil {
 		return true
 	}
-	return (p.Step == "" || browserPreparationSteps[p.Step] != "") && p.ReferenceNumber >= 0 && p.ReferenceNumber <= references && p.ReceivedBytes >= 0 && p.TotalBytes >= 0 && p.ReceivedBytes <= 30<<20 && p.TotalBytes <= 30<<20 && (p.TotalBytes == 0 || p.ReceivedBytes <= p.TotalBytes)
+	return (p.Step == "" || browserPreparationSteps[p.Step] != "") && (p.Reason == "" || browserCanvasReasons[p.Reason] != "") && p.ReloadCount >= 0 && p.ReloadCount <= 1 && (p.ReloadCount == 0 || p.Reason != "") && p.ReferenceNumber >= 0 && p.ReferenceNumber <= references && p.ReceivedBytes >= 0 && p.TotalBytes >= 0 && p.ReceivedBytes <= 30<<20 && p.TotalBytes <= 30<<20 && (p.TotalBytes == 0 || p.ReceivedBytes <= p.TotalBytes)
 }
 
 func browserPreparationLabel(j domain.BrowserVideoJob) string {
@@ -37,6 +58,12 @@ func browserPreparationLabel(j domain.BrowserVideoJob) string {
 		return ""
 	}
 	label := browserPreparationSteps[p.Step]
+	if diagnostic := browserCanvasDiagnostic(p); diagnostic != "" {
+		if j.Phase == "attention" {
+			return diagnostic + "，原任务已保留，请核对原页面后继续检查"
+		}
+		return diagnostic + "，正在自动恢复原页面"
+	}
 	if p.ReferenceNumber > 0 {
 		label = fmt.Sprintf("第 %d/%d 张参考图 · %s", p.ReferenceNumber, len(j.References), label)
 	}

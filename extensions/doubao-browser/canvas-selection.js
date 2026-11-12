@@ -93,14 +93,17 @@ export async function advanceCanvasPreparation(initial, io) {
       if (tab.status !== 'complete') return timedOut() ? attention() : state
       await save({ tabId: tab.id })
       const result = await io.call(tab.id, 'probe-canvas', { sessionURL: candidate, knownCanvas: candidate === state.preferredURL || candidate === state.pinnedURL })
+      if (result.reason) await save({ reason: result.reason })
       if (!result.ok) return retry(result.code)
       if (result.ready) {
         if (canvasURL(result.sessionURL) !== candidate) return attention('canvas_uncertain')
-        return save({ phase: 'ready', sessionURL: candidate, reused: true, completedAt: io.now(), errorCode: '', probeRetries: 0, probeRetryAt: 0 })
+        return save({ phase: 'ready', sessionURL: candidate, reused: true, completedAt: io.now(), errorCode: '', reason: '', probeRetries: 0, probeRetryAt: 0 })
       }
       if (result.unavailable || result.notCanvas) {
-        if (state.pinnedURL) return attention('uncertain')
-        return save({ candidates: state.candidates.slice(1), checkedURLs: [...state.checkedURLs, candidate], ...(result.unavailable && state.historyTabId === tab.id ? { historyTabId: undefined } : {}), probeOpened: false, probeStartedAt: io.now(), probeRetries: 0, probeRetryAt: 0 })
+        if (io.canDiscardCanvas ? !await io.canDiscardCanvas(candidate) : state.pinnedURL) return attention('uncertain')
+        // 仅已确认完成的历史创建可以随失效缓存退出；未知创建仍由上方守卫保留。
+        const completed = state.completedAt ? { sessionURL: '', selectIntent: false, submitIntent: false, openIntent: false, completedAt: undefined, draft: undefined, recovery: null } : {}
+        return save({ ...completed, ...(state.pinnedURL ? { historyChecked: false } : {}), pinnedURL: undefined, candidates: state.candidates.slice(1), checkedURLs: [...state.checkedURLs, candidate], ...(result.unavailable && state.historyTabId === tab.id ? { historyTabId: undefined } : {}), probeOpened: false, probeStartedAt: io.now(), probeRetries: 0, probeRetryAt: 0 })
       }
       if (timedOut()) return attention()
       // Opening an existing artifact is idempotent. A lost reply or delayed
@@ -124,6 +127,7 @@ export async function advanceCanvasPreparation(initial, io) {
     const urls = [...new Set((found.urls || []).map(canvasURL).filter(Boolean))].filter(url => !state.checkedURLs.includes(url))
     return save({ phase: 'checking', candidates: urls, historyChecked: true, probeStartedAt: io.now(), probeOpened: false, probeRetries: 0, probeRetryAt: 0 })
   } catch (error) {
+    if (error?.message === 'page_connection') await save({ reason: 'page_connection_timeout' })
     return retry(preparationCodes.has(error?.message) ? error.message : 'page_connection')
   }
 }

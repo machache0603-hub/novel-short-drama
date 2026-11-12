@@ -37,6 +37,23 @@ test('retry of an already open loading page starts a timeout and pauses on the o
   assert.equal(state.errorCode, 'page_changed')
   assert.equal(state.pinnedURL, existing)
 })
+
+test('明确失效仅在调用方确认无任何同批节点和未决意图时清除，原因保留', async () => {
+  for (const safe of [false, true]) {
+    const initial = { ...startCanvasPreparation('job', null, existing, 'op'), phase: 'checking', pinnedURL: existing, candidates: [existing], checkedURLs: [], historyChecked: true, selectIntent: true, submitIntent: true, completedAt: 50 }
+    const next = await advanceCanvasPreparation(initial, {
+      now: () => 100, save: async () => {}, listTabs: async () => [{ id: 1, url: existing, status: 'complete' }],
+      call: async () => ({ ok: true, unavailable: true, reason: 'session_missing' }), canDiscardCanvas: async () => safe,
+    })
+    assert.equal(next.reason, 'session_missing')
+    assert.equal(next.errorCode, safe ? undefined : 'uncertain')
+    assert.deepEqual(next.checkedURLs, safe ? [existing] : [])
+    assert.equal(next.historyChecked, !safe)
+    assert.equal(next.selectIntent, !safe)
+    assert.equal(next.submitIntent, !safe)
+    assert.equal(next.pinnedURL, safe ? undefined : existing)
+  }
+})
 function harness({ preferred = '', tabs: initialTabs = [], pages = {}, history = [], failRead = false } = {}) {
   let saved = startCanvasPreparation('job-one', null, preferred, 'operation-one'), sequence = 100, now = 100
   const tabs = new Map(initialTabs.map(tab => [tab.id, { status: 'complete', ...tab }]))

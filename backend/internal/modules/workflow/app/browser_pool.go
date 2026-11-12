@@ -492,6 +492,11 @@ func validPoolAttempt(ctx context.Context, j domain.BrowserVideoJob) bool {
 }
 
 func browserJobMessage(j domain.BrowserVideoJob) string {
+	if !j.SubmissionStarted && j.SessionURL == "" && slices.Contains([]string{"page_changed", "page_connection", "controls_not_ready", "editor_not_ready", "node_component_unavailable"}, j.ErrorCode) {
+		if diagnostic := browserCanvasDiagnostic(j.Preparation); diagnostic != "" {
+			return diagnostic + "，原任务已保留，请核对原页面后继续检查"
+		}
+	}
 	if j.ErrorCode == "node_creation_unconfirmed" || j.ErrorCode == "uncertain" && !j.SubmissionStarted && j.SessionURL == "" && j.Preparation != nil && slices.Contains([]string{"create-node", "recover-node", "create-planned-node", "recover-planned-node"}, j.Preparation.Step) {
 		if j.Pool {
 			return "网站账号池视频节点创建结果待核对，尚未提交生成；请联系管理员检查原画布"

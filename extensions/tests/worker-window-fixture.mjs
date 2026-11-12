@@ -35,6 +35,8 @@ export async function testWorkerWindow(nativeDraft = false, count = 3, whole = f
     }},
     scripting:{executeScript:async({func,args})=>{
       if(!func||['installPageRuntime','installNativeVideoRuntime'].includes(func.name))return []
+      if(func.name==='canvasReadinessPage') return [{result:{ok:true,ready:true,sessionURL:url}}]
+      if(func.name==='canvasSessionPage') return [{result:{ok:true,valid:true}}]
       const [command,p]=args
       // Nested reference verification executes under the adapter's existing lock.
       const nested=func.name==='nativeReferencePage'&&['verify-prompt','check-draft'].includes(command)

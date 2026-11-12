@@ -49,6 +49,19 @@ test('closed tab with an unconfirmed creation intent never opens a new work task
   assert.equal(h.state().errorCode, 'canvas_uncertain')
   assert.deepEqual(h.counts, { tabs: 1, select: 1, submit: 0 })
 })
+
+test('新建画布的原生核验失败时保留原因和创建意图，不重建替代画布', async () => {
+  for (const result of [{ ok: true, waiting: true, reason: 'canvas_runtime_not_ready' }, { ok: true, unavailable: true, reason: 'session_missing' }]) {
+    let state = { phase: 'waiting', selectIntent: true, submitIntent: true, tabId: 1, startedAt: 100, sessionURL: 'https://www.doubao.com/chat/123' }
+    const commands = []
+    await advanceCanvasCreation(state, { now: () => 200, save: async next => { state = structuredClone(next) }, getTab: async () => ({ url: state.sessionURL, status: 'complete' }),
+      call: async (_, command) => { commands.push(command); return result } })
+    assert.equal(state.phase, 'waiting'); assert.equal(state.reason, result.reason)
+    assert.equal(state.selectIntent, true); assert.equal(state.submitIntent, true)
+    assert.equal(state.errorCode, result.unavailable ? 'canvas_uncertain' : undefined)
+    assert.deepEqual(commands, ['observe-canvas'])
+  }
+})
 test('a skill that starts creation immediately does not receive an additional send click', async () => {
   const h = harness({ startsOnSelection: true, loseSelect: true })
   for (let i = 0; i < 6; i++) await h.tick()

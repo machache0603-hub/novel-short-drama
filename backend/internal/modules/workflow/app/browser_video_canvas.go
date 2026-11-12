@@ -47,6 +47,14 @@ func (s *service) UpdateBrowserCanvas(ctx context.Context, token string, req dom
 		if d.CanvasCache.Revision != req.ExpectedRevision {
 			return empty, browserError("画布记录已更新，请重新同步任务")
 		}
+		if validBrowserTarget(j.Target) {
+			return empty, browserError("任务已绑定原视频节点，请继续核对原画布")
+		}
+		for _, peer := range state.Jobs {
+			if peer.DeviceID == device && browserBatchSame(j, peer) && (validBrowserTarget(peer.Target) || peer.SubmissionStarted || peer.SessionURL != "") {
+				return empty, browserError("同批任务已绑定原画布，请保留原节点继续核对")
+			}
+		}
 		d.CanvasCache = domain.BrowserVideoCanvasCache{URL: req.URL, Revision: d.CanvasCache.Revision + 1, UpdatedAt: time.Now().UTC().Format(time.RFC3339)}
 		if err := s.saveBrowserState(ctx, owner, state); err != nil {
 			return empty, err

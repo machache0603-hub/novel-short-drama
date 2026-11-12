@@ -27,6 +27,9 @@ import { installNativeVideoRuntime } from './native-video-runtime.js'
 import { nativeVideoPage } from './native-video-page.js'
 import { nodePageBatch } from './node-page-batch.js'
 import { createBatchReader } from './batch-reader.js'
+import { canvasReadinessPage, canvasRefreshSafetyPage, verifyCanvasReadiness } from './canvas-readiness.js'
+import { createCanvasRecovery, canvasEntries } from './canvas-recovery.js'
+import { canvasReason, canvasDiagnostic } from './canvas-diagnostics.js'
 
 const batchReader = createBatchReader(
   (config, job) => api(config, `/jobs/${encodeURIComponent(job.id)}/batch`, {}, 'GET', job),
@@ -39,6 +42,31 @@ let progressPending = false
 let stoppedWatchKey = ''
 const preparationActiveJobs = new Map()
 const storage = chrome.storage.local
+const canvasRecovery = createCanvasRecovery(storage, {
+  getTab: id => chrome.tabs.get(id),
+  reload: id => chrome.tabs.reload(id),
+  readJob: async job => {
+    const { config } = await storage.get(['config'])
+    return api(config, `/jobs/${encodeURIComponent(job.id)}`, {}, 'GET', job)
+  },
+  inspect: async (tabId, payload) => {
+    const replies = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: canvasRefreshSafetyPage, args: [payload] }), 5000)
+    return replies?.[0]?.result
+  },
+})
+function pageScript(options) {
+  const name = options.func?.name, command = options.args?.[0]
+  const read = !options.func || ['installPageRuntime', 'installNativeVideoRuntime', 'canvasSessionPage', 'canvasReadinessPage', 'pageStructure'].includes(name)
+    || name === 'videoNodePage' && ['inspect', 'plan-node'].includes(command)
+    || name === 'nativeVideoPage' && ['inspect', 'verify-native-draft'].includes(command)
+    || name === 'nativeReferencePage' && ['find-image', 'plan-image', 'verify-reference', 'verify-prompt', 'check-draft'].includes(command)
+    || name === 'videoRetryPage' && command === 'verify'
+  return canvasRecovery.track(options.target.tabId, read ? 'read' : 'write', () => chrome.scripting.executeScript(options))
+}
+function pageMessage(tabId, message) {
+  const read = ['probe-canvas', 'discover-canvases', 'observe-canvas', 'observe', 'check-canvas', 'check-reference', 'verify', 'verify-name', 'read-name', 'recover-node'].includes(message.command)
+  return canvasRecovery.track(tabId, read ? 'read' : 'write', () => chrome.tabs.sendMessage(tabId, message))
+}
 void storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 const saveLocal = local => storage.set({ local })
 const primaryScope = { read: () => storage.get(['local', 'canvasCreation', 'canvasURL']), set: value => storage.set(value), save: saveLocal }
@@ -55,33 +83,49 @@ const api = async (config, path, body = {}, method = 'POST', job) => {
   return envelope.data
 }
 const report = (config, job, phase, extra = {}) => api(config, `/jobs/${encodeURIComponent(job.id)}/events`, { phase, ...extra }, 'POST', job)
-const preparePageRuntime = tabId => pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: installPageRuntime }))
+const preparePageRuntime = tabId => pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: installPageRuntime }))
 const usesNativeDraft = job => job?.batch?.layout === true && job.referenceMode === 'canvas-v1' && !job.retryOf
 async function prepareNativeVideoRuntime(tabId) {
   await preparePageRuntime(tabId)
-  await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: installNativeVideoRuntime }))
+  await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: installNativeVideoRuntime }))
 }
 const groupedNodes = nodePageBatch(async (tabId, command, payload) => {
   await preparePageRuntime(tabId)
-  const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: [command, payload] }))
+  const result = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: [command, payload] }))
   return result?.[0]?.result
 })
+const canvasProbes = new Map()
 async function canvasCall(job, tabId, command, payload) {
+  if (command !== 'probe-canvas') return canvasCallOnce(job, tabId, command, payload)
+  const key = JSON.stringify([tabId, payload.sessionURL, !!payload.knownCanvas])
+  if (!canvasProbes.has(key)) canvasProbes.set(key, canvasCallOnce(job, tabId, command, payload).finally(() => canvasProbes.delete(key)))
+  return canvasProbes.get(key)
+}
+async function canvasCallOnce(job, tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('page_changed')
   if (command !== 'probe-canvas') await prepareTaskTab(tab, job)
-  await pageReply(chrome.scripting.executeScript({ target: { tabId }, files: ['canvas-adapter.js'] }))
+  await pageReply(pageScript({ target: { tabId }, files: ['canvas-adapter.js'] }))
+  let inspected
   if (command === 'probe-canvas') {
-    const inspected = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload: { ...payload, inspectOnly: true } }))
-    if (!inspected.ok || inspected.ready || inspected.unavailable) return inspected
-    await prepareTaskTab(tab, job)
+    inspected = await pageReply(pageMessage(tabId, { channel: 'mojian-canvas', command, payload: { ...payload, inspectOnly: true } }))
+    if (!inspected.ok || inspected.unavailable) return inspected
+    if (!inspected.ready) await prepareTaskTab(tab, job)
   }
-  const result = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-canvas', command, payload }))
-  if (command === 'probe-canvas' && result.ok && result.checkSession) {
-    await preparePageRuntime(tabId)
-    const replies = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: canvasSessionPage, args: [{ sessionURL: payload.sessionURL }] }))
-    const checked = replies?.[0]?.result
-    if (checked?.unavailable || checked?.ok === false) return checked
+  const result = inspected?.ready ? inspected : await pageReply(pageMessage(tabId, { channel: 'mojian-canvas', command, payload }))
+  const readinessURL = command === 'probe-canvas' ? payload.sessionURL : command === 'observe-canvas' && result.ready ? result.sessionURL : ''
+  if (readinessURL && result.ok && !result.unavailable && !result.notCanvas) {
+    return verifyCanvasReadiness(result, readinessURL, {
+      runtime: async sessionURL => {
+        await prepareNativeVideoRuntime(tabId)
+        const replies = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: canvasReadinessPage, args: [{ sessionURL }] }))
+        return replies?.[0]?.result
+      },
+      session: async args => {
+        const replies = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: canvasSessionPage, args: [args] }))
+        return replies?.[0]?.result
+      },
+    })
   }
   return result
 }
@@ -114,6 +158,18 @@ async function canvasStep(config, job, scope = primaryScope) {
     save: canvasCreation => scope.set({ canvasCreation }),
     ...tabs,
     call: (tabId, command, payload) => canvasCall(job, tabId, command, payload),
+    canDiscardCanvas: async url => {
+      const snapshot = await storage.get(['currentJob', 'local', 'canvasCreation', 'batchCheckpoints'])
+      if (job.target || ownsNode || canvasPending(saved) && saved?.selectIntent && !saved.completedAt) return false
+      if (canvasEntries(snapshot).some(e => (e.job.deviceId || '') === (job.deviceId || '') &&
+        (e.local.canvasSessionURL || e.job.target?.canvasUrl || e.job.canvasCache?.url) === url &&
+        (e.local.canvasNodeId || e.local.nodeCreateIntent || e.local.intent || e.job.target || e.job.submissionStarted || e.canvasCreation?.selectIntent && !e.canvasCreation.completedAt))) return false
+      if (job.batch) {
+        const batch = await api(config, `/jobs/${encodeURIComponent(job.id)}/batch`, {}, 'GET', job)
+        if (!Array.isArray(batch?.jobs) || batch.jobs.some(j => j.deviceId === job.deviceId && (j.target || j.submissionStarted || j.sessionUrl))) return false
+      }
+      return true
+    },
   })
   const update = canvasCacheUpdate(job, state)
   if (update) {
@@ -128,8 +184,8 @@ async function canvasStep(config, job, scope = primaryScope) {
 async function tabCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (!entryURL(tab.url) && !sessionURL(tab.url)) throw new Error('任务页面已关闭或切换')
-  await pageReply(chrome.scripting.executeScript({ target: { tabId }, files: ['adapter.js'] }))
-  return pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-video', command, payload }))
+  await pageReply(pageScript({ target: { tabId }, files: ['adapter.js'] }))
+  return pageReply(pageMessage(tabId, { channel: 'mojian-video', command, payload }))
 }
 async function nodeCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
@@ -138,7 +194,7 @@ async function nodeCall(tabId, command, payload) {
     if (['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command)) return groupedNodes(tabId, command, payload)
     if (command === 'check-canvas') {
       await preparePageRuntime(tabId)
-      const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: ['inspect', payload] }))
+      const result = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: ['inspect', payload] }))
       return result?.[0]?.result
     }
     if (['configure', 'prepare-native-draft', 'verify-native-draft', 'check-reference'].includes(command)) {
@@ -147,34 +203,34 @@ async function nodeCall(tabId, command, payload) {
       const bound = { ...payload, nativeDraft: true, bindings: local.nativeReferences || [] }
       if (command === 'check-reference') return nativeReferenceCall(tabId, 'verify-reference', bound)
       await prepareNativeVideoRuntime(tabId)
-      const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: nativeVideoPage, args: [command, bound] }))
+      const result = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: nativeVideoPage, args: [command, bound] }))
       return result?.[0]?.result
     }
   }
   if (['plan-node', 'create-planned-node', 'recover-planned-node'].includes(command)) {
     await preparePageRuntime(tabId)
-    const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: [command, payload] }))
+    const result = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: videoNodePage, args: [command, payload] }))
     return result?.[0]?.result
   }
   if (!['observe', 'watch-progress', 'unwatch-progress', 'recover-node', 'stage-reference', 'append-reference', 'check-reference'].includes(command)) await prepareTaskTab(tab, payload.job)
-  await pageReply(chrome.scripting.executeScript({ target: { tabId }, files: ['video-node-adapter.js'] }))
+  await pageReply(pageScript({ target: { tabId }, files: ['video-node-adapter.js'] }))
   if (payload.job?.referenceMode === 'canvas-v1' && ['prepare-prompt', 'check-reference'].includes(command)) {
     if (command === 'prepare-prompt') {
-      const ready = await pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command: 'prepare-native', payload }))
+      const ready = await pageReply(pageMessage(tabId, { channel: 'mojian-video-node-v1', command: 'prepare-native', payload }))
       if (!ready?.ok) return ready
     }
     const { local } = await jobCheckpoint(payload.job)
     if (local?.jobId !== payload.job.id || local.canvasNodeId !== payload.nodeId || local.canvasSessionURL !== payload.canvasURL || (local.attempt || 0) !== (payload.job.attempt || 0)) throw preparationError('uncertain', command)
     return nativeReferenceCall(tabId, command === 'check-reference' ? 'verify-reference' : command, { ...payload, bindings: local.nativeReferences || [] })
   }
-  return pageReply(chrome.tabs.sendMessage(tabId, { channel: 'mojian-video-node-v1', command, payload }), command === 'upload-reference' ? 120000 : 45000)
+  return pageReply(pageMessage(tabId, { channel: 'mojian-video-node-v1', command, payload }), command === 'upload-reference' ? 120000 : 45000)
 }
 async function nativeReferenceCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', 'direct-bind')
   if (usesNativeDraft(payload.job)) { payload = { ...payload, nativeDraft: true }; await prepareNativeVideoRuntime(tabId) }
   else await preparePageRuntime(tabId)
-  const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: nativeReferencePage, args: [command, payload] }), 45000)
+  const result = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: nativeReferencePage, args: [command, payload] }), 45000)
   return result?.[0]?.result
 }
 async function verifyNativeReferences(message, sender) {
@@ -190,14 +246,14 @@ async function directReferenceCall(tabId, command, payload) {
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', `direct-${command}`, payload.index + 1)
   if (usesNativeDraft(payload.job)) { payload = { ...payload, nativeDraft: true }; await prepareNativeVideoRuntime(tabId) }
   else await preparePageRuntime(tabId)
-  const results = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: directReferencePage, args: [command, payload] }), 120000)
+  const results = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: directReferencePage, args: [command, payload] }), 120000)
   return results[0]?.result
 }
 async function retryPageCall(tabId, command, payload) {
   const tab = await chrome.tabs.get(tabId)
   if (tab.url !== payload.canvasURL) throw preparationError('uncertain', 'retry-node')
   if (command === 'restore') await prepareTaskTab(tab, payload.job)
-  const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: videoRetryPage, args: [command, payload] }))
+  const result = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: videoRetryPage, args: [command, payload] }))
   return result?.[0]?.result
 }
 async function batchPageCall(tabId, command, payload) {
@@ -205,7 +261,7 @@ async function batchPageCall(tabId, command, payload) {
   if (tab.url !== payload.canvasURL || !sessionURL(tab.url)) throw preparationError('page_changed', command)
   if (payload.entries?.some(e => e.fingerprint)) await prepareNativeVideoRuntime(tabId)
   else await preparePageRuntime(tabId)
-  const result = await pageReply(chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: batchPage, args: [command, payload] }), 60000)
+  const result = await pageReply(pageScript({ target: { tabId }, world: 'MAIN', func: batchPage, args: [command, payload] }), 60000)
   return result?.[0]?.result
 }
 // 同批各项的检查点分别保存；当前任务写实时 local，其余写各自的检查点。
@@ -230,16 +286,17 @@ function batchIO(config, job) {
     },
   }
 }
-async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0, scope = primaryScope) {
+async function failAttention(config, job, local, code, errorStep = '', referenceNumber = 0, scope = primaryScope, diagnostic = {}) {
   await stopProgressWatch(local)
-  const preparation = { step: errorStep, referenceNumber }
+  const preparation = { step: errorStep, referenceNumber, ...diagnostic }
   await scope.save({ ...local, errorCode: code, errorStep, preparation, automaticRecovery: null })
   await report(config, job, 'attention', { errorCode: code, preparation })
 }
 async function retryOrPause(config, job, local, failure, stage, scope = primaryScope) {
+  const diagnostic = stage === 'prepare' ? await canvasRecovery.note(job, local, failure) : canvasDiagnostic(canvasReason(failure))
   const recovery = job.phase !== 'attention' && nextRecovery(local.automaticRecovery, failure, stage)
-  if (!recovery) return failAttention(config, job, local, failure.code, failure.step, failure.referenceNumber, scope)
-  const preparation = { step: recovery.step, referenceNumber: recovery.referenceNumber }
+  if (!recovery) return failAttention(config, job, local, failure.code, failure.step, failure.referenceNumber, scope, diagnostic)
+  const preparation = { step: recovery.step, referenceNumber: recovery.referenceNumber, ...diagnostic }
   await scope.save({ ...local, errorCode: '', errorStep: '', preparation, automaticRecovery: recovery })
   // Keep the task running while recovering. No error message, URL or credentials
   // from the page is sent to the server, and a paused task is not auto-resumed.
@@ -370,6 +427,11 @@ async function prepareOne(config, job, scope = primaryScope, window) {
   let preparingNode = false
   const nativeDraft = usesNativeDraft(job)
   if (actionFor(job, local) !== 'prepare' || recoveryDelay(local)) return
+  // 服务端原节点回执可恢复丢失的本机元数据；这里只登记身份，不新建或写草稿。
+  if (!job.retryOf && job.target?.nodeId && /^https:\/\/www\.doubao\.com\/chat\/\d+$/.test(job.target.canvasUrl) && !local.canvasNodeId && !local.nodeCreateIntent) {
+    local = { ...local, canvasNodeId: job.target.nodeId, canvasSessionURL: job.target.canvasUrl, targetReported: true, videoStep: local.videoStep || 'parameters' }
+    await scope.save(local)
+  }
   const confirmActive = async () => {
     window?.check()
     let current
@@ -400,13 +462,34 @@ async function prepareOne(config, job, scope = primaryScope, window) {
     if (creation.errorCode) {
       const code = ['canvas_uncertain', 'uncertain'].includes(creation.errorCode) ? 'page_changed' : preparationCodes.has(creation.errorCode) ? creation.errorCode : 'page_changed'
       window?.stop()
-      await failAttention(config, job, local, code, creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas', 0, scope)
+      const diagnostic = await canvasRecovery.note(job, local, { code, reason: creation.reason }, creation)
+      await failAttention(config, job, local, code, creation.errorStep === 'execution-window' ? 'execution-window' : 'check-canvas', 0, scope, diagnostic)
       return
     }
-    if (creation.phase !== 'ready') return
+    if (creation.phase !== 'ready') {
+      if (creation.reason) {
+        const diagnostic = await canvasRecovery.note(job, local, { code: 'page_changed', reason: creation.reason, step: 'check-canvas' }, creation)
+        const preparation = { step: 'check-canvas', ...diagnostic }
+        const latest = (await scope.read()).local
+        if (JSON.stringify(latest.preparation) !== JSON.stringify(preparation)) { await scope.save({ ...latest, preparation }); await report(config, job, 'preparing', { preparation }) }
+      }
+      return
+    }
     local = { ...local, canvasSessionURL: creation.sessionURL, errorCode: '', errorStep: '' }
     await scope.save(local)
     preparingNode = true
+    if (local.canvasNodeId && !job.retryOf) {
+      const readiness = await page(async () => {
+        await prepareNativeVideoRuntime(local.tabId)
+        const replies = await pageReply(pageScript({ target: { tabId: local.tabId }, world: 'MAIN', func: canvasReadinessPage, args: [{ sessionURL: local.canvasSessionURL, nodeId: local.canvasNodeId, job }] }))
+        return replies?.[0]?.result
+      }, false, true)
+      if (!readiness?.ready) {
+        const error = preparationError(readiness?.code || 'node_component_unavailable', 'check-video-parameters')
+        error.reason = readiness?.reason || 'canvas_runtime_not_ready'
+        throw error
+      }
+    }
     const progress = async preparation => {
       const latest = (await scope.read()).local
       await scope.save({ ...latest, preparation })
@@ -456,6 +539,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
       const latest = (await scope.read()).local
       await scope.save({ ...latest, automaticRecovery: null })
     }
+    await canvasRecovery.progress(job, (await scope.read()).local)
   } catch (error) {
     if (!window && !preparingNode) throw error
     if (error.code === 60045) return
@@ -642,6 +726,8 @@ async function tick() {
   } catch { await storage.set({ connectionError: '连接暂时中断，系统保留原任务，请检查网页或网络。不会自动重复生成。' }) }
   finally {
     try {
+      // 本轮全部并发准备已收束；恢复屏障还会等待未完成的原始写操作。
+      await canvasRecovery.process()
       const { config, currentJob, canvasCreation, local } = await storage.get(['config', 'currentJob', 'canvasCreation', 'local'])
       if (config?.token && currentJob && (currentJob.batch || !['done', 'failed', 'stopped', 'attention'].includes(currentJob.phase) && !local?.errorCode && (!canvasCreation?.errorCode || submissionStarted(currentJob, local)))) {
         clearTimeout(canvasTimer)
@@ -705,7 +791,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const matches = tabs.filter(tab => (url ? tab.url === url : tab.id === canvasCreation?.tabId) && tab.status === 'complete')
       const tab = matches.find(tab => tab.active) || matches[0]
       if (!tab) throw new Error('请先打开已绑定画布，等待画布加载完成后再检查')
-      const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageStructure })
+      const results = await pageScript({ target: { tabId: tab.id }, func: pageStructure })
       return { report: results[0]?.result }
     }
     if (message.type === 'continue') {

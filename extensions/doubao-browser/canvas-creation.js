@@ -69,16 +69,18 @@ export async function advanceCanvasCreation(initial, io) {
       return state
     }
     const result = await call('observe-canvas')
+    if (result.reason) await save({ reason: result.reason })
     if (!result.ok) return retry(result.code, result.step)
-    // A skill click may navigate before its message/toolbar hydrates. Keep the
-    // persisted selecting/submitting intent; only observe, never select again.
-    if (result.waiting) return retry('page_changed', 'check-canvas')
+    if (result.unavailable || result.notCanvas) return attention('canvas_uncertain', 'check-canvas')
     const observedURL = sessionURL(result.sessionURL)
     if (result.sessionURL && !observedURL || state.sessionURL && observedURL && state.sessionURL !== observedURL) return attention('canvas_uncertain')
     if (observedURL && !state.sessionURL) await save({ sessionURL: observedURL })
+    // A skill click may navigate before its message/toolbar hydrates. Keep the
+    // persisted selecting/submitting intent; only observe, never select again.
+    if (result.waiting) return retry('page_changed', 'check-canvas')
     if (result.ready) {
       if (!state.sessionURL) return attention('canvas_uncertain')
-      return save({ phase: 'ready', errorCode: '', completedAt: io.now(), recovery: null })
+      return save({ phase: 'ready', errorCode: '', reason: '', completedAt: io.now(), recovery: null })
     }
     if (result.openCanvas && (!state.openIntent || io.now() - (state.openedAt || 0) >= 5000)) {
       await save({ openIntent: true, openedAt: io.now() })
@@ -93,6 +95,7 @@ export async function advanceCanvasCreation(initial, io) {
   } catch (error) {
     // A service worker/page/navigation interruption cannot erase a click intent.
     // Leave the operation in its persisted phase for read-only reconciliation.
+    await save({ reason: 'page_connection_timeout' })
     return retry('page_connection')
   }
 }

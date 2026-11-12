@@ -1,13 +1,16 @@
 // 按节点直接准备草稿。新节点无需打开输入框；已挂载的输入引擎同步原生状态。
 export async function nativeVideoPage(command, payload) {
   const fail = code => { throw Error(code) }
+  let checkingParameters = false
   try {
     const api = globalThis.__mojianNativeVideoV1, { job, nodeId } = payload
     if (!api) fail('node_component_unavailable')
     const scope = await api.node(payload), read = () => api.component(scope.read(), nodeId)
     let ctx = read()
     if (ctx.item.title !== job.title) fail('node_draft_conflict')
+    checkingParameters = true
     const actions = api.parameters(ctx, job)
+    checkingParameters = false
     if (typeof ctx.controller.updateGeneratorRatio !== 'function') fail('node_component_unavailable')
     if (command === 'inspect') return { ok: true, nativeDraft: true, mountedInput: !!api.input(ctx, nodeId) }
     if (!['configure', 'prepare-native-draft', 'verify-native-draft'].includes(command)) fail('parameters')
@@ -114,6 +117,6 @@ export async function nativeVideoPage(command, payload) {
     return { ok: true, nativeDraft: true, fingerprint }
   } catch (error) {
     const codes = ['login','verification','page_changed','controls_not_ready','node_creation_unconfirmed','node_component_unavailable','node_draft_conflict','parameters','model_access','uncertain']
-    return { ok: false, code: codes.includes(error.message) ? error.message : 'node_component_unavailable', step: command === 'configure' ? 'configure' : 'prepare-native-draft' }
+    return { ok: false, code: codes.includes(error.message) ? error.message : 'node_component_unavailable', ...(checkingParameters && error.message === 'node_component_unavailable' ? { reason: 'video_parameters_not_ready' } : {}), step: command === 'configure' ? 'configure' : 'prepare-native-draft' }
   }
 }
