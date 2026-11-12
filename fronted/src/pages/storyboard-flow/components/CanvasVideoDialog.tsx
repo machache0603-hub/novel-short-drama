@@ -10,7 +10,7 @@ export default function CanvasVideoDialog({ onClose }: { onClose: () => void }) 
         <article><h3>EXE 辅助程序</h3><p>双击安装包，可选择安装位置并创建快捷方式。软件内可检查更新；连接后可使用独立访客会话。</p><a href="/clients/mojian-canvas-helper-setup.exe" download>下载 Windows 安装包</a></article>
         <article><h3>Chrome 桥接扩展</h3><p>使用本机 Chrome 的豆包会话。解压扩展，在扩展管理页开启开发者模式并加载目录，再粘贴连接信息。</p><a href="/extensions/doubao-canvas-bridge.zip" download>下载 Chrome 桥接扩展</a></article>
       </div>
-      <p className={styles.note}>当前支持 Seedance 2.0 Fast 单项文生视频与全能参考。参考功能需新版 EXE 辅助程序或 Chrome 桥接扩展，最多 10 张图片与 1 个 MP4 视频，不支持音频参考。无需导入豆包账号或登录 Cookie。访客权限以服务端返回为准；仅在服务端明确要求时处理登录或验证。本站不收模型费，客户端及豆包页面需保持运行。</p>
+      <p className={styles.note}>当前支持 Seedance 2.0 Fast 文生视频与全能参考。同一连接可批量排队、最多两项并行，批量功能需 EXE 0.1.5 或 Chrome 桥接 0.1.4。每会话最多两次提交许可，达到后剩余任务等待。参考功能需新版客户端，最多 10 张图片与 1 个 MP4 视频，不支持音频参考。无需导入豆包账号或登录 Cookie。访客权限以服务端返回为准；仅在服务端明确要求时处理登录或验证。本站不收模型费，客户端及豆包页面需保持运行。</p>
       <div className={styles.devices} aria-label="已连接客户端">{ui.devices.length ? ui.devices.map(device => <div key={device.id} className={styles.device}>
         <div><strong>{device.name}</strong><small>{device.runtimeLabel} · {device.online ? '在线' : '离线'}{device.version ? ` · v${device.version}` : ''}</small></div><button type="button" disabled={ui.busy} onClick={() => ui.revoke(device.id)}>解除连接</button>
       </div>) : <p>尚未连接客户端。下载其中一种，或分别连接两种执行方式。</p>}</div>
