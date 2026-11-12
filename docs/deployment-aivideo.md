@@ -1,13 +1,17 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-12：画布分层核验与安全原页恢复（0.1.40，已实现，待发布）
+## 2026-11-12：画布分层核验与安全原页恢复（20261112-canvas-recovery / 0.1.40，已上线）
 
-本次完成个人与托管共用扩展的会话有效性、原生画布运行时、原生参数分层检查，以及有安全屏障的一次原页刷新。复用和新建观察入口均接入核验；只有明确失效且无绑定节点、无未确认操作的新准备才能清除缓存后重新查找。详情见 docs/doubao-browser.md。
+基于实现提交 `e4af32d`。本次完成个人与托管共用扩展的会话有效性、原生画布运行时、原生参数分层检查，以及有安全屏障的一次原页刷新。复用和新建观察入口均接入核验；只有明确失效且无绑定节点、无未确认操作的新准备才能清除缓存后重新查找。详情见 docs/doubao-browser.md。
 
 - Linux 隔离源码目录 `/tmp/novel-canvas-recovery-20261112-checks/source` 校验 1585 份源码后，后端全量 `go vet ./...`、`go test ./...`、`go build ./...` 及 `TestBrowser(Canvas|Preparation|ExecutionWindow)` 专项 race 通过。初次测试的两个 Unix socket 用例因长 TMPDIR 超过 socket 路径长度限制失败，改用短隔离 TMPDIR 后全量通过，未跳过测试或放宽断言。
 - 扩展 201 项单测、托管 23 项单测通过；14 个扩展隔离浏览器脚本通过，包括新增 7 种外壳/嵌入页/失效缓存/原生就绪场景及既有 8 项恢复场景。实际后台工作器回归验证原页只刷新一次、保留原节点、参数恢复后继续准备且不提交生成；新建画布的外壳不会授权创建节点或写入缓存。
-- 用户端本机 lint/build 通过；扩展版本为 0.1.40，下载 ZIP 与 48 份扩展源文件逐一匹配。AGENTS.md 与 CLAUDE.md 同步；无新增配置、环境变量、迁移或计费变化。
-- **尚未部署。** 未切换生产 release，未重启 API 或托管服务，未覆盖本机已安装的个人扩展；未恢复、重提旧任务或触发真实生成。发布时需一起更新后端诊断校验、用户端文档/下载包、托管源和私有副本，再重载个人扩展；不能只先覆盖个人扩展。
+- 用户端本机 lint/build 及服务器独立源码目录的 npm ci/lint/build、批量/分段/布局专项单测通过，Linux 发布二进制在服务器构建。扩展版本为 0.1.40，下载 ZIP 与 48 份扩展源文件逐一匹配。AGENTS.md 与 CLAUDE.md 同步；无新增配置、环境变量、迁移或计费变化。
+- 2026-11-12 **10:09:59（UTC+8）** 网站切换到 `releases/20261112-canvas-recovery`（前版 `releases/20261112-delete-running`），托管切换到 `/opt/dreamfactory-browser/releases/20261112-canvas-recovery-0140`（前版 `releases/20261111-whole-batch-0139`）。限制新写请求、排空与切换共 30.2 秒，原 Nginx 配置已恢复。API PID `2756007`，托管 PID `2756015`，健康检查和 Unix socket ready 均通过。
+- 公网 40 份文件逐一 SHA256 校验；2103 份其他静态文件保持。后端 SHA256 `fae710a31614a6849c710fbf1b9ad53a62d7f4106e84305489187159ff3fbf94`；ZIP SHA256 `12954120465d16f9a9bf37a2eacf65b4f6f59531254776c4af6d295fca8d83b0`。托管源、私有副本和 `hosted-worker-0.1.40.js` 匹配，原扩展公钥身份保持。
+- 备份 `/var/backups/dreamfactory/20261112-canvas-recovery`，含 892 份业务元数据、原配置、托管扩展/凭据与浏览器扩展存储。切换前后 30 份浏览器任务、13 份图片/账务保护记录、凭据及配置一致。未恢复、重提旧任务或触发真实生成。
+- 个人原目录 `D:\home\plugins\doubao-browser` 的 48 份文件已同步；原 0.1.39 的 45 份文件备份在本机 Temp `novel-canvas-recovery-20261112-release/local-extension-0.1.39`。尚需用户在 Chrome 扩展管理页重新加载并确认 **0.1.40**；未重启用户 Chrome。
+- 回滚：确认没有活动生成后限制新写请求，网站 current 切回 `releases/20261112-delete-running`，托管 current 切回 `releases/20261111-whole-batch-0139`，分别重启 API 与托管并核验健康；个人目录恢复备份后重新加载。仅回滚程序，不回写业务/账务备份。构建、切换及核验回执在服务器 `/tmp/novel-canvas-recovery-20261112-release`，先前全量检查日志在 `/tmp/novel-canvas-recovery-20261112-checks`。
 
 ## 2026-11-12：删除运行中任务块先确认并停止，移除顶栏停止（20261112-delete-running，已上线）
 
