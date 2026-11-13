@@ -84,7 +84,7 @@ async function run(runtime) {
   try {
     if(runtime==='electron') {
       const arg=process.argv.indexOf('--electron');assert.ok(arg>=0);
-      application=await _electron.launch({executablePath:process.argv[arg+1],args:[path.join(root,'clients/desktop-canvas-helper'),'--data-dir='+path.join(directory,'data')],timeout:30000});
+      application=await _electron.launch({executablePath:process.argv[arg+1],args:[path.join(root,'clients/desktop-canvas-helper'),'--single-session','--data-dir='+path.join(directory,'data')],timeout:30000});
       await application.evaluate(({session},input)=>{
         const state=globalThis.__parallelFixture={creates:0,submits:0,workspaces:{}};
         const upstream=eval('('+input.source+')');

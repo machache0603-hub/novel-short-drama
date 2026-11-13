@@ -1,6 +1,7 @@
 'use strict';
-const elements = Object.fromEntries(['base-url','name','code','pair','badge','message','task','error','toggle','open','pair-form','version','check-update','update-message','update-progress','download-update','install-update'].map(id => [id, document.getElementById(id)]));
+const elements = Object.fromEntries(['base-url','name','code','pair','badge','message','task','error','toggle','open','pair-form','version','check-update','update-message','update-progress','download-update','install-update','profile-capacity','profile-apply','chrome-connection-code','copy-chrome-code','chrome-pools','profile-pool-panel','open-original'].map(id => [id, document.getElementById(id)]));
 let current = {};
+let capacityDirty=false;
 function render(state) {
   current = state; elements.badge.textContent = state.connected ? state.enabled ? '正在领取' : '已暂停领取' : '未连接';
   elements.version.textContent = state.version ? 'v' + state.version : '';
@@ -8,6 +9,16 @@ function render(state) {
   elements.toggle.disabled = !state.connected; elements.toggle.textContent = state.enabled ? '暂停领取' : '开始领取';
   if (state.baseUrl && !elements['base-url'].value) elements['base-url'].value = state.baseUrl;
   if (state.name && !elements.name.matches(':focus')) elements.name.value = state.name;
+  if(state.profilePool){
+    const p=state.profilePool;
+    elements.task.textContent=`正在处理 ${state.activeCount||0} 项 · EXE 配置 ${p.profileCount}/${p.capacity} · 待回收 ${p.retiredCount||0}`;
+    if(!capacityDirty&&!elements['profile-capacity'].matches(':focus'))elements['profile-capacity'].value=String(p.capacity);
+  }
+  elements['profile-apply'].disabled=!state.connected;
+  elements['chrome-connection-code'].value=state.chromeConnectionCode||'';
+  elements['copy-chrome-code'].disabled=!state.chromeConnectionCode;
+  elements['chrome-pools'].textContent=state.chromeBrokerUnavailable?'本机桥接端口暂不可用，请检查后重启软件。':`Chrome 连接 ${state.chromePools?.connections?.length||0} 个 · 正在处理 ${state.chromePools?.activeCount||0} 项`;
+  elements['profile-pool-panel'].hidden=state.automaticProfiles===false;
   renderUpdate(state.update || {});
 }
 function renderUpdate(update) {
@@ -31,10 +42,14 @@ elements['pair-form'].addEventListener('submit', async event => {
   catch { failed(); } finally { elements.pair.disabled = false; }
 });
 elements.toggle.addEventListener('click', async () => { try { render(await window.canvasHelper.setEnabled(!current.enabled)); } catch { failed(); } });
+elements['open-original'].addEventListener('click',async()=>{try{await window.canvasHelper.openOriginalSession();}catch{failed();}});
 elements.open.addEventListener('click', async () => { try { await window.canvasHelper.openDoubao(); } catch { failed(); } });
 for (const [id, method] of [['check-update','checkForUpdates'],['download-update','downloadUpdate'],['install-update','installUpdate']]) elements[id].addEventListener('click', async () => {
   elements[id].disabled = true;
   try { renderUpdate(await window.canvasHelper[method]()); }
   catch { elements['update-message'].textContent = '更新操作未完成，请稍后重试。'; elements[id].disabled = false; }
 });
+elements['profile-capacity'].addEventListener('input',()=>{capacityDirty=true;});
+elements['profile-apply'].addEventListener('click',async()=>{try{const result=await window.canvasHelper.setProfileCapacity(Number(elements['profile-capacity'].value));capacityDirty=false;render(result);}catch{failed();}});
+elements['copy-chrome-code'].addEventListener('click',async()=>{try{await navigator.clipboard.writeText(elements['chrome-connection-code'].value);elements['copy-chrome-code'].textContent='已复制';}catch{elements['chrome-connection-code'].select();}});
 window.canvasHelper.onState(render); window.canvasHelper.state().then(render).catch(failed);

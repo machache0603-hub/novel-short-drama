@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('canvasHelper', Object.freeze({
   pair: value => ipcRenderer.invoke('canvas-helper:pair', value),
   setEnabled: enabled => ipcRenderer.invoke('canvas-helper:enabled', enabled === true),
   openDoubao: () => ipcRenderer.invoke('canvas-helper:open'),
+  openOriginalSession: () => ipcRenderer.invoke('canvas-helper:open-original'),
+  setProfileCapacity: value => ipcRenderer.invoke('canvas-helper:profile-capacity', value),
   checkForUpdates: () => ipcRenderer.invoke('canvas-helper:update-check'),
   downloadUpdate: () => ipcRenderer.invoke('canvas-helper:update-download'),
   installUpdate: () => ipcRenderer.invoke('canvas-helper:update-install'),

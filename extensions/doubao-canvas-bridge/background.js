@@ -1,9 +1,11 @@
 'use strict';
 importScripts('shared/references.js', 'shared/core.js', 'shared/client.js', 'shared/reference-transfer.js', 'shared/progress.js', 'shared/scheduler.js');
+importScripts('local-engine.js');
 const VERSION = chrome.runtime.getManifest().version;
 const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown']);
 let busy = false;
 let receiving = false;
+let engineSwitching=false;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const checkpointKey = job => 'checkpoint:' + job.id + ':' + job.attempt;
 const tabKey = job => 'task-tab:' + job.id + ':' + job.attempt;
@@ -41,6 +43,7 @@ function sameAcceptedReceipt(job, local, remote) {
 }
 async function config() { return (await chrome.storage.local.get('connection')).connection || {}; }
 const registry = CanvasTaskScheduler.createRegistry({ read: config, write: connection => chrome.storage.local.set({ connection }) });
+const localEngine=CanvasLocalEngine.create({fetch,extensionId:chrome.runtime.id,version:VERSION});
 let ready = registry.initialize();
 ready.catch(() => {});
 const runner = CanvasTaskScheduler.createRunner({ registry,
@@ -54,7 +57,7 @@ const runner = CanvasTaskScheduler.createRunner({ registry,
       if(!result?.ok)throw Error('storage_unknown');
     }});
   },
-  claim: async intent => api(await config()).claimNext(intent),
+  claim: async intent => {const connection=await config();return api(connection).claimNext({...intent,...(connection.localEngine?{recoverOnly:true,recoverJobIds:CanvasTaskScheduler.pendingJobs(connection).map(job=>job.id)}:{})});},
   run: async (job, state) => run(job, await config(), state),
   enabled: () => receiving,
   onState: state => { void status({ activeCount: state.activeCount, ...(state.session ? { sessionAttempts: state.session.attempts, sessionRetired: state.session.retired === true } : {}) }).catch(() => {}); },
@@ -249,7 +252,7 @@ async function run(job, connection, active) {
 }
 
 async function tick() {
-  if (busy) return; busy = true;
+  if (busy||engineSwitching) return; busy = true;
   let poll = false;
   try {
     await ready;
@@ -257,7 +260,11 @@ async function tick() {
     if (!connection.enabled || !connection.token) return;
     receiving = true;
     poll = true;
-    await runner.tick();
+    if(connection.localEngine){
+      const native=await localEngine.settings(connection.localEngine,connection.deviceId,{enabled:true});
+      await status({pool:native,localEngine:true,message:'独立 Chrome 会话池已连接，原任务保留在各自配置中。'});
+      if(CanvasTaskScheduler.pendingJobs(connection).length||connection.scheduler?.claim)await runner.tick();
+    }else await runner.tick();
   } catch { await status({ message: '连接暂不可用，保留会话与任务，等待网络恢复。' }).catch(() => {}); }
   finally { busy = false; if (poll) setTimeout(() => { void tick(); }, 4000); }
 }
@@ -275,12 +282,38 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (!ownPopup(sender)) return;
   (async () => {
     await ready;
-    if (message.type === 'state') return status({});
+    if (message.type === 'state') {
+      const connection=await config();
+      if(connection.localEngine){try{return status({pool:await localEngine.state(connection.localEngine,connection.deviceId),localEngine:true});}catch{return status({localEngine:true,message:'本地会话引擎暂不可用，请保持新版辅助程序运行；原任务已保留。'});}}
+      return status({});
+    }
+    if(message.type==='connect-engine'){
+      if(engineSwitching)throw Error('task_active');
+      engineSwitching=true;receiving=false;
+      try{
+        const deadline=Date.now()+35000;
+        while(runner.claiming||busy){if(Date.now()>deadline)throw Error('claim_requires_attention');await delay(50);}
+        const connection=await config();if(!connection.token)throw Error('not_connected');
+        if(connection.scheduler?.claim)throw Error('claim_requires_attention');
+        const engine=CanvasLocalEngine.validate(message.engine);
+        if(!await chrome.permissions.contains({origins:['http://127.0.0.1/*']}))throw Error('permission_required');
+        const native=await localEngine.connect(engine,connection);
+        if(native?.deviceId!==connection.deviceId)throw Error('identity_mismatch');
+        await registry.replaceConnection({localEngine:engine});
+        if(connection.enabled)await localEngine.settings(engine,connection.deviceId,{enabled:true});
+        return status({pool:native,localEngine:true,message:'已连接本地会话引擎；每份配置两次提交后使用下一份独立配置。'});
+      }finally{engineSwitching=false;receiving=(await config()).enabled===true;}
+    }
+    if(message.type==='pool-capacity'){
+      const connection=await config();if(!connection.localEngine)throw Error('local_engine_unavailable');
+      return status({pool:await localEngine.settings(connection.localEngine,connection.deviceId,{capacity:message.capacity}),localEngine:true});
+    }
     if (message.type === 'pair') {
       if (busy || runner.claiming || runner.active.size) throw Error('task_active');
       busy = true;
       try {
       const previous = await config();
+      if(previous.localEngine){const native=await localEngine.state(previous.localEngine,previous.deviceId);if(!native||native.unconfirmed||native.activeCount)throw Error('pending_task_requires_attention');await localEngine.settings(previous.localEngine,previous.deviceId,{enabled:false});}
       if (previous.scheduler?.claim) throw Error('claim_requires_attention');
       for (const pending of CanvasTaskScheduler.pendingJobs(previous)) {
         const original = await api(previous).getJob(pending.id, pending.attempt);
@@ -290,20 +323,23 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       const baseUrl = CanvasWorkerClient.normalizeBase(message.baseUrl);
       if (!await chrome.permissions.contains({ origins: [baseUrl + '/*'] })) throw Error('permission_required');
       const name = String(message.name || '').trim().slice(0, 40); if (!name || typeof message.code !== 'string') throw Error('invalid_pairing');
+      let pairingPayload;try{pairingPayload=JSON.parse(message.code);}catch{}if(pairingPayload?.protocol==='mojian-local-chrome-v1')throw Error('invalid_pairing');
       const paired = await api({ baseUrl }).pair({ code: message.code, name, runtime: 'chrome', version: VERSION });
       await registry.replaceConnection({ baseUrl, name, token: paired.token, deviceId: paired.deviceId, enabled: true });
+      if(previous.localEngine){const connection=await config();await localEngine.connect(previous.localEngine,connection);await localEngine.settings(previous.localEngine,connection.deviceId,{enabled:true});}
       return status({ message: '已连接。可以先使用网页访客会话发送单项任务；仅在服务端明确要求时再处理登录或验证。', taskTitle: '', mediaOrigin: '' });
       } finally { busy = false; }
     }
-    if (message.type === 'enabled') { receiving = message.enabled === true; await registry.replaceConnection({ enabled: receiving }); return status({ message: receiving ? '等待网页画布任务' : '已暂停领取；当前任务继续核对。' }); }
+    if (message.type === 'enabled') { const connection=await config();if(connection.localEngine)await localEngine.settings(connection.localEngine,connection.deviceId,{enabled:message.enabled===true});receiving = message.enabled === true; await registry.replaceConnection({ enabled: receiving }); return status({ message: receiving ? '等待网页画布任务' : '已暂停领取；当前任务继续核对。' }); }
     if (message.type === 'media-authorized') return status({ mediaOrigin: '', message: '域名权限已更新，请回到网页画布点击继续，恢复原任务取回。' });
-    if (message.type === 'open') {
+    if (message.type === 'open'||message.type==='open-original') {
+      const connection=await config();if(message.type==='open'&&connection.localEngine)return localEngine.open(connection.localEngine,connection.deviceId);
       const saved = await config(), pending = CanvasTaskScheduler.pendingJobs(saved)[0], cp = pending ? (await chrome.storage.local.get(checkpointKey(pending)))[checkpointKey(pending)] : null;
       const conversation = /^[\w-]{1,128}$/.test(cp?.conversationId || '') ? cp.conversationId : '';
       await chrome.tabs.create({ url: 'https://www.doubao.com/chat/' + conversation, active: true }); return true;
     }
     throw Error('unknown_action');
-  })().then(value => { respond({ ok: true, value }); if (['pair','enabled'].includes(message.type)) void tick(); }, () => respond({ ok: false }));
+  })().then(value => { respond({ ok: true, value }); if (['pair','enabled','connect-engine'].includes(message.type)) void tick(); }, () => respond({ ok: false }));
   return true;
 });
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'canvas-protocol-work') void tick(); });

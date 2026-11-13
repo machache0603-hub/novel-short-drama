@@ -18,6 +18,7 @@ type CanvasVideoDevice struct {
 	Busy              bool      `json:"busy,omitempty"`
 	ReferencesVersion int       `json:"referencesVersion,omitempty"`
 	SchedulerVersion  int       `json:"schedulerVersion,omitempty"`
+	ProfileSequence   uint64    `json:"profileSequence,omitempty"`
 }
 
 // Reference snapshots authorize only the bytes selected for this job. They
@@ -164,17 +165,34 @@ type CanvasVideoState struct {
 // 会话 ID 仅绑定客户端既有存储分区，不包含 Cookie、指纹或其他凭据。
 // 计数在授予提交许可时持久递增，失败和丢失回执均不退回。
 type CanvasVideoSession struct {
-	ID       string `json:"id"`
-	DeviceID string `json:"deviceId"`
-	Attempts int    `json:"attempts"`
-	Retired  bool   `json:"retired,omitempty"`
+	ID              string `json:"id"`
+	DeviceID        string `json:"deviceId"`
+	Attempts        int    `json:"attempts"`
+	Retired         bool   `json:"retired,omitempty"`
+	ProfileSequence uint64 `json:"profileSequence,omitempty"`
+	CreateRequestID string `json:"createRequestId,omitempty"`
+	Cleaning        bool   `json:"cleaning,omitempty"`
+	Closed          bool   `json:"closed,omitempty"`
+}
+
+type CanvasVideoProfileRequest struct {
+	RequestID string `json:"requestId"`
+	Sequence  uint64 `json:"sequence"`
+	Capacity  int    `json:"capacity"`
+}
+
+type CanvasVideoProfilePool struct {
+	Sequence uint64               `json:"sequence"`
+	Sessions []CanvasVideoSession `json:"sessions"`
 }
 
 type CanvasVideoClaim struct {
-	RequestID string   `json:"requestId"`
-	WorkerID  string   `json:"workerId"`
-	SessionID string   `json:"sessionId"`
-	Active    []string `json:"active"`
+	RecoverOnly   bool     `json:"recoverOnly,omitempty"`
+	RecoverJobIDs []string `json:"recoverJobIds,omitempty"`
+	RequestID     string   `json:"requestId"`
+	WorkerID      string   `json:"workerId"`
+	SessionID     string   `json:"sessionId"`
+	Active        []string `json:"active"`
 }
 
 type CanvasVideoClaimResult struct {

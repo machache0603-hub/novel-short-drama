@@ -33,6 +33,12 @@ type canvasVideoScheduler interface {
 	CanvasVideoSessionStatus(context.Context, string, string) (domain.CanvasVideoSession, error)
 }
 
+type canvasVideoProfiles interface {
+	CanvasVideoProfiles(context.Context, string) (domain.CanvasVideoProfilePool, error)
+	AcquireCanvasVideoProfile(context.Context, string, domain.CanvasVideoProfileRequest) (*domain.CanvasVideoSession, error)
+	CleanupCanvasVideoProfile(context.Context, string, string, bool) (map[string]any, error)
+}
+
 func (h *Handler) RegisterCanvasVideoRoutes(mux *http.ServeMux) {
 	svc, ok := h.svc.(canvasVideoService)
 	if !ok {
@@ -68,6 +74,30 @@ func (h *Handler) RegisterCanvasVideoWorkerRoutes(mux *http.ServeMux) {
 			ctx := domain.WithCanvasClient(domain.WithCanvasAttempt(r.Context(), attempt), r.Header.Get("X-Canvas-Client-Version"), referencesVersion)
 			ctx = domain.WithCanvasWorker(ctx, r.Header.Get("X-Canvas-Session-ID"), r.Header.Get("X-Canvas-Worker-ID"))
 			handler(w, r.WithContext(ctx))
+		})
+	}
+	if profiles, ok := h.svc.(canvasVideoProfiles); ok {
+		worker("GET /api/canvas-video/profiles", func(w http.ResponseWriter, r *http.Request) {
+			value, err := profiles.CanvasVideoProfiles(r.Context(), browserToken(r))
+			browserResponse(w, value, err)
+		})
+		worker("POST /api/canvas-video/profiles/acquire", func(w http.ResponseWriter, r *http.Request) {
+			var req domain.CanvasVideoProfileRequest
+			if !decodeBrowser(w, r, &req) {
+				return
+			}
+			value, err := profiles.AcquireCanvasVideoProfile(r.Context(), browserToken(r), req)
+			browserResponse(w, value, err)
+		})
+		worker("POST /api/canvas-video/profiles/{sessionId}/cleanup", func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Confirm bool `json:"confirm"`
+			}
+			if !decodeBrowser(w, r, &req) {
+				return
+			}
+			value, err := profiles.CleanupCanvasVideoProfile(r.Context(), browserToken(r), r.PathValue("sessionId"), req.Confirm)
+			browserResponse(w, value, err)
 		})
 	}
 	worker("POST /api/canvas-video/pair", func(w http.ResponseWriter, r *http.Request) {

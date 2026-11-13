@@ -1,0 +1,12 @@
+{
+  "source": "qianhuan-dev-kit/vendor/qianhuan; documented local profile fingerprint modules",
+  "files": {
+    "fingerprint-model.js": "27900dbc6dc195050ca30ab42a8a65fdc38727464a8110108155853eb3fd526b",
+    "fingerprint-advanced.js": "350909799864259f128fd56148552bd4f92fae1f356f72e8faae928a76a94562",
+    "fingerprint-catalog.js": "7def6cc66bd7e5799ad66da661185af38fdd72b09ad3d8ec61adc292728ea827",
+    "fingerprint-runtime.js": "a5be4e616c3733bf7d401cf75da75051002793d1c0176a7b5d0dc459ad27e7c0",
+    "fingerprint-surfaces.js": "1e7fbff62585575aeae4c99053c469ffbe56be4d449feeed726ea3738db44d13",
+    "fingerprint-memory.js": "73c53d0dbc9c9d5c7ba27a947db4cf04e1c3af86f436b39b1004a4a83631a89d",
+    "fingerprint-bootstrap.js": "fef0f5e0981dc8bc92d97dbda123efebf064e278943bd1b08bba059745e6c20e"
+  }
+}

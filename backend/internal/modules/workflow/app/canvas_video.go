@@ -111,6 +111,19 @@ func (s *service) PairCanvasVideo(ctx context.Context, code, name, runtime, vers
 
 // Caller holds canvasMu. Narrow tokens authorize just their device's task queue.
 func (s *service) canvasAuth(ctx context.Context, token string) (int64, string, domain.CanvasVideoState, error) {
+	owner, device, state, err := s.canvasAuthState(ctx, token)
+	if err == nil {
+		for i := range state.Devices {
+			if state.Devices[i].ID == device {
+				state.Devices[i].LastSeen = time.Now()
+			}
+		}
+	}
+	return owner, device, state, err
+}
+
+// 纯鉴权保留原心跳时间，配置池可低频持久化在线状态。
+func (s *service) canvasAuthState(ctx context.Context, token string) (int64, string, domain.CanvasVideoState, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 4 || parts[0] != "cv" || s.canvasVideos == nil {
 		return 0, "", domain.CanvasVideoState{}, ErrUnauthorized
@@ -123,9 +136,8 @@ func (s *service) canvasAuth(ctx context.Context, token string) (int64, string, 
 	if err != nil {
 		return 0, "", state, err
 	}
-	for i, d := range state.Devices {
+	for _, d := range state.Devices {
 		if d.ID == parts[2] && browserSame(d.TokenHash, browserHash(token)) {
-			state.Devices[i].LastSeen = time.Now()
 			return owner, d.ID, state, nil
 		}
 	}

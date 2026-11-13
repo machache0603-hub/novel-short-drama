@@ -66,7 +66,7 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let application;
   try {
-    application = await _electron.launch({ executablePath, args: [path.join(root, 'clients/desktop-canvas-helper'), '--data-dir=' + path.join(directory, 'data')], timeout: 30000 });
+    application = await _electron.launch({ executablePath, args: [path.join(root, 'clients/desktop-canvas-helper'), '--single-session', '--data-dir=' + path.join(directory, 'data')], timeout: 30000 });
     await application.evaluate(({ session }, input) => {
       const fixture = globalThis.__canvasFixture = { creates: 0, submits: 0, node: null, blockRemote: false, blockedCalls: 0, media: process.getBuiltinModule('fs').readFileSync(input.mediaFile), mime: input.mime, nativeUploads: [], registrations: [], referenceJob: false };
       session.fromPartition('persist:canvas-protocol-v1').protocol.handle('https', async request => {

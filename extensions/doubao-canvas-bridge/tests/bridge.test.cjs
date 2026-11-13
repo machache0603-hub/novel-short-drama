@@ -7,10 +7,10 @@ const path = require('node:path');
 const { webcrypto } = require('node:crypto');
 const root = path.resolve(__dirname, '../../..');
 
-function harness() {
+function harness({extensionId='fixture'}={}) {
   const values = {}, listeners = [], requests = [];
   const chrome = {
-    runtime: { id: 'fixture', getManifest: () => JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8')), getURL: file => 'chrome-extension://fixture/' + file, getPlatformInfo: async () => ({}), onMessage: { addListener: fn => listeners.push(fn) }, onInstalled: { addListener() {} }, onStartup: { addListener() {} } },
+    runtime: { id: extensionId, getManifest: () => JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8')), getURL: file => 'chrome-extension://'+extensionId+'/' + file, getPlatformInfo: async () => ({}), onMessage: { addListener: fn => listeners.push(fn) }, onInstalled: { addListener() {} }, onStartup: { addListener() {} } },
     storage: { local: { get: async key => ({ [key]: values[key] }), set: async update => Object.assign(values, structuredClone(update)), setAccessLevel: async () => {} } },
     alarms: { create: async () => {}, onAlarm: { addListener() {} } },
     permissions: { contains: async () => true }, tabs: { create: async () => ({ id: 1 }) }
@@ -20,9 +20,9 @@ function harness() {
     if (values.networkFailure) throw Error('offline');
     return { ok: true, json: async () => ({ code: 0, data: url.endsWith('/pair') ? { token: 'cv.secret', deviceId: 'fixture-device' } : url.includes('/jobs/') ? values.remoteJob || null : null }) };
   } });
-  context.importScripts = (...names) => { for (const name of names) vm.runInContext(fs.readFileSync(path.join(root, 'packages/canvas-protocol', path.basename(name)), 'utf8'), context); };
+  context.importScripts = (...names) => { for (const name of names) vm.runInContext(fs.readFileSync(name.startsWith('shared/')?path.join(root, 'packages/canvas-protocol', path.basename(name)):path.join(__dirname,'..',name), 'utf8'), context); };
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8'), context);
-  return { values, requests, send: (message, sender = { id: 'fixture', url: chrome.runtime.getURL('popup.html') }) => new Promise(resolve => { let handled = false; for (const listener of listeners) if (listener(message, sender, value => { handled = true; resolve(value); }) === true) handled = true; if (!handled) resolve(undefined); }) };
+  return { values, requests, send: (message, sender = { id: extensionId, url: chrome.runtime.getURL('popup.html') }) => new Promise(resolve => { let handled = false; for (const listener of listeners) if (listener(message, sender, value => { handled = true; resolve(value); }) === true) handled = true; if (!handled) resolve(undefined); }) };
 }
 
 test('worker rejects web and unrelated extension senders before any network access', async () => {
@@ -47,6 +47,16 @@ test('manifest grants fixed Doubao hosts only and keeps website/media hosts opti
   assert.equal(manifest.externally_connectable, undefined);
   assert.equal(manifest.permissions.includes('cookies'), false);
   assert.equal(manifest.permissions.includes('debugger'), false);
+});
+test('原领取响应未知时不切换本地引擎，保留原编号和会话',async()=>{
+  const h=harness({extensionId:'a'.repeat(32)});
+  await h.send({target:'canvas-worker',type:'state'});
+  Object.assign(h.values.connection,{token:'cv.original-fixture',deviceId:'device_fixture',enabled:false});
+  h.values.connection.scheduler.claim='original_claim_12345678';
+  const before=structuredClone(h.values.connection.scheduler);
+  const result=await h.send({target:'canvas-worker',type:'connect-engine',engine:{protocol:'mojian-local-chrome-v1',origin:'http://127.0.0.1:45678',token:'x'.repeat(43)}});
+  assert.equal(result.ok,false);assert.equal(h.requests.length,0);
+  assert.deepEqual(h.values.connection.scheduler,before);assert.equal(h.values.connection.localEngine,undefined);
 });
 test('pending original job blocks re-pair through pauses, restart state and network failure', async () => {
   const h = harness(), message = { target: 'canvas-worker', type: 'pair', baseUrl: 'https://canvas.example', code: 'new-code', name: 'fixture' };

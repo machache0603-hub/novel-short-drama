@@ -21,7 +21,7 @@ func (s *service) checkCanvasBatchDevice(ctx context.Context, ref string) error 
 		return err
 	}
 	if !slices.ContainsFunc(devices, func(d domain.CanvasVideoDevice) bool {
-		return d.ID == device && d.SchedulerVersion == 1
+		return d.ID == device && d.SchedulerVersion >= 1
 	}) {
 		return batchError("请更新并保持 DB3/DB4 客户端在线，启用批量任务能力")
 	}
