@@ -1,11 +1,12 @@
 import { appendImage } from './imageTask'
 import type { FlowNode, NodeAttachment } from './types'
 
-export function canvasImageNodes(items: NodeAttachment[], position: { worldX: number; worldY: number }, nextId: () => string, createdAt: string): FlowNode[] {
+export function canvasImageNodes(items: NodeAttachment[], position: { worldX: number; worldY: number }, nextId: () => string, createdAt: string, positions?: ReadonlyMap<string, { x: number; y: number }>): FlowNode[] {
   return items.map((attachment, index) => {
+    const moved = positions?.get(attachment.assetId)
     const node: FlowNode = {
       id: nextId(), title: attachment.name, role: attachment.kind === 'img' ? 'image' : 'input', imageDisplayOnly: attachment.kind === 'img', mediaDisplayOnly: attachment.kind !== 'img', icon: attachment.kind === 'video' ? 'shot' : attachment.kind === 'audio' ? 'audio' : 'image', io: attachment.kind !== 'img',
-      x: position.worldX + (index % 3) * 320, y: position.worldY + Math.floor(index / 3) * 260,
+      x: moved?.x ?? position.worldX + (index % 3) * 320, y: moved?.y ?? position.worldY + Math.floor(index / 3) * 260,
       model: '', instructions: '', instr: '', input: '', reads: [], writes: [],
     }
     return attachment.kind === 'img' ? { ...node, ...appendImage(node, attachment, 'upload', nextId(), createdAt) } : { ...node, attachments: [{ ...attachment }] }

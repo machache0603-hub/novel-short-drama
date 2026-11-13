@@ -8,7 +8,7 @@ import FlowNavigation from './FlowNavigation'
 import type { GroupView } from '../logic/workflowGroups'
 import NodeCard from './NodeCard'
 import CanvasUploadCard from './CanvasUploadCard'
-import type { CanvasUploadPreview } from '../logic/useCanvasUploads'
+import type { CanvasUploadDrag, CanvasUploadPreview } from '../logic/useCanvasUploads'
 import EdgeLine from './EdgeLine'
 import type { EdgeActionHandler } from '../logic/useEdgeLine'
 import { useStableEvent } from '../logic/useStableEvent'
@@ -32,7 +32,9 @@ interface FlowCanvasProps {
   downloadBusy?: CanvasDownloadBusy
   uploads: CanvasUploadPreview[]
   uploadBusy: boolean
+  uploadDrag?: CanvasUploadDrag
   onUploadRetry: (batchId: string) => void
+  onUploadCancel: (batchId: string) => void
   onUploadDismiss: (batchId: string) => void
   onImageDragOver: (event: DragEvent<HTMLDivElement>) => void
   onImageDrop: (event: DragEvent<HTMLDivElement>) => void
@@ -88,7 +90,7 @@ export default function FlowCanvas({
   readOnly = false, workflowId, searchIndex, loadSearchDetails,
   selectionTools,
   downloadBusy,
-  uploads, uploadBusy, onUploadRetry, onUploadDismiss,
+  uploads, uploadBusy, uploadDrag, onUploadRetry, onUploadCancel, onUploadDismiss,
   onImageDragOver, onImageDrop,
   onNodeImageAction, onNodeImageHistory, groups, selectionCount, onGroup, onRenameGroup, onToggleGroup, onDissolveGroup, onGroupMouseDown, onLocate,
   loaded,
@@ -176,7 +178,7 @@ export default function FlowCanvas({
           {visibleNodes.map((node) => (
             <NodeCard key={node.id} node={node} actions={actions} compact={compact} searchMatched={search.matchedIds.has(node.id)} videoHistory={videoHistory?.nodeId === node.id ? videoHistory : undefined} />
           ))}
-          {uploads.map(upload => <CanvasUploadCard key={upload.id} upload={upload} busy={uploadBusy} onRetry={onUploadRetry} onDismiss={onUploadDismiss} />)}
+          {uploads.map(upload => <CanvasUploadCard key={upload.id} upload={upload} busy={uploadBusy} drag={uploadDrag} onRetry={onUploadRetry} onCancel={onUploadCancel} onDismiss={onUploadDismiss} />)}
         </div>
         <svg className={styles.alignmentSvg} ref={setAlignmentEl} aria-hidden="true">
           <path className={styles.alignmentGuide} data-alignment-axis="x" d="" />

@@ -226,6 +226,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const [historyIndexed, setHistoryIndexed] = useState(false)
   const [saving, setSaving] = useState(false)
   const canvasUploadTarget = useRef<CanvasUploadTarget | null>(null)
+  const canvasUploadEpoch = useRef(0)
   const [referenceUploading, setReferenceUploading] = useState(false)
   const referenceUploadRef = useRef(false)
   const taskImageUploadsRef = useRef(0)
@@ -365,12 +366,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   const canvasUploads = useCanvasUploads({
     dir: ATTACH_DIR,
-    canUpload: () => loaded && runStatus !== 'running',
-    isCurrent: target => target.workflowId === viewportRef.current.workflowId && target.sequence === openingRef.current,
+    canUpload: () => loaded && runStatus !== 'running' && !isAdminView() && !statePreview,
+    isCurrent: target => target.workflowId === viewportRef.current.workflowId && target.sequence === canvasUploadEpoch.current,
     onUploading: delta => { taskImageUploadsRef.current += delta },
     onNotice: showToast,
-    onUploaded: (assets, target) => {
-      const created = canvasImageNodes(uniqueAttachments(assets), target, newNodeId, new Date().toISOString())
+    onUploaded: (assets, target, positions) => {
+      const created = canvasImageNodes(uniqueAttachments(assets), target, newNodeId, new Date().toISOString(), positions)
       created.forEach(node => posRef.current.set(node.id, { x: node.x, y: node.y }))
       setNodes(previous => [...previous, ...created])
       setSelected(created[0]?.id ?? null)
@@ -787,6 +788,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     saveSessionRef.current = createCanvasSaveSession(detail.workflow.id)
     resetSaveFailure(detail.workflow.id)
     setHistoryIndexed(!!detail.historyIndexed)
+    canvasUploadEpoch.current++
     canvasUploads.reset()
     canvasUploadTarget.current = null
     runCheckRefreshSequence.current++
@@ -3469,7 +3471,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       return
     }
     const position = ctxMenu?.kind === 'canvas' ? ctxMenu : canvasCenterPosition()
-    canvasUploadTarget.current = { workflowId: wfId, sequence: openingRef.current, worldX: position.worldX, worldY: position.worldY }
+    canvasUploadTarget.current = { workflowId: wfId, sequence: canvasUploadEpoch.current, worldX: position.worldX, worldY: position.worldY }
     setCtxMenu(null)
     document.getElementById('wfCanvasImages')?.click()
   }
@@ -3493,7 +3495,15 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     event.preventDefault()
     event.stopPropagation()
     const point = worldPointOf(event.clientX, event.clientY)
-    canvasUploads.start(Array.from(event.dataTransfer.files), { workflowId: wfId, sequence: openingRef.current, worldX: point.x - NODE_W / 2, worldY: point.y - NODE_H / 2 })
+    canvasUploads.start(Array.from(event.dataTransfer.files), { workflowId: wfId, sequence: canvasUploadEpoch.current, worldX: point.x - NODE_W / 2, worldY: point.y - NODE_H / 2 })
+  }
+
+  function beginCanvasUploadMove(id: string) {
+    if (isAdminView() || statePreview) return
+    viewportRef.current.autoFit = false
+    cancelPanAnimation()
+    cancelDrag()
+    return canvasUploads.beginMove(id)
   }
 
   function addBlankNode() {
@@ -4446,6 +4456,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     canvasUploadPreviews: canvasUploads.previews,
     retryCanvasUpload: canvasUploads.retry,
     dismissCanvasUpload: canvasUploads.dismiss,
+    cancelCanvasUpload: canvasUploads.cancel,
+    canvasUploadDrag: { begin: beginCanvasUploadMove, move: canvasUploads.move, end: canvasUploads.endMove, point: worldPointOf },
     ctxOpenAiPolish,
     ctxOpenAiCreateNodes,
     ctxDownloadImage,

@@ -56,7 +56,9 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           loadSearchDetails={flow.loadCanvasSearchDetails}
           uploads={flow.canvasUploadPreviews}
           uploadBusy={flow.canvasImageUploading || flow.runStatus === 'running'}
+          uploadDrag={flow.statePreview ? undefined : flow.canvasUploadDrag}
           onUploadRetry={flow.statePreview ? previewNoop : flow.retryCanvasUpload}
+          onUploadCancel={flow.statePreview ? previewNoop : flow.cancelCanvasUpload}
           onUploadDismiss={flow.statePreview ? previewNoop : flow.dismissCanvasUpload}
           onNodeImageAction={flow.statePreview ? previewNoop : flow.onNodeImageAction}
           downloadBusy={flow.downloads.isBusy}
