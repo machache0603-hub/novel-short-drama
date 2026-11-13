@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨间画布协议桥接",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "独立画布协议桥接；可连接本地辅助引擎使用隔离会话池、批量任务与安全回收。",
   "minimum_chrome_version": "116",
   "permissions": [

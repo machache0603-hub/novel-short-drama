@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createClient } = require('./client.js');
-const { uploadReference, CHUNK } = require('./reference-transfer.js');
+const { uploadReference, recoverReference, CHUNK } = require('./reference-transfer.js');
 const bytes = Buffer.alloc(CHUNK + 23, 7);
 const reference = { assetId: 'owned-image', referenceIndex: 0, kind: 'image', name: 'image.png', mime: 'image/png', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
 test('reference downloads are job/attempt scoped, bounded and SHA256 checked without redirects or cookies', async () => {
@@ -45,8 +45,9 @@ test('worker handshake advertises the running client capability and version', as
 });
 test('binary bridge never serializes more than one chunk and SDK start follows durable authorization', async () => {
   const events = [], parts = [];
-  const result = await uploadReference({ worker: { reference: async () => new Uint8Array(bytes) }, job: { id: 'cv_fixture', attempt: 1 }, reference, requestId: 'cv_fixture:1:ref:0', authorize: async () => { events.push('authorized'); }, page: async (action, input) => {
+  const result = await uploadReference({ worker: { reference: async () => new Uint8Array(bytes) }, job: { id: 'cv_fixture', attempt: 1, referenceRecovery:7 }, reference, requestId: 'cv_fixture:1:ref:0', authorize: async () => { events.push('authorized'); }, page: async (action, input) => {
     events.push(action);
+    if(action==='begin')assert.equal(input.recoveryRevision,7,'new files retain the current manual permission watermark');
     assert.equal(input.token, undefined);
     if (action === 'append') { const part = Buffer.from(input.data, 'base64'); assert.ok(part.length <= CHUNK); assert.equal(input.offset, parts.reduce((n, p) => n + p.length, 0)); parts.push(part); }
     return { ok: true, ...(action === 'start' ? { phase: 'uploaded', receipt: { uri: 'tos-cn-fixture/image' } } : action === 'prepare' ? { phase: 'prepared' } : {}) };
@@ -70,4 +71,16 @@ test('lost or disposed prepared-page state cannot consume a write grant', async 
     await assert.rejects(uploadReference({ worker: { reference: async () => new Uint8Array(bytes) }, job: { id: 'cv_fixture', attempt: 1 }, reference, requestId: 'cv_fixture:1:ref:0', authorize: async () => { authorized++; }, page: async () => ({ ok: true, phase }) }), { reason: 'reference_upload_unavailable' });
     assert.equal(authorized, 0);
   }
+});
+test('verified success is journalled before a disconnected status guard loses the acknowledgement',async()=>{
+  const events=[],receipt={assetId:reference.assetId,sha256:reference.sha256,referenceIndex:0,width:640,height:360,uri:'tos-cn-fixture/original',format:'png'};
+  await assert.rejects(uploadReference({worker:{reference:async()=>bytes},job:{id:'cv_original',attempt:1},reference,requestId:'reference-key',authorize:async()=>{},record:async value=>events.push(value),guard:async()=>{if(events.length)throw Object.assign(Error('stopped'),{reason:'stopped'});},page:async action=>({ok:true,phase:action==='prepare'?'prepared':action==='start'?'uploaded':'receiving',...(action==='start'?{receipt}:{})})}),{reason:'stopped'});
+  assert.equal(events.length,1);assert.equal(events[0].uri,receipt.uri);
+  const recovered=await recoverReference({job:{id:'cv_original',attempt:1},reference,requestId:'reference-key',read:async()=>events[0],page:async()=>assert.fail('journal recovery must not touch upstream')});assert.equal(recovered.uri,receipt.uri);
+});
+test('cache loss queries only the original page and passes the authenticated manual continuation nonce',async()=>{
+  const calls=[],receipt={assetId:reference.assetId,sha256:reference.sha256,referenceIndex:0,width:640,height:360,uri:'tos-cn-fixture/original',format:'png'};
+  const result=await recoverReference({job:{id:'cv_original',attempt:1,referenceRecovery:2},reference,requestId:'reference-key',read:async()=>undefined,record:async value=>calls.push(['record',value.uri]),page:async(action,input)=>{calls.push([action,input.recoveryRevision]);return{ok:true,phase:'uploaded',receipt};}});
+  assert.equal(result.uri,receipt.uri);assert.deepEqual(calls,[['recover',2],['record',receipt.uri]]);
+  await assert.rejects(recoverReference({job:{id:'cv_original',attempt:1},reference,requestId:'reference-key',read:async()=>{throw Error('disk');},page:async()=>assert.fail('corrupt disk must not trigger SDK writes')}),{reason:'storage_unknown'});
 });

@@ -38,6 +38,17 @@ test('failure diagnostics survive restart independently of the original checkpoi
   assert.equal(JSON.stringify(record).includes('private'), false);
   assert.deepEqual(await new Store(root).checkpoint(job), checkpoint);
 });
+test('reference receipts survive a process restart, reject changed scope and clean only their own job',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'canvas-reference-receipt-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const store=new Store(root),job={id:'cv_original',attempt:1,sessionId:'original-session'},cp={jobId:job.id,attempt:1,workspaceId:'workspace',conversationId:'conversation'};
+  const ref={assetId:'asset',referenceIndex:0,kind:'image',name:'original.png',mime:'image/png',size:123,sha256:'a'.repeat(64),width:640,height:360},value={assetId:ref.assetId,referenceIndex:0,sha256:ref.sha256,uri:'tos-cn-fixture/original',width:640,height:360,format:'png',url:'private'};
+  await store.saveReferenceReceipt(job,cp,ref,value);const restarted=new Store(root);
+  assert.equal((await restarted.referenceReceipt(job,cp,ref)).uri,value.uri);assert.equal((await fs.readFile(store.referenceFile(job,ref),'utf8')).includes('private'),false);
+  await assert.rejects(store.saveReferenceReceipt(job,cp,ref,{...value,uri:'tos-cn-fixture/changed'}));
+  await assert.rejects(restarted.referenceReceipt({...job,sessionId:'another'},cp,ref));await assert.rejects(restarted.referenceReceipt(job,{...cp,workspaceId:'another'},ref));
+  const other={...job,id:'cv_other'},otherCp={...cp,jobId:other.id};await store.saveReferenceReceipt(other,otherCp,ref,value);await store.clearMedia(job);
+  assert.equal(await restarted.referenceReceipt(job,cp,ref),undefined);assert.equal((await restarted.referenceReceipt(other,otherCp,ref)).uri,value.uri);
+});
 test('result local save is idempotent and never overwrites different content', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'canvas-media-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
   const file = path.join(root, 'result.mp4'); await saveMedia(file, Buffer.from('same')); await saveMedia(file, Buffer.from('same'));

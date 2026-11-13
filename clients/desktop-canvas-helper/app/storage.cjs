@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const protocol = require('./shared.cjs')('core.js');
+const references = require('./shared.cjs')('references.js');
 
 async function writeJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -67,12 +68,31 @@ class Store {
   checkpoint(job) { return readJson(taskFile(path.join(this.root, 'jobs'), job)); }
   saveCheckpoint(job, checkpoint) { return writeJson(taskFile(path.join(this.root, 'jobs'), job), checkpoint); }
   saveFailure(job, value) { return writeJson(taskFile(path.join(this.root, 'diagnostics'), job), protocol.safeFailure(job, value)); }
+  referenceFile(job, reference) {
+    if (!Number.isInteger(reference?.referenceIndex) || reference.referenceIndex < 0 || reference.referenceIndex > 10) throw Error('invalid_reference_identity');
+    return taskFile(path.join(this.root,'reference-receipts'),job,'-'+reference.referenceIndex+'.json');
+  }
+  async referenceReceipt(job, checkpoint, reference) {
+    const value = await readJson(this.referenceFile(job,reference));
+    try { return references.cachedReceipt(value,job,checkpoint,reference); } catch { throw Error('local_storage_unavailable'); }
+  }
+  async saveReferenceReceipt(job, checkpoint, reference, receipt) {
+    const file=this.referenceFile(job,reference),next=references.receiptRecord(job,checkpoint,reference,receipt),old=await readJson(file);
+    if(old){
+      if(JSON.stringify(references.cachedReceipt(old,job,checkpoint,reference))!==JSON.stringify(next.receipt))throw Error('local_storage_unavailable');
+      return;
+    }
+    return writeJson(file,next);
+  }
   mediaFile(job, extension) {
     const format = extension.replace(/^\./, '');
     if (!['mp4', 'webm'].includes(format)) throw Error('invalid_media_format');
     return taskFile(path.join(this.root, 'media'), job, '.' + format);
   }
-  async clearMedia(job) { for (const extension of ['mp4','webm']) await fs.rm(this.mediaFile(job, extension), { force: true }); }
+  async clearMedia(job) {
+    for (const extension of ['mp4','webm']) await fs.rm(this.mediaFile(job, extension), { force:true });
+    for (let referenceIndex=0;referenceIndex<11;referenceIndex++) await fs.rm(this.referenceFile(job,{referenceIndex}),{force:true});
+  }
 }
 
 module.exports = { writeJson, readJson, validateBaseUrl, taskFile, pendingJobs, ensureReplaceable, sameAcceptedReceipt, Store };

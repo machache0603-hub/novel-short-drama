@@ -91,7 +91,7 @@ async function run(runtime){
    if(req.url.endsWith('/pair')){assert.equal(body.runtime,runtime);data={token,deviceId:device};}
    else{
     assert.equal(req.headers.authorization,'Bearer '+token);
-    assert.equal(req.headers['x-canvas-client-version'],runtime==='chrome'?'0.1.5':'0.1.6');
+    assert.equal(req.headers['x-canvas-client-version'],runtime==='chrome'?require('../../../extensions/doubao-canvas-bridge/manifest.json').version:require('../../../clients/desktop-canvas-helper/package.json').version);
     if(req.url==='/api/canvas-video/profiles')data={sequence,sessions:copy(profiles)};
     else if(req.url.endsWith('/profiles/acquire')){
      const replay=profiles.find(p=>p.createRequestId===body.requestId);

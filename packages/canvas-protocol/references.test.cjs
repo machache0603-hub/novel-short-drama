@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { pageReference, validateReference, validateReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS } = require('./references.js');
+const { pageReference, validateReference, validateReceipt, receiptRecord, cachedReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS } = require('./references.js');
 const imageBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, ...Buffer.from('local fixture bytes')]);
 const videoBytes = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, ...Buffer.from('local mp4 fixture')]);
 function reference(kind = 'image', index = 0) {
@@ -16,20 +16,24 @@ function receipt(ref) {
   return { assetId: ref.assetId, referenceIndex: ref.referenceIndex, sha256: ref.sha256, phase: 'uploaded', width: 1280, height: 720, ...(ref.kind === 'image' ? { uri: 'tos-cn-fixture/reference.png', format: 'png' } : { vid: 'vFixture01', duration: 5, format: 'mp4', codec: 'h264' }) };
 }
 function harness(settings = {}) {
-  let uploads = 0, cancelCount = 0, completion, sdkFile, uploadTimer;
+  let uploads = 0, cancelCount = 0, resumeCount = 0, pauseCount = 0, completion, sdkFile, uploadTimer;
   const cancelledHandles = [];
   const controller = new AbortController();
   const master = { id: 'cv_fixture', attempt: 1, route: '/chat/', controller };
   const uploader = {
     upload(file, hooks) {
       uploads++; sdkFile = file; completion = hooks;
-      if (!settings.pending) queueMicrotask(() => settings.error ? hooks.error({ extra: { secret: 'must not be returned' } }) : hooks.complete({ uploadResult: settings.kind === 'video' ? { Vid: 'vFixture01', VideoMeta: { Width: 1280, Height: 720, Duration: 5, Format: 'mp4', Codec: 'h264', secret: 'ignored' } } : { ImageUri: settings.badUri ? 'https://signed.example/secret' : 'tos-cn-fixture/reference.png', ImageWidth: settings.badDimensions ? 512 : 1280, ImageHeight: 720, secret: 'ignored' } }));
+      if (!settings.pending) queueMicrotask(() => settings.error ? hooks.error({ extra: { errorCode:settings.errorCode, secret: 'must not be returned' } }) : hooks.complete({ uploadResult: settings.kind === 'video' ? { Vid: 'vFixture01', VideoMeta: { Width: 1280, Height: 720, Duration: 5, Format: 'mp4', Codec: 'h264', secret: 'ignored' } } : { ImageUri: settings.badUri ? 'https://signed.example/secret' : 'tos-cn-fixture/reference.png', ImageWidth: settings.badDimensions ? 512 : 1280, ImageHeight: 720, secret: 'ignored' } }));
       if (settings.reject) return Promise.reject(Error('private native SDK exception'));
       const handle = Object.prototype.hasOwnProperty.call(settings, 'handle') ? settings.handle : 'sdk-fixture';
       return settings.directReturn ? handle : Promise.resolve(handle);
     },
     getInstance: () => ({ cancel: handle => { cancelCount++; cancelledHandles.push(handle); } })
   };
+  if (settings.resumable) {
+    uploader.pause = key => { assert.equal(key,'sdk-fixture'); pauseCount++; };
+    uploader.resume = key => { assert.equal(key,'sdk-fixture'); resumeCount++; queueMicrotask(()=>settings.resumeError ? completion.error({extra:{errorCode:1000004}}) : succeed()); };
+  }
   const factory = function () { return ['serviceContainer', 'resourceStore', 'chat-ioc-manager: cannot bind empty service']; };
   const runtime = () => ({ a: async name => { assert.equal(name, 'attachmentUploadStoreService'); if (settings.serviceUnavailable) throw Error('private runtime exception must not escape'); return { getUploader: async kind => { assert.equal(kind, settings.kind || 'image'); return uploader; } }; } });
   runtime.m = { ...(settings.legacy ? { xvn: factory, xv: function () { return ['data-sidebar-hover-trigger', 'DefaultLayoutService', 'sidebar_hover_disabled', 'getCanOpenTemporarily']; }, Mk: function () { return 'flow-account-user-info-store'; } } : { service: factory }), ...(settings.ambiguous ? { duplicate: factory } : {}) };
@@ -50,7 +54,7 @@ function harness(settings = {}) {
   const call = (action, extra = {}) => vm.runInContext('invoke', context)(action, { ...input, ...extra });
   const feed = async (extra = {}) => { assert.equal((await call('begin', extra)).phase, 'receiving'); const bytes = settings.bytes || (settings.kind === 'video' ? videoBytes : imageBytes); return call('append', { offset: 0, data: bytes.toString('base64') }); };
   const succeed = () => completion.complete({ uploadResult: settings.kind === 'video' ? { Vid: 'vFixture01', VideoMeta: { Width: 1280, Height: 720, Duration: 5, Format: 'mp4', Codec: 'h264' } } : { ImageUri: 'tos-cn-fixture/reference.png', ImageWidth: 1280, ImageHeight: 720 } });
-  return { call, feed, ref, input, master, context, controller, cancelledHandles, succeed, expire: () => uploadTimer.callback(), get uploads() { return uploads; }, get cancelled() { return cancelCount; }, get completion() { return completion; }, get file() { return sdkFile; } };
+  return { call, feed, ref, input, master, context, controller, cancelledHandles, succeed, expire: () => uploadTimer.callback(), reactivate:()=>{master.controller=new AbortController();},get uploads() { return uploads; }, get resumes(){return resumeCount;},get pauses(){return pauseCount;}, get cancelled() { return cancelCount; }, get completion() { return completion; }, get file() { return sdkFile; } };
 }
 
 test('Reference contract enforces actual documented formats and budgets', () => {
@@ -143,6 +147,52 @@ test('Native SDK rejection or error retains an unknown one-shot intent without e
     assert.equal(result.phase, 'unknown'); assert.equal(result.reason, 'reference_upload_unknown'); assert.equal(result.dispatched, true); assert.equal(JSON.stringify(result).includes('private'), false);
     assert.equal((await h.call('start')).phase, 'unknown'); assert.equal(h.uploads, 1);
   }
+});
+
+test('a real manual nonce resumes only the original SDK handle without another upload',async()=>{
+  const h=harness({error:true,errorCode:1000004,resumable:true});await h.feed();await h.call('prepare');
+  const first=await h.call('start');assert.equal(first.phase,'unknown');assert.equal(first.diagnostic.uploadState,'sdk_error');assert.equal(first.diagnostic.uploadCode,1000004);assert.equal(first.diagnostic.referenceIndex,0);
+  assert.equal(h.cancelled,0);assert.equal((await h.call('recover',{recoveryRevision:0})).phase,'unknown');assert.equal(h.resumes,0);
+  h.controller.abort();h.reactivate();
+  const result=await h.call('recover',{recoveryRevision:1});assert.equal(result.phase,'uploaded');assert.equal(h.resumes,1);assert.equal(h.uploads,1);assert.equal(h.cancelled,0);
+  assert.equal((await h.call('recover',{recoveryRevision:1})).phase,'uploaded');assert.equal(h.resumes,1);
+});
+test('a repeated manual nonce and a forged reference cannot start another SDK continuation',async()=>{
+  const h=harness({error:true,resumable:true,resumeError:true});await h.feed();await h.call('prepare');await h.call('start');
+  assert.equal((await h.call('recover',{recoveryRevision:1})).phase,'unknown');assert.equal(h.resumes,1);
+  await h.call('recover',{recoveryRevision:1});await h.call('recover',{recoveryRevision:-1});assert.equal(h.resumes,1);
+  const rejected=await h.call('recover',{recoveryRevision:2,reference:{...h.ref,sha256:'0'.repeat(64)}});assert.equal(rejected.reason,'reference_invalid');assert.equal(h.resumes,1);
+  await h.call('recover',{recoveryRevision:2});assert.equal(h.resumes,2);assert.equal(h.uploads,1);
+  const later=harness({error:true,resumable:true});await later.feed({recoveryRevision:7});await later.call('prepare');await later.call('start');
+  await later.call('recover',{recoveryRevision:7});assert.equal(later.resumes,0,'permission for an earlier reference is already consumed');
+  assert.equal((await later.call('recover',{recoveryRevision:8})).phase,'uploaded');assert.equal(later.resumes,1);assert.equal(later.uploads,1);
+});
+test('timeout pauses one original handle and a valid late success is recoverable without a write',async()=>{
+  const h=harness({pending:true,resumable:true,manualTimeout:true});await h.feed();await h.call('prepare');const pending=h.call('start');await Promise.resolve();await Promise.resolve();h.expire();
+  const unknown=await pending;assert.equal(unknown.diagnostic.uploadState,'upload_timeout');assert.equal(h.pauses,1);assert.equal(h.cancelled,0);
+  h.controller.abort();h.succeed();h.reactivate();
+  const recovered=await h.call('recover');assert.equal(recovered.phase,'uploaded');assert.equal(h.uploads,1);assert.equal(h.resumes,0);
+});
+test('timeout can explicitly continue the original paused upload; disposing it forbids continuation',async()=>{
+  for(const dispose of [false,true]){
+    const h=harness({pending:true,resumable:true,manualTimeout:true});await h.feed();await h.call('prepare');const pending=h.call('start');await Promise.resolve();await Promise.resolve();h.expire();await pending;
+    if(dispose)await h.call('dispose');
+    const result=await h.call('recover',{recoveryRevision:1});assert.equal(result.phase,dispose?'unknown':'uploaded');assert.equal(h.resumes,dispose?0:1);assert.equal(h.uploads,1);
+  }
+});
+test('malformed resource and wrong dimensions retain separate closed diagnostics',async()=>{
+  for(const [settings,kind]of [[{badUri:true},'receipt_shape'],[{badDimensions:true},'receipt_dimensions']]){
+    const h=harness({...settings,resumable:true});await h.feed();await h.call('prepare');const result=await h.call('start');assert.equal(result.diagnostic.uploadState,kind);
+    await h.call('recover',{recoveryRevision:1});assert.equal(h.resumes,0);assert.equal(JSON.stringify(result).includes('signed.example'),false);
+  }
+});
+test('receipt journal binds the original job, attempt, session, workspace and source bytes',()=>{
+  const job={id:'cv_original',attempt:1,sessionId:'session-original'},cp={jobId:job.id,attempt:1,workspaceId:'workspace-original',conversationId:'conversation-original'},ref=reference();
+  const record=receiptRecord(job,cp,ref,{...receipt(ref),token:'private',url:'https://signed.example/private'});
+  assert.equal(JSON.stringify(record).includes('private'),false);assert.equal(cachedReceipt(record,job,cp,ref).uri,receipt(ref).uri);
+  for(const change of [{id:'cv_other'},{attempt:2},{sessionId:'another'}])assert.throws(()=>cachedReceipt(record,{...job,...change},cp,ref));
+  for(const change of [{workspaceId:'other'},{conversationId:'other'}])assert.throws(()=>cachedReceipt(record,job,{...cp,...change},ref));
+  assert.throws(()=>cachedReceipt(record,job,cp,{...ref,sha256:'0'.repeat(64)}));
 });
 
 test('MP4 metadata is decoded and validated before SDK acceptance', async () => {

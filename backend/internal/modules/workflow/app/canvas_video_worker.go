@@ -16,7 +16,7 @@ import (
 )
 
 func canvasWork(j domain.CanvasVideoJob) *domain.CanvasVideoWork {
-	return &domain.CanvasVideoWork{Reclaimable: canvasReclaimable(j), Paused: j.Paused, BatchID: j.BatchID, SessionID: j.SessionID, ID: j.ID, Attempt: j.Attempt, DeviceID: j.DeviceID, Title: j.Title, Prompt: j.Prompt, Params: j.Params, References: append([]domain.CanvasVideoReference(nil), j.References...), Phase: j.Phase, Submission: j.Submission, Diagnostic: cloneCanvasDiagnostic(j.Diagnostic), Checkpoint: cloneCanvasCheckpoint(j.Checkpoint), Revision: j.Revision}
+	return &domain.CanvasVideoWork{ReferenceRecovery: j.ReferenceRecovery, Reclaimable: canvasReclaimable(j), Paused: j.Paused, BatchID: j.BatchID, SessionID: j.SessionID, ID: j.ID, Attempt: j.Attempt, DeviceID: j.DeviceID, Title: j.Title, Prompt: j.Prompt, Params: j.Params, References: append([]domain.CanvasVideoReference(nil), j.References...), Phase: j.Phase, Submission: j.Submission, Diagnostic: cloneCanvasDiagnostic(j.Diagnostic), Checkpoint: cloneCanvasCheckpoint(j.Checkpoint), Revision: j.Revision}
 }
 
 func validCanvasDiagnostic(diagnostic *domain.CanvasVideoDiagnostic) bool {
@@ -468,6 +468,14 @@ func (s *service) ResumeCanvasVideo(ctx context.Context, id string) error {
 	if j.ResultWriteIntent && j.ResultAssetID == "" {
 		return canvasError(canvasReasons["storage_unknown"])
 	}
+	// Only a real user continuation may resume the same page-local SDK upload.
+	// No write grant, checkpoint, session identity or generation budget is reset.
+	if canvasReferenceContinuable(*j) {
+		if j.ReferenceRecovery >= 9007199254740991 {
+			return canvasError("继续核对次数异常，请联系本站客服")
+		}
+		j.ReferenceRecovery++
+	}
 	if j.Checkpoint == nil {
 		j.Phase = "preparing"
 	} else if canvasHasReceipt(j.Checkpoint) {
@@ -479,6 +487,20 @@ func (s *service) ResumeCanvasVideo(ctx context.Context, id string) error {
 	j.Revision++
 	return s.saveCanvasState(ctx, u.ID, state)
 }
+
+func canvasReferenceContinuable(j domain.CanvasVideoJob) bool {
+	c := j.Checkpoint
+	if j.Reason != "reference_upload_unknown" || c == nil || c.Stage != "workspace_ready" || c.ItemID != "" || c.Submission != "none" || j.WriteGrants["exec_intent"] {
+		return false
+	}
+	for _, ref := range c.References {
+		if ref.Phase == "intent" && j.WriteGrants["reference:"+ref.AssetID] {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *service) CompleteCanvasVideo(ctx context.Context, token, id string, data []byte) error {
 	ctx, wf, err := s.canvasWorkerContext(ctx, token, id)
 	if err != nil {

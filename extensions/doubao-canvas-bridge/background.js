@@ -40,6 +40,14 @@ function sameAcceptedReceipt(job, local, remote) {
 }
 async function config() { return (await chrome.storage.local.get('connection')).connection || {}; }
 const registry = CanvasTaskScheduler.createRegistry({ read: config, write: connection => chrome.storage.local.set({ connection }) });
+const receiptKey = (job, reference) => 'referenceReceipt:'+job.id+':'+job.attempt+':'+reference.referenceIndex;
+const clearReceipts = job => chrome.storage.local.remove(Array.from({length:11},(_,referenceIndex)=>receiptKey(job,{referenceIndex})));
+const readReceipt = async (job, checkpoint, reference) => CanvasProtocolReferences.cachedReceipt((await chrome.storage.local.get(receiptKey(job,reference)))[receiptKey(job,reference)],job,checkpoint,reference);
+async function recordReceipt(job,checkpoint,reference,receipt) {
+  const key=receiptKey(job,reference),old=await readReceipt(job,checkpoint,reference),next=CanvasProtocolReferences.receiptRecord(job,checkpoint,reference,receipt);
+  if(old){if(JSON.stringify(old)!==JSON.stringify(next.receipt))throw Error('storage_unknown');return;}
+  await chrome.storage.local.set({[key]:next});
+}
 const localEngine=CanvasLocalEngine.create({fetch,extensionId:chrome.runtime.id,version:VERSION});
 let ready = registry.initialize();
 ready.catch(() => {});
@@ -52,6 +60,7 @@ const runner = CanvasTaskScheduler.createRunner({ registry,
       await ensureOffscreen();
       const result=await chrome.runtime.sendMessage({target:'canvas-transfer',type:'cleanup',clientVersion:VERSION,sessionId:connection.scheduler.sessionId,workerId:connection.scheduler.workerId,baseUrl:connection.baseUrl,deviceId:connection.deviceId,token:connection.token,job});
       if(!result?.ok)throw Error('storage_unknown');
+      await clearReceipts(job);
     }});
   },
   claim: async intent => {const connection=await config();return api(connection).claimNext({...intent,...(connection.localEngine?{recoverOnly:true,recoverJobIds:CanvasTaskScheduler.pendingJobs(connection).map(job=>job.id)}:{})});},
@@ -220,7 +229,10 @@ async function run(job, connection, active) {
       }
     };
     const result = await CanvasProtocol.runJob({ job, checkpoint, request: (requestPath, body) => page(tab.id, job, 'request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => page(tab.id, job, 'ready'), authorizeWrite,
-      uploadReference: (reference, requestId, authorize) => CanvasReferenceTransfer.uploadReference({ worker, job, reference, requestId, page: referencePage, authorize, guard }),
+      uploadReference: (reference, requestId, authorize) => CanvasReferenceTransfer.uploadReference({ worker, job, reference, requestId, page: referencePage, authorize, guard,
+        record:receipt=>recordReceipt(job,checkpoint,reference,receipt) }),
+      recoverReference: (reference, requestId) => CanvasReferenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard,
+        read:()=>readReceipt(job,checkpoint,reference),record:receipt=>recordReceipt(job,checkpoint,reference,receipt) }),
       observeProgress: cp => progressObserver.sample(cp),
       onGenerationProgress: (generationPercent, cp) => worker.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent }),
       onPhase: phase => status({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'豆包已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }) });
@@ -243,6 +255,7 @@ async function run(job, connection, active) {
     if (tab) await page(tab.id, job, 'cancel').catch(() => {});
     const latest = await worker.getJob(job.id, job.attempt).catch(() => null);
     if (CanvasTaskScheduler.releasable(latest)) {
+      await clearReceipts(job);
       if (tab) await closeTaskTab(job, tab.id);
       else if (connection.heldTask?.id === job.id && connection.heldTask.attempt === job.attempt) await closeTaskTab(job, connection.heldTask.tabId);
       await registry.release(latest);

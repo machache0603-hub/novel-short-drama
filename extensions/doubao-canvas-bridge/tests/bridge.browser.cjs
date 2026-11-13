@@ -21,7 +21,7 @@ async function main() {
   await fs.mkdir(path.join(extension, 'shared'), { recursive: true });
   for (const name of ['core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js']) await fs.copyFile(path.join(root, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
   const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference')}), referenceReads = [], nativeUploads = [], registrations = [];
-  let job, node, progressJob = false, nodeFailure = false, rejectExec = false, loseExec = false, rejectUpload = true, remoteBlocked = false, sdkUnknown = false, blockedCalls = 0, creates = 0, submits = 0, uploads = 0;
+  let job, node, progressJob = false, nodeFailure = false, rejectExec = false, loseExec = false, rejectUpload = true, remoteBlocked = false, sdkUnknown = false, sdkRecoverable = false, resumes=0, blockedCalls = 0, creates = 0, submits = 0, uploads = 0;
   const mediaArg = process.argv.indexOf('--media-file'), sourceArg = process.argv.indexOf('--media-source');
   const mediaFile = mediaArg >= 0 ? process.argv[mediaArg + 1] : null;
   if (mediaArg >= 0 && (!mediaFile || mediaFile.startsWith('--'))) throw Error('media_file_required');
@@ -94,9 +94,10 @@ async function main() {
       if (url.origin !== 'https://www.doubao.com') return route.abort();
       if (remoteBlocked) { blockedCalls++; return route.abort(); }
       assert.equal(request.headers().authorization, undefined, 'website token must never reach Doubao');
-      if (/^\/chat(?:\/conversation-1)?\/?$/.test(url.pathname)) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><title>Isolated Doubao fixture</title><h1>Local protocol fixture</h1><script>' + referenceFixture.pageScript() + referenceFixture.progressScript() + ';window.__fixtureSdkMode=' + JSON.stringify(sdkUnknown ? 'unknown' : 'normal') + ';fetch("/samantha/environment?aid=fixture&device_id=isolated-device")</script>' });
+      if (/^\/chat(?:\/conversation-1)?\/?$/.test(url.pathname)) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><title>Isolated Doubao fixture</title><h1>Local protocol fixture</h1><script>' + referenceFixture.pageScript() + referenceFixture.progressScript() + ';window.__fixtureSdkMode=' + JSON.stringify(sdkUnknown ? 'unknown' : sdkRecoverable ? 'recoverable' : 'normal') + ';fetch("/samantha/environment?aid=fixture&device_id=isolated-device")</script>' });
       if (url.pathname === '/fixture/progress-state') return route.fulfill({ json: { node, percent: 37.5 } });
       if (url.pathname.startsWith('/samantha/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
+      if (url.pathname === '/fixture/native-resume') { resumes++;return route.fulfill({json:{}}); }
       if (url.pathname === '/fixture/native-upload') {
         const fixture = referenceFixtures.find(value => value.reference.kind === url.searchParams.get('kind'));
         const bytes = request.postDataBuffer(), hash = createHash('sha256').update(bytes).digest('hex');
@@ -256,6 +257,20 @@ async function main() {
     const savedFailure = await context.serviceWorkers()[0].evaluate(async () => (await chrome.storage.local.get('diagnostic:cv_bridge-failure:1'))['diagnostic:cv_bridge-failure:1']);
     assert.deepEqual(savedFailure.diagnostic, job.failureEvent.diagnostic);
     assert.equal(submits, 6);
+    await restoredPopup.locator('#toggle').click();node=null;nodeFailure=false;sdkRecoverable=true;
+    job={id:'cv_bridge-upload-continue',attempt:1,title:'Original SDK upload continuation',model:'seedance-2.0-fast',prompt:'video {{ref 1}} image {{ref 2}}',params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},references:referenceFixtures.map(value=>clone(value.reference)),phase:'preparing'};
+    const readsBefore=referenceReads.length;
+    await restoredPopup.locator('#toggle').click();await waitPhase(['review','attention','failed']);
+    const originalWorkspace=job.checkpoint.workspaceId;
+    for(let index=0;index<2;index++){
+      assert.equal(job.phase,'review',JSON.stringify(events.at(-1)));assert.equal(job.checkpoint.references[index].phase,'intent');
+      assert.deepEqual(events.at(-1).diagnostic,{stage:'reference_upload',referenceIndex:index,uploadState:'sdk_error',uploadCode:1000004});
+      await restoredPopup.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=index+1;
+      await restoredPopup.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);assert.equal(job.checkpoint.workspaceId,originalWorkspace);
+    }
+    assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));assert.equal(referenceReads.length-readsBefore,2);
+    assert.equal(resumes,2);assert.equal(nativeUploads.length,5);assert.equal(submits,7);
+    await restoredPopup.screenshot({path:path.join(directory,'upload-continued.png')});
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ passed: true, checks: ['actual MV3 popup pairing','MAIN request envelope and fixed rejection metadata','single submission','offscreen binary upload hash','checkpoint before write','website token absent from popup view','cached media upload without remote session or remote requests','browser restart preserves unknown submission without another write','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result retains original intent and prevents reupload','website token absent from all Doubao requests','original native overlay percentage reaches worker API without resubmission', 'first terminal event includes failure code with strict server guards', 'safe local failure record survives task cleanup', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'popup.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, nativeUploads, registrations }));
   } catch (error) {

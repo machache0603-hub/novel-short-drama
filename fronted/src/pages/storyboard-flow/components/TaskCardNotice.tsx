@@ -13,7 +13,9 @@ export default function TaskCardNotice({ label, message, helpUrl, helpLabel, ton
     {queue && <div className={styles.queue} aria-label={`排队位置 ${queue}`}><strong>{queue}</strong><small>当前位置 / 排队总数</small></div>}
     {(progress != null || progressKind === 'indeterminate') && <><progress max={100} value={progress} aria-label={description.label} />{!compactProgress && <small>{description.label}</small>}</>}
     {(message || officialUrl) && <div className={styles.body} data-scroll="true"><p>{message}</p>{officialUrl && <p className={styles.help}>{helpLabel || '官方文档参考'}：<a href={officialUrl} target="_blank" rel="noopener noreferrer" onPointerDown={stopHelpLinkEvent} onMouseDown={stopHelpLinkEvent} onDoubleClick={stopHelpLinkEvent} onKeyDown={stopHelpLinkEvent} onClick={stopHelpLinkEvent}>{officialUrl}</a></p>}</div>}
-    {actionLabel && <button type="button" disabled={actionDisabled} onMouseDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={onAction}>{actionLabel}</button>}
-    {secondaryActionLabel && <button type="button" disabled={actionDisabled} onMouseDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={onSecondaryAction}>{secondaryActionLabel}</button>}
+    {(actionLabel || secondaryActionLabel) && <div className={styles.actions}>
+      {actionLabel && <button type="button" disabled={actionDisabled} onMouseDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={onAction}>{actionLabel}</button>}
+      {secondaryActionLabel && <button type="button" disabled={actionDisabled} onMouseDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={onSecondaryAction}>{secondaryActionLabel}</button>}
+    </div>}
   </div>
 }

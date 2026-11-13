@@ -10,6 +10,7 @@
   const RATIOS = ['auto', '16:9', '9:16', '1:1', '4:3', '3:4'];
   const MEDIA_LIMIT = 200 * 1024 * 1024;
   const DIAGNOSTIC_STAGES = ['workspace_create', 'workspace_read', 'reference_upload', 'reference_register', 'node_create', 'generation_submit', 'generation_poll'];
+  const UPLOAD_STATES = ['sdk_error','sdk_rejected','upload_auth','upload_timeout','upload_aborted','receipt_shape','receipt_dimensions','receipt_unavailable','journal_write_failed'];
   const FAILURE_REASONS = ['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown'];
   const numericCode = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'string' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   function safeDiagnostic(value) {
@@ -18,6 +19,11 @@
     if (Number.isSafeInteger(value?.businessCode)) result.businessCode = value.businessCode;
     if (DIAGNOSTIC_STAGES.includes(value?.stage)) result.stage = value.stage;
     if (Number.isInteger(value?.assetStatus) && value.assetStatus >= 0 && value.assetStatus <= 3) result.assetStatus = value.assetStatus;
+    if (value?.stage === 'reference_upload') {
+      if (Number.isInteger(value.referenceIndex) && value.referenceIndex >= 0 && value.referenceIndex <= 10) result.referenceIndex = value.referenceIndex;
+      if (UPLOAD_STATES.includes(value.uploadState)) result.uploadState = value.uploadState;
+      if (Number.isSafeInteger(value.uploadCode)) result.uploadCode = value.uploadCode;
+    }
     for (const key of ['taskCode', 'assetCode']) if (Number.isSafeInteger(value?.[key])) result[key] = value[key];
     return Object.keys(result).length ? result : undefined;
   }
@@ -181,7 +187,19 @@
       for (let index = 0; index < refs.length; index++) {
         const ref = refs[index]; let receipt = cp.references[index];
         if (receipt && (receipt.assetId !== ref.assetId || receipt.sha256 !== ref.sha256 || receipt.referenceIndex !== index || !['intent', 'uploaded', 'register_intent', 'registered'].includes(receipt.phase))) fail('checkpoint_invalid');
-        if (receipt?.phase === 'intent') fail('reference_upload_unknown', 'review');
+        if (receipt?.phase === 'intent') {
+          let recovered;
+          try { recovered = await options.recoverReference?.(ref, marker + ':ref:' + index, JSON.parse(JSON.stringify(cp))); }
+          catch (error) {
+            if (error?.reason === 'stopped') throw error;
+            if (error?.reason === 'storage_unknown') fail('storage_unknown', 'attention', { stage:'reference_upload', referenceIndex:index, uploadState:'journal_write_failed' });
+            fail('reference_upload_unknown', 'review', { ...safeDiagnostic(error?.diagnostic), stage:'reference_upload', referenceIndex:index, uploadState:safeDiagnostic(error?.diagnostic)?.uploadState || 'receipt_unavailable' });
+          }
+          if (!recovered) fail('reference_upload_unknown', 'review', { stage:'reference_upload', referenceIndex:index, uploadState:'receipt_unavailable' });
+          try { referenceTools.validateReceipt(recovered, ref); } catch { fail('checkpoint_invalid'); }
+          for (const key of receiptKeys) if (recovered[key] != null) receipt[key] = recovered[key];
+          receipt.phase = 'uploaded'; await save('preparing');
+        }
         if (receipt?.phase === 'register_intent') fail('reference_register_unknown', 'review');
         if (!receipt) {
           if (typeof options.uploadReference !== 'function') fail('reference_upload_unavailable');
@@ -201,7 +219,8 @@
             receipt.phase = 'uploaded'; await save('preparing');
           } catch (error) {
             if (error?.reason === 'stopped') throw error;
-            const diagnostic = safeDiagnostic({ ...safeDiagnostic(error?.diagnostic), stage: 'reference_upload' });
+            const diagnostic = safeDiagnostic({ ...safeDiagnostic(error?.diagnostic), stage: 'reference_upload', referenceIndex:index });
+            if (error?.reason === 'storage_unknown') fail('storage_unknown', 'attention', { ...diagnostic, uploadState:'journal_write_failed' });
             if (receipt) fail('reference_upload_unknown', 'review', diagnostic);
             fail(error?.reason === 'reference_invalid' ? 'reference_invalid' : 'reference_upload_unavailable', 'attention', diagnostic);
           }
@@ -327,7 +346,13 @@
     if (action === 'cancel') { if (state?.id === input.id && state.attempt === input.attempt) state.controller.abort(); return { ok: true }; }
     if (action === 'init') {
       if (state?.pending || state && (state.id !== input.id || state.attempt !== input.attempt)) failure('protocol_unavailable', { dispatched: false });
-      if (!state || state.controller.signal.aborted) window[key] = { id: input.id, attempt: input.attempt, route: location.pathname, controller: new AbortController(), pending: false };
+      if (!state) window[key] = { id: input.id, attempt: input.attempt, route: location.pathname, controller: new AbortController(), pending: false };
+      else if (state.controller.signal.aborted) {
+        if (state.route !== location.pathname) failure('session_unavailable', { dispatched: false });
+        // Keep this original page's scoped SDK task/receipts for an explicit
+        // continuation. Never transfer them to another job or page route.
+        state.controller = new AbortController();
+      }
       return { ok: true };
     }
     state = window[key];

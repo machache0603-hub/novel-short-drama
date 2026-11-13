@@ -78,10 +78,11 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       const cached = await localMedia();
       if (cached) { checkpoint.phase = 'downloading'; await persist(checkpoint); await transferGate(() => uploadMedia(cached)); return; }
     }
-    // Each task gets a new page binding while retaining the same private session.
+    // Explicit continuation keeps the original page/SDK handle. A different
+    // task still receives its own page and original private session binding.
     const identity = scheduler.key(job), heldTarget = heldTargets.get(identity);
-    if (heldTarget && !heldTarget.isDestroyed()) await heldTarget.close(); heldTargets.delete(identity);
-    target = await createAccount(false); active.target = target;
+    target = heldTarget && !heldTarget.isDestroyed() ? heldTarget : await createAccount(false);
+    heldTargets.delete(identity); active.target = target;
     const call = async (action, input) => {
       if (target.isDestroyed()) throw Object.assign(Error('session_unavailable'), { reason: 'session_unavailable' });
       const response = await target.webContents.executeJavaScript(`(${protocol.pageRequest.toString()})(${JSON.stringify(action)},${JSON.stringify({ id: job.id, attempt: job.attempt, envelope: true, ...input })})`);
@@ -120,7 +121,10 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       }
     };
     const result = await protocol.runJob({ job, checkpoint, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
-      uploadReference: (reference, requestId, authorize) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, guard }),
+      uploadReference: (reference, requestId, authorize) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, guard,
+        record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt) }),
+      recoverReference: (reference, requestId) => referenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard,
+        read:()=>store.referenceReceipt(job,checkpoint,reference),record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt) }),
       observeProgress: cp => progressObserver.sample(cp),
       onGenerationProgress: (generationPercent, cp) => api.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent }),
       onPhase: phase => { publish({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }); }

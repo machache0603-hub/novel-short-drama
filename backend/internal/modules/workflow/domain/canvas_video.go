@@ -61,12 +61,15 @@ type CanvasVideoTaskIDs struct {
 // Numeric protocol diagnostics only. Raw response text, exception messages and
 // credential-bearing URLs must never cross the worker diagnostic boundary.
 type CanvasVideoDiagnostic struct {
-	HTTPStatus   *int   `json:"httpStatus,omitempty"`
-	BusinessCode *int64 `json:"businessCode,omitempty"`
-	Stage        string `json:"stage,omitempty"`
-	AssetStatus  *int   `json:"assetStatus,omitempty"`
-	TaskCode     *int64 `json:"taskCode,omitempty"`
-	AssetCode    *int64 `json:"assetCode,omitempty"`
+	HTTPStatus     *int   `json:"httpStatus,omitempty"`
+	BusinessCode   *int64 `json:"businessCode,omitempty"`
+	Stage          string `json:"stage,omitempty"`
+	AssetStatus    *int   `json:"assetStatus,omitempty"`
+	TaskCode       *int64 `json:"taskCode,omitempty"`
+	AssetCode      *int64 `json:"assetCode,omitempty"`
+	ReferenceIndex *int   `json:"referenceIndex,omitempty"`
+	UploadState    string `json:"uploadState,omitempty"`
+	UploadCode     *int64 `json:"uploadCode,omitempty"`
 }
 
 // Only closed stages and finite numeric codes may be persisted or projected.
@@ -80,13 +83,24 @@ func (d *CanvasVideoDiagnostic) Valid() bool {
 	if d.AssetStatus != nil && (*d.AssetStatus < 0 || *d.AssetStatus > 3) {
 		return false
 	}
+	if d.ReferenceIndex != nil && (*d.ReferenceIndex < 0 || *d.ReferenceIndex > 10) {
+		return false
+	}
+	switch d.UploadState {
+	case "", "sdk_error", "sdk_rejected", "upload_auth", "upload_timeout", "upload_aborted", "receipt_shape", "receipt_dimensions", "receipt_unavailable", "journal_write_failed":
+	default:
+		return false
+	}
+	if (d.ReferenceIndex != nil || d.UploadState != "" || d.UploadCode != nil) && d.Stage != "reference_upload" {
+		return false
+	}
 	switch d.Stage {
 	case "", "workspace_create", "workspace_read", "reference_upload", "reference_register", "node_create", "generation_submit", "generation_poll":
 	default:
 		return false
 	}
 	const maxSafeInteger int64 = 9007199254740991
-	for _, code := range []*int64{d.BusinessCode, d.TaskCode, d.AssetCode} {
+	for _, code := range []*int64{d.BusinessCode, d.TaskCode, d.AssetCode, d.UploadCode} {
 		if code != nil && (*code < -maxSafeInteger || *code > maxSafeInteger) {
 			return false
 		}
@@ -102,7 +116,7 @@ func (d *CanvasVideoDiagnostic) Clone() *CanvasVideoDiagnostic {
 	for _, value := range []struct {
 		src *int
 		dst **int
-	}{{d.HTTPStatus, &out.HTTPStatus}, {d.AssetStatus, &out.AssetStatus}} {
+	}{{d.HTTPStatus, &out.HTTPStatus}, {d.AssetStatus, &out.AssetStatus}, {d.ReferenceIndex, &out.ReferenceIndex}} {
 		if value.src != nil {
 			copy := *value.src
 			*value.dst = &copy
@@ -111,7 +125,7 @@ func (d *CanvasVideoDiagnostic) Clone() *CanvasVideoDiagnostic {
 	for _, value := range []struct {
 		src *int64
 		dst **int64
-	}{{d.BusinessCode, &out.BusinessCode}, {d.TaskCode, &out.TaskCode}, {d.AssetCode, &out.AssetCode}} {
+	}{{d.BusinessCode, &out.BusinessCode}, {d.TaskCode, &out.TaskCode}, {d.AssetCode, &out.AssetCode}, {d.UploadCode, &out.UploadCode}} {
 		if value.src != nil {
 			copy := *value.src
 			*value.dst = &copy
@@ -141,6 +155,7 @@ type CanvasVideoCheckpoint struct {
 }
 
 type CanvasVideoJob struct {
+	ReferenceRecovery uint64                    `json:"referenceRecovery,omitempty"`
 	ClaimHistory      []CanvasVideoClaimReceipt `json:"claimHistory,omitempty"`
 	Paused            bool                      `json:"paused,omitempty"`
 	BatchID           string                    `json:"batchId,omitempty"`
@@ -182,22 +197,23 @@ type CanvasVideoClaimReceipt struct {
 }
 
 type CanvasVideoWork struct {
-	Reclaimable bool                   `json:"reclaimable"`
-	Paused      bool                   `json:"paused,omitempty"`
-	BatchID     string                 `json:"batchId,omitempty"`
-	SessionID   string                 `json:"sessionId,omitempty"`
-	ID          string                 `json:"id"`
-	Attempt     uint64                 `json:"attempt"`
-	DeviceID    string                 `json:"deviceId"`
-	Title       string                 `json:"title"`
-	Prompt      string                 `json:"prompt"`
-	Params      VideoParamsDTO         `json:"params"`
-	References  []CanvasVideoReference `json:"references,omitempty"`
-	Phase       string                 `json:"phase"`
-	Submission  string                 `json:"submission"`
-	Diagnostic  *CanvasVideoDiagnostic `json:"diagnostic,omitempty"`
-	Checkpoint  *CanvasVideoCheckpoint `json:"checkpoint,omitempty"`
-	Revision    uint64                 `json:"revision"`
+	ReferenceRecovery uint64                 `json:"referenceRecovery,omitempty"`
+	Reclaimable       bool                   `json:"reclaimable"`
+	Paused            bool                   `json:"paused,omitempty"`
+	BatchID           string                 `json:"batchId,omitempty"`
+	SessionID         string                 `json:"sessionId,omitempty"`
+	ID                string                 `json:"id"`
+	Attempt           uint64                 `json:"attempt"`
+	DeviceID          string                 `json:"deviceId"`
+	Title             string                 `json:"title"`
+	Prompt            string                 `json:"prompt"`
+	Params            VideoParamsDTO         `json:"params"`
+	References        []CanvasVideoReference `json:"references,omitempty"`
+	Phase             string                 `json:"phase"`
+	Submission        string                 `json:"submission"`
+	Diagnostic        *CanvasVideoDiagnostic `json:"diagnostic,omitempty"`
+	Checkpoint        *CanvasVideoCheckpoint `json:"checkpoint,omitempty"`
+	Revision          uint64                 `json:"revision"`
 }
 
 type CanvasVideoEvent struct {

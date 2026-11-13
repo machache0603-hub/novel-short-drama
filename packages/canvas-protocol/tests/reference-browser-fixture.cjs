@@ -14,11 +14,17 @@ async function references({jpeg=false}={}) {
 }
 function pageScript() {
   return `window.__fixtureSdkMode='normal';
-    const uploadService={getUploader(kind){return {getInstance(){return {cancel(){}}},upload(file,callbacks){
+    const uploadService={getUploader(kind){let original;return {getInstance(){return {cancel(){}}},pause(key){if(key!==original.handle)throw Error('wrong original handle');},resume(key){
+      if(key!==original.handle)throw Error('wrong original handle');
+      return fetch('/fixture/native-resume?kind='+kind,{method:'POST'}).then(()=>original.complete());
+    },upload(file,callbacks){
       const unknown=window.__fixtureSdkMode==='unknown',handle=kind==='video'?37:{opaqueTask:37};
+      const complete=()=>callbacks.complete({uploadResult:kind==='image'?{ImageUri:'tos-fixture/reference.png',ImageWidth:16,ImageHeight:16}:{Vid:'vfixturevideo',VideoMeta:{Width:16,Height:16,Duration:1,Format:'mp4',Codec:'h264'}}});
+      original={handle,complete};
       const finished=fetch('/fixture/native-upload?kind='+kind,{method:'POST',body:file}).then(()=>{
         if(unknown)throw Error('isolated unknown SDK receipt');
-        callbacks.complete({uploadResult:kind==='image'?{ImageUri:'tos-fixture/reference.png',ImageWidth:16,ImageHeight:16}:{Vid:'vfixturevideo',VideoMeta:{Width:16,Height:16,Duration:1,Format:'mp4',Codec:'h264'}}});
+        if(window.__fixtureSdkMode==='recoverable'){callbacks.error({extra:{errorCode:1000004,message:'private fixture response'}});return;}
+        complete();
       });
       if(unknown)return finished.then(()=>handle);
       finished.catch(()=>callbacks.error());

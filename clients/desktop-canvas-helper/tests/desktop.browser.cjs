@@ -78,9 +78,10 @@ async function main() {
         if (url.origin === 'https://media.doubaocdn.com') return new Response(fixture.media, { headers: { 'content-type': fixture.mime, 'content-length': String(fixture.media.length) } });
         if (url.origin !== 'https://www.doubao.com') return new Response('blocked', { status: 403 });
         if (request.headers.has('authorization')) throw Error('Website token reached Doubao');
-        if (/^\/chat(?:\/conversation-1)?\/?$/.test(url.pathname)) return new Response('<!doctype html><meta charset="utf-8"><title>Isolated Electron fixture</title><body><script>' + input.script + ';window.__fixtureSdkMode=' + JSON.stringify(fixture.sdkUnknown ? 'unknown' : 'normal') + ';fetch("/samantha/environment?aid=fixture&device_id=isolated-electron")</script>', { headers: { 'content-type': 'text/html' } });
+        if (/^\/chat(?:\/conversation-1)?\/?$/.test(url.pathname)) return new Response('<!doctype html><meta charset="utf-8"><title>Isolated Electron fixture</title><body><script>' + input.script + ';window.__fixtureSdkMode=' + JSON.stringify(fixture.sdkUnknown ? 'unknown' : fixture.sdkRecoverable ? 'recoverable' : 'normal') + ';fetch("/samantha/environment?aid=fixture&device_id=isolated-electron")</script>', { headers: { 'content-type': 'text/html' } });
         if (url.pathname === '/fixture/progress-state') return new Response(JSON.stringify({ node: fixture.node, percent: 37.5 }), { headers: { 'content-type': 'application/json' } });
         if (url.pathname.startsWith('/samantha/')) return packet({});
+        if (url.pathname === '/fixture/native-resume') { fixture.resumes=(fixture.resumes||0)+1; return new Response('{}'); }
         if (url.pathname === '/fixture/native-upload') {
           const bytes = Buffer.from(await request.arrayBuffer());
           fixture.nativeUploads.push({ kind: url.searchParams.get('kind'), sha256: process.getBuiltinModule('crypto').createHash('sha256').update(bytes).digest('hex'), size: bytes.length, at: Date.now() });
@@ -188,6 +189,25 @@ async function main() {
     const savedFailure = JSON.parse(await fs.readFile(path.join(directory, 'data/executor-v1/diagnostics/cv_electron-failure-1.json'), 'utf8'));
     assert.deepEqual(savedFailure.diagnostic, job.failureEvent.diagnostic);
     assert.equal(await application.evaluate(() => globalThis.__canvasFixture.submits), 5);
+    await window.locator('#toggle').click();
+    await application.evaluate(() => Object.assign(globalThis.__canvasFixture,{node:null,nodeFailure:false,referenceJob:true,sdkRecoverable:true}));
+    job={id:'cv_electron-upload-continue',attempt:1,title:'Original SDK upload continuation',model:'seedance-2.0-fast',prompt:'video {{ref 1}} image {{ref 2}}',params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},references:referenceFixtures.map(value=>structuredClone(value.reference)),phase:'preparing'};
+    const readsBefore=referenceReads.length;
+    await window.locator('#toggle').click();await waitPhase(['review','attention','failed']);
+    const originalWorkspace=job.checkpoint.workspaceId;
+    for(let index=0;index<2;index++){
+      assert.equal(job.phase,'review',JSON.stringify(events.at(-1)));assert.equal(job.checkpoint.references[index].phase,'intent');
+      assert.deepEqual(events.at(-1).diagnostic,{stage:'reference_upload',referenceIndex:index,uploadState:'sdk_error',uploadCode:1000004});
+      await window.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=index+1;
+      await window.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);
+      assert.equal(job.checkpoint.workspaceId,originalWorkspace);
+    }
+    assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
+    assert.equal(referenceReads.length-readsBefore,2,'original bytes are not downloaded or uploaded twice');
+    const continued=await application.evaluate(()=>({resumes:globalThis.__canvasFixture.resumes,uploads:globalThis.__canvasFixture.nativeUploads.length,submits:globalThis.__canvasFixture.submits}));
+    assert.deepEqual(continued,{resumes:2,uploads:5,submits:6});
+    assert.ok(events.some(event=>event.jobId===job.id&&event.checkpoint?.references?.[0]?.phase==='registered'));
+    await window.screenshot({path:path.join(directory,'upload-continued.png')});
     console.log(JSON.stringify({ passed: true, checks: ['Electron sandboxed GUI pairing','independent session HTTPS protocol fixture','checkpoint before submit','Node worker auth and attempt','media byte validation and binary upload hash','website token absent from renderer','cached result upload recovers with remote session unavailable and zero remote requests','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result preserves intent and prevents reupload','website token absent from Doubao HTTP requests','original native overlay percentage reaches worker API without resubmission', 'first terminal event includes failure code with strict server guards', 'safe local failure record survives task cleanup', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'desktop.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, referenceCounters }));
   } catch (error) {
     if (application) console.error(await application.evaluate(async ({ BrowserWindow }, input) => Promise.all(BrowserWindow.getAllWindows().filter(window=>window.webContents.getURL().startsWith('https://www.doubao.com/')).map(async window=>({ path:new URL(window.webContents.getURL()).pathname, probe:await window.webContents.executeJavaScript(`(${input.source})('probe',${JSON.stringify(input.args)})`).catch(()=>null), read:await window.webContents.executeJavaScript(`(${input.source})('read',${JSON.stringify(input.args)})`).catch(()=>null) }))), { source:require('../../../packages/canvas-protocol/progress.js').pageProgress.toString(),args:{id:job?.id,attempt:job?.attempt,checkpoint:job?.checkpoint} }).catch(()=>null));

@@ -379,6 +379,22 @@ func canvasProgress(phase, reason string) *contract.VideoProgressDTO {
 // upload intents never count as completed files or as generation percentages.
 func canvasJobProgress(j domain.CanvasVideoJob) *contract.VideoProgressDTO {
 	progress := canvasProgress(j.Phase, j.Reason)
+	if (j.Phase == "review" && j.Reason == "reference_upload_unknown" || j.Phase == "attention" && j.Reason == "storage_unknown") && j.Diagnostic != nil && j.Diagnostic.Valid() && j.Diagnostic.Stage == "reference_upload" {
+		d := j.Diagnostic
+		if d.ReferenceIndex != nil && *d.ReferenceIndex < len(j.References) {
+			ref := j.References[*d.ReferenceIndex]
+			progress.Label = fmt.Sprintf("第 %d 份参考素材「%s」上传结果待核对", *d.ReferenceIndex+1, canvasReferenceFilename(ref.Name, ref.Mime))
+		}
+		if label := canvasUploadStateLabel(d.UploadState); label != "" {
+			progress.Label += "；" + label
+		}
+		if d.UploadCode != nil {
+			progress.Label += fmt.Sprintf("（错误码 %d）", *d.UploadCode)
+		}
+		if d.UploadState == "receipt_unavailable" {
+			progress.Label += "。原记录已保留；无法恢复时请结束本站等待后重新发送"
+		}
+	}
 	if j.Phase == "generating" && j.Reason == "" && j.GenerationPercent != nil && *j.GenerationPercent >= 0 && *j.GenerationPercent <= 100 && canvasHasReceipt(j.Checkpoint) {
 		progress.Kind = "browser"
 		progress.Progress = *j.GenerationPercent
@@ -423,7 +439,7 @@ func canvasRun(j domain.CanvasVideoJob) RunDTO {
 			st.Status = "queued"
 		}
 		if j.Phase == "attention" || j.Phase == "review" {
-			st.Error = canvasReasons[j.Reason]
+			st.Error = st.VideoProgress.Label
 		}
 	}
 	r.States[j.NodeID] = st

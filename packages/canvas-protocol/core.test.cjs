@@ -69,6 +69,9 @@ test('local failure records bind job identity and omit messages, credentials and
   const value = safeFailure({ id: 'cv_original', attempt: 2 }, { phase: 'failed', reason: 'generation_failed', diagnostic: { stage: 'generation_poll', assetStatus: 3, taskCode: 0, assetCode: 912, cookie: 'secret' }, prompt: 'private', response: 'private' });
   assert.deepEqual(value, { jobId: 'cv_original', attempt: 2, phase: 'failed', reason: 'generation_failed', diagnostic: { stage: 'generation_poll', assetStatus: 3, taskCode: 0, assetCode: 912 } });
   assert.deepEqual(safeDiagnostic({ stage: 'https://private', assetStatus: 10, taskCode: NaN, assetCode: Infinity }), undefined);
+  assert.deepEqual(safeDiagnostic({stage:'reference_upload',referenceIndex:0,uploadState:'sdk_error',uploadCode:1000004,body:'secret'}),{stage:'reference_upload',referenceIndex:0,uploadState:'sdk_error',uploadCode:1000004});
+  assert.deepEqual(safeDiagnostic({stage:'generation_poll',referenceIndex:0,uploadState:'sdk_error',uploadCode:1000004}),{stage:'generation_poll'});
+  assert.deepEqual(safeDiagnostic({stage:'reference_upload',referenceIndex:11,uploadState:'raw secret',uploadCode:9007199254740992}),{stage:'reference_upload'});
   assert.throws(() => safeFailure({ id: '../escape', attempt: 1 }, value));
   assert.throws(() => safeFailure({ id: 'cv_original', attempt: 1 }, { ...value, reason: 'secret' }));
 });
@@ -83,6 +86,19 @@ test('both runtimes share a single preparation, submission and bound result life
     assert.equal(h.cp.stage, 'received');
     assert.equal(h.saves[0].stage, 'create_intent');
   }
+});
+
+test('MAIN continuation preserves the same page SDK state and refuses a different task or route',async()=>{
+  const location={origin:'https://www.doubao.com',pathname:'/chat/'},window={};
+  const context=vm.createContext({location,window,AbortController,URLSearchParams});
+  const call=(action,input={})=>vm.runInContext('('+pageRequest.toString()+')('+JSON.stringify(action)+','+JSON.stringify({id:'cv_original',attempt:1,...input})+')',context);
+  await call('init');const original=window.__mojianCanvasProtocolV1;
+  original.referenceUploads={original:{opaqueTask:'only in page'}};
+  await call('cancel');assert.equal(original.controller.signal.aborted,true);
+  await call('init');assert.equal(window.__mojianCanvasProtocolV1,original);assert.equal(original.controller.signal.aborted,false);assert.ok(original.referenceUploads.original);
+  await assert.rejects(call('init',{id:'cv_other'}),{reason:'protocol_unavailable'});
+  await call('cancel');location.pathname='/chat/other-conversation';await assert.rejects(call('init'),{reason:'session_unavailable'});
+  assert.equal(window.__mojianCanvasProtocolV1,original);
 });
 test('native progress is optional, finite, monotonic and cannot finish a video', async () => {
   const h = harness(), values = [undefined, NaN, -1, 101, 0, 37.5, 12, 100], events = [];
@@ -126,6 +142,27 @@ test('unknown upload and registration never issue another upload or generate a n
     assert.equal(h.calls.filter(c => c.path.endsWith('doc/actions')).length, 0);
     await assert.rejects(h.run(clone(h.cp), additions), { reason });
     assert.equal(count, 1);
+  }
+});
+test('an original upload intent recovers one verified receipt without another upload grant',async()=>{
+  const h=harness();h.job.params.mode='omni';h.job.references=[reference()];let uploads=0,recoveries=0;const grants=[];
+  await assert.rejects(h.run({}, {uploadReference:async(ref,key,authorize)=>{await authorize();uploads++;throw Object.assign(Error('private SDK body'),{diagnostic:{uploadState:'sdk_error',uploadCode:1000004,stage:'reference_upload'}});}}),{reason:'reference_upload_unknown'});
+  assert.equal(h.cp.references[0].phase,'intent');assert.equal(h.events.at(-1).diagnostic.uploadCode,1000004);
+  const before=structuredClone(h.cp);h.job.referenceRecovery=1;
+  await h.run(h.cp,{authorizeWrite:async(cp,stage)=>{grants.push(stage||cp.stage);return true;},uploadReference:async()=>assert.fail('must not add another SDK upload'),recoverReference:async(ref,key,cp)=>{
+    recoveries++;assert.equal(key,h.job.id+':1:ref:0');assert.equal(cp.workspaceId,before.workspaceId);assert.equal(cp.conversationId,before.conversationId);assert.equal(cp.references[0].sha256,before.references[0].sha256);return uploaded(ref);
+  }});
+  assert.equal(uploads,1);assert.equal(recoveries,1);assert.deepEqual(grants,['register:asset-0','node_intent','exec_intent']);
+  assert.equal(h.calls.filter(c=>c.path.endsWith('doc/create')).length,1);assert.equal(h.calls.filter(c=>c.path.endsWith('tool/exec')).length,1);assert.equal(h.cp.references[0].phase,'registered');
+});
+test('missing or corrupt original receipt never reuploads and retains a specific safe diagnostic',async()=>{
+  for(const mode of ['missing','storage']){
+    const h=harness();h.job.params.mode='omni';h.job.references=[reference()];
+    await assert.rejects(h.run({}, {uploadReference:async(ref,key,authorize)=>{await authorize();throw Error('lost');}}));
+    const count=h.calls.length;
+    await assert.rejects(h.run(h.cp,{uploadReference:async()=>assert.fail('second upload'),recoverReference:async()=>{if(mode==='storage')throw Object.assign(Error('private path'),{reason:'storage_unknown'});}}),{reason:mode==='storage'?'storage_unknown':'reference_upload_unknown'});
+    assert.equal(h.calls.slice(count).some(c=>!c.path.endsWith('doc/get')),false);assert.equal(h.cp.references[0].phase,'intent');assert.equal(h.events.at(-1).diagnostic.uploadState,mode==='storage'?'journal_write_failed':'receipt_unavailable');
+    assert.equal(JSON.stringify(h.events).includes('private'),false);
   }
 });
 test('pre-upload readiness failures preserve a retryable original workspace without consuming upload permission', async () => {

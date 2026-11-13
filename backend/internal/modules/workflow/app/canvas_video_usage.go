@@ -128,7 +128,20 @@ func canvasUsageDiagnosticText(d *domain.CanvasVideoDiagnostic) string {
 	if d.AssetCode != nil {
 		text += fmt.Sprintf("；素材码：%d", *d.AssetCode)
 	}
+	if d.ReferenceIndex != nil {
+		text += fmt.Sprintf("；第 %d 份参考素材", *d.ReferenceIndex+1)
+	}
+	if state := canvasUploadStateLabel(d.UploadState); state != "" {
+		text += "；上传诊断：" + state
+	}
+	if d.UploadCode != nil {
+		text += fmt.Sprintf("；上传服务错误码：%d", *d.UploadCode)
+	}
 	return text
+}
+
+func canvasUploadStateLabel(state string) string {
+	return map[string]string{"sdk_error": "上传服务返回错误", "sdk_rejected": "上传调用未成功", "upload_auth": "上传授权获取失败", "upload_timeout": "等待上传回执超时", "upload_aborted": "上传已中断", "receipt_shape": "上传回执字段不完整", "receipt_dimensions": "上传回执尺寸不匹配", "receipt_unavailable": "未找到原上传回执或可继续的上传句柄", "journal_write_failed": "本机回执保存未成功"}[state]
 }
 
 func canvasUsageDuration(created, finished string) int64 {

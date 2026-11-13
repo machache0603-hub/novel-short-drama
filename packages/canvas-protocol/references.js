@@ -37,6 +37,17 @@
     if (value.resourceId !== undefined) { if (!validId(value.resourceId)) invalid(); receipt.resourceId = value.resourceId; }
     return receipt;
   }
+  function receiptRecord(job, checkpoint, reference, value) {
+    if (!validId(job?.id) || !Number.isSafeInteger(job.attempt) || job.attempt < 1 || checkpoint?.jobId !== job.id || checkpoint.attempt !== job.attempt || !validId(checkpoint.workspaceId) || !validId(checkpoint.conversationId)) invalid();
+    const ref = validateReference(reference), receipt = validateReceipt({ ...value, phase:'uploaded' }, ref);
+    return { schemaVersion:1, jobId:job.id, attempt:job.attempt, sessionId:job.sessionId || '', workspaceId:checkpoint.workspaceId, conversationId:checkpoint.conversationId, reference:ref, receipt };
+  }
+  function cachedReceipt(record, job, checkpoint, reference) {
+    if (!record) return;
+    const expected = receiptRecord(job, checkpoint, reference, record.receipt);
+    if (record.schemaVersion !== 1 || ['jobId','attempt','sessionId','workspaceId','conversationId'].some(key=>record[key] !== expected[key]) || JSON.stringify(validateReference(record.reference)) !== JSON.stringify(expected.reference)) invalid();
+    return expected.receipt;
+  }
   function orderedReferences(references) {
     if (!Array.isArray(references) || references.length > 11) invalid();
     const refs = references.map((ref, index) => validateReference({ ...ref, referenceIndex: index }));
@@ -76,7 +87,7 @@
 
   // No closed-over module variables: serialized into Electron / Chrome MAIN.
   async function pageReference(action, input) {
-    const failed = (reason, dispatched = false) => ({ ok: false, reason, dispatched });
+    const failed = (reason, dispatched = false, diagnostic) => ({ ok: false, reason, dispatched, ...(diagnostic ? { diagnostic } : {}) });
     const validId = value => typeof value === 'string' && /^[\w:-]{1,200}$/.test(value) && value !== '0';
     const state = window.__mojianCanvasProtocolV1;
     const inScope = () => location.origin === 'https://www.doubao.com' && /^\/chat(?:\/[\w-]+)?\/?$/.test(location.pathname) && state && state === window.__mojianCanvasProtocolV1 && state.id === input?.id && state.attempt === input?.attempt && state.route === location.pathname && !state.controller.signal.aborted;
@@ -84,9 +95,12 @@
     const guard = () => { if (!inScope()) throw new Error('page_changed'); };
     const store = state.referenceUploads ||= Object.create(null);
     let entry = validId(input?.requestId) ? store[input.requestId] : undefined;
-    const snapshot = value => value ? { ok: value.phase !== 'failed' && value.phase !== 'unknown', phase: value.phase, received: value.received, ...(value.receipt ? { receipt: { ...value.receipt } } : {}), ...(value.reason ? { reason: value.reason, dispatched: value.dispatched } : {}) } : { ok: true, phase: 'unknown' };
+    const snapshot = value => value ? { ok: value.phase !== 'failed' && value.phase !== 'unknown', phase: value.phase, received: value.received, ...(value.receipt ? { receipt: { ...value.receipt } } : {}), ...(value.diagnostic ? { diagnostic: { ...value.diagnostic } } : {}), ...(value.reason ? { reason: value.reason, dispatched: value.dispatched } : {}) } : { ok: true, phase: 'unknown' };
     const release = value => { value.chunks = []; value.received = 0; delete value.file; delete value.decoded; };
-    const terminal = (value, reason, phase = 'failed') => { value.phase = phase; value.reason = reason; release(value); };
+    const terminal = (value, reason, phase = 'failed', uploadState, code) => {
+      value.phase = phase; value.reason = reason; release(value);
+      if (uploadState) { value.diagnostic = { stage:'reference_upload', referenceIndex:value.reference.referenceIndex, uploadState }; const number = typeof code === 'string' && /^-?\d+$/.test(code) ? Number(code) : code; if (Number.isSafeInteger(number)) value.diagnostic.uploadCode = number; }
+    };
     // The SDK's return value is only an opaque, page-local cancellation handle.
     // Its type/presence proves neither success nor failure. Never cancel without
     // a specific handle: some SDK versions treat an empty argument as cancel-all.
@@ -148,7 +162,7 @@
       if (action === 'inspect') return snapshot(entry);
       if (action === 'dispose') {
         if (!entry) return { ok: true, phase: 'unknown' };
-        if (entry.dispatched) { if (entry.phase !== 'uploaded') { terminal(entry, 'reference_upload_unknown', 'unknown'); cancelUpload(entry); } }
+        if (entry.dispatched) { if (entry.phase !== 'uploaded') { entry.cancelled = true; terminal(entry, 'reference_upload_unknown', 'unknown', 'upload_aborted'); cancelUpload(entry); } }
         else { release(entry); entry.phase = 'disposed'; }
         entry.finish?.(); return snapshot(entry);
       }
@@ -162,7 +176,25 @@
         if (Object.keys(store).length >= 11 || Object.values(store).some(value => ['receiving', 'validating', 'validated', 'prepared', 'uploading'].includes(value.phase))) return failed('reference_upload_unknown');
         if (Object.values(store).some(value => value.reference.assetId === ref.assetId)) return failed('reference_upload_unknown');
         if (Object.values(store).filter(value => value.reference.kind === ref.kind).length >= (ref.kind === 'image' ? 10 : 1)) return failed('reference_invalid');
-        entry = store[input.requestId] = { reference: { ...ref }, phase: 'receiving', chunks: [], received: 0, dispatched: false };
+        // A permit used for an earlier file cannot continue this new file.
+        // Only a later explicit owner action advances beyond this watermark.
+        const recoveryRevision = input.recoveryRevision ?? 0;
+        if (!Number.isSafeInteger(recoveryRevision) || recoveryRevision < 0) return failed('reference_invalid');
+        entry = store[input.requestId] = { reference: { ...ref }, recoveryRevision, phase: 'receiving', chunks: [], received: 0, dispatched: false };
+        return snapshot(entry);
+      }
+      if (action === 'recover') {
+        if (!entry) return { ok:true, phase:'unknown', diagnostic:{ stage:'reference_upload', referenceIndex:input.reference?.referenceIndex, uploadState:'receipt_unavailable' } };
+        const ref = input.reference;
+        if (!ref || ['assetId','referenceIndex','sha256','mime','size','kind','name','width','height','md5'].some(key=>ref[key] !== entry.reference[key])) return failed('reference_invalid');
+        if (entry.phase === 'uploaded') return snapshot(entry);
+        if (entry.phase === 'uploading' && entry.waiting) { await entry.waiting; return snapshot(entry); }
+        // This nonce is issued only by the authenticated manual continue API.
+        // Resume the original SDK handle, never call upload/addImageFile again.
+        if (Number.isSafeInteger(input.recoveryRevision) && input.recoveryRevision > (entry.recoveryRevision || 0) && entry.resume && !entry.cancelled && entry.sdkKey != null && ['sdk_error','sdk_rejected','upload_auth','upload_timeout'].includes(entry.diagnostic?.uploadState)) {
+          entry.recoveryRevision = input.recoveryRevision;
+          await entry.resume();
+        }
         return snapshot(entry);
       }
       if (!entry) return { ok: true, phase: 'unknown' };
@@ -210,41 +242,60 @@
       return snapshot(entry);
       }
       if (entry.phase !== 'prepared') return snapshot(entry);
-      const ref = entry.reference, file = entry.file, decoded = entry.decoded, uploader = entry.uploader;
-      if (!file || !decoded || !uploader) { terminal(entry, 'reference_upload_unknown', 'unknown'); return snapshot(entry); }
+      const ref = entry.reference, decoded = entry.decoded, uploader = entry.uploader;
+      let file = entry.file;
+      if (!file || !decoded || !uploader) { terminal(entry, 'reference_upload_unknown', 'unknown', 'receipt_unavailable'); return snapshot(entry); }
       entry.phase = 'uploading'; entry.dispatched = true; delete entry.file; delete entry.decoded;
-      await new Promise(resolve => {
+      const samePage = () => state === window.__mojianCanvasProtocolV1 && state.id === input.id && state.attempt === input.attempt && location.origin === 'https://www.doubao.com' && state.route === location.pathname;
+      const complete = event => {
+        if (entry.cancelled || entry.phase === 'uploaded' || !samePage()) return;
+        const result = event?.uploadResult;
+        const value = ref.kind === 'image' ? { uri: result?.ImageUri, width: result?.ImageWidth, height: result?.ImageHeight, format: ref.mime.slice(6) } : { vid: result?.Vid, width: result?.VideoMeta?.Width, height: result?.VideoMeta?.Height, duration: result?.VideoMeta?.Duration, format: result?.VideoMeta?.Format, ...(result?.VideoMeta?.Codec !== undefined ? { codec: result.VideoMeta.Codec } : {}) };
+        const validResource = ref.kind === 'image' ? typeof value.uri === 'string' && /^tos-[\w-]+\/[\w./-]{1,1900}$/.test(value.uri) && !value.uri.includes('..') : typeof value.vid === 'string' && /^v[\w-]{1,127}$/.test(value.vid) && Number.isFinite(value.duration) && value.duration > 0 && Math.abs(value.duration - decoded.duration) <= Math.max(0.25, decoded.duration * 0.01) && value.format === 'mp4' && (value.codec === undefined || typeof value.codec === 'string' && /^[\w.,-]{1,64}$/.test(value.codec));
+        if (!validResource) terminal(entry, 'reference_upload_unknown', 'unknown', 'receipt_shape');
+        else if (value.width !== decoded.width || value.height !== decoded.height) terminal(entry, 'reference_upload_unknown', 'unknown', 'receipt_dimensions');
+        else { entry.receipt = { assetId: ref.assetId, referenceIndex: ref.referenceIndex, sha256: ref.sha256, phase: 'uploaded', ...value }; entry.phase = 'uploaded'; delete entry.reason; delete entry.diagnostic; }
+        entry.finish?.();
+      };
+      const failedUpload = (code, uploadState = 'sdk_error') => {
+        if (entry.cancelled || entry.phase !== 'uploading') return;
+        terminal(entry, 'reference_upload_unknown', 'unknown', uploadState, code);
+        // Retain the original SDK handle for a later explicit continuation.
+        entry.finish?.();
+      };
+      const wait = resume => new Promise(resolve => {
+        entry.phase = 'uploading'; delete entry.reason; delete entry.diagnostic;
         let done = false;
-        const finish = () => { if (done) return; done = true; clearTimeout(timer); state.controller.signal.removeEventListener('abort', abort); delete entry.finish; resolve(); };
+        const signal = state.controller.signal;
+        const finish = () => { if (done) return; done = true; clearTimeout(timer); signal.removeEventListener('abort', abort); if (entry.finish === finish) delete entry.finish; resolve(); };
         entry.finish = finish;
-        const abort = () => { if (entry.phase !== 'uploaded') { terminal(entry, 'reference_upload_unknown', 'unknown'); cancelUpload(entry); } finish(); };
-        const timer = setTimeout(abort, 180000); state.controller.signal.addEventListener('abort', abort, { once: true });
+        const abort = () => { if (entry.phase !== 'uploaded') { entry.cancelled = true; terminal(entry, 'reference_upload_unknown', 'unknown', 'upload_aborted'); cancelUpload(entry); } finish(); };
+        const timer = setTimeout(() => {
+          if (entry.phase === 'uploaded') { finish(); return; }
+          terminal(entry, 'reference_upload_unknown', 'unknown', 'upload_timeout');
+          if (entry.sdkKey != null && typeof uploader.pause === 'function' && typeof uploader.resume === 'function') {
+            try { Promise.resolve(uploader.pause(entry.sdkKey)).catch(() => { entry.cancelled = true; cancelUpload(entry); }); }
+            catch { entry.cancelled = true; cancelUpload(entry); }
+          } else { entry.cancelled = true; cancelUpload(entry); }
+          finish();
+        }, 180000); signal.addEventListener('abort', abort, { once:true });
         try {
-          const task = uploader.upload(file, {
-            complete: event => {
-              if (done || entry.phase !== 'uploading') return;
-              if (!inScope()) { abort(); return; }
-              const result = event?.uploadResult;
-              const value = ref.kind === 'image' ? { uri: result?.ImageUri, width: result?.ImageWidth, height: result?.ImageHeight, format: ref.mime.slice(6) } : { vid: result?.Vid, width: result?.VideoMeta?.Width, height: result?.VideoMeta?.Height, duration: result?.VideoMeta?.Duration, format: result?.VideoMeta?.Format, ...(result?.VideoMeta?.Codec !== undefined ? { codec: result.VideoMeta.Codec } : {}) };
-              const validResource = ref.kind === 'image' ? typeof value.uri === 'string' && /^tos-[\w-]+\/[\w./-]{1,1900}$/.test(value.uri) && !value.uri.includes('..') : typeof value.vid === 'string' && /^v[\w-]{1,127}$/.test(value.vid) && Number.isFinite(value.duration) && value.duration > 0 && Math.abs(value.duration - decoded.duration) <= Math.max(0.25, decoded.duration * 0.01) && value.format === 'mp4' && (value.codec === undefined || typeof value.codec === 'string' && /^[\w.,-]{1,64}$/.test(value.codec));
-              if (!validResource || value.width !== decoded.width || value.height !== decoded.height) terminal(entry, 'reference_upload_unknown', 'unknown');
-              else { entry.receipt = { assetId: ref.assetId, referenceIndex: ref.referenceIndex, sha256: ref.sha256, phase: 'uploaded', ...value }; entry.phase = 'uploaded'; }
-              finish();
-            },
-            error: () => { if (!done && entry.phase === 'uploading') { terminal(entry, 'reference_upload_unknown', 'unknown'); cancelUpload(entry); finish(); } }
-          });
+          const task = resume ? uploader.resume(entry.sdkKey) : uploader.upload(file, { complete, error:event=>failedUpload(event?.extra?.errorCode, event?.extra?.message === 'refreshToken error' ? 'upload_auth' : 'sdk_error') });
+          file = undefined;
           Promise.resolve(task).then(key => {
-            entry.sdkKey = key;
-            if (done && entry.phase !== 'uploaded') cancelUpload(entry);
-          }, () => { if (!done) { terminal(entry, 'reference_upload_unknown', 'unknown'); cancelUpload(entry); finish(); } });
-        } catch { terminal(entry, 'reference_upload_unknown', 'unknown'); finish(); }
+            if (!resume) entry.sdkKey = key;
+            if (entry.cancelled && entry.phase !== 'uploaded') cancelUpload(entry);
+          }, () => failedUpload(undefined, 'sdk_rejected'));
+        } catch { failedUpload(undefined, 'sdk_rejected'); }
       });
+      entry.resume = typeof uploader.resume === 'function' ? () => (entry.waiting = wait(true)) : undefined;
+      entry.waiting = wait(false); await entry.waiting;
       return snapshot(entry);
     } catch (error) {
       const reason = ['reference_invalid', 'reference_upload_unavailable', 'page_changed'].includes(error?.message) ? error.message : entry?.dispatched ? 'reference_upload_unknown' : 'reference_invalid';
       if (entry && !['uploaded', 'disposed'].includes(entry.phase) && !(reason === 'reference_upload_unavailable' && entry.phase === 'validated')) terminal(entry, reason, entry.dispatched ? 'unknown' : 'failed');
-      return failed(reason, entry?.dispatched === true);
+      return failed(reason, entry?.dispatched === true, entry?.diagnostic);
     }
   }
-  return { pageReference, validateReference, validateReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS };
+  return { pageReference, validateReference, validateReceipt, receiptRecord, cachedReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS };
 });
