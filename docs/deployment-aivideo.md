@@ -1,5 +1,21 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-13：DB3 / DB4 自动本地访客会话池（20261113-canvas-profiles，已上线）
+
+EXE **0.1.6** / Chrome 桥接 **0.1.5** 增加真正隔离的本机配置：独立 UUID、Cookie 存储与固定指纹种子，每份两次生成提交许可后换新配置，成功/失败/超时/未知均计数。默认三配置、最多六项在途，配置数可设 1～16；同父连接批次仍为 1～100 项。原生成固定原身份继续回传，服务端许可、本机屏障和明确清理完成回执三者核对后才清理退休配置。未知操作及旧任务不迁移、重做或被升级自动恢复。DB4 自动池由 EXE 管理已安装 Chrome 的独立进程/目录，扩展一次连接本机引擎。完整架构、使用与实际额度边界见 [自动本地会话池](canvas-protocol-profiles.md)。
+
+- 实现提交 `1f1f55c`；冻结 1539 份源码 / 9678975 字节，清单 `7b1a24766749dbea0167f7652dc1a41b4ef194dc4314c44be195b3bcfe7ba34b`，归档 `7cb2c74f5e448af3745714ff9c3c799ceba4de893fc72101ba74e7b6090018e2`。Linux 全量 Go vet/test/build、Canvas(Profiles|Scheduler|Video|References)/VideoBatch race、正式二进制、105 项 CJS、前端同锁依赖/lint/build/71 项专项等 10 项全部通过。原完整前端工作流 20 项历史失败未计作通过。最终记录跟进只改文档，不改已核验运行源码或包。
+- 真实 Electron 与已安装 Chrome 的 Cookie/localStorage、稳定且不同的指纹、未知禁止清理与清理不影响另一活跃配置共四项通过。双客户端各六项完整隔离链路：三配置各两次、旧配置仍生成时启用下一份、六份原结果回传并清理，含 PNG/MP4 SDK 上传和登记；上游接口均为隔离夹具，本轮真实生成数为 0。旧单配置的 EXE 十四组、Chrome 十五组参考/进度/未知回执回归通过；软件更新界面八项通过。
+- QA 安装器八项安装/重装/卸载及旧 0.1.1 配对、Cookie、未知检查点保留检查通过，未操作用户原程序。首轮在卸载后再次启动安装器返回 Windows 0xC0000005，六项已经通过；保留失败报告后，相同 SHA 安装器在新隔离目录完整八项通过。未更改安装器或放宽检查。早期启动时序和 UI 接线问题已修复，增加初始化、重启清理和未确认领取禁止切换引擎回归。
+- 服务器旧临时辅助脚本及缓存已不存在；首轮 Go 和 CJS 均通过后在旧缓存路径处停止。发布工具改为本目录自带并固定摘要的只读检查器和基线，按相同 lock 新建依赖缓存，最终完整重跑 10 项通过；失败证据保留。工具不输出配置凭据正文或改动业务记录，未跳过任一检查。
+- **2026-11-13 09:33:46（UTC+8）** 从 `releases/20261113-canvas-batch-ui` 切到 `releases/20261113-canvas-profiles`，耗时 35.23 秒。922 份元数据备份逐份读回；后端 `88f571ef110b3a40d5d0fc65b65c70bed0eccd0aa2dc0d9b02a4e27181316ccd`，API PID `2832228`。原生托管 PID `2756015` / 0.1.40、原配置凭据、DB1/DB2 实现、钱包和费用算法保持；文件存储模式，无新迁移或环境变量。
+- 切换即时核验 42 份原任务/检查点保持。随后公开核验先捕获一条原 DB2 暂停任务的 `usageRecord.browser.lastSeen` 心跳更新，继而在 **09:36:37** 收到网站已认证 `POST /api/workflows/.../runs/.../stop`（200）。按原元数据备份逐字段核实，其 revision 仅增一、停止日志与原历史前缀一致，原身份/检查点/素材/提交信息保持；其余 **41** 份原任务完整一致，13 份图片/账务记录一致。原快照不改写；另保存固定摘要的已审计外部停止比较快照，之后完整公开核验通过。未把该记录声称为逐字段未变，未覆盖或撤回手动停止，也未通过宽泛忽略状态来放行。
+- 45 份公网文件、固定 Ed25519 更新源、2129 份旧静态资源、未认证 GET/POST 配置分配与清理 401、扩展 CORS 均核验。39 份实际 Linux 静态文件逐 hash 镜像，并用公网实际静态字节配 loopback 业务 API 完成 `#/storyboard-flow → 连接说明 → 参考素材 → 批次百分比 → 刷新 → 单项结束等待` 的 12 组检查。1440×1000、440×900、页面身份/非空/控制台/交互/截图通过；Browser plugin 不可用，采用既有 Playwright；截图已查看。页面错误、生产已认证业务写入和新增生成均为 0。
+- 正式 [EXE 0.1.6 安装包](https://aivideo.qiongzt.com/clients/mojian-canvas-helper-setup.exe) 为 114494296 字节，SHA256 `6e7ac349f48face4268120a0716d054365fbc8a82b0fa92d3853ebbf9848e10e`；便携 ZIP `f6efbbd7b73454efff7795d10ff9a29a3e6e70671a434106415b8578db068b2e`；[Chrome 桥接 0.1.5](https://aivideo.qiongzt.com/extensions/doubao-canvas-bridge.zip) `056bb22711e8da22f7599ac88bc34a7eb95730e37a0dcd94bc206c0c20b389a7`；签名清单 `7fb82b7ea54d88f67b4757d6aca3e93010b82e794940d110a39879de5e06cade`。包内源码、CRC 和签名均核验，原生 ZIP 摘要保持；原私有签名密钥不进入源码、服务器或安装包，未新增 Authenticode 证书。
+
+发布输入/日志：私有 `/tmp/novel-canvas-profiles-20261113`；本机安全汇总 `artifacts/deployment/20261113-canvas-profiles`，界面证据在 Temp 同名目录 `published-ui`。备份 `/var/backups/dreamfactory/20261113-canvas-profiles`，其中持久 `tools/` 自带原活动检查器、固定基线和回滚工具，不依赖旧发布临时目录。回滚先暂停新领取并核对无活动任务，再执行 `python3 /var/backups/dreamfactory/20261113-canvas-profiles/tools/release.py rollback`，切回 `releases/20261113-canvas-batch-ui` 并重启 API；托管保持，不从备份覆盖发布后的业务数据。
+
+
 ## 2026-11-13：DB3 / DB4 原连接批量与会话保护（20261113-canvas-batch / batch-ui，已上线）
 
 新增独立 `canvas_protocol_batch`：同一执行连接支持 1～100 项队列，EXE 0.1.5 / Chrome 桥接 0.1.4 最多两项并行，每会话最多两次提交许可，失败、超时及未知同样消耗，达到后其余项等待。每项固定原会话、工作区、节点与提交身份；领取重放、租约接管、独立百分比、单路成片回传、未知缓存保留、单项停止和刷新恢复见 [DB3 / DB4 批量执行](canvas-protocol-batch.md)。不包含自动新建/切换访客、清 Cookie 或改指纹续额，不宣称批次队列全部成片。DB1/DB2 原生 0.1.40、托管、原计费与钱包保持。
