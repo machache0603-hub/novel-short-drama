@@ -174,6 +174,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			return fmt.Errorf("读取视频参考资料失败: %w", err)
 		}
 		item := contract.MediaInputDTO{AssetID: att.AssetID, Name: att.Name, Mime: file.Mime, Data: file.Data}
+		if (browser || canvas) && item.Name == "" {
+			item.Name = file.Name
+		}
 		if canvas {
 			item.ReferenceIndex = len(req.Images) + len(req.Videos)
 		}
@@ -210,10 +213,13 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 		switch {
 		case att.Kind == "img" || strings.HasPrefix(file.Mime, "image/"):
 			if browser && len(file.Data) == 0 {
-				return browserError(fmt.Sprintf("第 %d 张参考图为空文件，请重新上传", len(req.Images)+1))
+				return browserError(videoReferenceImageError(len(req.Images)+1, item.Name, "为空文件，请重新上传").Error())
 			}
 			if browser && len(file.Data) > maxImageBytes {
-				return browserError(fmt.Sprintf("第 %d 张参考图为 %.1fMB，超过本站个人账号连接的单张 30MB 上限，请压缩后重试", len(req.Images)+1, float64(len(file.Data))/(1<<20)))
+				return browserError(videoReferenceImageError(len(req.Images)+1, item.Name, fmt.Sprintf("为 %.1fMB，超过本站个人账号连接的单张 30MB 上限，请压缩后重试", float64(len(file.Data))/(1<<20))).Error())
+			}
+			if canvas && (len(file.Data) == 0 || len(file.Data) > maxImageBytes) {
+				return canvasError(videoReferenceImageError(len(req.Images)+1, item.Name, "为空文件或超过 20MB 单张上限，请检查原素材").Error())
 			}
 			if len(file.Data) == 0 || len(file.Data) > maxImageBytes {
 				return fmt.Errorf("参考图片不能为空，且单张不能超过 %dMB", maxImageBytes>>20)
@@ -233,10 +239,17 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 				}
 			}
 			if canvas {
-				item, err = compactCanvasReference(item, "image")
+				item, err = compactCanvasReference(item, "image", len(req.Images)+1)
 				if err != nil {
 					return err
 				}
+			}
+			if browser {
+				_, mime, err := videoReferenceImageConfig(file.Data, len(req.Images)+1, item.Name)
+				if err != nil {
+					return browserError(err.Error())
+				}
+				item.Mime, item.Name = mime, videoReferenceFilename(item.Name, mime)
 			}
 			req.Images = append(req.Images, item)
 			if canvas {

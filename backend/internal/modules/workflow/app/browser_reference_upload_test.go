@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -215,5 +216,123 @@ func TestBrowserDirectUploadWaitsForCapacityWithoutSavingIntent(t *testing.T) {
 	cancel()
 	if _, err := s.acquireBrowserImageSlot(cancelled); err == nil {
 		t.Fatal("decode capacity did not respect cancellation")
+	}
+}
+
+func TestBrowserImageMetadataUsesContentAndReportsNamedFailures(t *testing.T) {
+	for _, format := range []string{"jpeg", "webp", "png"} {
+		data := videoReferenceImageFixture(t, format)
+		meta, err := browserImageMetadata("image/png", data)
+		if err != nil || meta.Mime != "image/"+format || meta.Width != 4 || meta.Height != 3 || !strings.HasPrefix(meta.Preview, "data:image/jpeg;base64,") {
+			t.Fatal(format, meta, err)
+		}
+	}
+	for _, tc := range []struct {
+		data []byte
+		want string
+	}{
+		{videoReferenceImageFixture(t, "gif"), "不是有效的 PNG/JPEG/WebP"},
+		{[]byte("private corrupt file"), "不是有效的 PNG/JPEG/WebP"},
+		{videoReferenceOversizedPNG(t), "7000×6000，超过 4000 万像素上限"},
+		{videoReferenceImageFixture(t, "png")[:33], "参考图文件无法解码"},
+	} {
+		_, err := browserImageMetadataFor(tc.data, 3, `D:\private\人物 林昭.png`)
+		if err == nil || !strings.Contains(err.Error(), "第 3 张参考图「人物 林昭.png」") || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBrowserReferenceCreationAndDirectUploadUseActualMimeInPersonalAndPool(t *testing.T) {
+	for _, pool := range []bool{false, true} {
+		for _, tc := range []struct{ format, name, mime, want string }{
+			{"jpeg", "营地·种植区.png", "image/png", "营地·种植区.jpg"},
+			{"webp", "人物 林昭.png", "image/png", "人物 林昭.webp"},
+			{"png", "林芽.jpg", "image/jpeg", "林芽.png"},
+			{"jpeg", "没有扩展名", "application/octet-stream", "没有扩展名.jpg"},
+		} {
+			t.Run(fmt.Sprintf("pool-%t-%s-%s", pool, tc.format, tc.name), func(t *testing.T) {
+				s, ctx, token, device := browserFixture(t)
+				storeOwner := int64(1)
+				if pool {
+					var devices []map[string]string
+					s, _, devices, _ = poolFixture(t, 1, 3)
+					token, device, storeOwner = devices[0]["token"], "pool", 0
+				}
+				t.Cleanup(func() { s.imageDeliveryCancel(); s.imageDeliveryWG.Wait() })
+				data := videoReferenceImageFixture(t, tc.format)
+				original := AssetFile{Name: tc.name, Mime: tc.mime, Data: data}
+				assets := &externalTestAssets{files: map[string]AssetFile{"owned": original}}
+				s.assets = assets
+				detail, err := s.Create(ctx, "真实格式参考图")
+				if err != nil {
+					t.Fatal(err)
+				}
+				node := NodeDTO{ID: "video", Title: "参考图核验", Role: roleVideo, Model: "browser:" + device + ":seedance-2.0-fast", Input: "使用{{参考图:owned}}", Attachments: []AttachmentDTO{{AssetID: "owned", Kind: "img", Name: tc.name}}, Video: &VideoParamsDTO{Mode: "omni", DurationSec: 15, Resolution: "720p", AspectRatio: "16:9"}}
+				if err := s.Save(ctx, detail.Workflow.ID, SaveReq{Name: "真实格式参考图", Nodes: []NodeDTO{node}}); err != nil {
+					t.Fatal(err)
+				}
+				id, err := s.StartRun(ctx, detail.Workflow.ID, node.ID, "single")
+				if err != nil {
+					t.Fatal(err)
+				}
+				worker := ctx
+				if pool {
+					_, worker = poolClaim(t, s, token)
+				} else if _, err := s.ClaimBrowserVideo(ctx, token); err != nil {
+					t.Fatal(err)
+				}
+				before, err := s.browserVideos.Load(ctx, storeOwner)
+				if err != nil || len(before.Jobs) != 1 || before.Jobs[0].References[0].Mime != "image/"+tc.format || before.Jobs[0].References[0].Name != tc.want {
+					t.Fatal(before, err)
+				}
+				// 旧原生任务可能已保存扩展名推断的 MIME；只修正读取响应，不迁移快照。
+				before.Jobs[0].References[0].Mime, before.Jobs[0].References[0].Name = tc.mime, tc.name
+				if err := s.browserVideos.Save(ctx, storeOwner, before); err != nil {
+					t.Fatal(err)
+				}
+				name, mime, raw, err := s.BrowserReference(worker, token, id, "owned")
+				if err != nil || name != tc.want || mime != "image/"+tc.format || !bytes.Equal(raw, data) {
+					t.Fatal(name, mime, err)
+				}
+				meta, err := s.BrowserReferenceMetadata(worker, token, id, "owned")
+				if err != nil || meta.Mime != mime {
+					t.Fatal(meta, err)
+				}
+				after, _ := s.browserVideos.Load(ctx, storeOwner)
+				if !reflect.DeepEqual(before.Jobs, after.Jobs) || assets.files["owned"].Name != tc.name || assets.files["owned"].Mime != tc.mime {
+					t.Fatal("reference reads rewrote a snapshot or the asset")
+				}
+				observed := make(chan string, 1)
+				s.browserUpload = func(_ context.Context, _ doubaoweb.Ticket, actual string, body []byte) error {
+					if !bytes.Equal(body, data) {
+						return fmt.Errorf("unexpected local bytes")
+					}
+					observed <- actual
+					return nil
+				}
+				req := domain.BrowserReferenceUploadRequest{ID: "11111111-2222-3333-4444-555555555555", URL: "https://tos-hl-x.snssdk.com/upload/v1/service/original.png", Authorization: "isolated-test-ticket", SHA256: meta.SHA256}
+				result, err := s.BrowserReferenceUpload(worker, token, id, "owned", req)
+				if err != nil || result.Phase != "uploading" {
+					t.Fatal(result, err)
+				}
+				s.imageDeliveryWG.Wait()
+				select {
+				case actual := <-observed:
+					if actual != mime {
+						t.Fatal("direct upload used extension MIME", actual)
+					}
+				default:
+					t.Fatal("local upload not called")
+				}
+				if _, err := s.BrowserReferenceUpload(worker, token, id, "owned", req); err != nil || len(observed) != 0 {
+					t.Fatal("old receipt replayed its upload", err)
+				}
+				assets.files["owned"] = AssetFile{Name: tc.name, Mime: tc.mime, Data: append(append([]byte(nil), data...), 0)}
+				if _, _, _, err := s.BrowserReference(worker, token, id, "owned"); err == nil {
+					t.Fatal("changed image accepted")
+				}
+			})
+		}
 	}
 }

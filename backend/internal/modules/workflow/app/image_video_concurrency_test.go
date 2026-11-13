@@ -65,6 +65,8 @@ func TestIndependentImageDuringPlatformAndBrowserVideo(t *testing.T) {
 			n := concurrentImageNode()
 			v := NodeDTO{ID: "video", Title: "video", Role: roleVideo, IO: true, Model: "test-video", Input: "original video prompt"}
 			if kind == "browser" {
+				data := videoReferenceImageFixture(t, "png")
+				s.assets = &externalTestAssets{files: map[string]AssetFile{"a": {Name: "a.png", Mime: "image/png", Data: data}, "b": {Name: "b.png", Mime: "image/png", Data: data}}}
 				v.Model = "browser:" + device + ":seedance-2.0-fast"
 				v.Video = &VideoParamsDTO{Mode: "omni", DurationSec: 15, Resolution: "720p", AspectRatio: "16:9"}
 			}

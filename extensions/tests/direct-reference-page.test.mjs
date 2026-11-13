@@ -79,6 +79,24 @@ test('resource service cache revalidates changed module factories and restores t
   assert.equal(f.requests, 1)
 })
 
+test('JPEG 元数据决定直传文件后缀和资源格式，原 .png 名称不参与推断',async()=>{
+  const f=fixture('tos-d-x-lf.snssdk.com');
+  f.payload.job.referenceMode='canvas-v1';f.payload.job.references=[{name:'原素材.png',mime:'image/png'}];f.payload.meta.mime='image/jpeg';
+  f.sandbox.fetch=async raw=>{
+    const url=new URL(raw,f.sandbox.location.href);assert.equal(url.searchParams.get('FileExtension'),'.jpg');
+    return {ok:true,json:async()=>({Result:{UploadAddress:{StoreInfos:[{StoreUri:'service/reference.png',Auth:'fixture-auth'}],UploadHosts:['tos-d-x-lf.snssdk.com'],SessionKey:'fixture-session'}}})};
+  };
+  const prepared=await f.run('prepare',f.payload);assert.equal(prepared.ok,true);
+  f.sandbox.fetch=async()=>({ok:true,json:async()=>({Result:{Results:[{Uri:'service/reference.png',UriStatus:2000}]}})});
+  f.modules.MMT.H.ResourceRegister=async request=>{
+    const info=request.resource_list[0].meta.image_meta.image_info;
+    assert.equal(info.format,'jpeg');assert.match(info.file_name,/\.jpg$/);
+    return {code:0,data:{'service/reference.png':{resource_id:'registered'}}};
+  };
+  const payload={...f.payload,ticketId:prepared.ticket.id};
+  assert.equal((await f.run('commit',payload)).ok,true);assert.equal((await f.run('register',payload)).ok,true);
+});
+
 test('native registration commits the existing upload without adding an attachment or returning credentials', async () => {
   const f = fixture('tos-d-x-lf.snssdk.com')
   f.payload.job.referenceMode = 'canvas-v1'

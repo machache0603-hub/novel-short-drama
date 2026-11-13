@@ -33,6 +33,21 @@ test('同批同账号同画布的相同资产复用，其他批次不共享标�
   assert.equal((await f.run('find-image', f.payload(0))).binding, undefined)
   assert.equal((await f.run('verify-reference', { ...f.payload(0), bindings: [found.binding] })).ok, false)
 })
+test('旧扩展按元数据 jpeg 格式绑定原 .png 名称，不修改摘要和原引用身份',async()=>{
+  const f=fixture(),payload=f.payload(0);
+  payload.meta.mime='image/jpeg';
+  f.modules.MMT.H.GetFileURL=async request=>{
+    assert.equal(request.format,'jpeg');
+    return {data:{file_urls:[{main_url:'https://image.example/original.jpg'}]}};
+  };
+  const planned=await f.run('plan-image',payload);assert.equal(planned.ok,true);
+  const result=await f.run('bind-image',{...payload,plan:planned.plan});assert.equal(result.ok,true);
+  const item=f.projection.document.itemsById[result.binding.itemId];
+  assert.equal(item.asset.meta.mime,'image/jpeg');assert.equal(item.asset.imageMeta.original.format,'jpeg');
+  assert.equal(f.job.references[0].name,'同名.png');assert.equal(f.job.references[0].mime,'image/png');
+  assert.equal((await f.run('verify-reference',{...payload,bindings:[result.binding]})).ok,true);
+});
+
 function fixture(count = 1) {
   let account = 'account-one', created = 0, urlReads = 0, persisted = 0
   let document = { type: 'doc', content: [{ type: 'paragraph', content: [] }] }

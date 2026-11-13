@@ -21,6 +21,7 @@ func (r browserLargeImages) ReadAsset(context.Context, string) (AssetFile, error
 
 func TestBrowserLargeReferencesAreIndependentOfLegacyLimits(t *testing.T) {
 	buffer := make([]byte, 31<<20)
+	copy(buffer, videoReferenceImageFixture(t, "png"))
 	for _, tc := range []struct {
 		name, model string
 		count, size int
@@ -71,7 +72,9 @@ func TestBrowserLargeReferencesAreIndependentOfLegacyLimits(t *testing.T) {
 
 func TestBrowserSubmitAcceptsNineLargeReferencedImages(t *testing.T) {
 	s, ctx, token, device := browserFixture(t)
-	s.assets = browserLargeImages{make([]byte, 20<<20), 20 << 20}
+	imageData := make([]byte, 20<<20)
+	copy(imageData, videoReferenceImageFixture(t, "png"))
+	s.assets = browserLargeImages{imageData, len(imageData)}
 	detail, err := s.Create(ctx, "large references")
 	if err != nil {
 		t.Fatal(err)

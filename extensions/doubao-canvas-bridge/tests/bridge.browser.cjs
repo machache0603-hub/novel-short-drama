@@ -19,7 +19,7 @@ async function main() {
   await fs.cp(source, extension, { recursive: true, filter: item => item !== path.join(source, 'tests') });
   await fs.mkdir(path.join(extension, 'shared'), { recursive: true });
   for (const name of ['core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js']) await fs.copyFile(path.join(root, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
-  const referenceFixtures = await referenceFixture.references(), referenceReads = [], nativeUploads = [], registrations = [];
+  const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference')}), referenceReads = [], nativeUploads = [], registrations = [];
   let job, node, progressJob = false, rejectExec = false, loseExec = false, rejectUpload = true, remoteBlocked = false, sdkUnknown = false, blockedCalls = 0, creates = 0, submits = 0, uploads = 0;
   const mediaArg = process.argv.indexOf('--media-file'), sourceArg = process.argv.indexOf('--media-source');
   const mediaFile = mediaArg >= 0 ? process.argv[mediaArg + 1] : null;

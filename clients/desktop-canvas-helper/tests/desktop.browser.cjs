@@ -24,7 +24,7 @@ async function main() {
   const movie = mediaFile ? await fs.readFile(mediaFile) : Buffer.from('0000ftypisom00000000000000000000');
   const mediaFormat = protocol.validateMediaBytes(movie), mediaHash = createHash('sha256').update(movie).digest('hex');
   const fixtureMedia = path.join(directory, 'fixture-media' + mediaFormat.extension); await fs.writeFile(fixtureMedia, movie);
-  const referenceFixtures = await referenceFixture.references();
+  const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference')});
   const events = [], permits = new Set(), permitTimes = [], referenceReads = [], uploadedHashes = []; let job, uploads = 0, rejectUpload = false, mediaMetadata = null;
   const server = http.createServer(async (request, response) => {
     const chunks = []; for await (const chunk of request) chunks.push(chunk);

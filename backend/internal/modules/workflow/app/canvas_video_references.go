@@ -8,13 +8,10 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"path"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf16"
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/internal/task/contract"
@@ -42,45 +39,30 @@ func canvasNeedsReferences(j domain.CanvasVideoJob) bool {
 }
 
 func canvasReferenceFilename(name, mime string) string {
-	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
-	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '_'
-		}
-		return r
-	}, name))
-	if name == "" || name == "." || name == ".." || name == "/" {
-		name = "reference." + strings.TrimPrefix(strings.TrimPrefix(mime, "image/"), "video/")
-	}
-	units := 0
-	var safe strings.Builder
-	for _, r := range name {
-		size := len(utf16.Encode([]rune{r}))
-		if units+size > 255 {
-			break
-		}
-		safe.WriteRune(r)
-		units += size
-	}
-	return safe.String()
+	return videoReferenceFilename(name, mime)
 }
 
-func canvasReferenceSnapshot(item contract.MediaInputDTO, kind string) (domain.CanvasVideoReference, error) {
+func canvasReferenceSnapshot(item contract.MediaInputDTO, kind string, imageNumber ...int) (domain.CanvasVideoReference, error) {
 	out := domain.CanvasVideoReference{AssetID: item.AssetID, ReferenceIndex: item.ReferenceIndex, Kind: kind, Name: canvasReferenceFilename(item.Name, item.Mime), Mime: item.Mime, Size: int64(len(item.Data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(item.Data)), MD5: fmt.Sprintf("%x", md5.Sum(item.Data))}
 	if item.AssetID == "0" || !canvasReferenceID.MatchString(item.AssetID) {
 		return out, canvasError("参考素材身份或名称无效")
 	}
 	if kind == "image" {
-		if len(item.Data) == 0 || len(item.Data) > canvasReferenceImageBytes || !slices.Contains([]string{"image/png", "image/jpeg", "image/webp"}, item.Mime) {
-			return out, canvasError("画布协议参考图仅支持不超过 20MB 的 PNG、JPEG、WebP")
+		number := item.ReferenceIndex + 1
+		if len(imageNumber) > 0 {
+			number = imageNumber[0]
 		}
-		cfg, format, err := image.DecodeConfig(bytes.NewReader(item.Data))
-		if err != nil || item.Mime != "image/"+format || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
-			return out, canvasError("参考图格式无效或像素过大，请检查原素材")
+		if len(item.Data) > canvasReferenceImageBytes {
+			return out, canvasError(videoReferenceImageError(number, item.Name, "超过 20MB 单张上限，请压缩后重新上传").Error())
+		}
+		cfg, mime, err := videoReferenceImageConfig(item.Data, number, item.Name)
+		if err != nil {
+			return out, canvasError(err.Error())
 		}
 		if _, _, err = image.Decode(bytes.NewReader(item.Data)); err != nil {
-			return out, canvasError("参考图文件无法解码，请检查原素材")
+			return out, canvasError(videoReferenceImageError(number, item.Name, "：参考图文件无法解码，请检查原素材").Error())
 		}
+		out.Mime, out.Name = mime, canvasReferenceFilename(item.Name, mime)
 		out.Width, out.Height = cfg.Width, cfg.Height
 	} else if kind == "video" {
 		if item.Mime != "video/mp4" || len(item.Data) < 16 || len(item.Data) > canvasReferenceVideoBytes || string(item.Data[4:8]) != "ftyp" || string(item.Data[8:12]) == "qt  " {
@@ -95,8 +77,8 @@ func canvasReferenceSnapshot(item contract.MediaInputDTO, kind string) (domain.C
 // Called while assembling one authorized asset at a time. All large buffers
 // become unreachable before the next asset is read; only verified metadata is
 // retained in the request. Other execution channels keep their original DTOs.
-func compactCanvasReference(item contract.MediaInputDTO, kind string) (contract.MediaInputDTO, error) {
-	ref, err := canvasReferenceSnapshot(item, kind)
+func compactCanvasReference(item contract.MediaInputDTO, kind string, imageNumber ...int) (contract.MediaInputDTO, error) {
+	ref, err := canvasReferenceSnapshot(item, kind, imageNumber...)
 	if err != nil {
 		return contract.MediaInputDTO{}, err
 	}
@@ -137,13 +119,13 @@ func canvasReferences(req contract.RequestDTO) ([]domain.CanvasVideoReference, e
 		kind  string
 		items []contract.MediaInputDTO
 	}{{"image", req.Images}, {"video", req.Videos}} {
-		for _, item := range group.items {
+		for number, item := range group.items {
 			var ref domain.CanvasVideoReference
 			var err error
 			if item.Data == nil {
 				ref, err = canvasReferenceFromMetadata(item, group.kind)
 			} else {
-				ref, err = canvasReferenceSnapshot(item, group.kind)
+				ref, err = canvasReferenceSnapshot(item, group.kind, number+1)
 			}
 			if err != nil {
 				return nil, err
@@ -190,7 +172,7 @@ func (s *service) CanvasVideoReference(ctx context.Context, token, id, assetID s
 	if err != nil {
 		return domain.CanvasVideoReference{}, nil, canvasError("无法读取原参考素材，请核对原任务资产")
 	}
-	if file.Mime != ref.Mime || int64(len(file.Data)) != ref.Size || fmt.Sprintf("%x", sha256.Sum256(file.Data)) != ref.SHA256 {
+	if int64(len(file.Data)) != ref.Size || fmt.Sprintf("%x", sha256.Sum256(file.Data)) != ref.SHA256 {
 		return domain.CanvasVideoReference{}, nil, canvasError("参考素材内容已变更，请结束原任务后重新发送")
 	}
 	// Revocation, stop, or attempt changes during storage I/O must not release bytes.

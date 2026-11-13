@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const fixtureMime=process.argv.includes('--jpeg-reference')?'image/jpeg':'image/png'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const page = await browser.newPage()
 const errors = []; page.on('pageerror', e => errors.push(e.message))
@@ -10,12 +11,12 @@ await page.route('https://fixture.example/**', async route => {
   if (name.endsWith('.js')) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('../doubao-browser/' + name, import.meta.url), 'utf8') })
   return route.fulfill({ contentType: 'text/html', body: '<script type="module" src="/reference-transfer.js"></script>' })
 })
-await page.addInitScript(() => {
+await page.addInitScript(mime => {
   window.handlers = []; window.downloads = 0; window.slow = false; window.bad = false
   window.chrome = { runtime: { id: 'test', getURL: () => 'https://fixture.example/', sendMessage: async () => {}, onMessage: { addListener: f => handlers.push(f) } } }
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 2
   canvas.getContext('2d').fillRect(0, 0, 2, 2)
-  const png = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), c => c.charCodeAt(0))
+  const png = Uint8Array.from(atob(canvas.toDataURL(mime).split(',')[1]), c => c.charCodeAt(0))
   window.fetch = async (_, options) => {
     downloads++
     const bytes = new Uint8Array(19573215); bytes.set(window.bad ? new Uint8Array(png.length) : png)
@@ -28,9 +29,9 @@ await page.addInitScript(() => {
         if (offset === bytes.length) { c.close(); return }
         const end = Math.min(offset + 512 * 1024, bytes.length); c.enqueue(bytes.slice(offset, end)); offset = end
       },
-    }), { headers: { 'Content-Type': 'image/png', 'Content-Length': String(bytes.length) } })
+    }), { headers: { 'Content-Type': mime, 'Content-Length': String(bytes.length) } })
   }
-})
+},fixtureMime)
 let data = { config: { origin: 'https://site.example', token: 'fixture-only' }, jobId: 'job', assetId: 'one' }
 const call = (command, extra = {}) => page.evaluate(m => new Promise(resolve => handlers[0]({ target: 'reference-transfer', ...m }, { id: 'test', url: 'https://fixture.example/worker.js' }, resolve)), { command, ...data, ...extra })
 async function ready() {

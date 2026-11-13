@@ -3,6 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { pageReference, validateReference, validateReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS } = require('./references.js');
 const imageBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, ...Buffer.from('local fixture bytes')]);
 const videoBytes = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, ...Buffer.from('local mp4 fixture')]);
@@ -42,9 +44,11 @@ function harness(settings = {}) {
   vm.runInContext('globalThis.invoke = ' + pageReference.toString(), context);
   const ref = reference(settings.kind || 'image');
   if (settings.bytes) Object.assign(ref, { size: settings.bytes.length, sha256: crypto.createHash('sha256').update(settings.bytes).digest('hex'), md5: crypto.createHash('md5').update(settings.bytes).digest('hex') });
+  if(settings.mime)ref.mime=settings.mime;
+  if(settings.name)ref.name=settings.name;
   const input = { id: master.id, attempt: master.attempt, requestId: 'reference-fixture', reference: ref };
   const call = (action, extra = {}) => vm.runInContext('invoke', context)(action, { ...input, ...extra });
-  const feed = async (extra = {}) => { assert.equal((await call('begin', extra)).phase, 'receiving'); const bytes = settings.kind === 'video' ? videoBytes : imageBytes; return call('append', { offset: 0, data: bytes.toString('base64') }); };
+  const feed = async (extra = {}) => { assert.equal((await call('begin', extra)).phase, 'receiving'); const bytes = settings.bytes || (settings.kind === 'video' ? videoBytes : imageBytes); return call('append', { offset: 0, data: bytes.toString('base64') }); };
   const succeed = () => completion.complete({ uploadResult: settings.kind === 'video' ? { Vid: 'vFixture01', VideoMeta: { Width: 1280, Height: 720, Duration: 5, Format: 'mp4', Codec: 'h264' } } : { ImageUri: 'tos-cn-fixture/reference.png', ImageWidth: 1280, ImageHeight: 720 } });
   return { call, feed, ref, input, master, context, controller, cancelledHandles, succeed, expire: () => uploadTimer.callback(), get uploads() { return uploads; }, get cancelled() { return cancelCount; }, get completion() { return completion; }, get file() { return sdkFile; } };
 }
@@ -86,6 +90,19 @@ test('Serialized MAIN uploader prepares verified bytes without SDK writes and st
   assert.equal(done.receipt.uri, 'tos-cn-fixture/reference.png'); assert.equal(JSON.stringify(done).includes('secret'), false);
   assert.equal((await h.call('start')).phase, 'uploaded'); assert.equal(h.uploads, 1);
   await h.call('dispose'); await h.call('begin'); await h.call('start'); assert.equal(h.uploads, 1);
+});
+
+test('JPEG bytes with a .png name use authoritative MIME through SDK upload and registration',async()=>{
+  const bytes=fs.readFileSync(path.join(__dirname,'tests/fixtures/reference.jpg'));
+  const h=harness({bytes,mime:'image/jpeg',name:'营地·种植区.png'});
+  await h.feed();assert.equal((await h.call('prepare')).phase,'prepared');
+  const result=await h.call('start');assert.equal(result.phase,'uploaded');assert.equal(result.receipt.format,'jpeg');
+  assert.equal(h.file.type,'image/jpeg');assert.equal(h.file.name,'营地·种植区.png');
+  assert.equal(validateReceipt(result.receipt,h.ref).format,'jpeg');
+  const registration=buildRegistration(h.ref,result.receipt,{id:'cv_fixture',attempt:1});
+  assert.equal(registration.resource_list[0].meta.image_meta.image_info.format,'jpeg');
+  assert.throws(()=>validateReceipt({...result.receipt,format:'png'},h.ref),/reference_invalid/);
+  assert.equal(h.uploads,1);
 });
 
 test('Opaque numeric/object/void SDK handles never decide acceptance before a delayed verified callback', async () => {

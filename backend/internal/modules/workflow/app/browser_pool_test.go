@@ -267,6 +267,7 @@ func TestBrowserPoolPreSubmitFailureReassignsAndRejectsOldAttempt(t *testing.T) 
 type poolAssets struct {
 	savedFor int64
 	count    int
+	image    []byte
 }
 
 func (a *poolAssets) SaveAsset(ctx context.Context, _, name string, _ []byte) (string, string, error) {
@@ -280,13 +281,13 @@ func (a *poolAssets) ReadAsset(ctx context.Context, id string) (AssetFile, error
 	if u.ID != 1 || id != "owned" {
 		return AssetFile{}, ErrUnauthorized
 	}
-	return AssetFile{Name: "参考.png", Mime: "image/png", Data: []byte{1, 2, 3}}, nil
+	return AssetFile{Name: "参考.png", Mime: "image/png", Data: a.image}, nil
 }
 
 func TestBrowserPoolResultOwnerOriginalPriceAndIdempotentCharge(t *testing.T) {
 	s, admin, devices, b := poolFixture(t, 1, 3)
 	user := testWorkflowContext()
-	sink := &poolAssets{}
+	sink := &poolAssets{image: videoReferenceImageFixture(t, "png")}
 	s.assetSink, s.assets = sink, sink
 	wf, id := browserWorkflow(t, s, user, "pool")
 	st, _ := s.browserVideos.Load(user, 0)

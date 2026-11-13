@@ -3,11 +3,11 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-async function references() {
+async function references({jpeg=false}={}) {
   const refs = [];
   // Video first deliberately detects accidental image-first reordering.
-  for (const [kind, name, mime] of [['video','reference.mp4','video/mp4'],['image','reference.png','image/png']]) {
-    const bytes = await fs.readFile(path.join(__dirname, 'fixtures', name));
+  for (const [kind, name, mime] of [['video','reference.mp4','video/mp4'],['image','reference.png',jpeg?'image/jpeg':'image/png']]) {
+    const bytes = await fs.readFile(path.join(__dirname, 'fixtures', jpeg&&kind==='image'?'reference.jpg':name));
     refs.push({ bytes, reference: { assetId: 'fixture-' + kind, kind, name, mime, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), md5: createHash('md5').update(bytes).digest('hex'), width: 16, height: 16, referenceIndex: refs.length } });
   }
   return refs;

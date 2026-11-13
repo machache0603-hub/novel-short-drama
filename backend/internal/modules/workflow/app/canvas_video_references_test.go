@@ -20,7 +20,12 @@ import (
 
 func canvasReferenceFixture(t *testing.T, mixed bool) (*service, context.Context, string, string, string, *externalTestAssets) {
 	t.Helper()
-	s, ctx, token, device := canvasFixture(t, "electron")
+	return canvasReferenceFixtureFor(t, "electron", mixed)
+}
+
+func canvasReferenceFixtureFor(t *testing.T, runtime string, mixed bool, original ...AssetFile) (*service, context.Context, string, string, string, *externalTestAssets) {
+	t.Helper()
+	s, ctx, token, device := canvasFixture(t, runtime)
 	worker := domain.WithCanvasClient(context.Background(), "0.1.3", 1)
 	if work, err := s.ClaimCanvasVideo(worker, token); err != nil || work != nil {
 		t.Fatal(work, err)
@@ -31,6 +36,9 @@ func canvasReferenceFixture(t *testing.T, mixed bool) (*service, context.Context
 		"connected-current": {Name: "linked.png", Mime: "image/png", Data: images.files["connected-current"]},
 		"clip":              {Name: "clip.mp4", Mime: "video/mp4", Data: []byte("\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isom")},
 	}}
+	if len(original) > 0 {
+		assets.files["own"] = original[0]
+	}
 	s.assets = assets
 	detail, err := s.Create(ctx, "参考协议测试")
 	if err != nil {
@@ -155,8 +163,13 @@ func TestCanvasReferenceReadRequiresNarrowJobAttemptAndPinnedBytes(t *testing.T)
 	changed.Data = data
 	changed.Mime = "image/jpeg"
 	assets.files["own"] = changed
-	if _, err = s.CanvasVideoReferenceMetadata(worker, token, id, "own"); err == nil {
-		t.Fatal("changed MIME accepted")
+	if got, err := s.CanvasVideoReferenceMetadata(worker, token, id, "own"); err != nil || got.Mime != ref.Mime {
+		t.Fatal("extension-only MIME must not invalidate identical pinned bytes", got, err)
+	}
+	changed.Data = append(append([]byte(nil), data...), 0)
+	assets.files["own"] = changed
+	if _, _, err = s.CanvasVideoReference(worker, token, id, "own"); err == nil {
+		t.Fatal("changed size accepted")
 	}
 }
 
@@ -329,8 +342,8 @@ func TestCanvasReferenceMediaLimitsAndUnsupportedAudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mutate := range []func(*contract.MediaInputDTO){
-		func(i *contract.MediaInputDTO) { i.Mime = "image/gif" },
-		func(i *contract.MediaInputDTO) { i.Mime = "image/jpeg" },
+		func(i *contract.MediaInputDTO) { i.Data = videoReferenceImageFixture(t, "gif") },
+		func(i *contract.MediaInputDTO) { i.Data = []byte("damaged image") },
 		func(i *contract.MediaInputDTO) { i.Data = nil },
 		func(i *contract.MediaInputDTO) { i.Data = make([]byte, canvasReferenceImageBytes+1) },
 	} {
@@ -466,5 +479,160 @@ func TestCanvasReferenceCompactionPinsMetadataWithoutKeepingMediaBuffers(t *test
 	corrupt.Size = canvasReferenceImageBytes + 1
 	if _, err := canvasReferenceFromMetadata(corrupt, "image"); err == nil {
 		t.Fatal("oversized compact snapshot accepted")
+	}
+}
+
+func TestCanvasReferenceContentFormatCorrectsOnlySnapshotAndPreservesClientReceipts(t *testing.T) {
+	for _, tc := range []struct{ format, name, mime, want string }{
+		{"jpeg", "营地·种植区.png", "image/png", "营地·种植区.jpg"},
+		{"webp", "人物 林昭.png", "image/png", "人物 林昭.webp"},
+		{"png", "林芽.jpg", "image/jpeg", "林芽.png"},
+		{"jpeg", "没有扩展名", "application/octet-stream", "没有扩展名.jpg"},
+		{"jpeg", "原格式.jpeg", "image/jpeg", "原格式.jpeg"},
+	} {
+		t.Run(tc.format+"-"+tc.name, func(t *testing.T) {
+			item := contract.MediaInputDTO{AssetID: "original", ReferenceIndex: 1, Name: tc.name, Mime: tc.mime, Data: videoReferenceImageFixture(t, tc.format)}
+			ref, err := canvasReferenceSnapshot(item, "image")
+			if err != nil || ref.Mime != "image/"+tc.format || ref.Name != tc.want || canvasReferenceFilename(ref.Name, ref.Mime) != ref.Name {
+				t.Fatal(ref, err)
+			}
+			compact, err := compactCanvasReference(item, "image")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fromMetadata, err := canvasReferenceFromMetadata(compact, "image")
+			if err != nil || !reflect.DeepEqual(fromMetadata, ref) || item.Name != tc.name || item.Mime != tc.mime {
+				t.Fatal("snapshot compaction changed the asset or contract", fromMetadata, ref, err)
+			}
+			receipt := domain.CanvasVideoReferenceCheckpoint{AssetID: ref.AssetID, ReferenceIndex: ref.ReferenceIndex, SHA256: ref.SHA256, Phase: "uploaded", URI: "tos-fixture/original.png", Width: ref.Width, Height: ref.Height, Format: tc.format}
+			if !canvasReferenceReceiptValid(ref, receipt) {
+				t.Fatal("existing client format receipt rejected", receipt)
+			}
+		})
+	}
+	for _, mime := range []string{"image/jpeg", "image/png", "image/webp"} {
+		name := canvasReferenceFilename(strings.Repeat("😀", 200)+".wrong", mime)
+		if len(utf16.Encode([]rune(name))) > 255 || canvasReferenceFilename(name, mime) != name || !strings.HasSuffix(name, map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}[mime]) {
+			t.Fatal("extension must survive truncation and normalization", name)
+		}
+	}
+}
+
+func TestCanvasReferenceMislabeledAssetReadsInBothRuntimesWithoutRewritingOldSnapshots(t *testing.T) {
+	for _, runtime := range []string{"electron", "chrome"} {
+		for _, format := range []string{"jpeg", "webp", "png"} {
+			t.Run(runtime+"-"+format, func(t *testing.T) {
+				original := AssetFile{Name: "own.png", Mime: "image/png", Data: videoReferenceImageFixture(t, format)}
+				if format == "png" {
+					original.Mime = "image/jpeg"
+				}
+				s, worker, token, _, id, assets := canvasReferenceFixtureFor(t, runtime, false, original)
+				before, err := s.canvasVideos.Load(testWorkflowContext(), 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ref, data, err := s.CanvasVideoReference(worker, token, id, "own")
+				if err != nil || ref.Mime != "image/"+format || !bytes.Equal(data, original.Data) || assets.files["own"].Mime != original.Mime || assets.files["own"].Name != original.Name {
+					t.Fatal(ref, err)
+				}
+				if _, err := s.CanvasVideoReferenceMetadata(worker, token, id, "own"); err != nil {
+					t.Fatal(err)
+				}
+				after, err := s.canvasVideos.Load(testWorkflowContext(), 1)
+				if err != nil || !reflect.DeepEqual(before.Jobs, after.Jobs) {
+					t.Fatal("reading must not migrate or rewrite the old job", err)
+				}
+				changed := original
+				changed.Data = append(append([]byte(nil), data...), 0)
+				assets.files["own"] = changed
+				if _, _, err := s.CanvasVideoReference(worker, token, id, "own"); err == nil {
+					t.Fatal("different-size bytes accepted")
+				}
+				changed.Data = append([]byte(nil), data...)
+				changed.Data[len(changed.Data)-1] ^= 1
+				assets.files["own"] = changed
+				if _, _, err := s.CanvasVideoReference(worker, token, id, "own"); err == nil {
+					t.Fatal("same-size changed bytes accepted")
+				}
+			})
+		}
+	}
+}
+
+func TestCanvasReferenceImageErrorsIdentifyImageAndReasonWithoutPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"GIF", videoReferenceImageFixture(t, "gif"), "不是有效的 PNG/JPEG/WebP"},
+		{"damaged", []byte("private invalid data"), "不是有效的 PNG/JPEG/WebP"},
+		{"AVIF", []byte("\x00\x00\x00\x20ftypavif0000000000000000"), "不是有效的 PNG/JPEG/WebP"},
+		{"pixels", videoReferenceOversizedPNG(t), "为 7000×6000，超过 4000 万像素上限"},
+		{"decode", videoReferenceImageFixture(t, "png")[:33], "参考图文件无法解码"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := canvasReferenceSnapshot(contract.MediaInputDTO{AssetID: "original", Name: `C:\private\营地·种植区.png`, Mime: "image/png", Data: tc.data}, "image", 3)
+			if err == nil || !strings.Contains(err.Error(), "第 3 张参考图「营地·种植区.png」") || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestCanvasReferenceLegacyNameAndCheckpointRemainUnchanged(t *testing.T) {
+	s, worker, token, _, id, _ := canvasReferenceFixture(t, false)
+	state, err := s.canvasVideos.Load(testWorkflowContext(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Jobs[0].References[0].Name = "旧版保存的别名.jpg"
+	if err := s.canvasVideos.Save(testWorkflowContext(), 1, state); err != nil {
+		t.Fatal(err)
+	}
+	_ = canvasReferenceIntent(t, s, worker, token, id)
+	before, _ := s.canvasVideos.Load(testWorkflowContext(), 1)
+	ref, _, err := s.CanvasVideoReference(worker, token, id, "own")
+	if err != nil || ref.Name != "旧版保存的别名.jpg" || ref.Mime != "image/png" {
+		t.Fatal("old snapshot was normalized while reading", ref, err)
+	}
+	after, _ := s.canvasVideos.Load(testWorkflowContext(), 1)
+	if !reflect.DeepEqual(before.Jobs, after.Jobs) {
+		t.Fatal("old checkpoint or snapshot changed")
+	}
+}
+
+func TestVideoReferenceChannelsKeepThreeCorrectedImagesInOriginalOrder(t *testing.T) {
+	for _, model := range []string{"canvas-protocol:fixture:seedance-2.0-fast", "browser:fixture:seedance-2.0-fast"} {
+		t.Run(model, func(t *testing.T) {
+			s := newTestService(t)
+			assets := &externalTestAssets{files: map[string]AssetFile{
+				"camp":   {Name: "营地·种植区.png", Mime: "image/png", Data: videoReferenceImageFixture(t, "jpeg")},
+				"person": {Name: "人物 林昭.png", Mime: "image/png", Data: videoReferenceImageFixture(t, "webp")},
+				"child":  {Name: "林芽", Mime: "application/octet-stream", Data: videoReferenceImageFixture(t, "png")},
+			}}
+			s.assets = assets
+			node := NodeDTO{ID: "video", Role: roleVideo, Model: model, Input: "{{参考图:camp}}、{{参考图:person}}、{{参考图:child}}", Video: &VideoParamsDTO{Mode: "omni"}}
+			for _, id := range []string{"camp", "person", "child"} {
+				node.Attachments = append(node.Attachments, AttachmentDTO{AssetID: id, Name: assets.files[id].Name, Kind: "img"})
+			}
+			req := taskRequest(node, "run")
+			if err := s.prepareVideoReferences(testWorkflowContext(), node, nil, nil, &req); err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range []struct{ name, mime string }{{"营地·种植区.jpg", "image/jpeg"}, {"人物 林昭.webp", "image/webp"}, {"林芽.png", "image/png"}} {
+				if req.Images[i].Name != want.name || req.Images[i].Mime != want.mime || req.Images[i].Data != nil {
+					t.Fatal(req.Images[i])
+				}
+			}
+			original := assets.files["child"]
+			original.Data = videoReferenceOversizedPNG(t)
+			assets.files["child"] = original
+			req = taskRequest(node, "run")
+			err := s.prepareVideoReferences(testWorkflowContext(), node, nil, nil, &req)
+			if err == nil || !strings.Contains(err.Error(), "第 3 张参考图「林芽」为 7000×6000") {
+				t.Fatal(err)
+			}
+		})
 	}
 }

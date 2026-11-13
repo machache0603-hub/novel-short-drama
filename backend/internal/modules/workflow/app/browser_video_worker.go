@@ -169,34 +169,51 @@ func (s *service) repairBrowserPublication(ctx context.Context, token string) er
 }
 
 func (s *service) BrowserReference(ctx context.Context, token, id, assetID string) (string, string, []byte, error) {
+	name, _, mime, data, err := s.browserReference(ctx, token, id, assetID)
+	return name, mime, data, err
+}
+
+// 名称和序号来自原任务；只修正返回副本，不改写旧任务或资产记录。
+func (s *service) browserReference(ctx context.Context, token, id, assetID string) (string, int, string, []byte, error) {
 	s.browserMu.Lock()
 	owner, device, state, err := s.browserAuth(ctx, token)
 	s.browserMu.Unlock()
 	if err != nil {
-		return "", "", nil, err
+		return "", 0, "", nil, err
 	}
 	i := browserJobIndex(state, id, device)
 	if i < 0 || browserTerminal(state.Jobs[i]) || !validPoolAttempt(ctx, state.Jobs[i]) {
-		return "", "", nil, ErrRunNotFound
+		return "", 0, "", nil, ErrRunNotFound
 	}
-	found, expectedHash := false, ""
-	for _, ref := range state.Jobs[i].References {
+	found, expectedHash, name, number := false, "", "", 1
+	for n, ref := range state.Jobs[i].References {
 		if ref.AssetID == assetID {
 			found = true
 			expectedHash = ref.SHA256
+			name, number = ref.Name, n+1
 		}
 	}
 	if !found || s.assets == nil {
-		return "", "", nil, ErrUnauthorized
+		return "", 0, "", nil, ErrUnauthorized
 	}
 	file, err := s.assets.ReadAsset(ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: browserJobOwner(owner, state.Jobs[i])}), assetID)
-	if err == nil && (len(file.Data) == 0 || len(file.Data) > browserReferenceImageBytes) {
-		return "", "", nil, browserError("参考图已变更或超过本站单张 30MB 上限，请检查原任务素材")
+	if err != nil {
+		return "", 0, "", nil, browserError(videoReferenceImageError(number, name, "无法读取，请检查原素材").Error())
 	}
-	if err == nil && expectedHash != "" && fmt.Sprintf("%x", sha256.Sum256(file.Data)) != expectedHash {
-		return "", "", nil, browserError("参考图内容已变更，请结束原任务后重新发送")
+	if name == "" {
+		name = file.Name
 	}
-	return file.Name, file.Mime, file.Data, err
+	if len(file.Data) == 0 || len(file.Data) > browserReferenceImageBytes {
+		return "", 0, "", nil, browserError(videoReferenceImageError(number, name, "已变更或超过本站单张 30MB 上限，请检查原素材").Error())
+	}
+	if expectedHash != "" && fmt.Sprintf("%x", sha256.Sum256(file.Data)) != expectedHash {
+		return "", 0, "", nil, browserError(videoReferenceImageError(number, name, "内容已变更，请结束原任务后重新发送").Error())
+	}
+	_, mime, err := videoReferenceImageConfig(file.Data, number, name)
+	if err != nil {
+		return "", 0, "", nil, browserError(err.Error())
+	}
+	return videoReferenceFilename(name, mime), number, mime, file.Data, nil
 }
 
 // Lock order is always workflow -> browser. This also prevents a user stop

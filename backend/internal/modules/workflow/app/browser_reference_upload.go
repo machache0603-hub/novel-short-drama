@@ -20,16 +20,20 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-func browserImageMetadata(mime string, data []byte) (domain.BrowserReferenceMetadata, error) {
+func browserImageMetadata(_ string, data []byte) (domain.BrowserReferenceMetadata, error) {
+	return browserImageMetadataFor(data, 1, "")
+}
+
+func browserImageMetadataFor(data []byte, number int, name string) (domain.BrowserReferenceMetadata, error) {
 	var out domain.BrowserReferenceMetadata
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (format != "png" && format != "jpeg" && format != "webp") || mime != "image/"+format || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
-		return out, browserError("参考图格式无效或像素过大，请检查原任务素材")
+	cfg, mime, err := videoReferenceImageConfig(data, number, name)
+	if err != nil {
+		return out, browserError(err.Error())
 	}
 	out = domain.BrowserReferenceMetadata{Size: int64(len(data)), Mime: mime, Width: cfg.Width, Height: cfg.Height, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), MD5: fmt.Sprintf("%x", md5.Sum(data))}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return domain.BrowserReferenceMetadata{}, browserError("参考图文件无法解码，请检查原任务素材")
+		return domain.BrowserReferenceMetadata{}, browserError(videoReferenceImageError(number, name, "：参考图文件无法解码，请检查原素材").Error())
 	}
 	w, h := cfg.Width, cfg.Height
 	if max(w, h) > 256 {
@@ -39,7 +43,7 @@ func browserImageMetadata(mime string, data []byte) (domain.BrowserReferenceMeta
 	draw.ApproxBiLinear.Scale(preview, preview.Bounds(), decoded, decoded.Bounds(), draw.Src, nil)
 	var encoded bytes.Buffer
 	if err := jpeg.Encode(&encoded, preview, &jpeg.Options{Quality: 70}); err != nil {
-		return domain.BrowserReferenceMetadata{}, err
+		return domain.BrowserReferenceMetadata{}, browserError(videoReferenceImageError(number, name, "无法生成参考图预览，请检查原素材").Error())
 	}
 	out.Preview = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
 	return out, nil
@@ -51,11 +55,11 @@ func (s *service) BrowserReferenceMetadata(ctx context.Context, token, jobID, as
 		return domain.BrowserReferenceMetadata{}, err
 	}
 	defer release()
-	_, mime, data, err := s.BrowserReference(ctx, token, jobID, assetID)
+	name, number, _, data, err := s.browserReference(ctx, token, jobID, assetID)
 	if err != nil {
 		return domain.BrowserReferenceMetadata{}, err
 	}
-	return browserImageMetadata(mime, data)
+	return browserImageMetadataFor(data, number, name)
 }
 
 // 大图解码限制为一次一个，避免多个连接同时占用大量内存。
@@ -130,11 +134,11 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 		return empty, err
 	}
 	defer release()
-	_, mime, data, err := s.BrowserReference(ctx, token, jobID, assetID)
+	name, number, _, data, err := s.browserReference(ctx, token, jobID, assetID)
 	if err != nil {
 		return empty, err
 	}
-	meta, err := browserImageMetadata(mime, data)
+	meta, err := browserImageMetadataFor(data, number, name)
 	if err != nil {
 		return empty, err
 	}
@@ -172,7 +176,7 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 	}
 	// 共用应用的关闭信号及后台等待组；授权不落盘、不写日志。
 	if !s.startImageBackground(func() {
-		s.runBrowserReferenceUpload(owner, device, jobID, attempt, receipt, ticket, mime, data, upload)
+		s.runBrowserReferenceUpload(owner, device, jobID, attempt, receipt, ticket, meta.Mime, data, upload)
 	}) {
 		delete(s.browserUploads, key)
 		return empty, browserError("服务正在重启，请稍后核对本次上传")

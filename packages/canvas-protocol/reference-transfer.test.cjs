@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createClient } = require('./client.js');
 const { uploadReference, CHUNK } = require('./reference-transfer.js');
 const bytes = Buffer.alloc(CHUNK + 23, 7);
@@ -18,6 +20,21 @@ test('reference downloads are job/attempt scoped, bounded and SHA256 checked wit
   assert.equal(calls[0].options.credentials, 'omit');
   assert.equal(calls[0].options.redirect, 'error');
   await assert.rejects(client.reference('cv_job', 3, { ...reference, sha256: '0'.repeat(64) }), { reason: 'reference_invalid' });
+});
+
+test('JPEG response and .png reference name keep MIME and original bytes across the binary bridge',async()=>{
+  const jpeg=fs.readFileSync(path.join(__dirname,'tests/fixtures/reference.jpg'));
+  const ref={...reference,name:'人物 林昭.png',mime:'image/jpeg',size:jpeg.length,sha256:createHash('sha256').update(jpeg).digest('hex')};
+  let responseMime='image/jpeg';
+  const client=createClient({baseUrl:'https://canvas.example',token:'cv.isolated',version:'0.1.4',referencesVersion:1,fetch:async()=>new Response(jpeg,{headers:{'content-type':responseMime}})});
+  const parts=[];
+  const result=await uploadReference({worker:client,job:{id:'cv_fixture',attempt:1},reference:ref,requestId:'jpeg-fixture',authorize:async()=>{},page:async(action,input)=>{
+    assert.equal(input.reference.mime,'image/jpeg');assert.equal(input.reference.name,'人物 林昭.png');
+    if(action==='append')parts.push(Buffer.from(input.data,'base64'));
+    return {ok:true,phase:action==='prepare'?'prepared':'uploaded',...(action==='start'?{receipt:{format:'jpeg'}}:{})};
+  }});
+  assert.deepEqual(Buffer.concat(parts),jpeg);assert.equal(result.format,'jpeg');
+  responseMime='image/png';await assert.rejects(client.reference('cv_fixture',1,ref),{reason:'reference_invalid'});
 });
 test('worker handshake advertises the running client capability and version', async () => {
   let headers;
