@@ -1,0 +1,329 @@
+{
+  "implementationCommit": "7e1c4d9c22544e44788d9c96ac6265b3c76cda7c",
+  "release": {
+    "version": "0.1.7",
+    "bridgeVersion": "0.1.6",
+    "nativeVersion": "0.1.40",
+    "release": "/var/www/DreamFactoryOfAnimation/releases/20261113-video-node-concurrency",
+    "previous": "releases/20261113-canvas-upload",
+    "backup": "/var/backups/dreamfactory/20261113-video-node-concurrency",
+    "deployedAt": "2026-11-13T13:23:47.276226+00:00",
+    "deploymentSeconds": 30.82,
+    "backendPID": "2875948",
+    "hostPID": "2756015",
+    "hostReleaseUnchanged": "releases/20261112-canvas-recovery-0140",
+    "binarySHA256": "edadf6354d960df58981fd1036d8b7687d7ad842cce18687f8eb32b066aedeab",
+    "installer": {
+      "filename": "MojianCanvasHelper-Setup-0.1.7.exe",
+      "bytes": 114494875,
+      "sha256": "a8f83963ef14672fa0ce72e6bfae0094b46fd7ea174a31462209f2c2cd2697c6",
+      "manifest": "latest.json",
+      "manifestSHA256": "f7ca9f2b378f57e86b4f06f45cc60cb85b1ecf73af537b00402d66ff31bf310a"
+    },
+    "desktopSHA256": "12837502ee76c3e3165bc5d933fcb7d99dfaf75cfddf4cbd174911d3bd30c46b",
+    "canvasBridgeSHA256": "c0c3f9c5bacfa04a44f281e9dffe822558e0ad6e713d3c0b27352cc1bd16f3b1",
+    "metadataFilesBackedUp": 999,
+    "browserCheckpointsPreserved": 101,
+    "heldRecordsPreserved": 13,
+    "webFiles": 39,
+    "protectedStaticFiles": 2153,
+    "configurationAndCredentialsUnchanged": true,
+    "databaseMode": "file",
+    "migrationExecuted": false,
+    "noGenerationOrResume": true,
+    "apiRestarted": true,
+    "hostRestarted": false,
+    "temporaryAdmissionDrainRestored": true,
+    "admissionDrainSeconds": 236.06,
+    "activeGenerationsBeforeSwitch": 0,
+    "forceTerminatedGenerations": 0
+  },
+  "verification": {
+    "version": "0.1.7",
+    "publicFilesVerified": 39,
+    "updateFeedVerified": true,
+    "protectedStaticFiles": 2153,
+    "browserCheckpointsPreserved": 101,
+    "heldRecordsPreserved": 13,
+    "unauthenticatedEndpoints": {
+      "/api/canvas-video/jobs/nonexistent": 401,
+      "/api/canvas-video/jobs/nonexistent/references/nonexistent": 401,
+      "/api/workflows/canvas-video/devices": 401
+    },
+    "extensionCORSIsolated": true,
+    "configurationAndCredentialsUnchanged": true,
+    "noGenerationOrResume": true,
+    "backendPID": "2875948",
+    "hostPID": "2756015",
+    "newReadEndpointsUnauthorized": {
+      "api/workflows/nonexistent/video-runs": 401,
+      "api/browser-video/jobs/nonexistent/references/nonexistent": 401
+    },
+    "adminAndClientPackagesUnchanged": true,
+    "goTests": {
+      "passed": 1846,
+      "skipped": 12,
+      "failed": []
+    },
+    "unitCounts": {
+      "frontend-unit": 74,
+      "shared-unit": 113,
+      "native-unit": 203
+    },
+    "temporaryAdmissionDrainRestored": true,
+    "admissionDrainSeconds": 236.06,
+    "activeGenerationsBeforeSwitch": 0,
+    "forceTerminatedGenerations": 0
+  },
+  "checks": [
+    {
+      "check": "go-vet",
+      "exit": 0,
+      "seconds": 21.06
+    },
+    {
+      "check": "go-test",
+      "exit": 0,
+      "seconds": 105.37
+    },
+    {
+      "check": "go-build",
+      "exit": 0,
+      "seconds": 4.43
+    },
+    {
+      "check": "video-concurrency-race",
+      "exit": 0,
+      "seconds": 115.32
+    },
+    {
+      "check": "binary",
+      "exit": 0,
+      "seconds": 11.53
+    },
+    {
+      "check": "frontend-ci",
+      "exit": 0,
+      "seconds": 5.16
+    },
+    {
+      "check": "frontend-lint",
+      "exit": 0,
+      "seconds": 46.9
+    },
+    {
+      "check": "frontend-prebuild",
+      "exit": 0,
+      "seconds": 0.62
+    },
+    {
+      "check": "frontend-build",
+      "exit": 0,
+      "seconds": 45.63
+    },
+    {
+      "check": "frontend-unit",
+      "exit": 0,
+      "seconds": 7.87
+    },
+    {
+      "check": "shared-unit",
+      "exit": 0,
+      "seconds": 3.35
+    },
+    {
+      "check": "native-unit",
+      "exit": 0,
+      "seconds": 27.25
+    },
+    {
+      "check": "workflow-baseline",
+      "exit": 0,
+      "seconds": 31.97,
+      "suiteRawExit": 1,
+      "pass": 310,
+      "existingFailures": 20,
+      "newFailures": 0
+    }
+  ],
+  "goTests": {
+    "passed": 1846,
+    "skipped": 12,
+    "failed": []
+  },
+  "unitCounts": {
+    "frontend-unit": 74,
+    "shared-unit": 113,
+    "native-unit": 203
+  },
+  "workflowComparison": {
+    "baselineCommit": "6a5dbd30a3e48cda3676ad17bb25c720f38be034",
+    "noNewFailures": true,
+    "baseline": {
+      "rawExit": 1,
+      "counts": {
+        "tests": 330,
+        "pass": 310,
+        "fail": 20,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "failures": [
+        "上传产生纯图像块，展示与右键均没有任务编辑入口",
+        "全部任务输入编辑器只显示一个正文区域，文字任务保留本块编辑",
+        "图片任务暂停后保留旧图且停止进度展示，继续同任务后恢复阶段进度",
+        "图片浮层区分当前输出、历史、生图参考和未配置模型状态",
+        "图片重新生成时保留当前原图，仅以紧凑提示展示新任务阶段，且不改任务或版本",
+        "工作流菜单按 ID 区分同名工作流，并保留新建入口的原有回调",
+        "无旧图仍全幅显示进度，新图发布后的99%加载门槛不因旧图已加载而消失",
+        "画布按全部节点边界居中，支持负坐标、图片尺寸和空工作流",
+        "画布顶部移除撤销、日志与手动保存，运行中仍可停止",
+        "精简模型名称不隐藏缺失配置、失效模型和模拟生成提示",
+        "视频模型与协议移除模拟入口，旧后端响应也不能重新添加或发起模拟",
+        "视频模型只展示名称，移除来源与服务商展示但保留真实引用和自定义名称",
+        "视频模型菜单保留失效引用与未就绪原因，不自动切换模型",
+        "视频浮层保留单一输入，模型参数与消费位于底部且移除更多菜单",
+        "视频编辑器提供图文输入、首尾帧槽位与完整参数且无 Token",
+        "视频输入与参数在同一编辑器，旧参数弹窗不渲染且系统模型无 Token 表单",
+        "视频输入显示可编辑来源、本块生效说明与恢复入口",
+        "连线输入按任务类型分流：文字任务保留本块正文，直通任务显示上游原文",
+        "重新生成位于右键菜单，绑定仅当前任务，运行期间禁用",
+        "顶部工具栏提供整理按钮，加载中或空画布禁用，运行中仍可整理位置"
+      ]
+    },
+    "current": {
+      "rawExit": 1,
+      "counts": {
+        "tests": 330,
+        "pass": 310,
+        "fail": 20,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "failures": [
+        "上传产生纯图像块，展示与右键均没有任务编辑入口",
+        "全部任务输入编辑器只显示一个正文区域，文字任务保留本块编辑",
+        "图片任务暂停后保留旧图且停止进度展示，继续同任务后恢复阶段进度",
+        "图片浮层区分当前输出、历史、生图参考和未配置模型状态",
+        "图片重新生成时保留当前原图，仅以紧凑提示展示新任务阶段，且不改任务或版本",
+        "工作流菜单按 ID 区分同名工作流，并保留新建入口的原有回调",
+        "无旧图仍全幅显示进度，新图发布后的99%加载门槛不因旧图已加载而消失",
+        "画布按全部节点边界居中，支持负坐标、图片尺寸和空工作流",
+        "画布顶部移除撤销、日志与手动保存，运行中仍可停止",
+        "精简模型名称不隐藏缺失配置、失效模型和模拟生成提示",
+        "视频模型与协议移除模拟入口，旧后端响应也不能重新添加或发起模拟",
+        "视频模型只展示名称，移除来源与服务商展示但保留真实引用和自定义名称",
+        "视频模型菜单保留失效引用与未就绪原因，不自动切换模型",
+        "视频浮层保留单一输入，模型参数与消费位于底部且移除更多菜单",
+        "视频编辑器提供图文输入、首尾帧槽位与完整参数且无 Token",
+        "视频输入与参数在同一编辑器，旧参数弹窗不渲染且系统模型无 Token 表单",
+        "视频输入显示可编辑来源、本块生效说明与恢复入口",
+        "连线输入按任务类型分流：文字任务保留本块正文，直通任务显示上游原文",
+        "重新生成位于右键菜单，绑定仅当前任务，运行期间禁用",
+        "顶部工具栏提供整理按钮，加载中或空画布禁用，运行中仍可整理位置"
+      ]
+    }
+  },
+  "ui": {
+    "linux": {
+      "passed": 8,
+      "checks": [
+        "82 submission and 83/84 admission queues are node-scoped; one POST each",
+        "distinct source progress for 82 and 83 appears simultaneously",
+        "refresh restores all original IDs with GET only",
+        "83 finishes first without ending 82 or replacing 84 draft",
+        "card stop posts only the selected original run; 84 remains running",
+        "submission error stays on 82 and retains completed 83/84 results",
+        "440px narrow layout renders independent task progress",
+        "scaled admission timeout recovers the original accepted run with GET and releases 83; Chrome path uses same controller"
+      ],
+      "errors": [],
+      "warnings": [],
+      "blockedExternalBusiness": 0,
+      "generationFixturePosts": 2,
+      "realGenerationPosts": 0,
+      "readCount": 14,
+      "originalIDs": {
+        "82": "cv_82_1",
+        "83": "cv_83_2",
+        "84": "cv_84_3"
+      },
+      "stops": [],
+      "staticFiles": 16
+    },
+    "public": {
+      "passed": 8,
+      "checks": [
+        "82 submission and 83/84 admission queues are node-scoped; one POST each",
+        "distinct source progress for 82 and 83 appears simultaneously",
+        "refresh restores all original IDs with GET only",
+        "83 finishes first without ending 82 or replacing 84 draft",
+        "card stop posts only the selected original run; 84 remains running",
+        "submission error stays on 82 and retains completed 83/84 results",
+        "440px narrow layout renders independent task progress",
+        "scaled admission timeout recovers the original accepted run with GET and releases 83; Chrome path uses same controller"
+      ],
+      "errors": [],
+      "warnings": [],
+      "blockedExternalBusiness": 0,
+      "generationFixturePosts": 2,
+      "realGenerationPosts": 0,
+      "readCount": 14,
+      "originalIDs": {
+        "82": "cv_82_1",
+        "83": "cv_83_2",
+        "84": "cv_84_3"
+      },
+      "stops": [],
+      "staticFiles": 16
+    }
+  },
+  "sourceFiles": 1729,
+  "sourceManifestSHA256": "47c1974289acd10c29263239d12f2bc101c0440a44ef692b228cb16dd8c704f0",
+  "sourceArchiveSHA256": "c2c5800765e1eb749849cbc90ac6eb32386c5f949f2829f10f96173b11d3d6b4",
+  "changedFiles": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "backend/internal/modules/workflow/app/browser_video.go",
+    "backend/internal/modules/workflow/app/canvas_video.go",
+    "backend/internal/modules/workflow/app/node_delete_stop.go",
+    "backend/internal/modules/workflow/app/run_image_conflicts.go",
+    "backend/internal/modules/workflow/app/run_preview.go",
+    "backend/internal/modules/workflow/app/runner.go",
+    "backend/internal/modules/workflow/app/service.go",
+    "backend/internal/modules/workflow/app/video_batch_delete_test.go",
+    "backend/internal/modules/workflow/app/video_runs.go",
+    "backend/internal/modules/workflow/app/video_runs_test.go",
+    "backend/internal/modules/workflow/domain/dto.go",
+    "backend/internal/modules/workflow/http/contracts.go",
+    "backend/internal/modules/workflow/http/publicresponse/response.go",
+    "backend/internal/modules/workflow/http/video_runs.go",
+    "backend/internal/modules/workflow/http/video_runs_test.go",
+    "docs/deployment-aivideo.md",
+    "docs/doubao-browser.md",
+    "docs/doubao-canvas-protocol.md",
+    "fronted/scripts/video-runs.test.mjs",
+    "fronted/src/api/workflow.ts",
+    "fronted/src/pages/docs/logic/workflowGuide.ts",
+    "fronted/src/pages/storyboard-flow/components/StoryboardFlowEditor.tsx",
+    "fronted/src/pages/storyboard-flow/logic/nodeResults.ts",
+    "fronted/src/pages/storyboard-flow/logic/nodeViews.ts",
+    "fronted/src/pages/storyboard-flow/logic/types.ts",
+    "fronted/src/pages/storyboard-flow/logic/useNodeResults.ts",
+    "fronted/src/pages/storyboard-flow/logic/useStoryboardFlow.ts",
+    "fronted/src/pages/storyboard-flow/logic/useVideoComposer.ts",
+    "fronted/src/pages/storyboard-flow/logic/useVideoSubmission.ts",
+    "fronted/src/pages/storyboard-flow/logic/useWorkflowVideoRuns.ts",
+    "fronted/src/pages/storyboard-flow/logic/videoRunViews.ts",
+    "fronted/src/pages/storyboard-flow/logic/videoRunsState.ts"
+  ],
+  "permanentTools": {
+    "permanentTools": "/var/backups/dreamfactory/20261113-video-node-concurrency/tools",
+    "filesVerified": 50,
+    "originalTaskCount": 101,
+    "oldReleaseKept": true,
+    "businessDataRestored": false,
+    "noGenerationOrResume": true
+  },
+  "noProductionGenerationOrResume": true
+}
