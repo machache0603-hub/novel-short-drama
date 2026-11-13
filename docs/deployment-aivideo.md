@@ -1,10 +1,19 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-14：原参考素材上传回执与继续（20261114-reference-upload-review）
+## 2026-11-14：原参考素材上传回执与继续（20261114-reference-upload-review-r2，已上线）
 
-本轮修复 DB3/DB4 原上传状态丢失和继续核对空转：原页面/原句柄继续、原回执独立 journal、限定所有者手动继续许可及封闭上传诊断。EXE 0.1.8／桥接 0.1.7 需要更新，DB4 本地引擎也更新 EXE；原生 0.1.40 保持。原检查点 schema 1、一次上传/登记/生成许可、原会话/预算/账务保持；无迁移、配置、依赖或环境变量新增。任务 87 原记录保留，不恢复、不重提，不在生产发起真实生成。
+**2026-11-14 01:39:47（UTC+8）** 已配套发布后端、用户端与 EXE 0.1.8／Chrome 桥接 0.1.7 至 `releases/20261114-reference-upload-review-r2`，前版 `releases/20261113-video-node-concurrency`；切换及保护核验 **34.83 秒**，准入排空、心跳短暂停止及恢复共 **109.39 秒**。API PID **2885042**，原生托管 PID **2756015**／0.1.40 保持。文件存储，无 SQL、配置、环境变量、依赖或数据库迁移新增；费用、钱包、资产/API、会话分配/清理、并发、批次与 checkpoint schema 1 保持。
 
-发布前须按既有准入排空流程确认全站无活动生成；保留回传，不强杀原会话。切换前快照逐份读回，保留任务/检查点、图片/账务、原生托管和旧静态。客户端安装仍须核对未决任务，不能为升级丢弃原记录。计划发布至 releases/20261114-reference-upload-review，前版 releases/20261113-video-node-concurrency；具体检查、备份/回滚与最终发布回执在验收后追加。本段不表示已上线或任务 87 已成功。
+修复 DB3/DB4 上传异常后关闭原页、丢失 SDK 句柄和回执、继续核对立即再次暂停的问题。独立原子 journal 先保存已验证回执，再检查网站状态；每个所有者手动许可仅继续同一原句柄一次，新素材以当前许可为基准，不能复用前一份的旧许可。未知回执不重传，原 workspace/node/request/task/attempt/session 与上传/登记/生成一次许可不重置。错误指明素材及封闭原因，两个操作按钮并排，原滚动说明和行为保持。原 EXE 与桥接必须更新，DB4 本地引擎亦更新 EXE；DB1/DB2 原生 0.1.40 无需更新。安装未决任务屏障不放宽。旧 87 丢失的原句柄或回执无法补造，本轮未恢复、重提旧任务或在生产真实生成。
+
+- Linux 全量 `go vet ./...`、`go test ./...`、`go build ./...` 与专项 race 通过：**1851 Go 通过／12 条件跳过／0 失败**；106 项前端专项、125 项共用核心/桌面/桥接 CJS、203 项原生扩展单测通过。完整工作流与 exact HEAD `b93d9ade242e3e3ce9a2e3596174cf279289312b` 同为 **330 项、310 通过／20 既有失败**，无新增。初版 12 门禁完成后，仅 TaskCardNotice.tsx 和 taskCardFeedback.module.css 改变；最终 12 项门禁中，后端/客户端等七项以逐文件字节相同证明复用本轮验证，五项前端检查重新执行，证据完整保留。
+- Electron 和实际 MV3 Chrome 隔离链路均验证两份原素材逐项 SDK 错误后继续原句柄、原始文件各上传一次、登记并回传；另有双运行时配置池回归。以上上游与成片为隔离夹具，测试码 1000004 不是任务 87 的实测错误码。QA 安装、重装、卸载与旧 0.1.1 会话/配对/未知检查点保留八项及更新 UI 八项通过。初次 QA 的上下文销毁、一次 0xC5 安装启动失败、早期两项夹具断言和 UI 采集早于构建完成的失败记录保留，未放宽断言，原流程重跑通过。
+- 最初发布触发任务保护并自动回滚。只读审计确认两项暂停任务仅 `leaseUntil` 被旧客户端 GET/领取心跳正常续期，**全部原检查点及 13 份图片/账务保持**；未回写备份。重试在全站无活动生成后，临时冻结带认证的 `/api/canvas-video/` GET/POST 心跳，并保留匿名权限与 OPTIONS 验证；八项门闸检查通过。切换仍逐字段严格核验租约和检查点，不忽略字段；HTTP 门闸已完全恢复。首次 release、私有快照与回滚审计保留。
+- 正式切换 **1040 份元数据快照逐份读回、142 份原任务、13 份图片/账务和 2151 份旧静态资源保持**；45 份公网文件、固定签名更新源、鉴权与 CORS 隔离核验通过。最终 39 份 Linux 静态和实际公网字节各六组 UI 检查，桌面 1440×1000、手机 440×900 截图已查看，说明可滚动及悬停读全；模拟继续仅原任务一次，真实生成、生产业务写入和页面错误均为 0。
+
+正式安装包 `MojianCanvasHelper-Setup-0.1.8.exe`：114497011 字节，SHA256 `82de4700a7cf1ffad24337ac1f9aa6f078bd02d0a3ecf0910bd7eaa00c1a3da4`；便携 ZIP `ff629deaf5c965c48963462a5f7caed16076b5f65fdbc2de0de565f983951961`；桥接 ZIP `8d398dd93c6e6cd903933a78b0fc6a443d93522f14665f208bf30ecdd4b4bc6b`。签名更新源由原公钥核验，安装包仍沿既有 Windows 签名状态，不等同于清单签名。后端二进制 SHA256 `1aa7252c3cc6a09d8634a4f7ae6f8badf84dc85b84fbcb9f8f1116b2cd3512f7`。冻结源码 1730 文件，manifest `f7625519e2e3a183bba335dd27aa4a4874160c5b65a8ca2f705fcb42821b7cc6`，归档 `46dcfec7233c10bf29eae362d453d20df49614afe5a3aa065a2eb7da378fccfe`；实现提交 `1538566f68ed83abc48a1f498826281bea720f00` 已推送 GitHub。全部变更文件与安全汇总见 `artifacts/deployment/20261114-reference-upload-review/summary.json`。
+
+私有备份 `/var/backups/dreamfactory/20261114-reference-upload-review-r2/`，永久 `tools/` 初次 94 份工具、源码/验证归档及首次失败审计已逐 hash 读回，后续操作文档同步按追加清单核验；原失败备份 `/var/backups/dreamfactory/20261114-reference-upload-review/` 同时保留。最终构建 `/tmp/novel-reference-upload-review-20261114-final`，发布控制器 `/tmp/novel-reference-upload-review-20261114-release2`。回滚前确认没有活动生成并暂停新提交，运行 `python3 /var/backups/dreamfactory/20261114-reference-upload-review-r2/tools/release.py rollback`，仅切回前版并重启 API，托管保持；不还原业务、账务、图片或检查点，不自动继续旧任务。0.1.8 客户端在旧后端上保持未知结果保护，但原句柄继续需本轮配套后端。
 
 ## 2026-11-13：普通视频块独立并发（20261113-video-node-concurrency，已上线）
 

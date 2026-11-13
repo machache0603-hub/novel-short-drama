@@ -1,0 +1,87 @@
+{
+  "release": "20261114-reference-upload-review-r2",
+  "deployedAt": "2026-11-13T17:39:47.695868+00:00",
+  "versions": {
+    "exe": "0.1.8",
+    "bridge": "0.1.7",
+    "native": "0.1.40"
+  },
+  "implementationCommit": "1538566f68ed83abc48a1f498826281bea720f00",
+  "filesChanged": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "backend/internal/modules/workflow/app/canvas_video.go",
+    "backend/internal/modules/workflow/app/canvas_video_upload_recovery_test.go",
+    "backend/internal/modules/workflow/app/canvas_video_usage.go",
+    "backend/internal/modules/workflow/app/canvas_video_worker.go",
+    "backend/internal/modules/workflow/domain/canvas_video.go",
+    "clients/desktop-canvas-helper/app/executor.cjs",
+    "clients/desktop-canvas-helper/app/storage.cjs",
+    "clients/desktop-canvas-helper/package-lock.json",
+    "clients/desktop-canvas-helper/package.json",
+    "clients/desktop-canvas-helper/tests/desktop.browser.cjs",
+    "clients/desktop-canvas-helper/tests/storage.test.cjs",
+    "docs/deployment-aivideo.md",
+    "docs/doubao-canvas-protocol.md",
+    "extensions/doubao-canvas-bridge/background.js",
+    "extensions/doubao-canvas-bridge/manifest.json",
+    "extensions/doubao-canvas-bridge/tests/bridge.browser.cjs",
+    "fronted/src/pages/storyboard-flow/components/TaskCardNotice.tsx",
+    "fronted/src/pages/storyboard-flow/styles/taskCardFeedback.module.css",
+    "packages/canvas-protocol/core.js",
+    "packages/canvas-protocol/core.test.cjs",
+    "packages/canvas-protocol/reference-transfer.js",
+    "packages/canvas-protocol/reference-transfer.test.cjs",
+    "packages/canvas-protocol/references.js",
+    "packages/canvas-protocol/references.test.cjs",
+    "packages/canvas-protocol/tests/profile-pool.browser.cjs",
+    "packages/canvas-protocol/tests/reference-browser-fixture.cjs"
+  ],
+  "tests": {
+    "go": {
+      "passed": 1851,
+      "skipped": 12,
+      "failed": []
+    },
+    "unit": {
+      "frontend-unit": 106,
+      "shared-unit": 125,
+      "native-unit": 203
+    },
+    "workflow": {
+      "pass": 310,
+      "existingFailures": 20,
+      "newFailures": 0
+    },
+    "installer": 8,
+    "updaterUI": 8,
+    "linuxUI": 6,
+    "publicUI": 6
+  },
+  "protection": {
+    "metadataFilesBackedUp": 1040,
+    "browserCheckpointsPreserved": 142,
+    "heldRecordsPreserved": 13,
+    "protectedStaticFiles": 2151,
+    "temporaryAdmissionDrainRestored": true,
+    "workerHeartbeatFreezeRestored": true,
+    "leaseAndCheckpointChecksUnchanged": true,
+    "noGenerationOrResume": true
+  },
+  "firstRollback": {
+    "cause": "authenticated original client lease heartbeat",
+    "originalCheckpointsUnchanged": true,
+    "noFieldsIgnoredOnRetry": true
+  },
+  "sourceManifestSHA256": "f7625519e2e3a183bba335dd27aa4a4874160c5b65a8ca2f705fcb42821b7cc6",
+  "binarySHA256": "1aa7252c3cc6a09d8634a4f7ae6f8badf84dc85b84fbcb9f8f1116b2cd3512f7",
+  "installer": {
+    "filename": "MojianCanvasHelper-Setup-0.1.8.exe",
+    "bytes": 114497011,
+    "sha256": "82de4700a7cf1ffad24337ac1f9aa6f078bd02d0a3ecf0910bd7eaa00c1a3da4",
+    "manifest": "latest.json",
+    "manifestSHA256": "904173c00fdd36a4a293e6f4b28408d637ae3df55cf1cc5d130e7e9e407f3f2f"
+  },
+  "realGeneration": false,
+  "originalTask87Recovered": false
+}
