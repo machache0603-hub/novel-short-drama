@@ -38,6 +38,40 @@ test('任务82已有安全码作为只读诊断显示，零值保留', () => {
   assert.deepEqual(view.fields, [{ label: '诊断阶段', value: '查询生成结果' }, { label: 'HTTP 状态', value: '200' }, { label: '业务码', value: '0' }, { label: '素材状态', value: '3' }, { label: '任务码', value: '2' }])
 })
 
+test('DB3/DB4已失败的原任务显示已核实的审核含义，旧诊断及日志不改写', () => {
+  for (const runtime of ['electron', 'chrome']) {
+    const record = { ...base, status: 'failed', events: [{ message: '原始失败日志' }], canvas: { ...canvas, runtime, snapshotOnly: true, diagnostic: { stage: 'generation_poll', assetStatus: 3, taskCode: 2 } } }
+    const before = structuredClone(record)
+    const view = usageCanvasView(record)
+    assert.deepEqual(view.fields.at(-1), { label: '失败原因', value: '内容审核未通过（REVIEW_FAIL）' })
+    assert.match(view.diagnosticNotice, /提示词及参考素材/)
+    assert.match(view.diagnosticNotice, /无法确定具体哪一项/)
+    assert.deepEqual(record, before)
+  }
+})
+
+test('业务码、素材码、未受理、活动任务和其他通道不被误标成审核失败', () => {
+  const diagnostic = { stage: 'generation_poll', assetStatus: 3, taskCode: 2 }
+  const verified = { ...base, status: 'failed', canvas: { ...canvas, diagnostic } }
+  for (const record of [
+    { ...verified, status: 'running' },
+    { ...verified, executionMode: 'api' },
+    { ...verified, canvas: { ...canvas, submission: 'rejected', diagnostic } },
+    ...[
+      { stage: 'generation_submit', assetStatus: 3, taskCode: 2 },
+      { stage: 'generation_poll', assetStatus: 3, businessCode: 2 },
+      { stage: 'generation_poll', assetStatus: 3, assetCode: 2 },
+      { stage: 'generation_poll', taskCode: 2 },
+      { stage: 'generation_poll', assetStatus: 3, taskCode: '2' },
+      { stage: 'generation_poll', assetStatus: 3, taskCode: 999 },
+    ].map(d => ({ ...verified, canvas: { ...canvas, diagnostic: d } })),
+  ]) {
+    const view = usageCanvasView(record)
+    assert.equal(view.fields.some(field => field.label === '失败原因'), false)
+    assert.doesNotMatch(view.diagnosticNotice, /REVIEW_FAIL|提示词及参考素材/)
+  }
+})
+
 test('任意阶段文本、异常正文和非法数字不进入诊断', () => {
   const view = usageCanvasView({ ...base, canvas: { ...canvas, submission: 'rejected', diagnostic: { stage: 'https://secret.invalid/?token=secret', httpStatus: 999, businessCode: Infinity, assetStatus: 4, taskCode: '秘密异常正文', assetCode: 9007199254740992 } } })
   assert.deepEqual(view.fields, [])

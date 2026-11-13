@@ -14,7 +14,11 @@ const stages: Record<string, string> = {
 export function canvasFailureMessage(state: NodeRun | undefined): string | undefined {
   if (state?.status !== 'failed' || state.videoProgress?.phase !== 'canvas_failed') return undefined
   const d = state.canvasFailure
-  const message = d?.stage && Object.hasOwn(stages, d.stage) ? stages[d.stage] : '生成失败，当前记录缺少详细诊断'
+  // Only the verified generation-task enum REVIEW_FAIL=2, never a request or asset code.
+  // Source and scope: docs/doubao-canvas-protocol.md, 2026-11-13 review diagnosis.
+  const reviewFailed = d?.stage === 'generation_poll' && d.assetStatus === 3 && d.taskCode === 2
+  const message = reviewFailed ? '内容审核未通过，请检查提示词及参考素材；如有异议，请向原平台反馈'
+    : d?.stage && Object.hasOwn(stages, d.stage) ? stages[d.stage] : '生成失败，当前记录缺少详细诊断'
   const details: string[] = []
   const http = d?.httpStatus
   if (typeof http === 'number' && Number.isInteger(http) && http >= 100 && http <= 599) details.push(`HTTP ${http}`)

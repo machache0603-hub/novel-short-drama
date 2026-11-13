@@ -12,7 +12,7 @@ export default function UsageCanvas({ record }: { record: UsageRecord }) {
     {view.fields.length > 0 && <>
       <h4>{view.diagnosticTitle}</h4>
       <dl className={styles.facts}>{view.fields.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>
-      <p className={styles.muted}>数值为原任务返回的状态，不据此推断审核、额度或其他业务原因。</p>
+      <p className={styles.muted}>{view.diagnosticNotice}</p>
     </>}
   </section>
 }

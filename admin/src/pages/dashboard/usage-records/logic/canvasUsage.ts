@@ -34,6 +34,10 @@ export function usageCanvasView(record: UsageRecord) {
     { label: '提交状态', value: ({ none: '尚未提交生成', intent: '已保存提交意图，尚未确认受理', accepted: '生成请求已受理', unknown: '提交结果待核对', rejected: '生成提交被拒绝' } as Record<string, string>)[canvas.submission] || '未记录' },
   ]
   const diagnostic = canvas.diagnostic
+  // REVIEW_FAIL=2 is verified against the current generation-task enum, not HTTP/business codes.
+  const reviewFailed = record.executionMode === 'canvas_protocol_personal' && record.status === 'failed'
+    && canvas.submission === 'accepted' && diagnostic?.stage === 'generation_poll'
+    && diagnostic.assetStatus === 3 && diagnostic.taskCode === 2
   const fields: { label: string; value: string }[] = []
   if (diagnostic?.stage && stages[diagnostic.stage]) fields.push({ label: '诊断阶段', value: stages[diagnostic.stage] })
   for (const [key, label] of [['httpStatus', 'HTTP 状态'], ['businessCode', '业务码'], ['assetStatus', '素材状态'], ['taskCode', '任务码'], ['assetCode', '素材码']] as const) {
@@ -43,8 +47,12 @@ export function usageCanvasView(record: UsageRecord) {
     if (key === 'httpStatus' && value !== 0 && (value! < 100 || value! > 599)) continue
     fields.push({ label, value: String(value) })
   }
+  if (reviewFailed) fields.push({ label: '失败原因', value: '内容审核未通过（REVIEW_FAIL）' })
   return {
     facts, fields, snapshotOnly: canvas.snapshotOnly === true,
     diagnosticTitle: diagnostic?.stage === 'generation_poll' && canvas.submission === 'accepted' ? '已受理后的任务诊断' : canvas.submission === 'rejected' ? '提交被拒绝的任务诊断' : '任务诊断',
+    diagnosticNotice: reviewFailed
+      ? '请检查提示词及参考素材；如有异议，请向原平台反馈。现有诊断无法确定具体哪一项未通过审核。'
+      : '除已核实的审核失败状态外，其他数值仅按原任务展示，不能据此推断额度或具体业务原因。',
   }
 }
