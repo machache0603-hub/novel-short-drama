@@ -9,10 +9,33 @@ import (
 	"testing"
 
 	"backend/internal/modules/workflow/domain"
+	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/pkg/errs"
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/publicerr"
 )
+
+func TestCanvasFailureProjectionOnlyExposesClosedStagesAndSafeNumericFields(t *testing.T) {
+	status, code := 3, int64(212)
+	value := domain.NodeRunDTO{Status: "failed", Error: "private upstream response", VideoProgress: &contract.VideoProgressDTO{Phase: "canvas_failed"}, CanvasFailure: &domain.CanvasVideoDiagnostic{Stage: "generation_poll", AssetStatus: &status, TaskCode: &code}}
+	out := state(value)
+	if out.Error != publicerr.Failed || out.CanvasFailure == nil || out.CanvasFailure == value.CanvasFailure || *out.CanvasFailure.TaskCode != code {
+		t.Fatal(out)
+	}
+	encoded, _ := json.Marshal(out)
+	if strings.Contains(string(encoded), "private") || !strings.Contains(string(encoded), `"taskCode":212`) {
+		t.Fatal(string(encoded))
+	}
+	for _, invalid := range []domain.NodeRunDTO{
+		{Status: "running", VideoProgress: value.VideoProgress, CanvasFailure: value.CanvasFailure},
+		{Status: "failed", CanvasFailure: value.CanvasFailure},
+		{Status: "failed", VideoProgress: value.VideoProgress, CanvasFailure: &domain.CanvasVideoDiagnostic{Stage: "https://private/"}},
+	} {
+		if state(invalid).CanvasFailure != nil {
+			t.Fatal("unsafe or unrelated diagnostic exposed")
+		}
+	}
+}
 
 func TestPublicSnapshotsKeepPrivateDiagnosticsAndUserContent(t *testing.T) {
 	raw := "generate video task: 喵呜 HTTP 403：insufficient user quota https://private.example secret"

@@ -63,6 +63,61 @@ type CanvasVideoTaskIDs struct {
 type CanvasVideoDiagnostic struct {
 	HTTPStatus   *int   `json:"httpStatus,omitempty"`
 	BusinessCode *int64 `json:"businessCode,omitempty"`
+	Stage        string `json:"stage,omitempty"`
+	AssetStatus  *int   `json:"assetStatus,omitempty"`
+	TaskCode     *int64 `json:"taskCode,omitempty"`
+	AssetCode    *int64 `json:"assetCode,omitempty"`
+}
+
+// Only closed stages and finite numeric codes may be persisted or projected.
+func (d *CanvasVideoDiagnostic) Valid() bool {
+	if d == nil {
+		return true
+	}
+	if d.HTTPStatus != nil && *d.HTTPStatus != 0 && (*d.HTTPStatus < 100 || *d.HTTPStatus > 599) {
+		return false
+	}
+	if d.AssetStatus != nil && (*d.AssetStatus < 0 || *d.AssetStatus > 3) {
+		return false
+	}
+	switch d.Stage {
+	case "", "workspace_create", "workspace_read", "reference_upload", "reference_register", "node_create", "generation_submit", "generation_poll":
+	default:
+		return false
+	}
+	const maxSafeInteger int64 = 9007199254740991
+	for _, code := range []*int64{d.BusinessCode, d.TaskCode, d.AssetCode} {
+		if code != nil && (*code < -maxSafeInteger || *code > maxSafeInteger) {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *CanvasVideoDiagnostic) Clone() *CanvasVideoDiagnostic {
+	if d == nil {
+		return nil
+	}
+	out := *d
+	for _, value := range []struct {
+		src *int
+		dst **int
+	}{{d.HTTPStatus, &out.HTTPStatus}, {d.AssetStatus, &out.AssetStatus}} {
+		if value.src != nil {
+			copy := *value.src
+			*value.dst = &copy
+		}
+	}
+	for _, value := range []struct {
+		src *int64
+		dst **int64
+	}{{d.BusinessCode, &out.BusinessCode}, {d.TaskCode, &out.TaskCode}, {d.AssetCode, &out.AssetCode}} {
+		if value.src != nil {
+			copy := *value.src
+			*value.dst = &copy
+		}
+	}
+	return &out
 }
 
 // Only identity and closed protocol state may cross the worker checkpoint API.

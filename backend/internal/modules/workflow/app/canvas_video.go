@@ -422,6 +422,10 @@ func canvasRun(j domain.CanvasVideoJob) RunDTO {
 		r.States[key] = value
 	}
 	st := r.States[j.NodeID]
+	if j.Phase == "failed" && j.Reason == "generation_failed" {
+		st.CanvasFailure = cloneCanvasDiagnostic(j.Diagnostic)
+		st.VideoProgress = canvasProgress("failed", j.Reason)
+	}
 	if !canvasTerminal(j) {
 		st.Status = "running"
 		st.Error = ""

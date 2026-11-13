@@ -9,11 +9,22 @@
   const BASE = '/creativity/canvas_workspace/';
   const RATIOS = ['auto', '16:9', '9:16', '1:1', '4:3', '3:4'];
   const MEDIA_LIMIT = 200 * 1024 * 1024;
+  const DIAGNOSTIC_STAGES = ['workspace_create', 'workspace_read', 'reference_upload', 'reference_register', 'node_create', 'generation_submit', 'generation_poll'];
+  const FAILURE_REASONS = ['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown'];
+  const numericCode = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'string' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   function safeDiagnostic(value) {
     const result = {};
     if (Number.isInteger(value?.httpStatus) && value.httpStatus >= 100 && value.httpStatus <= 599) result.httpStatus = value.httpStatus;
     if (Number.isSafeInteger(value?.businessCode)) result.businessCode = value.businessCode;
+    if (DIAGNOSTIC_STAGES.includes(value?.stage)) result.stage = value.stage;
+    if (Number.isInteger(value?.assetStatus) && value.assetStatus >= 0 && value.assetStatus <= 3) result.assetStatus = value.assetStatus;
+    for (const key of ['taskCode', 'assetCode']) if (Number.isSafeInteger(value?.[key])) result[key] = value[key];
     return Object.keys(result).length ? result : undefined;
+  }
+  function safeFailure(job, value) {
+    if (!id(job?.id) || !Number.isSafeInteger(job.attempt) || job.attempt < 1 || !FAILURE_REASONS.includes(value?.reason) || !['failed','attention','review'].includes(value?.phase)) fail('checkpoint_invalid');
+    const diagnostic = safeDiagnostic(value.diagnostic);
+    return { jobId: job.id, attempt: job.attempt, phase: value.phase, reason: value.reason, ...(diagnostic ? { diagnostic } : {}) };
   }
   class ProtocolError extends Error {
     constructor(reason, phase = 'attention', diagnostic) {
@@ -119,12 +130,20 @@
     Object.assign(cp, { schemaVersion: 1, jobId: job.id, attempt: job.attempt });
     cp.stage ||= 'new'; cp.phase ||= 'preparing'; cp.submission ||= 'none'; cp.deadlineAt ||= now() + 20 * 60_000;
     const marker = job.id + ':' + job.attempt;
-    const save = async (phase, stage = cp.stage) => {
+    const save = async (phase, stage = cp.stage, failure) => {
       cp.phase = phase; cp.stage = stage;
-      try { await persist(JSON.parse(JSON.stringify(cp))); } catch { fail('storage_unknown'); }
+      try { await persist(JSON.parse(JSON.stringify(cp)), failure); } catch { fail('storage_unknown'); }
       await notify(phase);
     };
-    const checked = async (path, body) => { await guard(); const result = await request(path, body); await guard(); return result; };
+    const checked = async (path, body) => {
+      await guard();
+      try { const result = await request(path, body); await guard(); return result; }
+      catch (error) {
+        const stage = path === BASE + 'doc/create' ? 'workspace_create' : path === BASE + 'doc/actions' ? 'node_create' : path === BASE + 'tool/exec' ? 'generation_submit' : path === '/alice/resource/register' ? 'reference_register' : cp.submission === 'accepted' ? 'generation_poll' : 'workspace_read';
+        if (error && typeof error === 'object') error.diagnostic = safeDiagnostic({ ...safeDiagnostic(error.diagnostic), stage });
+        throw error;
+      }
+    };
     const write = async (path, body, phase, stage) => {
       if (now() >= cp.deadlineAt) fail('transport_timeout');
       if (typeof options.authorizeWrite !== 'function') fail('protocol_unavailable');
@@ -182,8 +201,9 @@
             receipt.phase = 'uploaded'; await save('preparing');
           } catch (error) {
             if (error?.reason === 'stopped') throw error;
-            if (receipt) fail('reference_upload_unknown', 'review', error?.diagnostic);
-            fail(error?.reason === 'reference_invalid' ? 'reference_invalid' : 'reference_upload_unavailable');
+            const diagnostic = safeDiagnostic({ ...safeDiagnostic(error?.diagnostic), stage: 'reference_upload' });
+            if (receipt) fail('reference_upload_unknown', 'review', diagnostic);
+            fail(error?.reason === 'reference_invalid' ? 'reference_invalid' : 'reference_upload_unavailable', 'attention', diagnostic);
           }
         }
         try { referenceTools.validateReceipt(receipt, ref); } catch { fail('checkpoint_invalid'); }
@@ -266,7 +286,10 @@
           await save('generating', cp.stage === 'received' ? 'received' : 'accepted'); await sleep(3000); continue;
         }
         if (info.request_id && info.request_id !== cp.requestId) fail('identity_mismatch', 'review');
-        if (info.code != null && Number(info.code) !== 0 || item.asset.status === 3) fail('generation_failed', 'failed', { businessCode: info.code == null ? undefined : Number(info.code) });
+        const taskCode = numericCode(info.code);
+        const diagnostic = safeDiagnostic({ stage: 'generation_poll', assetStatus: item.asset.status, taskCode, assetCode: numericCode(item.asset.code) });
+        if (info.code != null && taskCode === undefined) fail('protocol_unavailable', 'attention', diagnostic);
+        if (taskCode != null && taskCode !== 0 || item.asset.status === 3) fail('generation_failed', 'failed', diagnostic);
         if (item.asset.status === 2) {
           const mediaUrl = await resultUrl(item.asset.video_info || {});
           if (mediaUrl) { await save('downloading', 'received'); return { mediaUrl, mime: 'video/mp4', checkpoint: cp }; }
@@ -288,7 +311,9 @@
       const safeReasons = ['session_unavailable', 'protocol_unavailable', 'transport_timeout', 'storage_unknown', 'checkpoint_invalid'];
       const safe = error instanceof ProtocolError ? error : new ProtocolError(safeReasons.includes(error?.reason) ? error.reason : 'transport_timeout', 'attention', error?.diagnostic);
       if (safe.phase === 'review' && cp.stage === 'exec_intent') cp.submission = 'unknown';
-      try { await save(safe.phase); } catch { /* The preceding intent remains durable. */ }
+      // The first terminal event must include its reason and diagnostics: the
+      // server correctly refuses all later changes to an already-ended job.
+      try { await save(safe.phase, cp.stage, { phase: safe.phase, reason: safe.reason, ...(safe.diagnostic ? { diagnostic: safe.diagnostic } : {}) }); } catch { /* The preceding intent remains durable; the host retries the same failure. */ }
       throw safe;
     }
   }
@@ -360,5 +385,5 @@
       return { ok: false, reason: reasons.includes(error?.reason) ? error.reason : 'transport_timeout', rejected: error?.rejected === true, dispatched: error?.dispatched !== false, ...(Object.keys(diagnostic).length ? { diagnostic } : {}) };
     }
   }
-  return { runJob, pageRequest, safeMediaUrl, validateMediaBytes, safeDiagnostic, ProtocolError, MEDIA_LIMIT };
+  return { runJob, pageRequest, safeMediaUrl, validateMediaBytes, safeDiagnostic, safeFailure, ProtocolError, MEDIA_LIMIT };
 });

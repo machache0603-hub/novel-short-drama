@@ -21,30 +21,11 @@ func canvasWork(j domain.CanvasVideoJob) *domain.CanvasVideoWork {
 }
 
 func validCanvasDiagnostic(diagnostic *domain.CanvasVideoDiagnostic) bool {
-	if diagnostic == nil {
-		return true
-	}
-	if status := diagnostic.HTTPStatus; status != nil && *status != 0 && (*status < 100 || *status > 599) {
-		return false
-	}
-	const maxSafeInteger int64 = 9007199254740991
-	return diagnostic.BusinessCode == nil || (*diagnostic.BusinessCode >= -maxSafeInteger && *diagnostic.BusinessCode <= maxSafeInteger)
+	return diagnostic.Valid()
 }
 
 func cloneCanvasDiagnostic(diagnostic *domain.CanvasVideoDiagnostic) *domain.CanvasVideoDiagnostic {
-	if diagnostic == nil {
-		return nil
-	}
-	copy := *diagnostic
-	if diagnostic.HTTPStatus != nil {
-		value := *diagnostic.HTTPStatus
-		copy.HTTPStatus = &value
-	}
-	if diagnostic.BusinessCode != nil {
-		value := *diagnostic.BusinessCode
-		copy.BusinessCode = &value
-	}
-	return &copy
+	return diagnostic.Clone()
 }
 func (s *service) ClaimCanvasVideo(ctx context.Context, token string) (*domain.CanvasVideoWork, error) {
 	if err := s.reconcileCanvasDevice(ctx, token); err != nil {
@@ -262,6 +243,9 @@ func (s *service) UpdateCanvasVideo(ctx context.Context, token, id string, event
 	if event.Checkpoint != nil {
 		cp = event.Checkpoint
 	}
+	if event.Diagnostic != nil && event.Diagnostic.Stage == "generation_poll" && (j.Submission != "accepted" || !canvasHasReceipt(cp) || !j.WriteGrants["exec_intent"]) {
+		return canvasError("生成失败诊断缺少原任务的完整受理回执")
+	}
 	if j.Phase == event.Phase && (event.Checkpoint == nil || reflect.DeepEqual(j.Checkpoint, event.Checkpoint)) {
 		changed := false
 		if canvasReasons[event.Reason] != "" {
@@ -341,6 +325,9 @@ func (s *service) UpdateCanvasVideo(ctx context.Context, token, id string, event
 			st.Error = canvasReasons["generation_failed"]
 		}
 		st.VideoProgress = canvasProgress("failed", event.Reason)
+		if event.Reason == "generation_failed" {
+			st.CanvasFailure = cloneCanvasDiagnostic(j.Diagnostic)
+		}
 		j.Run.States[j.NodeID] = st
 	}
 	if err = s.saveCanvasState(ctx, owner, state); err != nil {

@@ -12,11 +12,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown']);
 function safeReason(error) { const reason = error?.reason || error?.code || error?.message; return reasons.has(reason) ? reason : 'worker_error'; }
 function safeDiagnostic(value) {
-  if (!value || typeof value !== 'object') return undefined;
-  const result = {};
-  if (Number.isSafeInteger(value.httpStatus) && value.httpStatus >= 100 && value.httpStatus <= 599) result.httpStatus = value.httpStatus;
-  if (Number.isSafeInteger(value.businessCode)) result.businessCode = value.businessCode;
-  return Object.keys(result).length ? result : undefined;
+  return protocol.safeDiagnostic(value);
 }
 function attentionMessage(reason) {
   const messages = {
@@ -48,11 +44,12 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     externallyPaused = ['attention','review'].includes(latest?.phase);
     if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
   };
-  const persist = async value => {
+  const persist = async (value, failure) => {
     checkpoint = structuredClone(value);
     active.checkpoint = checkpoint;
     await store.saveCheckpoint(job, checkpoint);
-    await api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint });
+    if (failure) await store.saveFailure(job, failure);
+    await api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? { reason: failure.reason, ...(safeDiagnostic(failure.diagnostic) ? { diagnostic: safeDiagnostic(failure.diagnostic) } : {}) } : {}) });
   };
   const localMedia = async () => {
     for (const extension of ['mp4','webm']) {
@@ -137,9 +134,11 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     });
   } catch (error) {
     if (error?.reason !== 'stopped') {
-      const reason = safeReason(error);
+      let reason = safeReason(error);
       const diagnostic = safeDiagnostic(error?.diagnostic);
-      const phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
+      let phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
+      try { await store.saveFailure(job, { phase, reason, diagnostic }); }
+      catch { reason = 'storage_unknown'; phase = 'attention'; }
       if (checkpointReadable && checkpoint.schemaVersion === 1) {
         checkpoint.phase = phase;
         await store.saveCheckpoint(job, checkpoint).catch(() => {});

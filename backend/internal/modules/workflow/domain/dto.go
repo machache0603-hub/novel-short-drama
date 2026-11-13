@@ -329,7 +329,8 @@ type AssistResp struct {
 // NodeRunDTO 单节点运行状态。媒体类产物(如视频)存入资产库,
 // OutputAssetID/OutputMime 指向产物文件,Output 仍为文本摘要。
 type NodeRunDTO struct {
-	ErrorCode         string                     `json:"errorCode,omitempty"` // Public projection only; never controls execution.
+	CanvasFailure     *CanvasVideoDiagnostic     `json:"canvasFailure,omitempty"` // Closed DB3/DB4 diagnostic; display only.
+	ErrorCode         string                     `json:"errorCode,omitempty"`     // Public projection only; never controls execution.
 	VideoFailureCode  string                     `json:"videoFailureCode,omitempty"`
 	VideoRetryRunID   string                     `json:"videoRetryRunId,omitempty"`
 	Queue             *QueueStatusDTO            `json:"queue,omitempty"`

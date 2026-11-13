@@ -27,6 +27,17 @@ test('media redirect cannot escape allowlist and size remains bounded', async ()
   await assert.rejects(downloadMedia(async () => new Response(null, { status: 302, headers: { location: 'https://evil.example/' } }), 'https://media.example/a', protocol), /media_origin_rejected/);
   await assert.rejects(downloadMedia(async () => new Response('x', { headers: { 'content-length': 201 * 1024 * 1024 } }), 'https://media.example/a', protocol), /media_download_failed/);
 });
+
+test('failure diagnostics survive restart independently of the original checkpoint', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'canvas-failure-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = new Store(root), job = { id: 'cv_task', attempt: 1 }, checkpoint = { schemaVersion: 1, phase: 'failed', requestId: 'original' };
+  await store.saveCheckpoint(job, checkpoint);
+  await store.saveFailure(job, { phase: 'failed', reason: 'generation_failed', diagnostic: { stage: 'generation_poll', assetStatus: 3, taskCode: 112, token: 'private' }, message: 'private' });
+  const record = JSON.parse(await fs.readFile(path.join(root, 'diagnostics/cv_task-1.json'), 'utf8'));
+  assert.equal(record.diagnostic.taskCode, 112);
+  assert.equal(JSON.stringify(record).includes('private'), false);
+  assert.deepEqual(await new Store(root).checkpoint(job), checkpoint);
+});
 test('result local save is idempotent and never overwrites different content', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'canvas-media-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
   const file = path.join(root, 'result.mp4'); await saveMedia(file, Buffer.from('same')); await saveMedia(file, Buffer.from('same'));

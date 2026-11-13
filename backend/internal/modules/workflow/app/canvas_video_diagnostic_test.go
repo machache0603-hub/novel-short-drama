@@ -21,6 +21,7 @@ func TestCanvasVideoDiagnosticAllowsOnlySafeNumbers(t *testing.T) {
 		{HTTPStatus: canvasDiagnosticHTTP(100), BusinessCode: canvasDiagnosticCode(0)},
 		{HTTPStatus: canvasDiagnosticHTTP(599), BusinessCode: canvasDiagnosticCode(maxSafeInteger)},
 		{BusinessCode: canvasDiagnosticCode(-maxSafeInteger)},
+		{Stage: "generation_poll", AssetStatus: canvasDiagnosticHTTP(3), TaskCode: canvasDiagnosticCode(0), AssetCode: canvasDiagnosticCode(212)},
 	}
 	for _, diagnostic := range valid {
 		if !validCanvasDiagnostic(diagnostic) {
@@ -33,11 +34,54 @@ func TestCanvasVideoDiagnosticAllowsOnlySafeNumbers(t *testing.T) {
 		{HTTPStatus: canvasDiagnosticHTTP(600)},
 		{BusinessCode: canvasDiagnosticCode(maxSafeInteger + 1)},
 		{BusinessCode: canvasDiagnosticCode(-maxSafeInteger - 1)},
+		{Stage: "https://private.example/?token=secret"},
+		{AssetStatus: canvasDiagnosticHTTP(4)},
+		{AssetStatus: canvasDiagnosticHTTP(-1)},
+		{TaskCode: canvasDiagnosticCode(maxSafeInteger + 1)},
+		{AssetCode: canvasDiagnosticCode(-maxSafeInteger - 1)},
 	}
 	for _, diagnostic := range invalid {
 		if validCanvasDiagnostic(diagnostic) {
 			t.Fatalf("unsafe numeric diagnostic accepted: %#v", diagnostic)
 		}
+	}
+}
+
+func TestCanvasVideoFirstTerminalEventKeepsFailureDiagnosticInBothRuntimes(t *testing.T) {
+	for _, runtime := range []string{"electron", "chrome"} {
+		t.Run(runtime, func(t *testing.T) {
+			s, ctx, token, device := canvasFixture(t, runtime)
+			wf, id := canvasWorkflow(t, s, ctx, device)
+			cp := canvasAccepted(t, s, ctx, token, id)
+			cp.Phase = "failed"
+			worker := domain.WithCanvasAttempt(ctx, 1)
+			diagnostic := &domain.CanvasVideoDiagnostic{Stage: "generation_poll", AssetStatus: canvasDiagnosticHTTP(3), TaskCode: canvasDiagnosticCode(212)}
+			event := domain.CanvasVideoEvent{Phase: "failed", Reason: "generation_failed", Checkpoint: cp, Diagnostic: diagnostic}
+			if err := s.UpdateCanvasVideo(worker, token, id, event); err != nil {
+				t.Fatal(err)
+			}
+			job, err := s.CanvasVideoJob(worker, token, id)
+			if err != nil || job.Phase != "failed" || job.Submission != "accepted" || !reflect.DeepEqual(job.Diagnostic, diagnostic) {
+				t.Fatal(job, err)
+			}
+			if err = s.UpdateCanvasVideo(worker, token, id, event); err != nil {
+				t.Fatal("identical terminal receipt was not idempotent", err)
+			}
+			late := diagnostic.Clone()
+			*late.TaskCode = 999
+			if err = s.UpdateCanvasVideo(worker, token, id, domain.CanvasVideoEvent{Phase: "failed", Reason: "generation_failed", Checkpoint: cp, Diagnostic: late}); err == nil {
+				t.Fatal("late diagnostics rewrote an ended task")
+			}
+			run, err := s.RunStatus(ctx, wf, id)
+			if err != nil || run.Status != "failed" || !reflect.DeepEqual(run.States["video"].CanvasFailure, diagnostic) {
+				t.Fatal(run, err)
+			}
+			*diagnostic.AssetStatus = 0
+			again, _ := s.CanvasVideoJob(worker, token, id)
+			if *again.Diagnostic.AssetStatus != 3 || *again.Diagnostic.TaskCode != 212 {
+				t.Fatal("diagnostic pointers aliased caller memory", again)
+			}
+		})
 	}
 }
 
@@ -104,6 +148,7 @@ func TestCanvasVideoDiagnosticValidationPrecedesIdempotentEvent(t *testing.T) {
 		{HTTPStatus: canvasDiagnosticHTTP(99)},
 		{HTTPStatus: canvasDiagnosticHTTP(600)},
 		{BusinessCode: canvasDiagnosticCode(9007199254740992)},
+		{Stage: "generation_poll", AssetStatus: canvasDiagnosticHTTP(3)},
 	} {
 		if err = s.UpdateCanvasVideo(worker, token, id, domain.CanvasVideoEvent{Phase: "preparing", Diagnostic: diagnostic}); err == nil {
 			t.Fatal("invalid diagnostic accepted by an idempotent event")

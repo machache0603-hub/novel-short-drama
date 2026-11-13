@@ -7,6 +7,7 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const root = path.resolve(__dirname, '../../..');
 const protocol = require(path.join(root, 'packages/canvas-protocol/core.js'));
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(root, 'services/doubao-host')] }));
@@ -20,7 +21,7 @@ async function main() {
   await fs.mkdir(path.join(extension, 'shared'), { recursive: true });
   for (const name of ['core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js']) await fs.copyFile(path.join(root, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
   const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference')}), referenceReads = [], nativeUploads = [], registrations = [];
-  let job, node, progressJob = false, rejectExec = false, loseExec = false, rejectUpload = true, remoteBlocked = false, sdkUnknown = false, blockedCalls = 0, creates = 0, submits = 0, uploads = 0;
+  let job, node, progressJob = false, nodeFailure = false, rejectExec = false, loseExec = false, rejectUpload = true, remoteBlocked = false, sdkUnknown = false, blockedCalls = 0, creates = 0, submits = 0, uploads = 0;
   const mediaArg = process.argv.indexOf('--media-file'), sourceArg = process.argv.indexOf('--media-source');
   const mediaFile = mediaArg >= 0 ? process.argv[mediaArg + 1] : null;
   if (mediaArg >= 0 && (!mediaFile || mediaFile.startsWith('--'))) throw Error('media_file_required');
@@ -52,7 +53,12 @@ async function main() {
         response.writeHead(200, { 'content-type': fixture.reference.mime, 'content-length': fixture.bytes.length }); response.end(fixture.bytes); return;
       }
       else if (request.url.endsWith('/permit')) { const key = job.id + ':' + body.stage; result = { allowed: !permits.has(key) }; permits.add(key); }
-      else if (request.url.endsWith('/events')) { assert.equal(request.headers['x-canvas-job-attempt'], '1'); events.push(clone(body)); job.phase = body.phase; if (body.checkpoint) job.checkpoint = clone(body.checkpoint); if (body.generationPercent != null) { assert.equal(body.generationPercent,37.5); assert.equal(job.id,'cv_progress-fixture'); node.asset.status=2; } }
+      else if (request.url.endsWith('/events')) {
+        assert.equal(request.headers['x-canvas-job-attempt'], '1');
+        if (job.phase === 'failed' && !isDeepStrictEqual(body, job.failureEvent)) { response.writeHead(400, { 'content-type': 'application/json' }); response.end(JSON.stringify({ code: 60047 })); return; }
+        if (body.phase === 'failed' && job.phase !== 'failed') { assert.equal(body.reason, 'generation_failed'); assert.ok(body.diagnostic); job.failureEvent = clone(body); }
+        events.push(clone(body)); job.phase = body.phase; if (body.checkpoint) job.checkpoint = clone(body.checkpoint); if (body.generationPercent != null) { assert.equal(body.generationPercent,37.5); assert.equal(job.id,'cv_progress-fixture'); node.asset.status=2; }
+      }
       else if (request.url.endsWith('/result')) {
         assert.equal(protocol.validateMediaBytes(data).mime, mediaFormat.mime);
         const uploadedHash = createHash('sha256').update(data).digest('hex');
@@ -125,6 +131,7 @@ async function main() {
         const taskIds = { canvas_id: 'canvas-1', canvas_sub_id: 'sub-1' };
         node.asset = { status: 2, gen_task_info: { extras: taskIds }, video_info: { video_model: JSON.stringify({ video_list: { main: { main_url: Buffer.from('https://media.doubaocdn.com/result.mp4?lr=unwatermarked').toString('base64') } } }) } };
         if (progressJob) node.asset.status = 1;
+        if (nodeFailure) { node.asset.status = 3; node.asset.gen_task_info.code = 212; }
         if (loseExec) return route.abort('failed');
         value = { canvas_workspace_id: 'workspace-1', binding_item: clone(node), task_snapshot: { request_id: body.req.execute_request.request_id } };
       } else throw Error('Unexpected fixture request ' + url.pathname);
@@ -241,8 +248,16 @@ async function main() {
     assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
     assert.deepEqual(events.filter(event=>event.generationPercent!=null).map(event=>event.generationPercent),[37.5]);
     assert.equal(submits,5); assert.equal(uploads,3);
+    await restoredPopup.locator('#toggle').click(); node = null; progressJob = false; nodeFailure = true;
+    job = { id: 'cv_bridge-failure', attempt: 1, title: 'Failure diagnostic fixture', model: 'seedance-2.0-fast', prompt: 'fixture only', params: { mode: 'text', durationSec: 5, aspectRatio: '16:9' }, phase: 'preparing' };
+    await restoredPopup.locator('#toggle').click(); await waitPhase(['failed','attention','review']);
+    assert.equal(job.phase, 'failed');
+    assert.deepEqual(job.failureEvent.diagnostic, { stage: 'generation_poll', assetStatus: 3, taskCode: 212 });
+    const savedFailure = await context.serviceWorkers()[0].evaluate(async () => (await chrome.storage.local.get('diagnostic:cv_bridge-failure:1'))['diagnostic:cv_bridge-failure:1']);
+    assert.deepEqual(savedFailure.diagnostic, job.failureEvent.diagnostic);
+    assert.equal(submits, 6);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ passed: true, checks: ['actual MV3 popup pairing','MAIN request envelope and fixed rejection metadata','single submission','offscreen binary upload hash','checkpoint before write','website token absent from popup view','cached media upload without remote session or remote requests','browser restart preserves unknown submission without another write','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result retains original intent and prevents reupload','website token absent from all Doubao requests','original native overlay percentage reaches worker API without resubmission', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'popup.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, nativeUploads, registrations }));
+    console.log(JSON.stringify({ passed: true, checks: ['actual MV3 popup pairing','MAIN request envelope and fixed rejection metadata','single submission','offscreen binary upload hash','checkpoint before write','website token absent from popup view','cached media upload without remote session or remote requests','browser restart preserves unknown submission without another write','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result retains original intent and prevents reupload','website token absent from all Doubao requests','original native overlay percentage reaches worker API without resubmission', 'first terminal event includes failure code with strict server guards', 'safe local failure record survives task cleanup', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'popup.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, nativeUploads, registrations }));
   } catch (error) {
     console.error(JSON.stringify({ routes: routed, pages: context ? await Promise.all(context.pages().map(async page => ({ url: page.url(), resources: await page.evaluate(() => performance.getEntriesByType('resource').map(value => value.name)).catch(() => []) }))) : [] }));
     throw error;

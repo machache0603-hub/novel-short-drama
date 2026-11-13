@@ -2,6 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const protocol = require('./shared.cjs')('core.js');
 
 async function writeJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -65,6 +66,7 @@ class Store {
   }
   checkpoint(job) { return readJson(taskFile(path.join(this.root, 'jobs'), job)); }
   saveCheckpoint(job, checkpoint) { return writeJson(taskFile(path.join(this.root, 'jobs'), job), checkpoint); }
+  saveFailure(job, value) { return writeJson(taskFile(path.join(this.root, 'diagnostics'), job), protocol.safeFailure(job, value)); }
   mediaFile(job, extension) {
     const format = extension.replace(/^\./, '');
     if (!['mp4', 'webm'].includes(format)) throw Error('invalid_media_format');

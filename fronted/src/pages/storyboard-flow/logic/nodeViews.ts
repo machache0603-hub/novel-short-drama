@@ -1,5 +1,6 @@
 import { currentTextResult } from './resultTextEditing'
 import { generationError } from '../../../utils/siteErrors'
+import { canvasFailureMessage } from './canvasFailure'
 import { imageNodeFeedback } from './imageTaskFeedback'
 import { selectedResultIndex, selectedResultState } from './nodeResultSelection'
 import { assetRawUrl, assetPreviewUrl } from '../../../api/asset'
@@ -237,7 +238,7 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       output: rs?.output ?? '',
       outputUrl: mediaResult?.outputAssetId ? assetRawUrl(mediaResult.outputAssetId) : '',
       outputMime: mediaResult?.outputMime ?? '',
-      error: videoPaused ? videoPauseReason(live?.videoProgress?.phase, live?.videoProgress?.label) : generationError(rs?.error),
+      error: videoPaused ? videoPauseReason(live?.videoProgress?.phase, live?.videoProgress?.label) : canvasFailureMessage(rs) ?? generationError(rs?.error),
       role: n.role,
       imageDisplayOnly: n.imageDisplayOnly,
       mediaDisplayOnly: n.mediaDisplayOnly,

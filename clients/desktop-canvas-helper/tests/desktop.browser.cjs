@@ -7,6 +7,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const http = require('node:http');
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const root = path.resolve(__dirname, '../../..');
 const protocol = require(path.join(root, 'packages/canvas-protocol/core.js'));
 const { _electron } = require(require.resolve('playwright', { paths: [path.join(root, 'services/doubao-host')] }));
@@ -49,6 +50,8 @@ async function main() {
       }
       else if (request.url.endsWith('/permit')) { const key = job.id + ':' + body.stage; result = { allowed: !permits.has(key) }; permits.add(key); permitTimes.push({ key, at: Date.now() }); }
       else if (request.url.endsWith('/events')) {
+        if (job.phase === 'failed' && !isDeepStrictEqual(body, job.failureEvent)) { response.writeHead(400, { 'content-type': 'application/json' }); response.end(JSON.stringify({ code: 60047 })); return; }
+        if (body.phase === 'failed' && job.phase !== 'failed') { assert.equal(body.reason, 'generation_failed'); assert.ok(body.diagnostic); job.failureEvent = structuredClone(body); }
         events.push({ ...structuredClone(body), observedAt: Date.now(), jobId: job.id }); job.phase = body.phase; if (body.checkpoint) job.checkpoint = structuredClone(body.checkpoint);
         if (body.generationPercent != null) { assert.equal(body.generationPercent, 37.5); assert.equal(job.id, 'cv_electron-progress'); await application.evaluate(() => { globalThis.__canvasFixture.node.asset.status = 2; }); }
       }
@@ -97,6 +100,7 @@ async function main() {
             if (operation.use_model !== 'seedance_v2.0' || operation.video_param.duration !== 15 || operation.video_param.ratio !== '16:9' || operation.prompt !== 'video {{ref:1}} image {{ref:2}}' || JSON.stringify(operation.attachments.map(value => value.attachment_type)) !== '[2,1]' || JSON.stringify(operation.attachments.map(value => value.prompt_placeholder)) !== '["{{ref:1}}","{{ref:2}}"]') throw Error('Reference operation changed');
           }
           fixture.submits++; fixture.node.asset = { status: 2, gen_task_info: { extras: { canvas_id: 'canvas-1', canvas_sub_id: 'sub-1' } }, video_info: { video_model: JSON.stringify({ video_list: { main: { main_url: Buffer.from('https://media.doubaocdn.com/result.mp4?lr=unwatermarked').toString('base64') } } }) } };
+          if (fixture.nodeFailure) { fixture.node.asset.status = 3; fixture.node.asset.gen_task_info.code = 212; }
           if (fixture.progressJob) fixture.node.asset.status = 1;
           return packet({ canvas_workspace_id: 'workspace-1', binding_item: fixture.node, task_snapshot: { request_id: body.req.execute_request.request_id } });
         }
@@ -152,7 +156,7 @@ async function main() {
     for (const [index, ref] of job.references.entries()) {
       const upload = referenceCounters.nativeUploads[index], register = referenceCounters.registrations[index];
       for (const [stage, actionAt, phase] of [['reference:',upload.at,'intent'],['register:',register.at,'register_intent']]) {
-        assert.ok(permitTimes.some(value => value.key === job.id + ':' + stage + ref.assetId && value.at <= actionAt));
+        assert.ok(permitTimes.some(value => value.key === job.id + ':' + stage + ref.assetId && value.at <= actionAt), JSON.stringify({ expected: job.id + ':' + stage + ref.assetId, actionAt, permitTimes }));
         assert.ok(events.some(value => value.jobId === job.id && value.observedAt <= actionAt && value.checkpoint?.references?.[index]?.phase === phase));
       }
     }
@@ -175,7 +179,16 @@ async function main() {
     assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
     assert.deepEqual(events.filter(event=>event.generationPercent!=null).map(event=>event.generationPercent),[37.5]);
     assert.equal(await application.evaluate(() => globalThis.__canvasFixture.submits),4); assert.equal(uploads,4);
-    console.log(JSON.stringify({ passed: true, checks: ['Electron sandboxed GUI pairing','independent session HTTPS protocol fixture','checkpoint before submit','Node worker auth and attempt','media byte validation and binary upload hash','website token absent from renderer','cached result upload recovers with remote session unavailable and zero remote requests','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result preserves intent and prevents reupload','website token absent from Doubao HTTP requests','original native overlay percentage reaches worker API without resubmission', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'desktop.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, referenceCounters }));
+    await window.locator('#toggle').click();
+    await application.evaluate(() => { Object.assign(globalThis.__canvasFixture, { node: null, progressJob: false, nodeFailure: true }); });
+    job = { id: 'cv_electron-failure', attempt: 1, title: 'Failure diagnostic fixture', model: 'seedance-2.0-fast', prompt: 'fixture only', params: { mode: 'text', durationSec: 5, aspectRatio: '16:9' }, phase: 'preparing' };
+    await window.locator('#toggle').click(); await waitPhase(['failed','attention','review']);
+    assert.equal(job.phase, 'failed');
+    assert.deepEqual(job.failureEvent.diagnostic, { stage: 'generation_poll', assetStatus: 3, taskCode: 212 });
+    const savedFailure = JSON.parse(await fs.readFile(path.join(directory, 'data/executor-v1/diagnostics/cv_electron-failure-1.json'), 'utf8'));
+    assert.deepEqual(savedFailure.diagnostic, job.failureEvent.diagnostic);
+    assert.equal(await application.evaluate(() => globalThis.__canvasFixture.submits), 5);
+    console.log(JSON.stringify({ passed: true, checks: ['Electron sandboxed GUI pairing','independent session HTTPS protocol fixture','checkpoint before submit','Node worker auth and attempt','media byte validation and binary upload hash','website token absent from renderer','cached result upload recovers with remote session unavailable and zero remote requests','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result preserves intent and prevents reupload','website token absent from Doubao HTTP requests','original native overlay percentage reaches worker API without resubmission', 'first terminal event includes failure code with strict server guards', 'safe local failure record survives task cleanup', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'desktop.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, referenceCounters }));
   } catch (error) {
     if (application) console.error(await application.evaluate(async ({ BrowserWindow }, input) => Promise.all(BrowserWindow.getAllWindows().filter(window=>window.webContents.getURL().startsWith('https://www.doubao.com/')).map(async window=>({ path:new URL(window.webContents.getURL()).pathname, probe:await window.webContents.executeJavaScript(`(${input.source})('probe',${JSON.stringify(input.args)})`).catch(()=>null), read:await window.webContents.executeJavaScript(`(${input.source})('read',${JSON.stringify(input.args)})`).catch(()=>null) }))), { source:require('../../../packages/canvas-protocol/progress.js').pageProgress.toString(),args:{id:job?.id,attempt:job?.attempt,checkpoint:job?.checkpoint} }).catch(()=>null));
     throw error;

@@ -8,6 +8,7 @@ let receiving = false;
 let engineSwitching=false;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const checkpointKey = job => 'checkpoint:' + job.id + ':' + job.attempt;
+const diagnosticKey = job => 'diagnostic:' + job.id + ':' + job.attempt;
 const tabKey = job => 'task-tab:' + job.id + ':' + job.attempt;
 const api = config => CanvasWorkerClient.createClient({ baseUrl: config.baseUrl, token: config.token, fetch, version: VERSION, referencesVersion: 1, sessionId: config.scheduler?.sessionId, workerId: config.scheduler?.workerId });
 const safeReason = error => {
@@ -17,11 +18,7 @@ const safeReason = error => {
   return 'worker_error';
 };
 function safeDiagnostic(value) {
-  if (!value || typeof value !== 'object') return undefined;
-  const result = {};
-  if (Number.isSafeInteger(value.httpStatus) && value.httpStatus >= 100 && value.httpStatus <= 599) result.httpStatus = value.httpStatus;
-  if (Number.isSafeInteger(value.businessCode)) result.businessCode = value.businessCode;
-  return Object.keys(result).length ? result : undefined;
+  return CanvasProtocol.safeDiagnostic(value);
 }
 function attentionMessage(reason) {
   const messages = {
@@ -137,10 +134,10 @@ async function run(job, connection, active) {
     externallyPaused = ['attention','review'].includes(latest?.phase);
     if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
   };
-  const persist = async value => {
+  const persist = async (value, failure) => {
     checkpoint = structuredClone(value);
-    await chrome.storage.local.set({ [checkpointKey(job)]: checkpoint });
-    await worker.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint });
+    await chrome.storage.local.set({ [checkpointKey(job)]: checkpoint, ...(failure ? { [diagnosticKey(job)]: CanvasProtocol.safeFailure(job, failure) } : {}) });
+    await worker.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? { reason: failure.reason, ...(safeDiagnostic(failure.diagnostic) ? { diagnostic: safeDiagnostic(failure.diagnostic) } : {}) } : {}) });
   };
   const transferResult = async mediaUrl => {
     await ensureOffscreen();
@@ -231,9 +228,11 @@ async function run(job, connection, active) {
   } catch (error) {
     if (error?.reason === 'stopped' || error?.message === 'stopped') await status({ message: externallyPaused ? '原任务需要在网页画布中核对或继续。' : '已结束本站等待；远端已提交生成可能继续。', taskTitle: '', mediaOrigin: '' });
     else {
-      const reason = error?.reason === 'media_permission' ? 'download_failed' : safeReason(error);
+      let reason = error?.reason === 'media_permission' ? 'download_failed' : safeReason(error);
       const diagnostic = safeDiagnostic(error?.diagnostic);
-      const phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
+      let phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
+      try { await chrome.storage.local.set({ [diagnosticKey(job)]: CanvasProtocol.safeFailure(job, { phase, reason, diagnostic }) }); }
+      catch { reason = 'storage_unknown'; phase = 'attention'; }
       if (checkpointReadable && checkpoint.schemaVersion === 1) { checkpoint.phase = phase; await chrome.storage.local.set({ [checkpointKey(job)]: checkpoint }).catch(() => {}); }
       await worker.event(job.id, job.attempt, { phase, reason, ...(diagnostic ? { diagnostic } : {}), ...(checkpointReadable && checkpoint.schemaVersion === 1 ? { checkpoint } : {}) }).catch(() => {});
       await status({ message: error?.reason === 'media_permission' ? '请授权本次成片域名，然后在网页画布点继续。原任务不会重新生成。' : attentionMessage(reason) });

@@ -1,5 +1,18 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-13：DB3／DB4 生成失败原子诊断（20261113-canvas-diagnostics，EXE 0.1.7／桥接 0.1.6，已上线）
+
+任务 82 的旧记录均只有 generation_failed。隔离复现确认：核心先上报裸 failed 检查点，宿主补报 reason/diagnostic 时被正确的终态保护拒绝。修复为首次失败同时携带 phase/reason/安全 diagnostic，EXE 先独立落盘诊断、桥接在本地原子保存诊断及原检查点，再一次提交。后端仍禁止终态追加/改写；重复完整回执幂等。本地诊断保存失败保留 attention/storage_unknown，原现场与回收屏障保持。旧空码不能证明上游未返回码，也不能补造历史错误码。
+
+- 既有 JSON 追加封闭 stage 和数值 assetStatus/taskCode/assetCode，旧 HTTP/businessCode 保持。原节点身份和完整受理回执核验后才允许 generation_poll 诊断；未知非数字任务码暂停核对，不直接判失败，不从数字猜审核或额度。网站独立 canvasFailure 投影按固定模板区分提交被拒绝、受理后生成失败；仅展示非零错误码及节点状态，旧记录明确缺少详细诊断。无异常正文、路径、Cookie、凭据或签名地址进入诊断。原 schema 1 检查点不新增字段；无迁移、环境变量、配置、账务、并发或批次变化。
+- 最终冻结源码 1546 份 / 9756678 字节，清单 `33b1e27a8af466319a29495aa61ecc97a4891baed3bb661ff64f65dd30cb2fbc`，归档 `89565dcb8ca87b9d49e4ecb2decc683099127ca61b5885781fef69fbebad9b3e`，后端 `8fb69dc30cd4f3c79a3926c13ca8e66eb2fe1c26e27e66cf683cae6766d8cdb8`。首套 11 项通过后补充受理回执绑定，再冻结并完整重跑 11 项全部通过；两轮记录均保留。Linux vet / 全量 Go **1818 通过、12 条件跳过、0 失败** / build、Canvas/批次专项 race、正式二进制、**113 CJS / 203 原生 / 75 前端专项**、同锁依赖/lint/build 全通过。12 跳过为 11 项隔离 PostgreSQL 条件不足及 1 项真实访客页需 opt-in；未以跳过充当通过。Windows 工作流 1529 通过/7 条件跳过；前端完整 330 项仍为 310 通过/原 20 失败，与 2d647e8 之前记录逐名对照，无新增。
+- 严格拒绝终态变更的真实隔离 Electron **16 组**、MV3 **17 组**通过，含首次错误码、独立诊断持久保存、JPEG/MP4、百分比和未知回执保护；EXE 首轮旧跨进程时间比较失败，保留原断言重跑最终源码通过，未放宽。生产签名源的私钥保持本机私有目录；安装器 8 项实际隔离安装/重装/卸载/旧 0.1.1 加密配对、Cookie、未知检查点保留，以及更新 UI 8 项均通过，未关闭用户原程序。Windows 安装器仍为 NotSigned；Ed25519 清单验签与大小/SHA 绑定不等同 Authenticode。
+- **2026-11-13 13:41:03（UTC+8）** 从 `releases/20261113-reference-content` 切至 `releases/20261113-canvas-diagnostics`，写请求排空、935 份元数据逐份备份读回及切换共 32.58 秒，API PID `2847745`；托管 PID `2756015` / 0.1.40 与原 release 保持。发布前无活动生成，52 份原任务/检查点（只规范化原派生观察时间）、13 份图片/账务保护记录、原配置与凭据保持。45 份公网文件及固定更新源逐一核验，2132 份旧静态文件保持；未认证工作器/素材/元数据与扩展 CORS 隔离通过。原任务不恢复、不重提，无生产真实生成。
+- 39 份 Linux 实际静态资源逐 hash 镜像，配公网真实静态字节和 loopback 业务完成 **7 组**网页验收：失败节点选择、提交/生成阶段区别、数值码、旧记录缺诊断、恶意文本过滤、刷新及窄屏阅读。1440×1000、440×900 截图已查看；窄屏通过正常左键平移避开既有固定工具栏，不改布局。控制台/页面错误、生产业务写入和真实生成为 0。Browser plugin 未提供，按前端调试技能使用已有隔离 Playwright；证据在本机 Temp `novel-canvas-diagnostics-20261113/ui-published`。
+- 新 [EXE 0.1.7](https://aivideo.qiongzt.com/clients/mojian-canvas-helper-setup.exe) 为 114494875 字节，SHA256 `a8f83963ef14672fa0ce72e6bfae0094b46fd7ea174a31462209f2c2cd2697c6`；便携 ZIP `12837502ee76c3e3165bc5d933fcb7d99dfaf75cfddf4cbd174911d3bd30c46b`，[Chrome 桥接 0.1.6](https://aivideo.qiongzt.com/extensions/doubao-canvas-bridge.zip) `c0c3f9c5bacfa04a44f281e9dffe822558e0ad6e713d3c0b27352cc1bd16f3b1`；固定签名清单 `f7ca9f2b378f57e86b4f06f45cc60cb85b1ecf73af537b00402d66ff31bf310a`。ZIP CRC 与包内全部运行源码核对，桌面/桥接/原生分别 108/14/48 文件；原生 ZIP `12954120465d16f9a9bf37a2eacf65b4f6f59531254776c4af6d295fca8d83b0` 保持。用户本机原 EXE 检查仍为 0.1.6，需用软件的「检查更新→下载更新→安装更新并重启」升级；桥接须重新加载确认 0.1.6，DB4 本地引擎也需 EXE 0.1.7。网站刷新后显示新投影。旧客户端继续运行但不能补回旧诊断；本次不宣称任务 82 的实际生成业务失败已经解决。
+
+长期备份与回滚工具在私有 `/var/backups/dreamfactory/20261113-canvas-diagnostics/tools`，不依赖 `/tmp`。先检查无活动生成及配置，再执行 `python3 /var/backups/dreamfactory/20261113-canvas-diagnostics/tools/release.py rollback`，切回 `releases/20261113-reference-content` 并仅重启 API；不要以备份覆盖发布后的业务数据。源码清单、冻结归档、11 项日志、安装器、客户端和网页回执随备份保存。后续应先取得新版的具体数值诊断再设计同提示词的单变量对照，不自动以生产真实生成验收。
+
 ## 2026-11-13：DB1～DB4 参考图真实格式修复（20261113-reference-content，仅后端，已上线）
 
 JPEG/WebP 内容却以 `.png` 命名、PNG 内容却以 `.jpg` 命名或无扩展名的图片，按实际 PNG/JPEG/WebP 格式建立新任务快照并纠正后缀；原资产不改写。DB3/DB4 读取按大小/SHA256 核对原字节，响应使用快照 MIME，消除后续「内容已变更」误报。DB1/DB2 的新 References、读取、元数据及直传也使用实际格式；完整解码保留在原有元数据单槽，不增加大图解码并发。无配置、环境变量、迁移、客户端运行代码或 API 视频、账务变化。

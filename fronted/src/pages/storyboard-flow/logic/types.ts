@@ -89,6 +89,7 @@ export interface NodeRun {
   videoRetryRunId?: string
   queue?: import('../../../api/workflow').ApiQueueStatus
   videoProgress?: { phase: string; progress: number; kind: string; label?: string }
+  canvasFailure?: { stage?: string; httpStatus?: number; businessCode?: number; assetStatus?: number; taskCode?: number; assetCode?: number }
   generationId?: string
   inputSnapshot?: { prompt: string; model: string }
  usage?: Usage

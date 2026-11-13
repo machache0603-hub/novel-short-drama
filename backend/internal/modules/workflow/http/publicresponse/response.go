@@ -27,6 +27,11 @@ func Error(w http.ResponseWriter, err error) {
 }
 
 func state(value domain.NodeRunDTO) domain.NodeRunDTO {
+	if value.Status != "failed" || value.VideoProgress == nil || value.VideoProgress.Phase != "canvas_failed" || !value.CanvasFailure.Valid() {
+		value.CanvasFailure = nil
+	} else {
+		value.CanvasFailure = value.CanvasFailure.Clone()
+	}
 	value.ErrorCode = publicerr.ImageCode(value.Error, 0)
 	value.Error = publicerr.Generation(value.Error)
 	return value

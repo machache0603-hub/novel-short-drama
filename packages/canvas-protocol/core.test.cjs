@@ -2,11 +2,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { runJob, pageRequest, safeMediaUrl, validateMediaBytes, safeDiagnostic, ProtocolError } = require('./core.js');
+const { runJob, pageRequest, safeMediaUrl, validateMediaBytes, safeDiagnostic, safeFailure, ProtocolError } = require('./core.js');
 const { createClient, normalizeBase } = require('./client.js');
 const clone = value => JSON.parse(JSON.stringify(value));
 function harness(settings = {}) {
-  const calls = [], saves = [], server = { node: null };
+  const calls = [], saves = [], events = [], server = { node: null };
   const job = { id: 'cv_offline-job', attempt: 1, title: '隔离任务', model: 'seedance-2.0-fast', prompt: 'offline fixture only', params: { mode: 'text', durationSec: 5, aspectRatio: '16:9' } };
   let checkpoint = {}, ticks = 1000, guards = 0;
   const request = async (path, body) => {
@@ -30,15 +30,48 @@ function harness(settings = {}) {
       assert.equal(checkpoint.requestId, body.req.execute_request.request_id);
       const taskIds = { canvas_id: 'canvas-1', canvas_sub_id: 'sub-1' };
       server.node.asset = { status: 2, gen_task_info: { extras: taskIds }, video_info: { video_model: JSON.stringify({ video_list: { main: { main_url: Buffer.from('https://media.doubaocdn.com/result.mp4?lr=unwatermarked').toString('base64') } } }) } };
+      if (settings.nodeFailure) { server.node.asset.status = 3; server.node.asset.gen_task_info.code = settings.nodeFailure.code; server.node.asset.code = settings.nodeFailure.assetCode; }
       if (settings.execLost) throw Error('response lost');
-      if (settings.execRejected) throw Object.assign(new Error('fixed code only'), { rejected: true });
+      if (settings.execRejected) throw Object.assign(new Error('fixed code only'), { rejected: true, diagnostic: { httpStatus: 200, businessCode: 712017001, message: 'private response' } });
       return { canvas_workspace_id: 'workspace-1', binding_item: clone(server.node), task_snapshot: { request_id: settings.wrongRequest ? 'other-request' : body.req.execute_request.request_id } };
     }
     throw Error('unexpected fixture endpoint');
   };
-  const run = async (cp = checkpoint, additions = {}) => runJob({ job, checkpoint: cp, request, authorizeWrite: async () => true, now: () => ticks, randomId: () => '12345678-1234-1234-1234-123456789abc', persist: async value => { checkpoint = clone(value); saves.push(checkpoint); }, guard: async () => { guards++; if (settings.stopAt && guards >= settings.stopAt) throw Object.assign(new Error('stopped'), { reason: 'stopped' }); }, sleep: async () => { ticks += 3000; }, ...additions });
-  return { job, server, calls, saves, run, request, get cp() { return checkpoint; } };
+  const run = async (cp = checkpoint, additions = {}) => runJob({ job, checkpoint: cp, request, authorizeWrite: async () => true, now: () => ticks, randomId: () => '12345678-1234-1234-1234-123456789abc', persist: async (value, failure) => { checkpoint = clone(value); saves.push(checkpoint); events.push({ phase: value.phase, ...(failure || {}) }); }, guard: async () => { guards++; if (settings.stopAt && guards >= settings.stopAt) throw Object.assign(new Error('stopped'), { reason: 'stopped' }); }, sleep: async () => { ticks += 3000; }, ...additions });
+  return { job, server, calls, saves, events, run, request, get cp() { return checkpoint; } };
 }
+
+test('the first failed event carries the diagnostic before the server closes a job', async () => {
+  for (const settings of [{ execRejected: true }, { nodeFailure: { code: '3', assetCode: 212 } }, { nodeFailure: {} }]) {
+    const h = harness(settings);
+    await assert.rejects(h.run(), { reason: 'generation_failed', phase: 'failed' });
+    const failures = h.events.filter(event => event.phase === 'failed');
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].reason, 'generation_failed');
+    assert.equal(failures[0].diagnostic.stage, settings.execRejected ? 'generation_submit' : 'generation_poll');
+    if (settings.execRejected) assert.deepEqual(failures[0].diagnostic, { httpStatus: 200, businessCode: 712017001, stage: 'generation_submit' });
+    else assert.equal(failures[0].diagnostic.assetStatus, 3);
+    if (settings.nodeFailure?.code) assert.equal(failures[0].diagnostic.taskCode, 3);
+    assert.equal(JSON.stringify(failures).includes('private'), false);
+    assert.equal(h.calls.filter(call => call.path.endsWith('tool/exec')).length, 1);
+    assert.equal(h.saves.some(cp => 'diagnostic' in cp || 'reason' in cp), false, 'schema 1 checkpoints remain unchanged');
+  }
+});
+
+test('an unrecognized node code pauses without declaring a failed generation', async () => {
+  const h = harness({ nodeFailure: { code: 'future-private-status' } });
+  await assert.rejects(h.run(), { reason: 'protocol_unavailable', phase: 'attention' });
+  assert.equal(h.events.some(event => event.phase === 'failed'), false);
+  assert.equal(JSON.stringify(h.events).includes('future-private-status'), false);
+});
+
+test('local failure records bind job identity and omit messages, credentials and unknown fields', () => {
+  const value = safeFailure({ id: 'cv_original', attempt: 2 }, { phase: 'failed', reason: 'generation_failed', diagnostic: { stage: 'generation_poll', assetStatus: 3, taskCode: 0, assetCode: 912, cookie: 'secret' }, prompt: 'private', response: 'private' });
+  assert.deepEqual(value, { jobId: 'cv_original', attempt: 2, phase: 'failed', reason: 'generation_failed', diagnostic: { stage: 'generation_poll', assetStatus: 3, taskCode: 0, assetCode: 912 } });
+  assert.deepEqual(safeDiagnostic({ stage: 'https://private', assetStatus: 10, taskCode: NaN, assetCode: Infinity }), undefined);
+  assert.throws(() => safeFailure({ id: '../escape', attempt: 1 }, value));
+  assert.throws(() => safeFailure({ id: 'cv_original', attempt: 1 }, { ...value, reason: 'secret' }));
+});
 test('both runtimes share a single preparation, submission and bound result lifecycle', async () => {
   for (const runtime of ['electron', 'chrome']) {
     const h = harness(); h.job.runtime = runtime;
