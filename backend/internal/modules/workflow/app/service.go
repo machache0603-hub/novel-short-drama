@@ -98,6 +98,7 @@ type Service interface {
 	StartRun(ctx context.Context, id, from, mode string) (string, error)
 	RetryBrowserVideo(context.Context, string, string) (string, error)
 	RunStatus(ctx context.Context, id, runID string) (RunDTO, error)
+	VideoRuns(context.Context, string) ([]RunDTO, error)
 	RunUpdates(ctx context.Context, id, runID string, since uint64) (RunUpdateDTO, error)
 	WatchBrowserRun(context.Context, string, string) (<-chan struct{}, func(), error)
 	StopRun(ctx context.Context, id, runID string) error
@@ -365,6 +366,9 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 			continue
 		}
 		snap := r.snapshot()
+		if snap.VideoNodeID != "" {
+			projectVideoRun(&detail, f, snap, snap.VideoNodeID)
+		}
 		if snap.Status == "running" {
 			detail.LastRun = &snap
 		}
@@ -376,9 +380,10 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 	if err := s.projectBrowserRun(ctx, id, &detail, f); err != nil {
 		return WorkflowDetail{}, err
 	}
-	if err := s.projectCanvasRun(ctx, id, &detail); err != nil {
+	if err := s.projectCanvasRun(ctx, id, &detail, f); err != nil {
 		return WorkflowDetail{}, err
 	}
+	projectStoredVideoRuns(&detail, f)
 	return detail, nil
 }
 

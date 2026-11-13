@@ -7,7 +7,7 @@ import { useStableEvent } from './useStableEvent'
 import type { VideoResultNavigation } from './videoResultNavigation'
 
 interface Viewer { workflowId:string; nodeId:string; currentId:string; title:string; items:NodeResult[]; index:number; loading:boolean; error:string; inlineVideo:boolean; anchor:{left:number;top:number;width:number;height:number} }
-export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge[],runId:string,states:Record<string,NodeRun>,runStatus:string, actions:{adopt:(id:string,item:NodeResult)=>boolean;add:(id:string,item:NodeResult)=>void;canAdopt:boolean}, historyIndexed = false) {
+export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge[],runId:string,states:Record<string,NodeRun>,runStatus:string, actions:{adopt:(id:string,item:NodeResult)=>boolean;add:(id:string,item:NodeResult)=>void;canAdopt:boolean;isLocked?:(id:string)=>boolean}, historyIndexed = false, nodeRunIds?: ReadonlyMap<string,string>) {
  const [archive,setArchive]=useState<{id:string;runs:ApiRun[];error:string}>({id:'',runs:[],error:''})
  const [viewer,setViewer]=useState<Viewer|null>(null)
  const [reload,setReload]=useState(0)
@@ -39,7 +39,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
   const timer=window.setTimeout(()=>setViewer(null),0)
   return()=>{window.clearTimeout(timer);invalidate()}
  },[workflowId,invalidate])
- const results=useMemo(()=>collectNodeResults(nodes,edges,archive.id===workflowId?archive.runs:[],runId,states),[nodes,edges,archive,workflowId,runId,states])
+ const results=useMemo(()=>collectNodeResults(nodes,edges,archive.id===workflowId?archive.runs:[],runId,states,nodeRunIds),[nodes,edges,archive,workflowId,runId,states,nodeRunIds])
  const shown=viewer?.workflowId===workflowId && nodes.some(node=>node.id===viewer.nodeId)?viewer:null
  function select(base:Viewer,index:number){
   if(index<0||index>=base.items.length)return
@@ -93,7 +93,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
   return()=>document.removeEventListener('keydown',onEscape,true)
  },[shown])
  async function switchVideo(index:number){
-  if(!shown?.inlineVideo || shown.loading || !actions.canAdopt || runStatus==='running' || switching.current===request.current)return
+  if(!shown?.inlineVideo || shown.loading || !actions.canAdopt || runStatus==='running' || actions.isLocked?.(shown.nodeId) || switching.current===request.current)return
   const item=shown.items[index]
   if(!item || index===shown.index)return
   const version=++request.current
@@ -104,7 +104,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
    if(version!==request.current)return
    const latest=actionState.current
    if(latest.workflowId!==shown.workflowId || !latest.nodes.some(node=>node.id===shown.nodeId && node.role==='video'))return
-   if(!latest.actions.canAdopt || latest.runStatus==='running')throw new Error('任务正在处理或为只读状态，暂时无法切换版本')
+   if(!latest.actions.canAdopt || latest.runStatus==='running' || latest.actions.isLocked?.(shown.nodeId))throw new Error('任务正在处理或为只读状态，暂时无法切换版本')
    if(!latest.actions.adopt(shown.nodeId,full))throw new Error('当前暂时无法切换视频版本，请稍后重试')
    retryIndex.current=null
    setViewer(current=>current?{...current,index,currentId:item.id,loading:false,error:'',items:current.items.map(old=>old.id===item.id && old.nodeId===item.nodeId?full:old)}:current)
@@ -164,7 +164,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
  function onBackdrop(event:MouseEvent){if(event.target===event.currentTarget)close()}
  async function copy(){if(!shown || shown.items[shown.index]?.state?.outputTruncated)return;const item=shown.items[shown.index],version=request.current;try{await navigator.clipboard.writeText(item.output||item.prompt||'')}catch{if(version===request.current)setViewer(current=>current ? {...current,error:'复制失败，请手动选择文本复制'} : current)}}
  async function adopt(){
-  if(!shown || !actions.canAdopt || runStatus==='running' || nodes.find(n=>n.id===shown.nodeId)?.imageGeneration?.status==='running')return
+  if(!shown || !actions.canAdopt || runStatus==='running' || actions.isLocked?.(shown.nodeId) || nodes.find(n=>n.id===shown.nodeId)?.imageGeneration?.status==='running')return
   const item=shown.items[shown.index],version=request.current
   if(!item || item.state?.outputTruncated || adopting.current===version)return
   adopting.current=version
@@ -173,7 +173,7 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
    const full=item.truncated ? await details.load(item) : item
    if(version!==request.current)return
    const latest=actionState.current
-   if(latest.workflowId!==shown.workflowId || !latest.actions.canAdopt || latest.runStatus==='running' || latest.nodes.find(node=>node.id===shown.nodeId)?.imageGeneration?.status==='running')return
+   if(latest.workflowId!==shown.workflowId || !latest.actions.canAdopt || latest.runStatus==='running' || latest.actions.isLocked?.(shown.nodeId) || latest.nodes.find(node=>node.id===shown.nodeId)?.imageGeneration?.status==='running')return
    if(!latest.actions.adopt(shown.nodeId,full))return
    setViewer(current=>current ? {...current,currentId:item.id,items:current.items.map(old=>old.id===item.id && old.nodeId===item.nodeId?full:old)} : current)
   }catch(error){
@@ -182,7 +182,8 @@ export function useNodeResults(workflowId:string,nodes:FlowNode[],edges:FlowEdge
  }
  function add(){if(!shown || shown.loading || runStatus==='running')return;const item=shown.items[shown.index];if(item)actions.add(shown.nodeId,item)}
  const active=shown?.items[shown.index]
- const videoNavigation:VideoResultNavigation|undefined=shown?.inlineVideo?{nodeId:shown.nodeId,index:shown.index,count:shown.items.length,loading:shown.loading,disabled:!actions.canAdopt || runStatus==='running',error:shown.error,previous,next,retry,onKeyDown}:undefined
- return {results,viewer:shown,active,videoNavigation,adopt,add,isCurrent:!!active && active.id===shown?.currentId,disabled:!actions.canAdopt || !!shown?.loading || !!active?.state?.outputTruncated || runStatus==='running' || nodes.find(n=>n.id===shown?.nodeId)?.imageGeneration?.status==='running',copyDisabled:!!active?.state?.outputTruncated,ready:historyIndexed || archive.id===workflowId,error:!historyIndexed && archive.id===workflowId?archive.error:'',open,close,dismiss,previous,next,retry,onBackdrop,onKeyDown,setPanelEl,copy}
+ const ownLocked=!!shown && actions.isLocked?.(shown.nodeId)===true
+ const videoNavigation:VideoResultNavigation|undefined=shown?.inlineVideo?{nodeId:shown.nodeId,index:shown.index,count:shown.items.length,loading:shown.loading,disabled:!actions.canAdopt || runStatus==='running' || ownLocked,error:shown.error,previous,next,retry,onKeyDown}:undefined
+ return {results,viewer:shown,active,videoNavigation,adopt,add,isCurrent:!!active && active.id===shown?.currentId,disabled:!actions.canAdopt || !!shown?.loading || !!active?.state?.outputTruncated || runStatus==='running' || ownLocked || nodes.find(n=>n.id===shown?.nodeId)?.imageGeneration?.status==='running',copyDisabled:!!active?.state?.outputTruncated,ready:historyIndexed || archive.id===workflowId,error:!historyIndexed && archive.id===workflowId?archive.error:'',open,close,dismiss,previous,next,retry,onBackdrop,onKeyDown,setPanelEl,copy}
 }
 export type NodeResultsController=ReturnType<typeof useNodeResults>

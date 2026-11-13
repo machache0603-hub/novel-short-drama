@@ -54,6 +54,9 @@ func (s *service) GetPreview(ctx context.Context, id string) (WorkflowDetail, er
 		run := previewRun(*detail.LastRun)
 		detail.LastRun = &run
 	}
+	for i := range detail.VideoRuns {
+		detail.VideoRuns[i] = previewRun(detail.VideoRuns[i])
+	}
 	return detail, err
 }
 

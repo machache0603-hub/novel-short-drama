@@ -9,6 +9,9 @@ func (s *service) workflowNodeRunActive(owner int64, workflowID, nodeID, exceptR
 		if run.ownerID != owner || run.wfID != workflowID || run.id == exceptRun {
 			continue
 		}
+		if run.videoNodeID != "" && run.videoNodeID != nodeID {
+			continue
+		}
 		run.mu.Lock()
 		state := run.states[nodeID]
 		active := run.status == "running" && state != nil && (state.Status == "queued" || state.Status == "running")

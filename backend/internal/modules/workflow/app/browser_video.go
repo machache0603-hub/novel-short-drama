@@ -221,6 +221,9 @@ func browserModel(ref string) (string, string, bool) {
 
 // Called while holding the workflow lock, before paid route admission/billing.
 func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node NodeDTO, retained map[string]NodeRunDTO) (string, error) {
+	if err := s.otherVideoRunConflict(ctx, f.Workflow.ID, node.ID, "browser"); err != nil {
+		return "", err
+	}
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return "", err
@@ -266,23 +269,12 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 		return "", browserError("请先连接个人账号浏览器")
 	}
 	for _, j := range state.Jobs {
-		if browserJobOwner(storeOwner, j) == u.ID && j.WorkflowID == f.Workflow.ID && browserPending(j) {
+		if browserJobOwner(storeOwner, j) == u.ID && j.WorkflowID == f.Workflow.ID && j.NodeID == node.ID && browserPending(j) {
 			if samePreparingBatch(ctx, j, node.ID) {
 				continue
 			}
 			return "", ErrAlreadyRun
 		}
-	}
-	s.mu.Lock()
-	busy := false
-	for _, r := range s.runs {
-		r.mu.Lock()
-		busy = busy || (r.ownerID == u.ID && r.wfID == f.Workflow.ID && r.status == "running")
-		r.mu.Unlock()
-	}
-	s.mu.Unlock()
-	if busy {
-		return "", ErrAlreadyRun
 	}
 	jobLimit := 100
 	if storeOwner == 0 {
@@ -328,7 +320,7 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 		states[key] = &v
 	}
 	states[node.ID] = &NodeRunDTO{Status: "queued"}
-	r := &liveRun{id: id, states: states, startedAt: time.Now(), status: "running"}
+	r := &liveRun{id: id, videoNodeID: node.ID, states: states, startedAt: time.Now(), status: "running"}
 	nodes := map[string]NodeDTO{}
 	for _, n := range f.Workflow.Nodes {
 		nodes[n.ID] = n
@@ -540,6 +532,9 @@ func (s *service) projectBrowserRun(ctx context.Context, wf string, detail *Work
 	}
 	leftover := finishedBatchJobs(f, detail.Workflow.Nodes)
 	for _, j := range state.Jobs {
+		if (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && (browserPending(j) || j.Run.VideoNodeID != "" || storedVideoRunRank(f, j.ID) > 0) {
+			projectVideoRun(detail, f, browserJobRun(j, state), j.NodeID)
+		}
 		if (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) && !leftover(j) {
 			r := browserJobRun(j, state)
 			detail.LastRun = &r

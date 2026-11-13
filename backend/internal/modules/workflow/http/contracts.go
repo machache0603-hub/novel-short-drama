@@ -83,6 +83,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workflows/{id}/history/{runId}", h.runPreview)
 	mux.HandleFunc("POST /api/workflows/{id}/runs/{runId}/outputs", h.runOutputs)
 	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}/updates", h.runUpdates)
+	mux.HandleFunc("GET /api/workflows/{id}/video-runs", h.videoRuns)
 	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}/events", h.runEvents)
 	mux.HandleFunc("GET /api/workflows", h.list)
 	mux.HandleFunc("POST /api/workflows", h.create)

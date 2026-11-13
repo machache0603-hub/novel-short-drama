@@ -55,7 +55,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           searchIndex={flow.canvasSearchIndex}
           loadSearchDetails={flow.loadCanvasSearchDetails}
           uploads={flow.canvasUploadPreviews}
-          uploadBusy={flow.canvasImageUploading || flow.runStatus === 'running'}
+          uploadBusy={flow.canvasImageUploading || flow.canvasUploadBlocked}
           uploadDrag={flow.statePreview ? undefined : flow.canvasUploadDrag}
           onUploadRetry={flow.statePreview ? previewNoop : flow.retryCanvasUpload}
           onUploadCancel={flow.statePreview ? previewNoop : flow.cancelCanvasUpload}
@@ -172,7 +172,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       <AiPromptDialog flow={flow} />
       {flow.inputSourceView && <InputSourcesDialog view={flow.inputSourceView} onClose={flow.closeInputSources} onLocate={flow.locateInputSource} onRestore={flow.restoreSourceInput} restoring={flow.sourceRestoring} />}
       {flow.comparisonNodeId && <VideoComparisonDialog key={flow.wfId + flow.comparisonNodeId} nodes={flow.nodes} edges={flow.comparisonEdges} states={flow.comparisonStates} sourceId={flow.comparisonNodeId} onClose={flow.closeVideoComparison} onPrefer={flow.adoptVideo} onDownload={flow.downloads.start} downloadBusy={flow.downloads.isBusy} />}
-      {flow.runCheck && <RunCheckDialog check={flow.runCheck} onClose={flow.closeRunCheck} onRefresh={flow.refreshRunCheck} onRun={flow.runAfterCheck} onLocate={flow.locateRunIssue} running={flow.runStatus === 'running'} />}
+      {flow.runCheck && <RunCheckDialog check={flow.runCheck} onClose={flow.closeRunCheck} onRefresh={flow.refreshRunCheck} onRun={flow.runAfterCheck} onLocate={flow.locateRunIssue} running={flow.runCheckRunning} />}
       {flow.toast && <FlowToast message={flow.toast} />}
       {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} onRetry={flow.retrySave} saving={flow.saving} />}
       </div>

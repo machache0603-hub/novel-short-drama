@@ -223,6 +223,9 @@ func (s *service) startCanvasVideo(ctx context.Context, f workflowFile, node Nod
 	if !ok {
 		return "", canvasError("画布协议模型引用无效")
 	}
+	if err := s.otherVideoRunConflict(ctx, f.Workflow.ID, node.ID, "canvas"); err != nil {
+		return "", err
+	}
 	s.canvasMu.Lock()
 	defer s.canvasMu.Unlock()
 	state, err := s.canvasVideos.Load(ctx, u.ID)
@@ -245,23 +248,9 @@ func (s *service) startCanvasVideo(ctx context.Context, f workflowFile, node Nod
 		}
 	}
 	for _, j := range state.Jobs {
-		if j.WorkflowID == f.Workflow.ID && canvasPending(j) {
-			intent, _ := ctx.Value(batchRunKey{}).(batchRunIntent)
-			if intent.BatchID == "" || j.BatchID != intent.BatchID || j.NodeID == node.ID {
-				return "", ErrAlreadyRun
-			}
+		if j.WorkflowID == f.Workflow.ID && j.NodeID == node.ID && canvasPending(j) {
+			return "", ErrAlreadyRun
 		}
-	}
-	s.mu.Lock()
-	busy := false
-	for _, r := range s.runs {
-		r.mu.Lock()
-		busy = busy || (r.ownerID == u.ID && r.wfID == f.Workflow.ID && r.status == "running")
-		r.mu.Unlock()
-	}
-	s.mu.Unlock()
-	if busy {
-		return "", ErrAlreadyRun
 	}
 	params := VideoParamsDTO{}
 	if node.Video != nil {
@@ -292,7 +281,7 @@ func (s *service) startCanvasVideo(ctx context.Context, f workflowFile, node Nod
 		states[key] = &v
 	}
 	states[node.ID] = &NodeRunDTO{Status: "queued"}
-	r := &liveRun{id: id, states: states, startedAt: time.Now(), status: "running"}
+	r := &liveRun{id: id, videoNodeID: node.ID, states: states, startedAt: time.Now(), status: "running"}
 	nodes := map[string]NodeDTO{}
 	for _, n := range f.Workflow.Nodes {
 		nodes[n.ID] = n
@@ -467,7 +456,7 @@ func (s *service) canvasVideoRun(ctx context.Context, wf, id string) (RunDTO, er
 	}
 	return canvasRun(state.Jobs[i]), nil
 }
-func (s *service) projectCanvasRun(ctx context.Context, wf string, detail *WorkflowDetail) error {
+func (s *service) projectCanvasRun(ctx context.Context, wf string, detail *WorkflowDetail, f workflowFile) error {
 	if s.canvasVideos == nil {
 		return nil
 	}
@@ -482,6 +471,9 @@ func (s *service) projectCanvasRun(ctx context.Context, wf string, detail *Workf
 		return err
 	}
 	for _, j := range state.Jobs {
+		if j.WorkflowID == wf && (canvasPending(j) || j.Run.VideoNodeID != "" || storedVideoRunRank(f, j.ID) > 0) {
+			projectVideoRun(detail, f, canvasRun(j), j.NodeID)
+		}
 		if j.WorkflowID == wf && canvasPending(j) {
 			if j.BatchID != "" {
 				continue

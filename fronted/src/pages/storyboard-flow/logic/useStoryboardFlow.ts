@@ -22,6 +22,8 @@ import { controlImageGeneration as controlImageGenerationRequest, getImageGenera
 import { createImageGenerationRequestGate } from './imageGenerationControl'
 import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
+import { useWorkflowVideoRuns } from './useWorkflowVideoRuns'
+import { detailRunStates, mergeVideoResults, singleVideoLastRun, videoRunSnapshots, videoRunStates } from './videoRunViews'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
 import { createCanvasSaveSession, sameCanvasSaveSnapshot, type CanvasSaveSnapshot } from './canvasSaveSession'
 import { saveCanvasWithImageRecovery } from './canvasImageSave'
@@ -228,15 +230,17 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const canvasUploadTarget = useRef<CanvasUploadTarget | null>(null)
   const canvasUploadEpoch = useRef(0)
   const [referenceUploading, setReferenceUploading] = useState(false)
+  const [referenceUploadNodeId, setReferenceUploadNodeId] = useState('')
   const referenceUploadRef = useRef(false)
   const taskImageUploadsRef = useRef(0)
 
   // ---------- 运行状态 ----------
   const [runId, setRunId] = useState('')
-  const [runStatus, setRunStatus] = useState<RunStatus>('idle')
+  const [legacyRunStatus, setRunStatus] = useState<RunStatus>('idle')
+  const [batchRunActive, setBatchRunActive] = useState(false)
   const [runStarting, setRunStarting] = useState(false)
   const [runFeedback, setRunFeedback] = useState<{ workflowId: string; nodeId: string; message: import('./taskCardFeedback').TaskCardMessage } | null>(null)
-  const [runStates, setRunStates] = useState<Record<string, NodeRun>>({})
+  const [workflowRunStates, setRunStates] = useState<Record<string, NodeRun>>({})
 
   // ---------- 画布与界面 ----------
   const [selected, setSelected] = useState<string | null>(null)
@@ -347,6 +351,14 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const cancelPollRef = useRef<() => void>(() => {})
   const toastTimerRef = useRef(0)
   const { saveFailure, unsavedReason, revealSaveFailure, resetSaveFailure, reportSaveFailure, savedSuccessfully, dismissSaveFailure } = useCanvasSaveFeedback()
+  const videoRuns = useWorkflowVideoRuns({ submit: submitIndependentVideo, complete: completedIndependentVideo })
+  const runStatus: RunStatus = legacyRunStatus === 'running' || batchRunActive || videoRuns.running > 0 ? 'running' : legacyRunStatus
+  const runStates = useMemo(() => videoRunStates(workflowRunStates, videoRuns.runs), [workflowRunStates, videoRuns.runs])
+  const videoResultReads = useRef<{ workflowId: string; nodes: Set<string>; timer?: ReturnType<typeof setTimeout> }>({ workflowId: '', nodes: new Set() })
+  useEffect(() => {
+    const pending = videoResultReads.current
+    return () => { clearTimeout(pending.timer); pending.nodes.clear() }
+  }, [])
 
   useEffect(() => {
     edgesRef.current = edges
@@ -366,7 +378,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   const canvasUploads = useCanvasUploads({
     dir: ATTACH_DIR,
-    canUpload: () => loaded && runStatus !== 'running' && !isAdminView() && !statePreview,
+    canUpload: () => loaded && legacyRunStatus !== 'running' && !isAdminView() && !statePreview,
     isCurrent: target => target.workflowId === viewportRef.current.workflowId && target.sequence === canvasUploadEpoch.current,
     onUploading: delta => { taskImageUploadsRef.current += delta },
     onNotice: showToast,
@@ -784,6 +796,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // applyDetail 把一份工作流详情装载到画布(初始载入/切换/新建共用)。
   // 上次运行仍是 running(比如运行中刷新了页面)时恢复轮询,进度不丢。
   function applyDetail(detail: ApiWorkflowDetail) {
+    videoRuns.reset(detail.workflow.id)
+    setBatchRunActive(false)
+    clearTimeout(videoResultReads.current.timer)
+    videoResultReads.current.nodes.clear()
+    videoResultReads.current.workflowId = detail.workflow.id
     batch.reset()
     saveSessionRef.current = createCanvasSaveSession(detail.workflow.id)
     resetSaveFailure(detail.workflow.id)
@@ -823,19 +840,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     setMultiSelected(new Set())
     cancelPollRef.current()
     if (detail.lastRun) {
-      setRunStates(currentResultStates(detail.workflow.nodes, detail.lastRun.states))
-      if (detail.lastRun.status === 'running') {
+      setRunStates(currentResultStates(detail.workflow.nodes, detailRunStates(detail)))
+      if (detail.lastRun.status === 'running' && !singleVideoLastRun(detail)) {
         setRunId(detail.lastRun.id)
         setRunStatus('running')
         startPolling(wf.id, detail.lastRun.id)
       } else {
-        setRunStatus(detail.lastRun.status as RunStatus)
+        setRunStatus(singleVideoLastRun(detail) ? 'idle' : detail.lastRun.status as RunStatus)
       }
     } else {
       setRunStates(currentResultStates(detail.workflow.nodes, {}))
       setRunStatus('idle')
     }
     lastSavedRef.current = { name: wf.name, nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? workflowGraph.readGraph().groups }
+    videoRuns.reconcile(videoRunSnapshots(detail))
     for (const node of wf.nodes) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id)
     rememberCanvas(wf.id, userId)
   }
@@ -1333,7 +1351,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   })
 
   function disconnectReference(targetId: string, sourceId: string) {
-    if (!loaded || !wfId || isAdminView() || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current) return
+    if (!loaded || !wfId || isAdminView() || legacyRunStatus === 'running' || imageTaskLocked(targetId) || referenceUploadRef.current || taskImageUploadsRef.current) return
     const target = workflowGraph.readGraph().nodes.find(node => node.id === targetId)
     if (!target || target.autoOutputFor || target.imageGeneration?.status === 'running') return
     flushEditorDrafts()
@@ -1361,7 +1379,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   function checkReferenceMatchEditable(id: string) {
     const target = workflowGraph.readGraph().nodes.find(node => node.id === id)
-    const locked = target?.role === 'image' ? imageTaskLocked(id) : runStatus === 'running'
+    const locked = target?.role === 'image' || target?.role === 'video' ? imageTaskLocked(id) : runStatus === 'running'
     if (!loaded || !wfId || isAdminView() || statePreview || locked || referenceUploadRef.current || taskImageUploadsRef.current) throw new Error('当前不可匹配，请等待任务运行或上传结束。')
   }
 
@@ -2975,6 +2993,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         if (error) throw new Error(error)
         referenceUploadRef.current = true
         lockedCanvasUpload = true
+        setReferenceUploadNodeId(nodeId)
         setReferenceUploading(true)
       }
       const assets = await uploadAssets(ATTACH_DIR, files, files.map((f) => f.name), 'rename')
@@ -2983,7 +3002,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     } catch (err) {
       showToast(errMsg(err, '上传附件失败'))
     } finally {
-      if (lockedCanvasUpload) { referenceUploadRef.current = false; setReferenceUploading(false) }
+      if (lockedCanvasUpload) { referenceUploadRef.current = false; setReferenceUploading(false); setReferenceUploadNodeId('') }
     }
   }
 
@@ -2992,6 +3011,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
   function imageTaskLocked(id: string) {
     return isAdminView() || runStarting || runStartPendingRef.current
+      || videoRuns.isSubmitting(id) || videoRuns.get(id)?.status === 'running'
       || workflowGraph.readGraph().nodes.find(node => node.id === id)?.imageGeneration?.status === 'running'
       || nodeRunActive(id, { status: runStatus, states: runStates })
   }
@@ -3466,7 +3486,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   function openCanvasImageUpload() {
-    if (!loaded || runStatus === 'running' || canvasUploads.isBusy()) {
+    if (!loaded || legacyRunStatus === 'running' || canvasUploads.isBusy()) {
       showToast('请等待画布载入、运行或上传完成')
       return
     }
@@ -3487,7 +3507,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   function onCanvasImageDragOver(event: DragEvent<HTMLDivElement>) {
     if (!event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
-    event.dataTransfer.dropEffect = loaded && runStatus !== 'running' && !canvasUploads.isBusy() ? 'copy' : 'none'
+    event.dataTransfer.dropEffect = loaded && legacyRunStatus !== 'running' && !canvasUploads.isBusy() ? 'copy' : 'none'
   }
 
   function onCanvasImageDrop(event: DragEvent<HTMLDivElement>) {
@@ -3602,7 +3622,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const image = source && currentImage(source)?.attachment
     if (!target || !image || nodeId === sourceId) return false
     if (target.role === 'image') return addImageReferences(nodeId, [image])
-    if (runStatus === 'running') return false
+    if (legacyRunStatus === 'running' || imageTaskLocked(nodeId)) return false
     const limits = videoReferenceLimits(videoModels.find(m => m.ref === target.model))
     if ((image.size ?? 0) > limits.bytes) { showToast(`单张图片最多 ${limits.bytes / 1024 / 1024}MB`); return false }
     if (target.role !== 'video') { addAttachments(nodeId, [image]); return true }
@@ -3642,6 +3662,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const graph = graphRef.current
     if (collectVideoReferences(id, graph.nodes, graph.edges).length + files.length > limits.count) throw new Error(`参考图总数最多 ${limits.count} 张，请先移除多余图片。`)
     referenceUploadRef.current = true
+    setReferenceUploadNodeId(id)
     setReferenceUploading(true)
     const workflowId = viewportRef.current.workflowId
     try {
@@ -3662,6 +3683,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     } finally {
       referenceUploadRef.current = false
       setReferenceUploading(false)
+      setReferenceUploadNodeId('')
     }
   }
 
@@ -3674,7 +3696,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   /* ---------- 保存 / 运行 / 停止 ---------- */
 
-  async function doSave(flushDrafts = true, explicit = true) {
+  async function doSave(flushDrafts = true, explicit = true, timeout?: number) {
     if (!wfId || isAdminView() || statePreview) return false
     const session = saveSessionRef.current
     if (session.workflowId !== wfId) return false
@@ -3695,7 +3717,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (!session.canSubmit(snap, explicit)) return false
       try {
         const persisted = await saveCanvasWithImageRecovery(snap, {
-          save: snapshot => saveWorkflow(wfId, { ...snapshot, resultEdits: resultTextEdits(snapshot.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snapshot.nodes.some(current => current.id === node.id)).map(node => node.id) }),
+          save: snapshot => saveWorkflow(wfId, { ...snapshot, resultEdits: resultTextEdits(snapshot.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snapshot.nodes.some(current => current.id === node.id)).map(node => node.id) }, timeout ? AbortSignal.timeout(timeout) : undefined),
           read: async () => {
             const detail = await getWorkflow(wfId, false, AbortSignal.timeout(10000))
             if (detail.workflow.id !== wfId) throw new Error('画布状态已变化')
@@ -3775,6 +3797,74 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }
   }, [])
 
+  function completedIndependentVideo(workflowId: string, nodeId: string, runId: string) {
+    if (!videoRuns.isCurrent(workflowId) || videoRuns.get(nodeId)?.id !== runId || videoRuns.get(nodeId)?.status !== 'done') return
+    const reads = videoResultReads.current
+    reads.workflowId = workflowId; reads.nodes.add(nodeId)
+    if (reads.timer) return
+    const context = videoRuns.capture()
+    reads.timer = setTimeout(() => {
+      reads.timer = undefined
+      const ids = new Set(reads.nodes); reads.nodes.clear()
+      if (!videoRuns.matches(context)) return
+      const saved = new Map(lastSavedRef.current?.nodes.map(node => [node.id, node.resultCurrentId]))
+      const selections = new Map(workflowGraph.readGraph().nodes.filter(node => ids.has(node.id) && saved.has(node.id) && node.resultCurrentId === saved.get(node.id)).map(node => [node.id, node.resultCurrentId]))
+      void getWorkflow(workflowId, false, AbortSignal.timeout(10000)).then(detail => {
+        if (!videoRuns.matches(context)) return
+        const graph = workflowGraph.readGraph()
+        const next = mergeVideoResults(graph.nodes, detail.workflow.nodes, ids, selections)
+        graphRef.current = { nodes: next, edges: graph.edges }
+        workflowGraph.syncNodes(next)
+      }).catch(() => undefined)
+    }, 40)
+  }
+
+  async function submitIndependentVideo(nodeId: string, current: () => boolean, retryRunId?: string): Promise<string | undefined> {
+    const workflowId = viewportRef.current.workflowId
+    if (!current() || !loaded || !workflowId || isAdminView() || statePreview) return
+    if (legacyRunStatus === 'running' || runStartPendingRef.current) throw new Error('当前分支正在运行，请完成后再提交视频。')
+    if (referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === nodeId)) throw new Error('此任务的参考素材仍在上传，请等待完成。')
+    flushEditorDrafts()
+    const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from: nodeId, mode: 'single', retryRunId })
+    if (check.issues.length) { setRunCheck(check); throw new Error('此任务仍有未完成的配置，请查看检查结果。') }
+    if (!await doSave(true, true, 30000)) throw new Error('保存未成功，此任务尚未提交，请重试。')
+    if (!current()) return
+    const ticket = videoRuns.capture()
+    const detail = await getWorkflow(workflowId, false, AbortSignal.timeout(10000))
+    if (!current()) return
+    videoRuns.reconcile(videoRunSnapshots(detail), ticket)
+    const existing = videoRuns.get(nodeId)
+    if (existing?.status === 'running') return existing.id
+    const exclusive = singleVideoLastRun(detail) ? undefined : detail.lastRun
+    const waiting = runActivityReason(detail.workflow.nodes, exclusive, new Set([nodeId]))
+    if (waiting) throw new Error(waiting)
+    const node = graphRef.current.nodes.find(item => item.id === nodeId)
+    if (!node || node.role !== 'video') return
+    rememberTaskModel(nodeId, node.model, node.video ?? {})
+    const before = existing?.id
+    try {
+      const signal = AbortSignal.timeout(30000)
+      const { runId } = await (retryRunId ? retryBrowserVideo(workflowId, retryRunId, signal) : runWorkflow(workflowId, nodeId, 'single', signal))
+      return runId
+    } catch (error) {
+      if (!current()) return
+      // Recover only an original server record after an ambiguous admission.
+      // There is never an automatic second POST.
+      try {
+        const token = videoRuns.capture()
+        const latest = await getWorkflow(workflowId, false, AbortSignal.timeout(10000))
+        if (!current()) return
+        videoRuns.reconcile(videoRunSnapshots(latest), token)
+        const accepted = videoRuns.get(nodeId)
+        if (accepted && (accepted.status === 'running' || accepted.id !== before)) {
+          if (accepted.status === 'done') completedIndependentVideo(workflowId, nodeId, accepted.id)
+          return accepted.id
+        }
+      } catch { /* Keep the original public submission error. */ }
+      throw new Error(errMsg(error, '启动运行失败'), { cause: error })
+    }
+  }
+
   // 轮询运行状态。wfIdArg 必须显式传入:applyDetail 恢复轮询时 state 里的 wfId 还是旧值,
   // 定时器闭包一旦捕获旧 id 会永远查错工作流。
   function startPolling(wfIdArg: string, rid: string, preserveLocalDefinition = false) {
@@ -3822,6 +3912,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // Read only activity fields: another tab's definition must not overwrite the
   // current editor draft, node positions, parameters or reference selection.
   async function refreshRunAvailability(workflowId: string, from: string, mode: 'downstream' | 'single') {
+    const videoTicket = videoRuns.capture()
     const context = activeRunRef.current
     const before = new Map(graphRef.current.nodes.map(node => [node.id, node.imageGeneration]))
     const detail = await getWorkflow(workflowId)
@@ -3837,22 +3928,35 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (node.imageGeneration?.status === 'succeeded') applyGeneratedImage(workflowId, node)
       if (imageRunActive(node)) watchGeneratedImage(node.id, !local)
     }
-    const run = detail.lastRun
+    videoRuns.reconcile(videoRunSnapshots(detail), videoTicket)
+    const run = singleVideoLastRun(detail) ? undefined : detail.lastRun
     if (run?.status === 'running') {
       activeRunRef.current = { workflowId, runId: run.id }
       setRunId(run.id); setRunStatus('running'); setRunStates(run.states)
       startPolling(workflowId, run.id, true)
     }
     const scope = executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode)
-    return runActivityReason(detail.workflow.nodes, run, scope) || runActivityReason(graphRef.current.nodes, undefined, scope)
+    const activeVideo = videoRunSnapshots(detail).find(value => value.status === 'running')
+    return (activeVideo ? `视频任务正在运行，请完成后再运行其他分支。` : '') || runActivityReason(detail.workflow.nodes, run, scope) || runActivityReason(graphRef.current.nodes, undefined, scope)
   }
 
   // 必须从明确的任务启动，只运行当前任务或当前及下游。
   async function startRunFlow(from: string, mode: 'downstream' | 'single' = 'downstream', retryRunId?: string) {
     if (!from.trim()) return
+    const candidate = graphRef.current.nodes.find(node => node.id === from)
+    if (mode === 'single' && candidate?.role === 'video' && !candidate.mediaDisplayOnly) {
+      if (!loaded || isAdminView() || statePreview || legacyRunStatus === 'running' || runStartPendingRef.current) return
+      if (referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === from)) { showToast('此任务的参考素材仍在上传'); return }
+      flushEditorDrafts()
+      const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from, mode, retryRunId })
+      if (check.issues.length) { setRunCheck(check); return }
+      setRunCheck(null)
+      videoRuns.submit(from, retryRunId)
+      return
+    }
     if (referenceUploadRef.current) { showToast('请等待参考图上传完成'); return }
     if (taskImageUploadsRef.current) { showToast('请等待粘贴图片上传完成'); return }
-    if (!wfId || runStatus === 'running' || runStartPendingRef.current) return
+    if (!wfId || runStatus === 'running' || runStartPendingRef.current || videoRuns.isSubmitting()) return
     flushEditorDrafts()
     const busyReason = runActivityReason(graphRef.current.nodes, undefined, executionNodeIds(graphRef.current.nodes, graphRef.current.edges, from, mode))
     if (busyReason) { showToast(busyReason); return }
@@ -3888,6 +3992,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         // 运行已启动；暂时沿用本地图并继续轮询。
       }
       activeRunRef.current = { workflowId, runId: rid }
+      videoRuns.reset(workflowId)
       setRunFeedback(null)
       openingRef.current++
       const queued = initialRunStates(graphRef.current.nodes, graphRef.current.edges, runStates, from, mode)
@@ -3999,11 +4104,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
 
   async function stopPausedVideo(nodeId: string) {
-    if(batch.locked&&batch.batch&&['doubao_prepare_all','canvas_protocol_batch'].includes(batch.batch.mode??'')&&!isAdminView()&&loaded){
+    if(batch.locked&&batch.batch?.items.some(item=>item.nodeId===nodeId)&&['doubao_prepare_all','canvas_protocol_batch'].includes(batch.batch.mode??'')&&!isAdminView()&&loaded){
       const item=batch.batch.items.find(i=>i.nodeId===nodeId)
       if(!item)throw Error('任务不属于当前批次，请刷新状态后重试。')
       if(['done','cancelled'].includes(item.status))return
       await batch.stopItem(nodeId);return
+    }
+    const tracked = videoRuns.get(nodeId)
+    if (tracked?.status === 'running' && !isAdminView() && loaded) {
+      const workflowId = viewportRef.current.workflowId
+      flushEditorDrafts()
+      await stopRun(workflowId, tracked.id)
+      if (videoRuns.isCurrent(workflowId) && videoRuns.get(nodeId)?.id === tracked.id) videoRuns.wake(nodeId)
+      return
     }
     const active = activeRunRef.current
     const canvasActive = isCanvasVideoRun(active.runId) && runStatus === 'running' && ['queued', 'running'].includes(runStates[nodeId]?.status ?? '')
@@ -4023,6 +4136,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   async function retryRejectedVideo(nodeId: string, sourceRunId: string) {
     const active = activeRunRef.current
     if (isCanvasVideoRun(sourceRunId)) {
+      const tracked = videoRuns.get(nodeId)
+      if (tracked?.id === sourceRunId && tracked.status === 'running') {
+        if (isAdminView() || !loaded || !canvasVideoPaused(tracked.states[nodeId]?.videoProgress?.phase)) throw new Error('任务状态已变化，请刷新后重试。')
+        await resumeCanvasVideo(sourceRunId)
+        if (videoRuns.get(nodeId)?.id === sourceRunId) videoRuns.wake(nodeId)
+        return
+      }
       if (isAdminView() || !loaded || active.runId !== sourceRunId || !canvasVideoPaused(runStates[nodeId]?.videoProgress?.phase) || !videoTaskPaused(runStates[nodeId], runStatus)) throw new Error('任务状态已变化，请刷新后重试。')
       await resumeCanvasVideo(sourceRunId)
       if (activeRunRef.current === active) startPolling(active.workflowId, active.runId, true)
@@ -4040,7 +4160,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const modelNames = useMemo(() => new Map(models.map((m) => [m.ref, m.name])), [models])
   const videoModelNames = useMemo(() => new Map(videoModels.map((m) => [m.ref, m.name])), [videoModels])
   function adoptNodeResult(id: string, item: NodeResult) {
-    if (!loaded || isAdminView() || statePreview || runStatus === 'running' || runStarting || runStartPendingRef.current) return false
+    if (!loaded || isAdminView() || statePreview || legacyRunStatus === 'running' || imageTaskLocked(id)) return false
     flushEditorDrafts()
     const node = graphRef.current.nodes.find(n => n.id === id)
     if (!node) return false
@@ -4050,7 +4170,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     return true
   }
   function addResultToCanvas(id: string, item: NodeResult) {
-    if (runStatus === 'running' || !item.assetId) return
+    if (legacyRunStatus === 'running' || !item.assetId) return
     const source = graphRef.current.nodes.find(n => n.id === id)
     if (!source) return
     const kind = item.mime?.startsWith('video/') ? 'video' : item.mime?.startsWith('audio/') ? 'audio' : 'img'
@@ -4083,45 +4203,37 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const completed=value.items.filter(i=>['done','failed','cancelled'].includes(i.status)).map(terminalKey).join(',')
     const running=value.items.find(i=>i.status==='running'&&i.runId)
     // 只有批次真正在派发/执行时画布才处于运行中；暂停或只剩待核对项时不锁编辑栏，也不显示无效的停止按钮。
-    const parallel=['doubao_prepare_all','canvas_protocol_batch'].includes(value.mode??'')
-    const tracking=parallel&&batchOccupiesCanvas(value)
-    if(parallel&&(tracking||ticket.tracking)){
-      cancelPollRef.current()
-      setRunStatus(tracking?'running':value.status==='done'?'done':'idle')
-    }
+    const tracking=batchOccupiesCanvas(value)
+    setBatchRunActive(tracking)
     ticket.tracking=tracking
-    if(!parallel&&running?.runId&&activeRunRef.current.runId!==running.runId){
-      activeRunRef.current={workflowId:wfId,runId:running.runId};setRunId(running.runId);setRunStatus('running')
-      setRunStates(previous=>({...previous,[running.nodeId]:{status:'queued',output:'',tokens:0,durationMs:0}}))
-      startPolling(wfId,running.runId,true)
-    }
+    for (const item of value.items) if(item.runId && ['running','dispatching','submitting','pending'].includes(item.status)) videoRuns.watch(item.nodeId,item.runId)
     if(!completed||ticket.completed===completed||ticket.loading)return
     ticket.loading=true
     const context=activeRunRef.current
-    const previousNodes=new Map(graphRef.current.nodes.map(n=>[n.id,n]))
+    const selections=new Map(graphRef.current.nodes.map(n=>[n.id,n.resultCurrentId]))
+    const videoTicket=videoRuns.capture()
     const applied=new Set(ticket.completed.split(','))
     void getWorkflow(wfId).then(detail=>{
       if(activeRunRef.current!==context||activeRunRef.current.workflowId!==wfId||batchVisual.current!==ticket)return
       const ids=new Set(value.items.filter(i=>['done','failed','cancelled'].includes(i.status)&&!applied.has(terminalKey(i))).map(i=>i.nodeId))
-      const server=new Map(detail.workflow.nodes.filter(n=>ids.has(n.id)).map(n=>[n.id,n]))
+      videoRuns.reconcile(videoRunSnapshots(detail),videoTicket)
       const states={...currentResultStates(detail.workflow.nodes,detail.lastRun?.states??{}),...batchFailureStates(value,detail.workflow.nodes,detail.lastRun??undefined)}
       setRunStates(previous=>({...previous,...Object.fromEntries(Object.entries(states).filter(([id])=>ids.has(id)))}))
       // 仅合并服务端产物；保留本地提示词、布局、参数、素材及其他节点。
-      workflowGraph.syncNodes(previous=>previous.map(n=>{
-        const remote=server.get(n.id)
-        return remote&&n.role==='video'&&n.resultCurrentId===previousNodes.get(n.id)?.resultCurrentId?{...n,resultCurrentId:remote.resultCurrentId,resultHistory:remote.resultHistory}:n
-      }))
+      workflowGraph.syncNodes(previous=>mergeVideoResults(previous,detail.workflow.nodes,ids,selections))
       ticket.completed=completed
-      if(activeRunRef.current===context&&!running&&detail.lastRun?.status!=='running')setRunStatus((detail.lastRun?.status??'idle') as RunStatus)
+      if(activeRunRef.current===context&&!running&&detail.lastRun?.status!=='running'&&!singleVideoLastRun(detail))setRunStatus((detail.lastRun?.status??'idle') as RunStatus)
     }).catch(()=>undefined).finally(()=>{ticket.loading=false})
   })
   const batch=useCanvasBatch({workflowId:wfId,userId,enabled:loaded&&!isAdminView()&&!statePreview,nodes,edges,groups,models:videoModels,readGraph:workflowGraph.readGraph,seed:batchSeed,makeId:newNodeId,center:canvasCenterPosition,append:appendVideoBatch,update:setNodes,save:doSave,flush:flushEditorDrafts,onBatch:acceptVideoBatch,locate:focusTask})
-  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, runStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting }, historyIndexed)
+  const videoRunIds = useMemo(() => new Map([...videoRuns.runs].map(([id, run]) => [id, run.id])), [videoRuns.runs])
+  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, legacyRunStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting, isLocked: imageTaskLocked }, historyIndexed, videoRunIds)
   const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
   const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
-  const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
-  const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId])
+  const scopedVideoHint = runActivityReason(nodes, { status: legacyRunStatus, states: workflowRunStates })
+  const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns: videoRuns.runs, videoSubmitting: videoRuns.submitting, exclusiveRunStatus: legacyRunStatus, videoActivityHint: scopedVideoHint, referenceUploadingNodeId: referenceUploading ? referenceUploadNodeId : '', selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns.runs, videoRuns.submitting, legacyRunStatus, scopedVideoHint, referenceUploading, referenceUploadNodeId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
+  const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: videoRuns.feedback.get(node.id) ?? (runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined),resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId,videoRuns.feedback])
   const nodeViews = useMemo(() => {
     if(statePreview)return taskStatePreviewViews(liveNodeViews)
     return batchNodeViews(liveNodeViews,batch.batch,batch.locked)
@@ -4241,6 +4353,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     comparisonEdges: edges,
     hasVideoNodes: nodes.some(node => node.role === 'video'),
     runCheck,
+    runCheckRunning: runCheck?.intent.mode === 'single' && nodeById.get(runCheck.intent.from)?.role === 'video' ? legacyRunStatus === 'running' || imageTaskLocked(runCheck.intent.from) : runStatus === 'running',
     closeRunCheck,
     refreshRunCheck,
     runAfterCheck,
@@ -4251,6 +4364,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     setWfName,
     wfStateText,
     runStatus,
+    canvasUploadBlocked: legacyRunStatus === 'running',
     saving,
     runStarting,
     runActivityHint: runActivityReason([...nodes, ...(remoteRunImages.workflowId === wfId ? remoteRunImages.nodes.filter(node => !nodeById.has(node.id)) : [])], { status: runStatus, states: runStates }),
@@ -4261,7 +4375,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     stopPausedVideo,
     retryRejectedVideo,
     canRetryVideo: loaded && !!wfId && !isAdminView(),
-    canStopVideo: loaded && !!wfId && !isAdminView() && (runId.startsWith('br_')||isCanvasVideoRun(runId)||['doubao_prepare_all','canvas_protocol_batch'].includes(batch.batch?.mode??'')),
+    canStopVideo: loaded && !!wfId && !isAdminView() && ([...videoRuns.runs.values()].some(run=>run.status==='running')||runId.startsWith('br_')||isCanvasVideoRun(runId)||['doubao_prepare_all','canvas_protocol_batch'].includes(batch.batch?.mode??'')),
     // 任务指令(节点级)
     instrNode,
     instrNodeView,
@@ -4279,7 +4393,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     disconnectReference,
     previewReferenceMatch,
     confirmReferenceMatch,
-    canDisconnectReferences: loaded && !!wfId && !isAdminView() && runStatus !== 'running' && !referenceUploading,
+    canDisconnectReferences: loaded && !!wfId && !isAdminView() && legacyRunStatus !== 'running' && !referenceUploading,
     mentionOpenFor,
     mentionItems,
     mentionActive,
@@ -4426,7 +4540,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     setCtxMenuEl,
     onMenuKeyDown,
     ctxCanResume: Object.keys(runStates).length > 0 && runStatus !== 'running',
-    ctxCanRun: runStatus !== 'running',
+    ctxCanRun: contextNodeView?.role === 'video' ? !contextNodeView.runDisabled && !contextNodeView.videoActivityHint : runStatus !== 'running',
     ctxCanSmartRename: loaded && !!wfId && !isAdminView(),
     ctxCanViewMedia: nodeViews.some((node) => node.id === ctxMenu?.nodeId && node.mediaItems.length > 0),
     ctxCanDownloadMedia: !!canvasDownloadTarget(ctxMenu?.nodeId),

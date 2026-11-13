@@ -174,6 +174,8 @@ type WorkflowDetail struct {
 	Workflow       WorkflowDTO `json:"workflow"`
 
 	LastRun *RunDTO `json:"lastRun,omitempty"`
+	// VideoRuns is a read-only, per-node projection. It is not a new job store.
+	VideoRuns []RunDTO `json:"videoRuns,omitempty"`
 }
 
 // CreateReq 新建工作流请求(自动填充默认的分镜模板)。
@@ -389,13 +391,14 @@ type MemoryEntry struct {
 
 // RunDTO 一次运行的完整状态。
 type RunDTO struct {
-	ID         string                `json:"id"`
-	Status     string                `json:"status"` // running / done / failed / stopped
-	StartedAt  string                `json:"startedAt"`
-	FinishedAt string                `json:"finishedAt,omitempty"`
-	States     map[string]NodeRunDTO `json:"states"`
-	Logs       []LogEntry            `json:"logs"`
-	Memory     []MemoryEntry         `json:"memory,omitempty"`
+	VideoNodeID string                `json:"videoNodeId,omitempty"`
+	ID          string                `json:"id"`
+	Status      string                `json:"status"` // running / done / failed / stopped
+	StartedAt   string                `json:"startedAt"`
+	FinishedAt  string                `json:"finishedAt,omitempty"`
+	States      map[string]NodeRunDTO `json:"states"`
+	Logs        []LogEntry            `json:"logs"`
+	Memory      []MemoryEntry         `json:"memory,omitempty"`
 }
 
 // ImageGenerationDTO is server-owned; clients cannot forge task state.

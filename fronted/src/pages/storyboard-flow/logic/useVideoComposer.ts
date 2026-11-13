@@ -22,8 +22,8 @@ export interface MentionMenuItem {
 }
 export type MentionView = 'linked' | 'canvas' | 'assets'
 
-export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachments' | 'inputReadOnly' | 'inputLoading' | 'inputContent'>, refs: VideoReference[], onCommit: (id: string, value: string) => void, onUpload: UploadTaskImages, onRestore: (id: string) => Promise<boolean>, attachments: NodeAttachment[] = node.attachments, sources?: ComposerReferenceSources) {
-  const readOnly = node.inputReadOnly || isAdminView()
+export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachments' | 'inputReadOnly' | 'inputLoading' | 'inputContent'> & Partial<Pick<NodeView, 'videoSubmitting'>>, refs: VideoReference[], onCommit: (id: string, value: string) => void, onUpload: UploadTaskImages, onRestore: (id: string) => Promise<boolean>, attachments: NodeAttachment[] = node.attachments, sources?: ComposerReferenceSources) {
+  const readOnly = node.inputReadOnly || node.videoSubmitting === true || isAdminView()
   const input = useTaskInput({ ...node, inputReadOnly: readOnly }, onCommit)
   const editor = useRef<HTMLDivElement | null>(null)
   const inserting = useRef(false)

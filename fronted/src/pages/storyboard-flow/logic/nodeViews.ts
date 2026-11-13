@@ -15,6 +15,7 @@ import { imageGenerationProgress } from './imageGenerationProgress'
 import { currentImage } from './imageTask'
 import { videoGenerationProgress, videoPauseReason, videoTaskPaused } from './videoGenerationProgress'
 import { canvasVideoPaused, isCanvasVideoRun } from './videoExecutionAdapters'
+import type { VideoRunView } from './videoRunsState'
 
 function compactPreview(text: string, max = 180): string {
   // 只清理有限长度的头部,避免画布每次渲染都扫描数万字的完整提示词。
@@ -62,6 +63,11 @@ export function assembleEffectiveInput(node: FlowNode, nodeById: Map<string, Flo
 }
 
 export interface NodeViewOptions {
+  videoRuns?: ReadonlyMap<string, VideoRunView>
+  videoSubmitting?: ReadonlySet<string>
+  exclusiveRunStatus?: RunStatus
+  videoActivityHint?: string
+  referenceUploadingNodeId?: string
   nodes: FlowNode[]
   nodeById: Map<string, FlowNode>
   upstreamIdsByNode: Map<string, string[]>
@@ -81,24 +87,27 @@ export interface NodeViewOptions {
 }
 
 // 纯函数，供显式 useMemo 缓存与大图回归测试共同使用。
-export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId = '', selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges = [] }: NodeViewOptions): NodeView[] {
+export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId = '', videoRuns, videoSubmitting, exclusiveRunStatus = runStatus, videoActivityHint, referenceUploadingNodeId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges = [] }: NodeViewOptions): NodeView[] {
   const canResume = Object.keys(runStates).length > 0 && runStatus !== 'running'
   const connections = portConnections(nodeById, edges)
   const resultIndex = selectedResultIndex(nodes)
   return nodes.map((n) => {
+    const owned = n.role === 'video' ? videoRuns?.get(n.id) : undefined
+    const nodeRunStatus = (n.role === 'video' && videoRuns ? owned?.status ?? exclusiveRunStatus : runStatus) as RunStatus
+    const nodeRunId = owned?.id ?? runId
     const live = runStates[n.id]
     const selectedResult = resultIndex.get(n.resultCurrentId ?? '')
     const rs = live?.status === 'running' || live?.status === 'queued' || (n.role === 'video' && live?.status === 'failed') ? live : selectedResult ?? live
     const mediaResult = n.role === 'video' ? videoPreviewState(n, live, selectedResult) : rs
-    const videoProgress = n.role === 'video' && !n.mediaDisplayOnly ? videoGenerationProgress(live, runStatus) : undefined
-    const videoPaused = n.role === 'video' && !n.mediaDisplayOnly && videoTaskPaused(live, runStatus)
-    const runStopped = n.role !== 'image' && runStatus === 'stopped' && (live?.status === 'queued' || live?.status === 'running')
+    const videoProgress = n.role === 'video' && !n.mediaDisplayOnly ? videoGenerationProgress(live, nodeRunStatus) : undefined
+    const videoPaused = n.role === 'video' && !n.mediaDisplayOnly && videoTaskPaused(live, nodeRunStatus)
+    const runStopped = n.role !== 'image' && nodeRunStatus === 'stopped' && (live?.status === 'queued' || live?.status === 'running')
     const videoStopped = n.role === 'video' && runStopped
     const imageStatus = n.role === 'image' ? n.imageGeneration?.status : undefined
     const imagePaused = imageStatus === 'running' && n.imageGeneration?.paused === true
     const queue = n.role === 'image'
       ? imageStatus === 'running' && !imagePaused ? n.imageGeneration?.queue : undefined
-      : !videoPaused && runStatus === 'running' && (live?.status === 'queued' || live?.status === 'running') ? live.queue : undefined
+      : !videoPaused && nodeRunStatus === 'running' && (live?.status === 'queued' || live?.status === 'running') ? live.queue : undefined
     const imageProgress = imageGenerationProgress(n, imageSizes)
     const status = runStopped ? 'idle' : imagePaused || videoPaused ? 'paused' : imageProgress ? 'running' : imageStatus === 'succeeded' ? 'done' : imageStatus === 'running' || imageStatus === 'failed' ? imageStatus : rs?.status ?? 'idle'
     const upstreamNodes = (upstreamIdsByNode.get(n.id) ?? [])
@@ -246,8 +255,12 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       mediaItems,
       mediaEmptyText: mediaEmptyText(n.role, status),
       mediaNotice: videoStopped ? '已停止本地等待' : videoPaused ? '已暂停' : videoProgress ? videoProgress.label : n.role === 'image' ? imagePaused ? '已暂停' : imageProgress?.label ?? '' : mediaNotice(n, rs) + (n.role === 'video' && mediaResult && mediaResult !== rs && (status === 'failed' || status === 'queued' || status === 'running') ? ' · 预览历史结果' : ''),
-      videoResumeRunId: videoPaused && canvasVideoPaused(live?.videoProgress?.phase) && isCanvasVideoRun(runId) ? runId : undefined,
-      videoStopLabel: n.role === 'video' && isCanvasVideoRun(runId) && runStatus === 'running' && (live?.status === 'running' || live?.status === 'queued') ? ['canvas_queued', 'canvas_preparing'].includes(live.videoProgress?.phase ?? '') ? '取消本次任务' : '结束本站等待' : undefined,
+      videoRunId: owned?.id,
+      videoSubmitting: videoSubmitting?.has(n.id),
+      videoActivityHint: n.role === 'video' ? videoActivityHint : undefined,
+      referenceUploading: referenceUploadingNodeId === n.id,
+      videoResumeRunId: videoPaused && canvasVideoPaused(live?.videoProgress?.phase) && isCanvasVideoRun(nodeRunId) ? nodeRunId : undefined,
+      videoStopLabel: n.role === 'video' && (owned || isCanvasVideoRun(nodeRunId)) && nodeRunStatus === 'running' && (live?.status === 'running' || live?.status === 'queued') ? live.status === 'queued' || ['canvas_queued', 'canvas_preparing'].includes(live.videoProgress?.phase ?? '') ? '取消本次任务' : '结束本站等待' : undefined,
       settingsOpen: selected === n.id && settingsOpen,
       renaming: renamingNodeId === n.id,
       hasInstr: false,
@@ -266,7 +279,7 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
                   ? '视频'
                   : '',
       canResume,
-      runDisabled: runStatus === 'running',
+      runDisabled: n.role === 'video' && videoRuns ? exclusiveRunStatus === 'running' || owned?.status === 'running' || videoSubmitting?.has(n.id) === true : runStatus === 'running',
     }
   })
 

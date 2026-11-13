@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 // liveRun 一次运行的实时状态,轮询接口读取它;结束后快照落盘为 LastRun。
 type liveRun struct {
+	videoNodeID   string
 	admissions    map[string]*routeAdmission
 	usage         map[string]*usageTrace
 	mu            sync.Mutex
@@ -46,10 +48,14 @@ func (r *liveRun) snapshot() RunDTO {
 // snapshotLocked 复制运行状态；调用方必须持有 r.mu。
 func (r *liveRun) snapshotLocked() RunDTO {
 	dto := RunDTO{
-		ID: r.id, Status: r.status,
+		VideoNodeID: r.videoNodeID,
+		ID:          r.id, Status: r.status,
 		StartedAt: r.startedAt.Format(time.RFC3339),
 		States:    map[string]NodeRunDTO{},
 		Logs:      append([]LogEntry{}, r.logs...),
+	}
+	if r.videoNodeID != "" {
+		dto.StartedAt = r.startedAt.Format(time.RFC3339Nano)
 	}
 	if !r.finishedAt.IsZero() {
 		dto.FinishedAt = r.finishedAt.Format(time.RFC3339)
@@ -90,12 +96,13 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	if f.Workflow.PreviewKind != "" {
 		return "", ErrWorkflowPreview
 	}
+	videoNodeID := singleVideoNode(f.Workflow, from, mode)
 	if batchNodeAwaitingReview(f, from) {
 		return "", batchError("此任务的原生成结果尚待核对，不能再次提交；可先处理其他任务")
 	}
 	if batchExecuting(f.VideoBatch) {
 		intent, _ := ctx.Value(batchRunKey{}).(batchRunIntent)
-		if intent.BatchID != f.VideoBatch.Batch.ID {
+		if intent.BatchID != f.VideoBatch.Batch.ID && (videoNodeID == "" || videoBatchOwnsNode(f, videoNodeID)) {
 			return "", batchError("当前画布正在处理批次，请先取消剩余任务并等待当前任务结束")
 		}
 	}
@@ -115,12 +122,19 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	if s.imageJobsConflictWithRun(u.ID, id, f.Workflow.Nodes, retained) {
 		return "", ErrAlreadyRun
 	}
-	if active, err := s.canvasActive(ctx, id); err != nil {
+	scope := []string{}
+	if videoNodeID != "" {
+		scope = append(scope, videoNodeID)
+	}
+	if s.liveRunConflict(u.ID, id, videoNodeID) {
+		return "", ErrAlreadyRun
+	}
+	if active, err := s.canvasActive(ctx, id, scope...); err != nil {
 		return "", err
 	} else if active {
 		return "", ErrAlreadyRun
 	}
-	if active, err := s.browserActive(ctx, id); err != nil {
+	if active, err := s.browserActive(ctx, id, scope...); err != nil {
 		return "", err
 	} else if active {
 		// 仅剩已结束批次的待核对残留时说明原因，避免前端只能提示“任务状态已更新”。
@@ -167,21 +181,24 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 			r.mu.Lock()
 			running := r.status == "running"
 			r.mu.Unlock()
-			if running {
+			if running && (videoNodeID == "" || r.videoNodeID == "" || r.videoNodeID == videoNodeID) {
 				s.mu.Unlock()
 				return "", ErrAlreadyRun
 			}
 			// 同一工作流已结束的旧运行从注册表清除(快照已落盘,前端轮询早已停止),
 			// 防止注册表随运行次数无限增长
-			delete(s.runs, runID)
+			if !running && (videoNodeID == "" || r.videoNodeID == "" || r.videoNodeID == videoNodeID || !slices.ContainsFunc(f.Workflow.Nodes, func(n NodeDTO) bool { return n.ID == r.videoNodeID })) {
+				delete(s.runs, runID)
+			}
 		}
 	}
 	baseCtx := ctxutil.WithCurrentUser(context.Background(), u)
 	baseCtx = ctxutil.WithRequestID(baseCtx, ctxutil.RequestID(ctx))
 	runCtx, cancel := context.WithCancel(baseCtx)
 	r := &liveRun{
-		admissions: admissions,
-		id:         nextBatchRunID(ctx, "rn_"), wfID: id, ownerID: u.ID, status: "running",
+		videoNodeID: videoNodeID,
+		admissions:  admissions,
+		id:          nextBatchRunID(ctx, "rn_"), wfID: id, ownerID: u.ID, status: "running",
 		startedAt: time.Now(), states: map[string]*NodeRunDTO{}, cancel: cancel,
 	}
 	if err := s.prepareRunUsage(ctx, f.Workflow, r, retained); err != nil {

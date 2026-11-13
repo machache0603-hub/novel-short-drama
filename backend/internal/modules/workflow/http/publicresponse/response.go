@@ -94,6 +94,10 @@ func Detail(value domain.WorkflowDetail) domain.WorkflowDetail {
 		last := run(*value.LastRun)
 		value.LastRun = &last
 	}
+	value.VideoRuns = slices.Clone(value.VideoRuns)
+	for i := range value.VideoRuns {
+		value.VideoRuns[i] = run(value.VideoRuns[i])
+	}
 	return value
 }
 

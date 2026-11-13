@@ -38,6 +38,9 @@ func (s *service) deletedRunTargets(ctx context.Context, wf string, deleted []st
 		r.mu.Lock()
 		if r.status == "running" {
 			for nodeID, st := range r.states {
+				if r.videoNodeID != "" && r.videoNodeID != nodeID {
+					continue
+				}
 				if gone[nodeID] && st != nil && (st.Status == "running" || st.Status == "queued") {
 					targets = append(targets, id)
 					break

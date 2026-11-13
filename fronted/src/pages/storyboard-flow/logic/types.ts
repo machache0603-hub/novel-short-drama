@@ -121,6 +121,10 @@ export interface NodeMedia {
 
 // 画布节点的展示数据(由主 hook 派生,组件只负责渲染)
 export interface NodeView {
+  videoRunId?: string
+  videoSubmitting?: boolean
+  videoActivityHint?: string
+  referenceUploading?: boolean
   statePreview?: boolean
   queuePosition?: number
   queueTotal?: number

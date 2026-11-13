@@ -175,6 +175,7 @@ export interface ApiNodeRun {
 
 
 export interface ApiRun {
+	videoNodeId?: string
   id: string
   status: string
   startedAt: string
@@ -198,6 +199,12 @@ export interface ApiWorkflowDetail {
   historyIndexed?: boolean
   workflow: ApiWorkflow
   lastRun?: ApiRun
+  videoRuns?: ApiRun[]
+}
+
+export function fetchVideoRuns(id: string, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(10000)
+  return request<ApiRun[]>(`/api/workflows/${encodeURIComponent(id)}/video-runs`, { cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
 }
 
 export function listWorkflows() {
@@ -230,24 +237,27 @@ export interface ApiCanvasSaveResult { imageRepairs?: ApiImageSelectionRepair[] 
 export function saveWorkflow(
   id: string,
   body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[]; groups?: ApiWfGroup[]; deletedNodeIds?: string[]; resultEdits?: { nodeId: string; resultId: string; before: string; output: string }[] },
+  signal?: AbortSignal,
 ) {
   return request<ApiCanvasSaveResult | null>(`/api/workflows/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(body),
+    signal,
   })
 }
 
 // 必须指定起始任务，仅运行当前任务或当前及下游。
-export function runWorkflow(id: string, from: string, mode: 'downstream' | 'single' = 'downstream') {
+export function runWorkflow(id: string, from: string, mode: 'downstream' | 'single' = 'downstream', signal?: AbortSignal) {
   if (!from.trim()) return Promise.reject(new Error('请先选择要运行的任务'))
   return request<{ runId: string }>(`/api/workflows/${encodeURIComponent(id)}/run`, {
     method: 'POST',
     body: JSON.stringify({ from, mode }),
+    signal,
   })
 }
 
-export function retryBrowserVideo(id: string, runId: string) {
-  return request<{ runId: string }>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/retry-video`, { method: 'POST' })
+export function retryBrowserVideo(id: string, runId: string, signal?: AbortSignal) {
+  return request<{ runId: string }>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/retry-video`, { method: 'POST', signal })
 }
 
 export function fetchRunHistory(id: string) {
@@ -262,8 +272,8 @@ export function fetchRunOutputs(id: string, runId: string, nodes: string[], sign
   return request<Record<string, ApiNodeRun>>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/outputs`, { method: 'POST', body: JSON.stringify({ nodes }), signal })
 }
 
-export function fetchRun(id: string, runId: string) {
-  return request<ApiRun>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`)
+export function fetchRun(id: string, runId: string, signal?: AbortSignal) {
+  return request<ApiRun>(`/api/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`, { signal: signal && AbortSignal.any([signal, AbortSignal.timeout(10000)]), cache: 'no-store' })
 }
 
 export function stopRun(id: string, runId: string) {

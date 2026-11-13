@@ -198,7 +198,7 @@ func TestFinishedBatchLeftoverJobsAreNotTheCanvasRun(t *testing.T) {
 	}
 }
 
-func TestFinishedBatchOrphanedReviewItemsEndAndOthersExplainBlock(t *testing.T) {
+func TestFinishedBatchOrphanedReviewItemsEndWithoutBlockingOtherVideo(t *testing.T) {
 	s, ctx, _, wf, req := preparedFixture(t, 3)
 	req.NodeIDs = req.NodeIDs[:2]
 	submitBatch(t, s, ctx, wf, req)
@@ -224,9 +224,13 @@ func TestFinishedBatchOrphanedReviewItemsEndAndOthersExplainBlock(t *testing.T) 
 	if err := s.storeDefinition(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	// 另一项任务块仍在：发送其他任务时说明原因，而不是笼统的“已在运行中”。
-	if _, err := s.StartRun(ctx, wf, "video-2", "single"); err == nil || !strings.Contains(err.Error(), "上一批有") {
-		t.Fatalf("leftover block must explain itself: %v", err)
+	// 原待核对节点继续保留；普通入口可以提交批次外的另一视频块。
+	manual, err := s.StartRun(ctx, wf, "video-2", "single")
+	if err != nil {
+		t.Fatalf("old review blocked a different video: %v", err)
+	}
+	if _, err := s.StartRun(ctx, wf, req.NodeIDs[1], "single"); err == nil || !strings.Contains(err.Error(), "待核对") {
+		t.Fatalf("original review node lost its reservation: %v", err)
 	}
 	advanceBatch(t, s, ctx, wf)
 	b := readBatch(t, s, ctx, wf)
@@ -246,7 +250,13 @@ func TestFinishedBatchOrphanedReviewItemsEndAndOthersExplainBlock(t *testing.T) 
 	if _, err := s.ControlVideoBatch(ctx, wf, domain.VideoBatchAction{ID: req.ID, Action: "stop-item", NodeID: req.NodeIDs[1]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.StartRun(ctx, wf, "video-2", "single"); err != nil && (strings.Contains(err.Error(), "上一批有") || strings.Contains(err.Error(), "已在运行中")) {
+	if run, err := s.RunStatus(ctx, wf, manual); err != nil || run.Status != "running" {
+		t.Fatal("ending review affected the separate video", run, err)
+	}
+	if err := s.StopRun(ctx, wf, manual); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(ctx, wf, "video-2", "single"); err != nil {
 		t.Fatalf("canvas still blocked after ending leftovers: %v", err)
 	}
 }

@@ -16,7 +16,7 @@ export function resultFromRun(nodeId: string, runId: string, createdAt: string, 
   params: state.videoSnapshot?.params as Record<string, unknown> | undefined, references: state.videoSnapshot?.references,
   truncated: state.outputTruncated || state.snapshotTruncated }
 }
-export function collectNodeResults(nodes: FlowNode[], edges: FlowEdge[], runs: ApiRun[], runId: string, states: Record<string, NodeRun>) {
+export function collectNodeResults(nodes: FlowNode[], edges: FlowEdge[], runs: ApiRun[], runId: string, states: Record<string, NodeRun>, nodeRunIds?: ReadonlyMap<string, string>) {
  const own = new Map<string, NodeResult[]>()
  for (const node of nodes) {
   if (node.imageDisplayOnly || node.mediaDisplayOnly) continue
@@ -31,7 +31,7 @@ export function collectNodeResults(nodes: FlowNode[], edges: FlowEdge[], runs: A
    if (state?.status === 'done' && (state.output || state.outputAssetId) && (state.generationId || state.outputAssetId || !values.some(v=>v.output===state.output))) values.push(resultFromRun(node.id,run.id,run.startedAt,state))
   }
   const current = states[node.id]
-  if (current?.status === 'done' && (current.output || current.outputAssetId) && (current.generationId || current.outputAssetId || !values.some(v=>v.output===current.output))) values.push(resultFromRun(node.id,runId,'',current))
+  if (current?.status === 'done' && (current.output || current.outputAssetId) && (current.generationId || current.outputAssetId || !values.some(v=>v.output===current.output))) values.push(resultFromRun(node.id,nodeRunIds?.get(node.id) ?? runId,'',current))
   const unique = new Map<string,NodeResult>()
   const storedIds = new Set(node.resultHistory?.map(result=>result.id))
   for(const value of values) { const previous=unique.get(value.id); unique.set(value.id,previous && (storedIds.has(value.id) || !previous.truncated) ? previous : {...value,createdAt:previous?.createdAt || value.createdAt}) }
