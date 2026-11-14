@@ -1,11 +1,62 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-14：DB3／DB4 上传诊断与恢复核对（20261114-upload-observability，待发布）
+## 2026-11-14：DB3／DB4 上传诊断与恢复核对（20261114-upload-observability，已上线）
 
-EXE **0.1.11**、Chrome 画布协议桥接 **0.1.8** 配套后端：保存首次上传失败及最近八条安全观察，读取实际 SDK 子阶段与数字 HTTP 状态；手动继续只在核对原 SDK 任务可恢复后调用原 resume，缺失／取消／身份变化／未实际启动立即提示，原任务不重传或重提。Chrome 原生扩展／托管 **0.1.40**、DB1／DB2、API、检查点 schema、原任务及账务规则保持，无迁移、环境变量、配置或依赖新增。
+**2026-11-14 11:05:16（UTC+8）** 已从 `releases/20261114-pairing-history` 配套发布后端、EXE **0.1.11** 和 Chrome 画布协议桥接 **0.1.8**，切换及核验 **36.99 秒**，准入排空与恢复共 **458.57 秒**。API PID **2900226**，原生托管 PID **2756015**/0.1.40 保持。后端 SHA256 `8e4ee857a95703f9878044b58a2b91fbda5a26fd9ee7210f8c0f9e5578013c9b`。DB1／DB2、原生扩展、API 通道、检查点 schema、资产、会话分配/清理、并发/批次及账务规则保持，无迁移、配置、环境变量或依赖新增。
 
-本机已完成 156 项 CJS 与后端工作流／HTTP 测试；真实隔离 Electron 原上传继续与 Chrome 桥接完整链路通过。首次 Chrome 存储重排误报已修复并增加回归，原失败日志保留；所有 SDK／生成接口为隔离夹具，无生产真实生成、恢复或重提。Linux 全量门禁、正式包／QA 安装与发布结果将在完成后更新本节。用户当前 0.1.10 已加载代码不会自动改变，不退出用户原程序，不越过未知任务的安装屏障。旧任务 88 的原 HTTP／子阶段未记录，不能补造或保证此次升级恢复其上传。
+修复原 SDK 记录丢失/取消或 resume 没有实际启动时继续空等、后续超时覆盖首次错误的问题。首次异常与最近八条安全观察分别保留；以真实数字 HTTP 状态、白名单子阶段和封闭分类解释上传过程，不记录原文或凭据。Chrome 存储重排 JSON 字段不会再误报保存失败。原回执先于诊断持久化，原 task/File/句柄与步骤核对后才可手动继续。**旧客户端需手动更新，服务器无法替换已加载程序；不自动退出用户软件、不越过未知任务安装屏障。** 旧任务 88 的 HTTP/子阶段未记录，不能补造或保证恢复其上传，SDK 4000 的具体上游原因仍待新版实际回执。
 
+- Linux **12 项门禁全部通过**：`go vet ./...`、全量 Go 测试（**1857 通过/12 条件跳过/0 失败**）、`go build ./...`、专项 race、正式二进制、**156 CJS/203 原生/106 前端专项**、同锁 npm ci/lint/build，以及完整前端工作流对照。exact HEAD `6391453666ebd6e775f379e4bd1d379a7206ed21` 与本次同为 **330 项、310 通过/20 既有失败**，失败名称与原输出相同，无新增。跳过沿既有 PostgreSQL 与显式真实访客验收条件，无生产真实生成。
+- 真实隔离 Electron 与 Chrome MV3 完整链路通过，双端使用实际 PNG/JPEG/MP4 解码和隔离 SDK 接口；两份失败素材各仅上传一次，原 SDK 继续后各保存一次回执，再提交一次隔离视频任务。独立上传审计保留 HTTP 503/SDK 4000 的首次夹具错误、恢复许可和完成记录；实际任务 88 未被操作，503 不是其已知 HTTP 状态。双运行时三配置/六结果原链路通过。最初 SDK 夹具异步返回形态与实际同步恢复契约不一致、Chrome 字段重排误报的失败均保留，修正后完整断言通过；旧跨进程毫秒许可断言未放宽，本轮完整 Electron 脚本通过。
+- **8 项真实隔离 QA 安装/重装/卸载通过**，原 0.1.1 加密配对、Cookie、未知检查点、保留连接/配置及上传审计文件字节保持。QA 使用独立程序身份和显式隔离目录，未操作用户原程序或会话。正式包与全部打包源码逐份核对，完整 ZIP CRC 和签名更新清单通过；原生 0.1.40 ZIP 摘要保持。
+- Linux 构建的 **39 份用户端静态**与公网实际字节各完成 **11 组隔离画布检查**，覆盖具名素材、首次错误保留、原任务丢失、无效恢复立即反馈、刷新不重提、真实显式继续及长内容滚动。原后台 **97 份静态**核对，**10 组**详情/日志检查通过。1440×1000/440×900 画布、1440×1050/440×1000 后台截图已查看；页面/控制台错误、外网业务和真实生成均为 0。Browser plugin 未提供，按前端调试技能使用既有 Playwright；接口全部为 loopback 夹具，公网只读静态字节，不把界面夹具当作原任务 88 恢复证据。
+- 首次发布前看到 2 生成/6 排队，临时新提交门闸已阻止新增请求。用户提出先暂停后继续后核对现有能力：普通任务没有可靠的服务端暂停/自动继续入口，因此没有把运行任务强行改成暂停；原任务自然处理后，确认全站无活动生成才冻结已认证工作器并切换。门闸已恢复，未强杀、停止、恢复或重提。**1105 份元数据逐份备份读回、207 原任务、13 图片/账务和 2154 旧静态保持**，原租约/检查点未忽略字段。**45 份公网文件**、固定签名源、鉴权/CORS 及原生托管保护通过。
+
+正式安装包 `MojianCanvasHelper-Setup-0.1.11.exe` 为 **114508318 字节**，SHA256 `6c7534ad3fac62536ede4ae0d19201550e11b07cd80aaed99e3b963e70510a9f`；便携 ZIP `8543c1d508bdeea228fab6997efbfa65f6e745d407d93ab574242996c27b1ec8`；桥接 ZIP `70d328611282cd15b105da10a15d0c5b1b66ef0c3f6776bf5faf49a8fc4e7665`；签名更新清单 `52c04b8a0bfcf0876d405d1af9bc4523fe37db4eeef2a39bc3c1a47399df1c22`。清单签名与 Windows Authenticode 不同，安装包沿既有签名状态。冻结源码 **1742 文件**，manifest `3f38dde421e19d6dd37f93289ecddc78c3d8f3066d186f4888a2797c5743a257`，归档 `a964f07af83bcdc23edbd6b1814d8aa4e88237946fb4fdd01617d03f858c2af1`；实现提交 `848340f414f4c21a7765c80dc444030d81a020c4` 已推送 GitHub。验证后只追加四份交付文档，运行源码与冻结清单逐字节保持。
+
+私有备份 `/var/backups/dreamfactory/20261114-upload-observability/`，永久 `tools/` 保留冻结源码、构建与原失败/重跑日志、打包输入、签名清单及 UI 证据并逐 hash 读回。本机证据在 Temp `novel-upload-observability-20261114`。回滚前确认无活动生成并暂停新提交；`python3 /var/backups/dreamfactory/20261114-upload-observability/tools/release.py rollback` **遇到任何新上传诊断字段或状态会拒绝降级后端**，须保留新版后端并使用兼容的静态回滚或向前修复，避免旧后端保存时丢失诊断。不会还原业务、图片、账务或检查点备份，也不自动降级已安装客户端、恢复或重提旧任务。
+
+首轮 600 秒等待上限触发后，原配置与 API 已恢复并保留首轮日志；排空时长仅计成功窗口，首轮另计。
+
+实现提交的文件清单（含测试和文档）：
+
+```text
+AGENTS.md
+CLAUDE.md
+backend/internal/modules/workflow/app/canvas_video.go
+backend/internal/modules/workflow/app/canvas_video_upload_recovery_test.go
+backend/internal/modules/workflow/app/canvas_video_usage.go
+backend/internal/modules/workflow/app/canvas_video_worker.go
+backend/internal/modules/workflow/domain/canvas_video.go
+clients/desktop-canvas-helper/app/executor.cjs
+clients/desktop-canvas-helper/app/storage.cjs
+clients/desktop-canvas-helper/package-lock.json
+clients/desktop-canvas-helper/package.json
+clients/desktop-canvas-helper/scripts/guest-chrome-live.cjs
+clients/desktop-canvas-helper/scripts/package.cjs
+clients/desktop-canvas-helper/tests/desktop.browser.cjs
+clients/desktop-canvas-helper/tests/storage.test.cjs
+docs/deployment-aivideo.md
+docs/doubao-canvas-protocol.md
+extensions/doubao-canvas-bridge/background.js
+extensions/doubao-canvas-bridge/manifest.json
+extensions/doubao-canvas-bridge/tests/bridge.browser.cjs
+packages/canvas-protocol/core.js
+packages/canvas-protocol/reference-transfer.js
+packages/canvas-protocol/reference-transfer.test.cjs
+packages/canvas-protocol/references.js
+packages/canvas-protocol/references.test.cjs
+packages/canvas-protocol/tests/parallel-runtime.browser.cjs
+packages/canvas-protocol/tests/profile-pool.browser.cjs
+packages/canvas-protocol/tests/reference-browser-fixture.cjs
+scripts/build-canvas-clients.mjs
+backend/internal/modules/workflow/app/canvas_video_upload_diagnostic.go
+backend/internal/modules/workflow/app/canvas_video_upload_diagnostic_test.go
+backend/internal/modules/workflow/domain/canvas_upload_diagnostic.go
+backend/internal/modules/workflow/http/canvas_upload_diagnostic_test.go
+packages/canvas-protocol/upload-diagnostics.js
+packages/canvas-protocol/upload-diagnostics.test.cjs
+```
 
 ## 2026-11-14：EXE 手动配对（20261114-pairing-history，已上线）
 
