@@ -7,6 +7,7 @@ import MediaNodeContent from './MediaNodeContent'
 import TaskCardFeedback from './TaskCardFeedback'
 import NodePort from './NodePort'
 import ImageNodeActions from './ImageNodeActions'
+import VideoNodeActions from './VideoNodeActions'
 import resultStyles from '../styles/nodeResults.module.css'
 import mediaStyles from '../styles/mediaNodeContent.module.css'
 import VideoResultNavigation from './VideoResultNavigation'
@@ -44,6 +45,7 @@ export default memo(function NodeCard({ node, actions, compact, overview = false
             >
               {!overview && !(node.imageDisplayOnly || node.mediaDisplayOnly) && ((node.resultCount ?? 0) > 1 || (node.role === 'video' && (node.resultCount ?? 0) > 0)) && <button className={resultStyles.trigger} aria-label={`查看生成结果 ${node.resultCount} 个`} aria-expanded={node.role === 'video' ? !!videoHistory : undefined} title="查看已保存的生成结果" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>actions.onNodeImageHistory(e,node.id)}>{node.resultCount} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>}
               {!overview && !node.statePreview && node.role === 'image' && node.selected && !node.multiSelected && <ImageNodeActions node={node} actions={actions} />}
+              {!overview && !node.statePreview && node.role === 'video' && node.selected && !node.multiSelected && <VideoNodeActions node={node} actions={actions} />}
               <div className={mediaNode ? mediaStyles.imageLabel : styles.head} data-node-label="true">
                 {!overview && (mediaNode ? <FlowIcon name={titleIcon} /> : <span className={styles.headIcon}>
                   <FlowIcon name={titleIcon} />

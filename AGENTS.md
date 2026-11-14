@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## 视频块顶部工具栏（2026-11-15）
+
+按用户明确范围，单选视频块显示局部重拍、智能超清、视频编辑、视频延长、截取帧、深度动作捕捉、视频修剪、分离音频、工具与AI助手；这十项仅展示，原生disabled并具名“尚未开放”，不调用模型或提供伪处理结果。右侧放大复用MediaViewer读取当前视频、保留原播放控件和Esc关闭；下载复用canvasDownloadTarget/useCanvasDownloads，按原资产ID与当前结果取原件，保留权限/格式校验、重复点击防护、文件命名、浏览器下载记录及失败可重试。
+
+仅当前单选、非概览、非样式示例的视频块挂载工具条。原生manual popover保持主题并脱离画布缩放/裁剪，ResizeObserver及仅原卡片/祖先样式观察经RAF合并定位；无每帧轮询或扫描全图。窄屏工具名称可横向滚动，放大/下载固定右侧；无视频禁用真实操作，多选或取消选择收起。只改用户端及说明，不改后端/API、生成/计费、资产、检查点或客户端；EXE0.1.14、桥接0.1.10、原生0.1.41无需更新。验证及发布记录见docs/deployment-aivideo.md，未发起生产生成或上传。
+
 ## DB3／DB4 审核失败的显式原节点重试（2026-11-14，EXE 0.1.14／桥接 0.1.10）
 
 仅已核实 failed + generation_failed + accepted + generation_poll/assetStatus=3/taskCode=2 的画布协议任务可选择「原节点重试 / 重新生成」；普通编辑器发送与任务块入口共用选择窗，不自动重试。原节点重试使用原提示词/参数、原 session/workspace/item/标记和已登记素材，仍是一次新的上游生成提交；新建独立 cv_ 运行与 request/task 回执，通过只读核对原失败节点后调用 CREATE，不能使用审核失败不支持的原生 regenerate/retry。原失败记录与 schema 1 检查点不改写，按 source job/attempt 查找子任务幂等；同名素材仍按 assetId/SHA256/referenceIndex 归属，复用回执不伪造上传许可或上传日志。提交未知只读原 request，不能重传、建工作区/节点、换会话或自动降级。
