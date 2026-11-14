@@ -189,7 +189,7 @@ export default function FlowCanvas({
 
         <div className={styles.nodeLayer} data-raster-hidden={raster}>
           {visibleNodes.map((node) => (
-            <NodeCard key={node.id} node={node} actions={actions} compact={compact} dormant={!overview && !detailedIds.has(node.id) && !node.selected && !node.renaming && !node.settingsOpen} overview={!detailedIds.has(node.id) && !node.renaming && !node.settingsOpen} searchMatched={search.matchedIds.has(node.id)} videoHistory={videoHistory?.nodeId === node.id ? videoHistory : undefined} />
+            <NodeCard key={node.id} node={node} actions={actions} compact={compact || !detailedIds.has(node.id)} dormant={!overview && !detailedIds.has(node.id) && !node.selected && !node.renaming && !node.settingsOpen} overview={!detailedIds.has(node.id) && !node.renaming && !node.settingsOpen} searchMatched={search.matchedIds.has(node.id)} videoHistory={videoHistory?.nodeId === node.id ? videoHistory : undefined} />
           ))}
         </div>
         {uploads.map(upload => <CanvasUploadCard key={upload.id} upload={upload} busy={uploadBusy} drag={uploadDrag} onRetry={onUploadRetry} onCancel={onUploadCancel} onDismiss={onUploadDismiss} />)}

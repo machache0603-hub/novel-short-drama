@@ -1,14 +1,15 @@
 import type { NodeMedia } from '../logic/types'
+import type { NodeBox } from '../logic/graph'
 import { stopVideoControlEvent, useCanvasVideoPlayer } from '../logic/useCanvasVideoPlayer'
 import styles from '../styles/canvasVideoPlayer.module.css'
 
-interface Props { media: NodeMedia }
-export default function CanvasVideoPlayer({ media }: Props) {
+interface Props { media: NodeMedia; canvasBox?: NodeBox }
+export default function CanvasVideoPlayer({ media, canvasBox }: Props) {
   const {
     poster, setFrameEl, setVideoEl, playing, waiting, muted, fullscreen, error, duration, progress, canSeek,
     time, totalTime, timeDescription, togglePlayback, toggleMute, toggleFullscreen, seek,
     onPlay, onPause, onMetadata, onTimeUpdate, onReady, onWaiting, onError, onVolumeChange, onFrameMouseDown,
-  } = useCanvasVideoPlayer(media)
+  } = useCanvasVideoPlayer(media, canvasBox)
   return <div className={styles.player} ref={setFrameEl} data-canvas-video-player data-playing={playing} onMouseDown={onFrameMouseDown} onDoubleClick={onFrameMouseDown}>
     <video className={styles.video} ref={setVideoEl} data-canvas-video poster={poster} aria-label={media.name} preload="none" playsInline muted={muted} draggable={false}
       onLoadedMetadata={onMetadata} onDurationChange={onMetadata} onTimeUpdate={onTimeUpdate} onPlay={onPlay} onPause={onPause} onEnded={onPause}

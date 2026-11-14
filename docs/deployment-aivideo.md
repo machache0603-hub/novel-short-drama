@@ -1,5 +1,35 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-14：全览缩略图与加载后交互（20261114-canvas-overview，发布准备）
+
+用户反馈前轮全览无素材、放大后加载集中和交互卡顿，已复现。只修用户端首次预览/视频封面共享四路可视加载、概览小图、停稳恢复完整控件、概览memo及Canvas帧内合并；后端、后台、生成/账务/检查点与EXE/扩展保持。Browser plugin缺失，已有Playwright隔离loopback验证，不在生产生成/上传/恢复/重提。最终数据、测试和发布回执待追加；详见workflow-performance.md、media-cache.md及AGENTS.md同步条目。
+
+Linux最终8项门禁、54专项及完整工作流310通过/20原失败对照完成。Linux实际45份字节的13组原交互及300/600冷全览两组验收通过。批次浏览器首轮在500ms结束标记边界失败，保留原日志；相同命令、源码和断言完整重跑45.32秒通过，没有放宽零切换/无位移及真实拖动断言。该失败单独记录，不并入20项历史单测失败。
+
+本轮改动文件：
+
+```text
+AGENTS.md
+CLAUDE.md
+docs/deployment-aivideo.md
+docs/media-cache.md
+docs/workflow-performance.md
+fronted/src/hooks/useAdaptivePreview.ts
+fronted/src/pages/storyboard-flow/components/CanvasVideoPlayer.tsx
+fronted/src/pages/storyboard-flow/components/FlowCanvas.tsx
+fronted/src/pages/storyboard-flow/components/ImageReferenceContent.tsx
+fronted/src/pages/storyboard-flow/components/MediaNodeContent.tsx
+fronted/src/pages/storyboard-flow/components/MediaPreview.tsx
+fronted/src/pages/storyboard-flow/components/NodeCard.tsx
+fronted/src/pages/storyboard-flow/logic/useCanvasRaster.ts
+fronted/src/pages/storyboard-flow/logic/useCanvasVideoPlayer.ts
+fronted/src/pages/storyboard-flow/logic/useCanvasWindow.ts
+fronted/src/pages/storyboard-flow/logic/useDecodedCanvasPreview.ts
+fronted/src/pages/storyboard-flow/logic/useMediaPreview.ts
+fronted/src/pages/storyboard-flow/logic/useNodeCard.ts
+fronted/scripts/canvas-overview.browser.mjs
+```
+
 ## 2026-11-14：多任务画布缩放（20261114-canvas-zoom，已发布）
 
 仅用户端：图片比例批量更新、几何档位/四路停稳升档、解码后换图、500ms合成层稳定、1500ms挂载窗口收缩及回差；≤0.35轻量概览、≤0.14 Canvas绘制。概览保持选择/拖动/右键/双击/框选/搜索，不提供逐条连线点击和连接点，放大恢复。块内视频进入概览暂停，回来不自动播放。当前画布最小预览按估算128MiB保留以避免卸载/重挂载空白，活动URL不因淘汰失效，权限拒绝/删除及离开画布清理。详细阈值、交互差异和测量方法见 `workflow-performance.md`、`media-cache.md`。

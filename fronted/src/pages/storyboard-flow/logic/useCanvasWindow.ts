@@ -13,8 +13,9 @@ export function useCanvasWindow(nodes: NodeView[], edges: EdgeView[], setWrap: (
   const [detailWindow, setDetailWindow] = useState(viewport), detailRef = useRef(viewport)
   const currentViewport = useRef(INITIAL_VIEWPORT), windowRef = useRef(viewport), compactRef = useRef(false)
   const zoomLabel = useRef<HTMLSpanElement | null>(null), timer = useRef(0)
+  const detailTimer = useRef(0)
   const cleanup = useRef<(() => void) | null>(null)
-  useEffect(() => () => { cleanup.current?.(); window.clearTimeout(timer.current) }, [])
+  useEffect(() => () => { cleanup.current?.(); window.clearTimeout(timer.current); window.clearTimeout(detailTimer.current) }, [])
   const onView = useStableEvent((event: Event) => {
     const view = (event as CustomEvent<CanvasViewport>).detail
     const zoomChanged = currentViewport.current.zoom !== view.zoom
@@ -23,13 +24,24 @@ export function useCanvasWindow(nodes: NodeView[], edges: EdgeView[], setWrap: (
     if (zoomLabel.current && zoomLabel.current.textContent !== text) zoomLabel.current.textContent = text
     const nextCompact = compactAtZoom(compactRef.current, view.zoom)
     if (nextCompact !== compactRef.current) { compactRef.current = nextCompact; setCompact(nextCompact) }
-    const nextOverview = overviewAtZoom(overviewRef.current, view.zoom)
+    const requestedOverview = overviewAtZoom(overviewRef.current, view.zoom)
+    // 放大手势仍使用已经就绪的概览，停稳后才创建编辑控件和视频播放器。
+    const nextOverview = requestedOverview || overviewRef.current
     if (!nextOverview && (overviewRef.current || needsCanvasWindow(detailRef.current, view) || view.zoom > detailRef.current.zoom * 1.5)) {
       detailRef.current = bufferedViewport(view); setDetailWindow(detailRef.current)
     }
     if (nextOverview !== overviewRef.current) { overviewRef.current = nextOverview; setOverview(nextOverview) }
-    const nextRaster = rasterAtZoom(rasterRef.current, view.zoom)
+    const nextRaster = rasterAtZoom(rasterRef.current, view.zoom) || rasterRef.current
     if (nextRaster !== rasterRef.current) { rasterRef.current = nextRaster; setRaster(nextRaster) }
+    window.clearTimeout(detailTimer.current)
+    detailTimer.current = window.setTimeout(() => {
+      const latest = currentViewport.current
+      const overviewNow = overviewAtZoom(overviewRef.current, latest.zoom)
+      const rasterNow = rasterAtZoom(rasterRef.current, latest.zoom)
+      if (!overviewNow && overviewRef.current) { detailRef.current = bufferedViewport(latest); setDetailWindow(detailRef.current) }
+      if (overviewNow !== overviewRef.current) { overviewRef.current = overviewNow; setOverview(overviewNow) }
+      if (rasterNow !== rasterRef.current) { rasterRef.current = rasterNow; setRaster(rasterNow) }
+    }, 500)
     if (needsCanvasWindow(windowRef.current, view)) {
       const next = bufferedViewport(view)
       windowRef.current = zoomChanged ? unionCanvasWindow(windowRef.current, next) : next
@@ -47,7 +59,7 @@ export function useCanvasWindow(nodes: NodeView[], edges: EdgeView[], setWrap: (
     if (el) el.textContent = `${Math.round(currentViewport.current.zoom * 100)}%`
   })
   const setWrapEl = useStableEvent((el: HTMLDivElement | null) => {
-    cleanup.current?.(); window.clearTimeout(timer.current)
+    cleanup.current?.(); window.clearTimeout(timer.current); window.clearTimeout(detailTimer.current)
     if (el) {
       el.addEventListener('flowviewport', onView)
       const resize = new ResizeObserver(() => setWrap(el))

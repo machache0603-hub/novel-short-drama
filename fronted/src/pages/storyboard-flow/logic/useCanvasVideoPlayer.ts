@@ -5,10 +5,12 @@ import { mediaPosterUrl } from '../../../utils/mediaPreview'
 import type { NodeMedia } from './types'
 import { mediaCacheOwner } from '../../../utils/mediaCache'
 import { usePreviewSource } from '../../../hooks/usePreviewSource'
+import { useMediaPreview } from './useMediaPreview'
+import type { NodeBox } from './graph'
 
 export function stopVideoControlEvent(event: SyntheticEvent) { event.stopPropagation() }
 
-export function useCanvasVideoPlayer(media: NodeMedia) {
+export function useCanvasVideoPlayer(media: NodeMedia, canvasBox?: NodeBox) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const frameRef = useRef<HTMLDivElement | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -19,7 +21,10 @@ export function useCanvasVideoPlayer(media: NodeMedia) {
   const [loaded, setLoaded] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
-  const poster = usePreviewSource(mediaPosterUrl(media.url, media.assetId))
+  const ordinaryPoster = usePreviewSource(canvasBox ? undefined : mediaPosterUrl(media.url, media.assetId))
+  const preview = useMediaPreview(undefined, false, media, !!canvasBox, !!canvasBox, canvasBox)
+  const poster = canvasBox ? preview.imageSource : ordinaryPoster
+  const setPreviewEl = preview.setPreviewEl
 
   useEffect(() => {
     const onInfo = (event: MessageEvent) => {
@@ -42,7 +47,8 @@ export function useCanvasVideoPlayer(media: NodeMedia) {
     const previous = videoRef.current
     if (previous && previous !== el) { previous.pause(); previous.removeAttribute('src'); previous.load(); releaseCanvasVideo(previous) }
     videoRef.current = el
-  }, [])
+    setPreviewEl(el)
+  }, [setPreviewEl])
 
   useEffect(() => {
     const video = videoRef.current

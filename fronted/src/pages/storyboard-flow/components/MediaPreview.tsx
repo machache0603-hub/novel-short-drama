@@ -13,9 +13,9 @@ export default function MediaPreview({ media, controls = false, canvasPreview = 
       {status !== 'error' && (media.kind === 'audio' ? (
         <div className={styles.audio}><span aria-hidden="true">♫</span>{controls ? <LazyMedia key={media.url} url={media.url} kind="audio" label={media.name} /> : <><span>{media.name}</span><small>双击播放音频</small></>}</div>
       ) : media.kind === 'video' ? (
-        controls ? <LazyMedia key={media.url} url={media.url} label={media.name} /> : imageSource ? <img ref={setPreviewEl} className={styles.media} src={imageSource} alt={media.name} loading="lazy" decoding="async" onLoad={onImageLoad} onError={onError} draggable={false} /> : <span>视频 · 点击查看</span>
+        controls ? <LazyMedia key={media.url} url={media.url} label={media.name} /> : !canvasPreview && !imageSource ? <span>视频 · 点击查看</span> : <img ref={setPreviewEl} className={styles.media} src={imageSource} alt={media.name} loading={canvasPreview ? 'eager' : 'lazy'} decoding="async" onLoad={onImageLoad} onError={onError} draggable={false} />
       ) : (
-        <img ref={setPreviewEl} className={styles.media} src={imageSource} alt={media.name} loading="lazy" decoding="async" onLoad={onImageLoad} onError={onError} draggable={false} />
+        <img ref={setPreviewEl} className={styles.media} src={imageSource} alt={media.name} loading={canvasPreview ? 'eager' : 'lazy'} decoding="async" onLoad={onImageLoad} onError={onError} draggable={false} />
       ))}
       {!hideStatus && !controls && imageSource && status === 'loading' && media.kind !== 'audio' && <span className={styles.message}>预览加载中…</span>}
       {status === 'error' && (!hideStatus || retryImage) && <span className={styles.message} role="status">预览暂不可用，可打开原件查看</span>}

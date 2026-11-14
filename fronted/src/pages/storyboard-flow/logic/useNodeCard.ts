@@ -1,5 +1,5 @@
 import type { CanvasDownloadBusy } from './canvasSaveFile'
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { useStableEvent } from './useStableEvent'
 import type { NodeView } from './types'
@@ -7,8 +7,6 @@ import { equalMediaItems, isMediaRole } from './nodeMedia'
 import { equalPortViews } from './nodePorts'
 import type { PortContextMenuHandler } from './useNodePort'
 import { assetPreviewUrl } from '../../../api/asset'
-import { CanvasPreviewMemoryContext } from './useCanvasPreviewMemory'
-import { imagePreviewUrl } from '../../../utils/mediaPreview'
 import type { VideoResultNavigation } from './videoResultNavigation'
 
 export interface CanvasActions {
@@ -72,10 +70,6 @@ export function equalNodeCard(a: NodeCardProps, b: NodeCardProps) {
 }
 
 export function useNodeCard(node: NodeView, actions: CanvasActions) {
-  const previewMemory = useContext(CanvasPreviewMemoryContext)
-  const primaryMedia = node.mediaItems[0]
-  const retainedPreview = primaryMedia?.kind === 'image' && previewMemory?.get(`${previewMemory.scope}:${imagePreviewUrl(primaryMedia.url, primaryMedia.assetId)?.split('?')[0]}`)
-  const [loadedMedia, setLoadedMedia] = useState<string>()
   const canvasThumbs = useMemo(() => node.imageThumbs.slice(0, 4).map(item => ({ ...item, preview: assetPreviewUrl(item.assetId) })), [node.imageThumbs])
   function onThumbnailError(event: React.SyntheticEvent<HTMLImageElement>) {
     const image = event.currentTarget
@@ -112,7 +106,6 @@ export function useNodeCard(node: NodeView, actions: CanvasActions) {
   }, [node.renaming])
   function onNaturalSize(width: number, height: number) {
     const media = node.mediaItems[0]
-    if (media?.kind === 'image') setLoadedMedia(media.url)
     if (node.role === 'image' && media) actions.onImageSize(media.assetId, width, height)
   }
   function onRenameKey(e: KeyboardEvent<HTMLInputElement>) {
@@ -137,5 +130,5 @@ export function useNodeCard(node: NodeView, actions: CanvasActions) {
   }
   const mediaNode = isMediaRole(node.role) || !!node.mediaDisplayOnly || !!node.imageDisplayOnly
   const titleIcon = mediaNode ? node.role === 'video' || node.mediaItems[0]?.kind === 'video' ? 'shot' : node.mediaItems[0]?.kind === 'audio' ? 'audio' : 'image' : node.icon
-  return { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize, previewReady: !!retainedPreview || !!loadedMedia && loadedMedia === node.mediaItems[0]?.url }
+  return { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize }
 }

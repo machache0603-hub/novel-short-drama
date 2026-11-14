@@ -21,6 +21,7 @@ export function useCanvasRaster(options: Options) {
   const view = useRef<CanvasViewport | undefined>(undefined), geometry = useRef<Geometry | undefined>(undefined)
   const images = useRef(new Map<string, HTMLImageElement>()), paths = useRef(new Map<string, Path2D>())
   const cleanup = useRef<(() => void) | undefined>(undefined)
+  const refreshFrame = useRef(0)
   const colors = useRef({ surface: '#202020', line: '#777', text: '#aaa', accent: '#4f9990', amber: '#ca9942', red: '#df7861', green: '#76a87c' })
   const paint = useStableEvent(() => {
     const el = canvas.current, v = view.current, container = wrap.current
@@ -84,7 +85,10 @@ export function useCanvasRaster(options: Options) {
     }
     paint()
   })
-  const onLoad = useStableEvent(() => { if (options.active) { refreshImages(); paint() } })
+  const onLoad = useStableEvent(() => {
+    if (!options.active || refreshFrame.current) return
+    refreshFrame.current = requestAnimationFrame(() => { refreshFrame.current = 0; refreshImages(); paint() })
+  })
   const setRasterEl = useStableEvent((el: HTMLCanvasElement | null) => {
     cleanup.current?.(); canvas.current = el; wrap.current = el?.closest('[data-canvas-connecting]') ?? null
     const container = wrap.current
@@ -100,11 +104,11 @@ export function useCanvasRaster(options: Options) {
   useEffect(() => {
     if (!options.active || !wrap.current) return
     // 预览被删除/拒绝或更换时，不能继续绘制已经脱离 DOM 的旧图片。
-    const observer = new MutationObserver(() => { refreshImages(); paint() })
+    const observer = new MutationObserver(onLoad)
     observer.observe(wrap.current, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
     return () => observer.disconnect()
-  }, [options.active, refreshImages, paint])
-  useEffect(() => () => cleanup.current?.(), [])
+  }, [options.active, onLoad])
+  useEffect(() => () => { cleanup.current?.(); cancelAnimationFrame(refreshFrame.current) }, [])
   const hit = useStableEvent((event: MouseEvent) => {
     if (!options.active || !wrap.current || !view.current || (event.target instanceof Element && event.target.closest('button, input, textarea, select, [role="toolbar"], [data-canvas-navigation]'))) return
     const bounds = wrap.current.getBoundingClientRect(), v = view.current

@@ -12,7 +12,7 @@ import mediaStyles from '../styles/mediaNodeContent.module.css'
 import VideoResultNavigation from './VideoResultNavigation'
 
 export default memo(function NodeCard({ node, actions, compact, overview = false, dormant = false, searchMatched = false, videoHistory }: NodeCardProps) {
-  const { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize, previewReady } = useNodeCard(node, actions)
+  const { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize } = useNodeCard(node, actions)
   return (
             <div
               key={node.id}
@@ -72,7 +72,7 @@ export default memo(function NodeCard({ node, actions, compact, overview = false
                 )}
               </div>
               <div className={styles.cardSurface}>
-              {(node.imageDisplayOnly || node.mediaDisplayOnly) ? <ImageReferenceContent node={node} overview={overview} previewReady={previewReady} onNaturalSize={onNaturalSize} /> : mediaNode ? <MediaNodeContent node={node} overview={overview} previewReady={previewReady} onNaturalSize={onNaturalSize} /> : <>
+              {(node.imageDisplayOnly || node.mediaDisplayOnly) ? <ImageReferenceContent node={node} overview={overview} onNaturalSize={onNaturalSize} /> : mediaNode ? <MediaNodeContent node={node} overview={overview} onNaturalSize={onNaturalSize} /> : <>
               <div className={styles.body}>
                 {!compact && !overview && <>
                 {node.imageThumbs.length > 0 && (

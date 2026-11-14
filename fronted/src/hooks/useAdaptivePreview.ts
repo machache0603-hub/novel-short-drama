@@ -5,11 +5,15 @@ export interface PreviewBox { x: number; y: number; width: number; height: numbe
 interface View { x: number; y: number; width: number; height: number; zoom: number }
 interface Candidate { size: PreviewSize; distance: number }
 interface Entry { measure: () => Candidate | undefined; start: (size: PreviewSize) => Promise<void>; active: boolean }
+interface PreviewWork { measure: () => Candidate | undefined; run: () => Promise<unknown>; resolve: (value: unknown) => void; reject: (reason: unknown) => void; signal: AbortSignal; abort: () => void }
+export type QueuePreview = <T>(signal: AbortSignal, run: () => Promise<T>) => Promise<T>
 export const PREVIEW_IDLE_MS = 550
 export const PREVIEW_UPGRADE_CONCURRENCY = 4
 const entries = new Set<Entry>(), readers = new Set<() => void>()
-const views = new WeakMap<HTMLElement, View>(), highest = new Map<string, PreviewSize>()
+const work = new Set<PreviewWork>()
+const views = new WeakMap<HTMLElement, View>()
 let timer: ReturnType<typeof setTimeout> | undefined, idleUntil = 0, active = 0, listeningForView = false
+let loading = 0
 
 export function previewSizeForPixels(pixels: number): PreviewSize { return pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 2048 }
 export function previewCandidate(box: PreviewBox, view: View, ratio: number): Candidate | undefined {
@@ -36,11 +40,18 @@ export function whenPreviewIdle(signal: AbortSignal): Promise<void> {
 function onView(event: Event) {
   const { detail, target } = event as CustomEvent<View>
   if (target instanceof HTMLElement && detail && Number.isFinite(detail.zoom)) views.set(target, detail)
-  if (entries.size + readers.size) settled()
+  if (entries.size + readers.size + work.size) settled()
 }
 function pump() {
   if (Date.now() < idleUntil) { schedule(); return }
   readers.forEach(read => read())
+  // 首次缩略图、视频封面和高清升档共用实际下载/解码名额。
+  const waiting = [...work].flatMap(item => { const candidate = item.measure(); return candidate ? [{ item, ...candidate }] : [] }).sort((a, b) => a.size - b.size || a.distance - b.distance)
+  for (const { item } of waiting) {
+    if (loading >= PREVIEW_UPGRADE_CONCURRENCY) break
+    work.delete(item); loading++
+    void item.run().then(item.resolve, item.reject).finally(() => { item.signal.removeEventListener('abort', item.abort); loading--; schedule() })
+  }
   const candidates = [...entries].flatMap(entry => { const candidate = !entry.active && entry.measure(); return candidate ? [{ entry, ...candidate }] : [] }).sort((a, b) => a.distance - b.distance)
   for (const { entry, size } of candidates) {
     if (active >= PREVIEW_UPGRADE_CONCURRENCY) break
@@ -62,7 +73,7 @@ function subscribe() {
     window.removeEventListener('resize', settled)
   }
 }
-function viewFor(element: HTMLImageElement) {
+function viewFor(element: HTMLElement) {
   const wrap = element.closest<HTMLElement>('[data-canvas-connecting]')
   if (!wrap) return
   let view = views.get(wrap)
@@ -80,13 +91,15 @@ function viewFor(element: HTMLImageElement) {
 
 export function useAdaptivePreview(enabled: boolean, fitContainer = false, box?: PreviewBox) {
   const resource = box?.resource ?? ''
-  const [size, setSize] = useState<PreviewSize>(() => enabled ? highest.get(resource) ?? 256 : 1024)
-  const image = useRef<HTMLImageElement | null>(null), observer = useRef<ResizeObserver | null>(null)
+  const [size, setSize] = useState<PreviewSize>(() => enabled ? 256 : 1024)
+  const image = useRef<HTMLImageElement | HTMLVideoElement | null>(null), observer = useRef<ResizeObserver | null>(null)
+  const ready = useRef(false)
   const current = useRef(size), done = useRef<{ size: PreviewSize; resolve: () => void } | undefined>(undefined)
   const geometry = useRef(box)
   useLayoutEffect(() => { current.current = size }, [size])
   useLayoutEffect(() => { geometry.current = box }, [box])
   const onPreviewReady = useCallback((loadedSize?: number) => {
+    ready.current = true
     // 旧图的 DOM load 只能触发重新评估，不能释放正在下载的新档位名额。
     if (done.current && done.current.size === loadedSize) { done.current.resolve(); done.current = undefined }
     schedule()
@@ -100,7 +113,7 @@ export function useAdaptivePreview(enabled: boolean, fitContainer = false, box?:
       const parent = element.parentElement, bounds = parent.getBoundingClientRect(), css = getComputedStyle(parent)
       width = Math.max(0, bounds.width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight))
       height = Math.max(0, bounds.height - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom))
-      if (element.naturalWidth && element.naturalHeight) {
+      if (element instanceof HTMLImageElement && element.naturalWidth && element.naturalHeight) {
         const scale = Math.min(width / element.naturalWidth, height / element.naturalHeight)
         width = element.naturalWidth * scale; height = element.naturalHeight * scale
       }
@@ -114,19 +127,34 @@ export function useAdaptivePreview(enabled: boolean, fitContainer = false, box?:
       active: false,
       measure: () => {
         const element = image.current, bounds = geometry.current
-        if (!canvas || !bounds || bounds.resource !== resource || !element?.complete || !element.naturalWidth) return
+        if (!canvas || !bounds || bounds.resource !== resource || !element || !ready.current) return
         const view = viewFor(element)
         if (!view) return
         const candidate = previewCandidate(bounds, view, window.devicePixelRatio || 1)
         return candidate && candidate.size > current.current ? candidate : undefined
       },
-      start: next => new Promise(resolve => { done.current = { size: next, resolve }; highest.set(resource, Math.max(highest.get(resource) ?? 256, next) as PreviewSize); setSize(next) }),
+      start: next => new Promise(resolve => { done.current = { size: next, resolve }; setSize(next) }),
     }
     if (canvas) entries.add(entry)
     else { readers.add(read); observer.current = new ResizeObserver(settled); if (image.current) observer.current.observe(image.current) }
     const off = subscribe()
     return () => { entries.delete(entry); readers.delete(read); done.current?.resolve(); done.current = undefined; observer.current?.disconnect(); observer.current = null; off() }
   }, [enabled, resource, read])
-  const setPreviewEl = useCallback((element: HTMLImageElement | null) => { observer.current?.disconnect(); image.current = element; if (element) { observer.current?.observe(element); schedule(PREVIEW_IDLE_MS) } }, [])
-  return { size, setPreviewEl, onPreviewReady }
+  const queuePreview = useCallback<QueuePreview>((signal, run) => new Promise((resolve, reject) => {
+    const item: PreviewWork = { signal, run, resolve: value => resolve(value as Awaited<ReturnType<typeof run>>), reject,
+      measure: () => {
+        const element = image.current, bounds = geometry.current
+        if (!element || !bounds) return
+        const view = viewFor(element)
+        if (!view) return
+        const candidate = previewCandidate({ ...bounds, suspended: false }, view, window.devicePixelRatio || 1)
+        return candidate ? { ...candidate, size: current.current } : undefined
+      },
+      abort: () => { work.delete(item); reject(signal.reason); schedule() },
+    }
+    if (signal.aborted) { reject(signal.reason); return }
+    work.add(item); signal.addEventListener('abort', item.abort, { once: true }); schedule()
+  }), [])
+  const setPreviewEl = useCallback((element: HTMLImageElement | HTMLVideoElement | null) => { observer.current?.disconnect(); image.current = element; if (element) { observer.current?.observe(element); schedule(PREVIEW_IDLE_MS) } }, [])
+  return { size, setPreviewEl, onPreviewReady, queuePreview }
 }

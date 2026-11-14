@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { usePreviewSource } from '../../../hooks/usePreviewSource'
 import { fetchAssetPreview } from '../../../api/asset'
-import { whenPreviewIdle } from '../../../hooks/useAdaptivePreview'
+import { whenPreviewIdle, type QueuePreview } from '../../../hooks/useAdaptivePreview'
 import { useStableEvent } from './useStableEvent'
 import { CanvasPreviewMemoryContext } from './useCanvasPreviewMemory'
 import type { RetainedCanvasPreview } from './canvasPreviewMemory'
@@ -9,7 +9,7 @@ import type { RetainedCanvasPreview } from './canvasPreviewMemory'
 interface DecodedPreview { resource: string; source: string; smallest: string }
 
 // 下载和解码共用生命周期，成功/失败均释放并发槽；新图就绪前保留旧图。
-export function useDecodedCanvasPreview(url: string | undefined, enabled: boolean, onFailure: () => void, onSettled: (url: string) => void, overview = false) {
+export function useDecodedCanvasPreview(url: string | undefined, enabled: boolean, onFailure: () => void, onSettled: (url: string) => void, queue?: QueuePreview) {
   const memory = useContext(CanvasPreviewMemoryContext)
   const managed = /^\/api\/(?:admin\/users\/\d+\/view\/)?assets\/[^/]+\/preview(?:\?|$)/.test(url ?? '')
   const ordinary = usePreviewSource(enabled && managed ? undefined : url, onFailure)
@@ -34,8 +34,9 @@ export function useDecodedCanvasPreview(url: string | undefined, enabled: boolea
       memory?.retain(resource, saved); held.current.push({ key: resource, item: saved })
     }
     let pending: string | undefined
-    void (async () => {
+    const load = async () => {
       try {
+        if (saved && new URLSearchParams(url.split('?')[1]).get('size') === '256') return
         await whenPreviewIdle(controller.signal)
         const blob = await fetchAssetPreview(url, controller.signal)
         const source = URL.createObjectURL(blob)
@@ -68,8 +69,10 @@ export function useDecodedCanvasPreview(url: string | undefined, enabled: boolea
         if (pending) URL.revokeObjectURL(pending)
         if (!controller.signal.aborted) settled(url)
       }
-    })()
+    }
+    void (queue ? queue(controller.signal, load) : load()).catch(() => { /* 卸载后取消原队列项。 */ })
     return () => { controller.abort() }
-  }, [enabled, managed, url, resource, failed, settled, memory])
-  return !enabled || !managed ? ordinary : decoded?.resource === resource ? overview ? decoded.smallest : decoded.source : cached?.source
+  }, [enabled, managed, url, resource, failed, settled, memory, queue])
+  // 已挂载图片不因概览切换 src；浏览器重新装载旧 Blob 也可能空白一帧。
+  return !enabled || !managed ? ordinary : decoded?.resource === resource ? decoded.source : cached?.source
 }
