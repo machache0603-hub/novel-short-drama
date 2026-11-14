@@ -1,0 +1,42 @@
+{
+  "version": "0.1.14",
+  "publicFilesVerified": 51,
+  "updateFeedVerified": true,
+  "protectedStaticFiles": 2191,
+  "browserCheckpointsPreserved": 451,
+  "heldRecordsPreserved": 13,
+  "unauthenticatedEndpoints": {
+    "/api/canvas-video/jobs/nonexistent": 401,
+    "/api/canvas-video/jobs/nonexistent/references/nonexistent": 401,
+    "/api/workflows/canvas-video/devices": 401
+  },
+  "extensionCORSIsolated": true,
+  "configurationAndCredentialsUnchanged": true,
+  "noGenerationOrResume": true,
+  "backendPID": "2950219",
+  "hostPID": "2914547",
+  "newReadEndpointsUnauthorized": {
+    "api/workflows/nonexistent/video-runs": 401,
+    "api/browser-video/jobs/nonexistent/references/nonexistent": 401,
+    "api/workflows/nonexistent/canvas-video/nonexistent/retry": 401
+  },
+  "adminAndNativePackageUnchanged": true,
+  "goTests": {
+    "passed": 1917,
+    "skipped": 12,
+    "failed": []
+  },
+  "unitCounts": {
+    "frontend-unit": 107,
+    "shared-unit": 185,
+    "native-unit": 206,
+    "admin-unit": 16,
+    "host-unit": 23
+  },
+  "temporaryAdmissionDrainRestored": true,
+  "admissionDrainSeconds": 687.7,
+  "activeGenerationsBeforeSwitch": 0,
+  "forceTerminatedGenerations": 0,
+  "workerHeartbeatFreezeRestored": true,
+  "leaseAndCheckpointChecksUnchanged": true
+}

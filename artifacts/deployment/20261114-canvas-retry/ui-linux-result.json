@@ -1,0 +1,77 @@
+{
+  "groups": 14,
+  "passed": 14,
+  "failed": [],
+  "checks": [
+    {
+      "check": "interactions",
+      "exit": 0,
+      "seconds": 38.21
+    },
+    {
+      "check": "previews",
+      "exit": 0,
+      "seconds": 12.56
+    },
+    {
+      "check": "menu",
+      "exit": 0,
+      "seconds": 8.54
+    },
+    {
+      "check": "save",
+      "exit": 0,
+      "seconds": 12.39
+    },
+    {
+      "check": "batch",
+      "exit": 0,
+      "seconds": 44.96
+    },
+    {
+      "check": "protocol",
+      "exit": 0,
+      "seconds": 19.3
+    },
+    {
+      "check": "mentions",
+      "exit": 0,
+      "seconds": 44.39
+    },
+    {
+      "check": "reference-match",
+      "exit": 0,
+      "seconds": 36.83
+    },
+    {
+      "check": "image-selection",
+      "exit": 0,
+      "seconds": 9.97
+    },
+    {
+      "check": "retry",
+      "exit": 0,
+      "seconds": 6.44
+    },
+    {
+      "check": "startup",
+      "exit": 0,
+      "seconds": 11.17
+    },
+    {
+      "check": "ref-input",
+      "exit": 0,
+      "seconds": 5.19
+    },
+    {
+      "check": "upload",
+      "exit": 0,
+      "seconds": 16.99
+    },
+    {
+      "check": "states",
+      "exit": 0,
+      "seconds": 16.31
+    }
+  ]
+}

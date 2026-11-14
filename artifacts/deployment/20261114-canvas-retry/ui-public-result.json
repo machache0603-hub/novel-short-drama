@@ -1,0 +1,14 @@
+{
+  "groups": 1,
+  "passed": 1,
+  "checksPassed": 5,
+  "failed": [],
+  "source": "45 actual public UI files; SHA256 equals final Linux rendered files",
+  "businessAPIs": "isolated loopback fixtures only",
+  "productionRequests": 0,
+  "realGeneration": false,
+  "screenshotsViewed": [
+    "available-dark-desktop.png",
+    "available-light-mobile.png"
+  ]
+}
