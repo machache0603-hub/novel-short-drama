@@ -51,3 +51,25 @@ test('安装更新检查全部并行任务及停止后仍未知的原提交',asy
   assert.deepEqual(checked,['cv_a','cv_b']);assert.equal(result,'pending_review');
   assert.equal(await fixture({connection:{scheduler:{claim:'unknown-claim',pending:{}}}}).barrier(),'claim_unknown');
 });
+
+test('only a stopped, unsubmitted upload with both original checkpoints can use preservation',async()=>{
+  const job={id:'cv_original',attempt:1},connection={pendingJob:job};
+  const checkpoint={schemaVersion:1,jobId:job.id,attempt:1,stage:'workspace_ready',submission:'none'};
+  const remote={...job,phase:'stopped',submission:'none',reclaimable:false,checkpoint};
+  const check=options=>createUpdateBarrier({freeze:()=>{},activity:()=>({}),collectSources:async()=>({issues:[],sources:[{read:async()=>connection,current:()=>connection,getJob:async()=>remote,readCheckpoint:async()=>checkpoint,...options}]} )});
+  assert.equal((await check()()).code,'pending_review','old callers cannot install without a preservation handler');
+  const result=await check()({allowPreservation:true});assert.equal(result.code,'preserved_tasks');assert.match(result.preservation.signature,/^[a-f0-9]{64}$/);
+  for(const change of [{phase:'review'},{phase:'accepted'},{submission:'unknown'},{checkpoint:{...checkpoint,requestId:'original_request'}},{checkpoint:{...checkpoint,attempt:2}}]){
+    const value=await check({getJob:async()=>({...remote,...change})})({allowPreservation:true});assert.notEqual(value.code,'preserved_tasks');
+  }
+  assert.notEqual((await check({readCheckpoint:async()=>({...checkpoint,submission:'accepted'})})({allowPreservation:true})).code,'preserved_tasks');
+  assert.notEqual((await check({readCheckpoint:async()=>null})({allowPreservation:true})).code,'preserved_tasks');
+});
+
+test('dormant archived credentials are not required for preservation, but unknown claims remain blocked',async()=>{
+  const config={token:'private',pendingJob:{id:'cv_old',attempt:1}},calls=[];
+  const barrier=createUpdateBarrier({freeze:()=>{},activity:()=>({}),collectSources:async()=>({issues:[],sources:[{retained:true,read:async()=>config,current:()=>config,getJob:async()=>{calls.push('network');throw Error('revoked');}}]})});
+  assert.equal((await barrier({allowPreservation:true})).code,'preserved_tasks');assert.deepEqual(calls,[]);
+  config.scheduler={claim:'unknown_original_claim'};
+  assert.equal((await barrier({allowPreservation:true})).code,'claim_unknown');
+});

@@ -80,7 +80,7 @@ function archivedSources(){
   return history.sources({client:api,poolSources:connection=>new ProfilePool({
     root:path.join(dataDirectory,'profile-pools',connection.deviceId),connection:{...connection,runtime:'electron'},
     safeStorage,scheduler,pages:{},enabled:()=>false,client:api,
-  }).updateSources()});
+  }).updateSources({retained:true})});
 }
 function ensureProfilePool(){
   if(!config.token||profilePool?.connection.deviceId===config.deviceId)return;
@@ -134,16 +134,17 @@ async function start() {
   });
   const installBlocker = createUpdateBarrier({
     freeze: () => { updatesPaused = true; publish({ enabled: false, message: '已暂停领取，正在核对是否可以安装更新。' }); },
-    activity: () => ({ active:runner.active.size>0||!!profilePool?.activeCount||!!chromeBroker?.activeCount,claimInFlight:claimInFlight||runner.claiming||!!profilePool?.claiming||!!chromeBroker?.claiming,pairInFlight,maintenanceInFlight:settingsInFlight||!!profilePool?.busy||!!profilePool?.initialization||!!chromeBroker?.checking,jobs:[...[...runner.active.values()].map(state=>({jobId:state.job.id,attempt:state.job.attempt,title:state.job.title,runtime:'electron',connectionName:config.name})),...(profilePool?.updateJobs||[]),...(chromeBroker?.updateJobs||[])] }),
+    activity: () => ({ active:runner.active.size>0||!!profilePool?.activeCount||!!chromeBroker?.activeCount||[...retainedPools].some(p=>p.activeCount>0),claimInFlight:claimInFlight||runner.claiming||!!profilePool?.claiming||!!chromeBroker?.claiming||[...retainedPools].some(p=>p.claiming),pairInFlight,maintenanceInFlight:settingsInFlight||!!profilePool?.busy||!!profilePool?.initialization||!!chromeBroker?.checking||[...retainedPools].some(p=>p.busy||p.initialization),jobs:[...[...runner.active.values()].map(state=>({jobId:state.job.id,attempt:state.job.attempt,title:state.job.title,runtime:'electron',connectionName:config.name})),...(profilePool?.updateJobs||[]),...(chromeBroker?.updateJobs||[])] }),
     readConnection: () => store.config(), currentConnection: () => config,
     getJob: (id, attempt) => client().getJob(id, attempt),
     collectSources:async()=>{
       if(automaticProfiles&&config.token)ensureProfilePool();
       const parts=await Promise.all([profilePool?profilePool.updateSources():{sources:[],issues:[]},chromeBroker?chromeBroker.updateSources():{sources:[],issues:[]},archivedSources()]);
-      return{sources:[{runtime:'electron',connectionName:config.name||'',read:()=>store.config(),current:()=>config,getJob:(id,attempt)=>client().getJob(id,attempt)},...parts.flatMap(p=>p.sources)],issues:parts.flatMap(p=>p.issues)};
+      return{sources:[{runtime:'electron',connectionName:config.name||'',read:()=>store.config(),current:()=>config,readCheckpoint:job=>store.checkpoint(job),getJob:(id,attempt)=>client().getJob(id,attempt)},...parts.flatMap(p=>p.sources)],issues:parts.flatMap(p=>p.issues)};
     },
   });
   updater = createUpdater({ currentVersion: VERSION, publicKey: updatePublicKey, cacheDirectory: path.join(directory, 'updates-v1'), fetch: (...args) => globalThis.fetch(...args), getInstallBlocker: installBlocker,
+    preserveTasks: () => require('./update-preservation.cjs').preserveForUpdate(directory),
     onState: update => publish({ update }),
     launchInstaller: async file => {
       // Use the Windows shell just like double-clicking the verified installer.

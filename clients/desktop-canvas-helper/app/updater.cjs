@@ -131,8 +131,9 @@ function createUpdater(options) {
   const request = (url, milliseconds, accept) => fetch(url, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', headers: { Accept: accept, 'Accept-Encoding': 'identity' }, signal: AbortSignal.timeout(milliseconds) });
   const inspectTasks = async () => {
     let reason;
-    try{reason=await getInstallBlocker();}catch{reason='state_unknown';}
+    try{reason=await getInstallBlocker({allowPreservation:typeof options.preserveTasks==='function'});}catch{reason='state_unknown';}
     if(reason==null)return null;
+    if(typeof options.preserveTasks==='function' && reason.code==='preserved_tasks' && /^[a-f0-9]{64}$/.test(reason.preservation?.signature||''))return {preservation:{signature:reason.preservation.signature}};
     const input=typeof reason==='object'?reason:{code:reason};
     const code=terminalBlockers.has(input.code)?input.code:'state_unknown';
     const clean=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').slice(0,160):'';
@@ -199,15 +200,25 @@ function createUpdater(options) {
       if (!latest || state.phase !== 'ready') throw failure('update_not_ready');
       publish({ phase: 'installing', message: '正在核对原任务与更新文件…', errorCode: '',...clearBlockers });
       if (!await verifyFile(installer, latest)) throw failure('update_file_invalid');
-      const blocked=await inspectTasks();if(blocked)return showBlockers(blocked);
+      const blocked=await inspectTasks();if(blocked && !blocked.preservation)return showBlockers(blocked);
+      if(blocked?.preservation){
+        publish({message:'正在保留原任务、检查点与已缓存结果；不会清理会话或重新提交…'});
+        let saved;
+        try{saved=await options.preserveTasks();if(typeof saved?.verify!=='function')throw Error('invalid_preservation');}
+        catch{throw failure('storage_unknown');}
+        const again=await inspectTasks();
+        if(!again?.preservation || again.preservation.signature!==blocked.preservation.signature)return showBlockers(again?.code?again:{code:'storage_unknown',blockers:[],blockerCount:0});
+        try{await saved.verify();}catch{throw failure('storage_unknown');}
+        if(!await verifyFile(installer,latest))throw failure('update_file_invalid');
+      }
       await launchInstaller(installer, latest.version);
       return publish({ phase: 'installing', message: '已启动安装程序，当前软件即将退出。', errorCode: '' });
     }, 'update_install_failed'),
     recheck:()=>perform(async()=>{
       if(!latest||state.phase!=='ready')throw failure('update_not_ready');
       publish({phase:'inspecting',message:'正在只读核对原任务，不会领取或生成新任务…',errorCode:''});
-      const blocked=await inspectTasks();if(blocked)return showBlockers(blocked);
-      return publish({phase:'ready',message:'原任务已核对，可以点击安装更新并重启。',errorCode:'',...clearBlockers});
+      const blocked=await inspectTasks();if(blocked && !blocked.preservation)return showBlockers(blocked);
+      return publish({phase:'ready',message:blocked?.preservation?'可以安装更新。已停止的上传任务与旧连接将先备份并原位保留，不会清理或自动继续。':'原任务已核对，可以点击安装更新并重启。',errorCode:'',...clearBlockers});
     },'update_install_failed'),
   });
 }

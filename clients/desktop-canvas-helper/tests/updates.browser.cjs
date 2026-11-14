@@ -75,6 +75,11 @@ async function main() {
             } }), { headers: { 'content-length': String(bytes.length) } });
           },
           getInstallBlocker: async () => { fixture.blockers++; fixture.view.enabled = false; fixture.view.message = '已暂停领取，正在核对原任务。'; return fixture.blocker; },
+          preserveTasks: async () => {
+            fixture.preservations=(fixture.preservations||0)+1;
+            if(fixture.preservationFails)throw Error('private original path');
+            return{verify:async()=>{fixture.preservationVerifications=(fixture.preservationVerifications||0)+1;}};
+          },
           onState: update => fixture.publish(update),
           launchInstaller: async (file, version) => { fixture.launches.push({ version, insidePrivateCache: builtins('path').dirname(file) === input.cache }); },
         });
@@ -137,18 +142,33 @@ async function main() {
     await window.screenshot({path:path.join(directory,'update-blocked-narrow.png'),fullPage:true});await window.locator('.update-section').screenshot({path:path.join(directory,'update-panel-narrow.png')});await window.setViewportSize({width:760,height:850});
     checks.push('blocked task list, disabled installation and explicit recheck remain readable at 440px');
 
-    await application.evaluate(() => { globalThis.__updateUIFixture.blocker = null; });
-    await window.locator('#recheck-update').click();await window.waitForFunction(()=>document.getElementById('update-message').textContent.includes('原任务已核对'));
+    await application.evaluate(() => { globalThis.__updateUIFixture.blocker = {code:'preserved_tasks',preservation:{signature:'a'.repeat(64)}}; });
+    await window.locator('#recheck-update').click();await window.waitForFunction(()=>document.getElementById('update-message').textContent.includes('可以安装更新'));
     assert.equal(await window.locator('#install-update').isEnabled(),true);
     assert.equal(await window.locator('#update-blockers').isVisible(),false);
     assert.equal(await application.evaluate(()=>globalThis.__updateUIFixture.launches.length),0);
+    assert.equal(await application.evaluate(()=>globalThis.__updateUIFixture.preservations||0),0,'read-only recheck must not create a backup or launch');
+    await window.locator('.update-section').screenshot({path:path.join(directory,'update-retained-ready-desktop.png')});
+    await window.setViewportSize({width:440,height:900});await window.locator('#install-update').scrollIntoViewIfNeeded();
+    assert.equal(await window.locator('#install-update').isEnabled(),true);assert.equal(await window.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await window.locator('.update-section').screenshot({path:path.join(directory,'update-retained-ready-narrow.png')});await window.setViewportSize({width:760,height:850});
+    checks.push('stopped uploads and dormant connections allow a manual install with a preservation notice; desktop and 440px controls are enabled without clearing records');
     await window.locator('#install-update').click();
     await window.waitForFunction(() => document.getElementById('update-message').textContent.includes('已启动安装程序'));
     await window.evaluate(() => window.canvasHelper.installUpdate());
     const launches = await application.evaluate(() => globalThis.__updateUIFixture.launches);
     assert.deepEqual(launches, [{ version: latestVersion, insidePrivateCache: true }]);
+    assert.equal(await application.evaluate(()=>globalThis.__updateUIFixture.preservations),1);
+    assert.equal(await application.evaluate(()=>globalThis.__updateUIFixture.preservationVerifications),1);
     assert.equal(await window.locator('#check-update').isDisabled(), true);
     checks.push('explicit unblocked installation invokes only the private mock launcher exactly once and blocks repeated actions');
+
+    await application.evaluate(()=>{const f=globalThis.__updateUIFixture;f.reset();f.preservationFails=true;});
+    await window.locator('#check-update').click();await window.locator('#download-update').click();await window.locator('#install-update').click();
+    await window.waitForFunction(()=>document.getElementById('update-message').textContent.includes('暂时无法读取本机任务状态'));
+    assert.equal(await application.evaluate(()=>globalThis.__updateUIFixture.launches.length),1);assert.equal(await window.locator('#install-update').isVisible(),false);
+    assert.equal((await window.locator('body').innerText()).includes('private original path'),false);
+    checks.push('failed preservation keeps installation stopped and shows a safe retry message instead of silently discarding old tasks');
 
     await application.evaluate(() => { const f = globalThis.__updateUIFixture; f.mode = 'transport_error'; f.reset(); });
     await window.locator('#check-update').click();

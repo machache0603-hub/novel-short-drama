@@ -125,3 +125,23 @@ test('transport and installer errors preserve only fixed safe diagnostics', asyn
   await g.updater.check(); await g.updater.download(); await g.updater.install();
   assert.equal(g.updater.state.errorCode, 'update_install_failed'); assert.ok(!JSON.stringify(g.updater.state).includes('private'));
 });
+
+test('a preserved-task permit requires a verified backup and a second unchanged barrier before installation',async t=>{
+ const order=[],permit={code:'preserved_tasks',preservation:{signature:'a'.repeat(64)}};
+ const f=await fixture(t,{getInstallBlocker:async options=>{assert.equal(options.allowPreservation,true);order.push('inspect');return permit;},preserveTasks:async()=>{order.push('copy');return{verify:async()=>order.push('verify')};},launchInstaller:async()=>order.push('launch')});
+ await f.updater.check();await f.updater.download();await f.updater.recheck();
+ assert.equal(f.updater.state.blocked,false);assert.match(f.updater.state.message,/保留/);assert.deepEqual(order,['inspect']);
+ order.length=0;await f.updater.install();assert.deepEqual(order,['inspect','copy','inspect','verify','launch']);
+ assert.equal(JSON.stringify(f.updater.state).includes('a'.repeat(64)),false);
+});
+
+test('backup failure, verification failure and a late task never turn preservation into a forced update',async t=>{
+ for(const condition of ['copy','verify','late']){
+  let calls=0;const permit={code:'preserved_tasks',preservation:{signature:'a'.repeat(64)}};
+  const f=await fixture(t,{getInstallBlocker:async()=>++calls>1&&condition==='late'?{code:'task_active',blockers:[],blockerCount:0}:permit,preserveTasks:async()=>{if(condition==='copy')throw Error('private path');return{verify:async()=>{if(condition==='verify')throw Error('private path');}};}});
+  await f.updater.check();await f.updater.download();await f.updater.install();assert.equal(f.launches.length,0);
+  assert.equal(f.updater.state.errorCode,condition==='late'?'task_active':'storage_unknown');assert.equal(JSON.stringify(f.updater.state).includes('private path'),false);
+ }
+ const g=await fixture(t,{getInstallBlocker:async()=>({code:'preserved_tasks',preservation:{signature:'a'.repeat(64)}})});
+ await g.updater.check();await g.updater.download();await g.updater.install();assert.equal(g.launches.length,0,'no preservation handler means no installation permit');
+});

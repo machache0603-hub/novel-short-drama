@@ -1,11 +1,13 @@
 'use strict';
 const { pendingJobs } = require('./storage.cjs');
+const { createHash } = require('node:crypto');
 
 const safeText = value => typeof value==='string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').slice(0,160) : '';
 const terminal = new Set(['done','failed','stopped']);
 const phases = new Set(['queued','preparing','submitting','accepted','generating','downloading','saving','review','attention',...terminal]);
 const identity = value => JSON.stringify({token:value?.token,baseUrl:value?.baseUrl,deviceId:value?.deviceId,sessionId:value?.scheduler?.sessionId,workerId:value?.scheduler?.workerId,claim:value?.scheduler?.claim,pending:pendingJobs(value)});
 const connectionIdentity=value=>JSON.stringify({token:value?.token,baseUrl:value?.baseUrl,deviceId:value?.deviceId,sessionId:value?.scheduler?.sessionId,workerId:value?.scheduler?.workerId});
+const unsubmittedUpload = (cp,job) => cp?.schemaVersion===1 && cp.jobId===job.id && cp.attempt===job.attempt && cp.stage==='workspace_ready' && cp.submission==='none' && !cp.itemId && !cp.requestId && !cp.taskIds?.canvas_id && !cp.taskIds?.canvas_sub_id;
 
 // Pending records are not in-flight claims. Inspect each original connection;
 // they need not be removed from the durable registry before a safe upgrade.
@@ -22,7 +24,7 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
     if (state.maintenanceInFlight) return 'profile_checking';
     return null;
   };
-  return async function installBlocker() {
+  return async function installBlocker({ allowPreservation = false } = {}) {
     freeze();
     let expired=false,timer;
     const inspect=async()=>{
@@ -33,7 +35,7 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
       reason=busy();if(reason)return blocked(reason);
       if(!catalog||!Array.isArray(catalog.sources)||!Array.isArray(catalog.issues))return blocked('storage_unknown');
       const blockers=catalog.issues.map(value=>({code:['state_unknown','storage_unknown','connection_unknown','profile_intent_unknown'].includes(value.code)?value.code:'state_unknown',runtime:['electron','chrome'].includes(value.runtime)?value.runtime:undefined,connectionName:safeText(value.connectionName)}));
-      const snapshots=[],work=[];
+      const snapshots=[],work=[],preserved=[];
       for(const source of catalog.sources){
         if(expired)return blocked('state_unknown');
         const label={runtime:['electron','chrome'].includes(source.runtime)?source.runtime:undefined,connectionName:safeText(source.connectionName)};
@@ -45,6 +47,7 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
           if(identity(saved)!==identity(current)){blockers.push({code:'storage_unknown',...label});continue;}
           snapshots.push({source,signature:identity(saved)});
           if(saved.scheduler?.claim)blockers.push({code:'claim_unknown',...label});
+          if(allowPreservation && source.retained) preserved.push({connection:connectionIdentity(saved)});
           for(const job of pendingJobs(saved))work.push({source,label,job});
         }catch{blockers.push({code:'storage_unknown',...label});}
       }
@@ -52,9 +55,16 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
         const rows=await Promise.all(work.slice(offset,offset+4).map(async({source,label,job})=>{
           const info={...label,jobId:job.id,attempt:job.attempt};
           try{
+            // A manually replaced connection is dormant. Preserve its records
+            // without requiring credentials that may already have been revoked.
+            if(allowPreservation && source.retained){preserved.push({jobId:job.id,attempt:job.attempt});return null;}
             const latest=await source.getJob(job.id,job.attempt);
             if(!latest||latest.id!==job.id||latest.attempt!==job.attempt||source.sessionId&&latest.sessionId!==source.sessionId||!phases.has(latest.phase))return{code:'state_unknown',...info};
             info.title=safeText(latest.title);info.phase=latest.phase;
+            if(allowPreservation && latest.phase==='stopped' && latest.reclaimable===false && latest.submission==='none' && unsubmittedUpload(latest.checkpoint,job) && typeof source.readCheckpoint==='function' && unsubmittedUpload(await source.readCheckpoint(job),job)){
+              preserved.push({jobId:job.id,attempt:job.attempt,sessionId:latest.sessionId,phase:latest.phase});
+              return null;
+            }
             if(['review','attention'].includes(latest.phase)||terminal.has(latest.phase)&&latest.reclaimable!==true)return{code:'pending_review',...info};
             if(!terminal.has(latest.phase))return{code:'pending_task',...info};
             return null;
@@ -68,7 +78,9 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
         catch{return blocked('storage_unknown',blockers);}
       }
       reason=busy();if(reason)return blocked(reason,blockers);
-      return blockers.length?blocked(blockers[0].code,blockers):null;
+      if(blockers.length)return blocked(blockers[0].code,blockers);
+      if(preserved.length)return {code:'preserved_tasks',preservation:{signature:createHash('sha256').update(JSON.stringify({sources:snapshots.map(s=>s.signature),preserved:preserved.map(value=>JSON.stringify(value)).sort()})).digest('hex')}};
+      return null;
     };
     try{return await Promise.race([inspect(),new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(blocked('state_unknown'));},timeoutMs);})]);}
     finally{clearTimeout(timer);}

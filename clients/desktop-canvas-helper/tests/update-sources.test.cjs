@@ -86,3 +86,25 @@ test('conflicting local task keys and a response for another profile cannot auth
  const store=new Store(path.join(f.root,'executors',f.ids[0]),f.pool.safeStorage),config=await store.config();config.scheduler.pending['cv_update_0:1']={id:'cv_other',attempt:2,sessionId:f.ids[0]};await store.saveConfig(config);
  assert.equal((await f.barrier()()).code,'storage_unknown');
 });
+
+test('archived pools in both runtimes can be inventoried without revoked credentials and retain unknown claim protection',async t=>{
+ for(const runtime of ['electron','chrome']){
+  const f=await fixture(t,{runtime,count:1});await f.seed();
+  f.pool.client=()=>({profiles:()=>assert.fail('dormant connection must not request the server'),getJob:()=>assert.fail('dormant connection must not request jobs')});
+  const barrier=createUpdateBarrier({freeze:()=>{},activity:()=>({}),collectSources:()=>f.pool.updateSources({retained:true})});
+  assert.equal((await barrier({allowPreservation:true})).code,'preserved_tasks');assert.equal(f.pool.initialized,false);
+  const store=new Store(path.join(f.root,'executors',f.ids[0]),f.pool.safeStorage),config=await store.config();config.scheduler.claim='original_unknown_claim';await store.saveConfig(config);
+  assert.equal((await barrier({allowPreservation:true})).code,'claim_unknown');
+ }
+});
+
+test('stopped unsubmitted uploads in both runtimes require the original local checkpoint before preservation',async t=>{
+ for(const runtime of ['electron','chrome']){
+  const f=await fixture(t,{runtime,count:1});await f.seed();const job=f.jobs.get('cv_update_0');
+  Object.assign(job,{phase:'stopped',submission:'none',checkpoint:{schemaVersion:1,jobId:job.id,attempt:job.attempt,stage:'workspace_ready',submission:'none'}});
+  assert.equal((await f.barrier()({allowPreservation:true})).code,'pending_review');
+  const store=new Store(path.join(f.root,'executors',f.ids[0]),f.pool.safeStorage);await store.saveCheckpoint(job,job.checkpoint);
+  assert.equal((await f.barrier()({allowPreservation:true})).code,'preserved_tasks');
+  assert.equal(Object.keys((await store.config()).scheduler.pending).length,1);assert.deepEqual(await store.checkpoint(job),job.checkpoint);
+ }
+});

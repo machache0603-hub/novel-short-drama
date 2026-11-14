@@ -45,7 +45,7 @@ class ConnectionHistory {
         if (!config.token || !validId(config.deviceId)) throw Error('local_storage_unavailable');
         validateBaseUrl(config.baseUrl);
       } catch { issues.push({code:'storage_unknown',runtime:'electron'});continue; }
-      sources.push({runtime:'electron',connectionName:config.name,read:()=>store.config(),current:()=>store.config(),getJob:(id,attempt)=>client(config).getJob(id,attempt)});
+      sources.push({runtime:'electron',retained:true,connectionName:config.name,read:()=>store.config(),current:()=>store.config(),getJob:(id,attempt)=>client(config).getJob(id,attempt)});
       try { const catalog = await poolSources(config);sources.push(...catalog.sources);issues.push(...catalog.issues); }
       catch { issues.push({code:'storage_unknown',runtime:'electron',connectionName:config.name}); }
     }
