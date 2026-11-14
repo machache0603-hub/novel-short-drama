@@ -1,5 +1,56 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-14：多任务画布缩放（20261114-canvas-zoom，发布准备）
+
+仅用户端：图片比例批量更新、几何档位/四路停稳升档、解码后换图、500ms合成层稳定、1500ms挂载窗口收缩及回差；≤0.35轻量概览、≤0.14 Canvas绘制。概览保持选择/拖动/右键/双击/框选/搜索，不提供逐条连线点击和连接点，放大恢复。块内视频进入概览暂停，回来不自动播放。当前画布最小预览按估算128MiB保留以避免卸载/重挂载空白，活动URL不因淘汰失效，权限拒绝/删除及离开画布清理。详细阈值、交互差异和测量方法见 `workflow-performance.md`、`media-cache.md`。
+
+冻结前端清单SHA256 `51eec2df1818dc655c0c9bff11c0a8ee2fb22123aad27b755f20d53d5a528292`，归档 `2d006e634fc6b4b784237529c246e2ed90987614a45b1f0224beb8bab9e30e8d`；1745份受保护源码保持，后端/后台、资产、运行/生成/保存语义、DB1～DB4、EXE0.1.13/桥接0.1.9/原生0.1.41不更新。无依赖、配置、环境变量或迁移。
+
+最终同脚本五轮300/600节点：P95由181.8/296.9ms降到30.4/30.4ms，图片网络请求250/486降到135/136，同资产同档位重复0；逐图片布局读取从48383/78012降到0。收到1272帧、40265次已加载可见图片中心检查无疑似空白；不保证覆盖所有合成帧或设备。**最长任务仍127/126ms，14/21个>100ms样本，未完全达到目标**，原样保留未截断trace和最慢样本。首次候选重挂载空白及其32/228个疑似帧已修复后完整重跑，首轮失败证据保留。
+
+Linux同锁依赖、源码范围、lint、54专项、types/build和完整工作流基线/当前/失败名称比对共8项门禁符合预期；完整330项仍310通过/20既有失败，不将exit1写为全绿。原 `.55` 挂载重算单测仅按本次去除阈值更新，新增 `.5/.6` 回差断言；原20项失败未放宽。前端原有测试需要导入后端public-error JSON，隔离构建只读复用已逐字节核对的后端源码；首次夹具缺文件、日志解析器格式、浏览器fixture保存异步竞争及文件下载尚未完成的校验失败均保留。
+
+发布前以实际Linux39份用户端静态（45份镜像含不变后台）进行隔离浏览器回归；性能使用同源loopback业务夹具，Browser plugin未提供，采用已有Playwright/Chrome。正式切换须新提交准入暂停、原任务自然排空，无活动生成后备份读回、原任务/检查点/账务逐字段保护，再只切静态；不重启API或托管，不恢复/重提、不强制结束、不在生产生成或上传测试素材。正式回执与公网复核将追加在本节。
+
+Linux实际字节的13组浏览器回归及2组逐帧分析已完成（15项验收门禁）。新增17项交互、7项预览队列/延迟/失败/权限、4种运行状态两级概览往返均通过；菜单、保存、批次、协议、@引用/搜索、参考匹配、图片选择、首屏恢复、参考输入及上传拖动等原脚本通过。桌面/440窄屏、明暗截图已查看。所有业务API使用loopback模拟，生产业务请求0；测试fixture的状态类名/4秒自动保存等待和异步RAF点击已按真实行为修正，原失败日志保留。
+
+本轮改动文件：
+
+```text
+fronted/scripts/canvas-zoom-frames.py
+fronted/scripts/canvas-zoom.browser.mjs
+fronted/scripts/canvas-zoom.test.mjs
+fronted/scripts/workflow-performance.test.mjs
+fronted/src/hooks/useAdaptivePreview.ts
+fronted/src/pages/storyboard-flow/components/FlowCanvas.tsx
+fronted/src/pages/storyboard-flow/components/FlowNavigation.tsx
+fronted/src/pages/storyboard-flow/components/ImageReferenceContent.tsx
+fronted/src/pages/storyboard-flow/components/MediaNodeContent.tsx
+fronted/src/pages/storyboard-flow/components/MediaPreview.tsx
+fronted/src/pages/storyboard-flow/components/NodeCard.tsx
+fronted/src/pages/storyboard-flow/components/OverviewEdges.tsx
+fronted/src/pages/storyboard-flow/logic/canvasImageRatios.ts
+fronted/src/pages/storyboard-flow/logic/canvasPreviewMemory.ts
+fronted/src/pages/storyboard-flow/logic/canvasWindow.ts
+fronted/src/pages/storyboard-flow/logic/useCanvasImageRatios.ts
+fronted/src/pages/storyboard-flow/logic/useCanvasPainting.ts
+fronted/src/pages/storyboard-flow/logic/useCanvasPreviewMemory.ts
+fronted/src/pages/storyboard-flow/logic/useCanvasRaster.ts
+fronted/src/pages/storyboard-flow/logic/useCanvasWindow.ts
+fronted/src/pages/storyboard-flow/logic/useDecodedCanvasPreview.ts
+fronted/src/pages/storyboard-flow/logic/useMediaPreview.ts
+fronted/src/pages/storyboard-flow/logic/useNodeCard.ts
+fronted/src/pages/storyboard-flow/logic/useNodePort.ts
+fronted/src/pages/storyboard-flow/logic/useOverviewEdges.ts
+fronted/src/pages/storyboard-flow/logic/useStoryboardFlow.ts
+fronted/src/pages/storyboard-flow/styles/canvas.module.css
+docs/workflow-performance.md
+docs/media-cache.md
+docs/deployment-aivideo.md
+AGENTS.md
+CLAUDE.md
+```
+
 ## 2026-11-14：图片服务商保存按钮（20261114-image-provider-save-retry，已发布）
 
 根因为弹窗保存和hook均要求discovered非null；编辑旧服务商会先将它清空，导致只改参考图限制也必须先访问上游。本轮同一纯逻辑判定同时供按钮和保存处理使用：原协议／地址与空Key、原型号可直接保存，查询失败不额外封锁本地配置；改变接入信息或新增型号仍要求主动获取，空选择继续阻止保存并明确原因。后台展示保留型号，原Key／revision与409草稿、上下限校验和恢复默认保持。

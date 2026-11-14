@@ -1,4 +1,5 @@
 import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
+import { useCanvasImageRatios } from './useCanvasImageRatios'
 import { resumeCanvasVideo } from '../../../api/canvasVideo'
 import { isCanvasVideoModel, isCanvasVideoRun, canvasVideoPaused } from './videoExecutionAdapters'
 import { useAssetPicker } from './useAssetPicker'
@@ -247,16 +248,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const [selected, setSelected] = useState<string | null>(null)
   const [selectionMode, setSelectionMode] = useState(false)
   const [mediaPreviewNodeId, setMediaPreviewNodeId] = useState<string | null>(null)
-  // 按资产缓存原始尺寸，虚拟列表卸载/重挂载或复制节点时仍使用同一比例。
-  const [imageSizes, setImageSizes] = useState<ReadonlyMap<string, Size>>(() => new Map())
-  const onImageSize = useCallback((assetId: string, width: number, height: number) => {
-    if (!assetId || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
-    setImageSizes((previous) => {
-      const size = previous.get(assetId)
-      if (size?.width === width && size.height === height) return previous
-      return new Map(previous).set(assetId, { width, height })
-    })
-  }, [])
+  const { imageSizes, onImageSize } = useCanvasImageRatios()
   const [selectedEdge, setSelectedEdge] = useState<FlowEdge | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [imageHistoryOpen, setImageHistoryOpen] = useState(false)
@@ -786,6 +778,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       return box ? [[node.id, box] as const] : []
     }))
     const routes = routeCanvasEdges(workflowGraph.readGraph().edges, boxes, workflowGraph.readGraph().groups)
+    if (wrapElRef.current?.dataset.canvasDetail === 'overview') wrapElRef.current.dispatchEvent(new CustomEvent('flowedgepaint', { detail: routes }))
+    if (wrapElRef.current?.dataset.canvasDetail === 'raster') wrapElRef.current.dispatchEvent(new CustomEvent('flowgeometrypaint', { detail: { routes, boxes } }))
     for (const [index, paths] of edgePaths.current) {
       const d = routes[index]?.d ?? ''
       paths.forEach(path => { if (path.getAttribute('d') !== d) path.setAttribute('d', d) })

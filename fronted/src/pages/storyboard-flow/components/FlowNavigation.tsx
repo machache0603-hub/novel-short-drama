@@ -5,7 +5,7 @@ import type { CanvasSelectionTools } from '../logic/canvasClassification'
 interface Props { readOnly?: boolean; search: CanvasSearch; selectionCount: number; selectionTools: CanvasSelectionTools; onGroup: () => void }
 export default function FlowNavigation({ readOnly = false, search, selectionCount, selectionTools, onGroup }: Props) {
   return (
-    <div className={styles.navigation} data-read-only={readOnly} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
+    <div className={styles.navigation} data-canvas-navigation="true" data-read-only={readOnly} onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
       <div className={styles.search}>
         <div className={styles.searchField}>
         <input type="search" aria-label="搜索任务" placeholder="搜索名称或提示词…" value={search.query} onChange={event => search.setQuery(event.target.value)} onKeyDown={search.onSearchKey} />

@@ -1694,7 +1694,8 @@ test('画布缓冲窗口平移复用，跨边界、快速跳转和缩放均覆�
     const zoomOut = { ...jump, width: jump.width * 2, height: jump.height * 2, zoom: zoom / 2 }
     assert.equal(needsCanvasWindow(bufferedViewport(jump), zoomOut), true)
   }
-  assert.equal(needsCanvasWindow(bufferedViewport({ x: 0, y: 0, width: 100, height: 100, zoom: 0.56 }), { x: 0, y: 0, width: 100, height: 100, zoom: 0.55 }), true)
+  // compact 采用独立回差；仅越过旧 0.55 阈值不应重建仍覆盖视口的挂载窗口。
+  assert.equal(needsCanvasWindow(bufferedViewport({ x: 0, y: 0, width: 100, height: 100, zoom: 0.56 }), { x: 0, y: 0, width: 100, height: 100, zoom: 0.55 }), false)
 })
 
 test('轮询单飞、隐藏暂停、游标重试和取消后的旧响应隔离', async () => {

@@ -28,7 +28,33 @@
   transform-origin: 0 0;
 }
 
-.world[data-view-moving='true'] { will-change: transform; }
+.world[data-view-moving='true'], .world[data-view-layer='true'] { will-change: transform; }
+
+/* 外部标题、操作和连接点不裁剪；卡片内部的布局/绘制在固定尺寸内隔离。 */
+.cardSurface { position: absolute; inset: 0; border-radius: inherit; contain: layout paint style; }
+.overviewEdge { marker-end: none; vector-effect: non-scaling-stroke; stroke-width: 1; }
+.raster { position: absolute; left: 0; top: 0; z-index: 1; transform-origin: 0 0; pointer-events: none; }
+.nodeLayer[data-raster-hidden='true'], .edgeSvg[data-raster-hidden='true'] { display: none; }
+.overview { box-shadow: none; }
+.dormant { visibility: hidden; pointer-events: none; }
+.overview .cardSurface { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.overview[data-node-role='video'] .cardSurface { background: color-mix(in srgb, var(--amber) 17%, var(--surface)); }
+.overview[data-node-role='image'] .cardSurface { background: color-mix(in srgb, var(--accent) 23%, var(--surface)); }
+.node.overview::after { content: ''; position: absolute; top: 4px; right: 4px; bottom: auto; left: auto; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-3); animation: none; }
+.overview.stRunning::after, .overview.stQueued::after { background: var(--amber); }
+.overview.stDone::after { background: var(--green); }
+.overview.stFailed::after { background: var(--red); }
+
+.world[data-view-moving='true'],
+.world[data-view-moving='true'] *,
+.world[data-view-moving='true'] *::before,
+.world[data-view-moving='true'] *::after,
+.wrap[data-canvas-overview='true'] .world *,
+.wrap[data-canvas-overview='true'] .world *::before,
+.wrap[data-canvas-overview='true'] .world *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
 
 .edgeSvg {
   position: absolute;

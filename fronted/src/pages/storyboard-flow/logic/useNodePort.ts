@@ -11,7 +11,13 @@ export function useNodePort(nodeId: string, port: NodePortView, direction: PortD
   const element = useRef<HTMLSpanElement | null>(null)
   const follow = useRef({ x: 0, y: 0 })
   const cleanupReset = useRef<(() => void) | null>(null)
-  const setPortEl = useCallback((el: HTMLSpanElement | null) => { element.current = el }, [])
+  const setPortEl = useCallback((el: HTMLSpanElement | null) => {
+    element.current = el
+    if (el) {
+      const zoom = Number(el.closest<HTMLElement>('[data-canvas-connecting]')?.dataset.canvasZoom) || 1
+      el.style.setProperty('--port-inverse', String(1 / zoom))
+    }
+  }, [])
   useLayoutEffect(() => {
     const el = element.current
     if (!el) return

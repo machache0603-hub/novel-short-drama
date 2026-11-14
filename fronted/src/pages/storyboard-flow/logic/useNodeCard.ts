@@ -1,5 +1,5 @@
 import type { CanvasDownloadBusy } from './canvasSaveFile'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { useStableEvent } from './useStableEvent'
 import type { NodeView } from './types'
@@ -7,6 +7,8 @@ import { equalMediaItems, isMediaRole } from './nodeMedia'
 import { equalPortViews } from './nodePorts'
 import type { PortContextMenuHandler } from './useNodePort'
 import { assetPreviewUrl } from '../../../api/asset'
+import { CanvasPreviewMemoryContext } from './useCanvasPreviewMemory'
+import { imagePreviewUrl } from '../../../utils/mediaPreview'
 import type { VideoResultNavigation } from './videoResultNavigation'
 
 export interface CanvasActions {
@@ -29,7 +31,7 @@ onNodeDoubleClick: (id: string, centerViewport?: boolean) => void
 onNodeRenameStart: (id: string) => void
 onNodeRenameCommit: (id: string, title: string) => void
 }
-export interface NodeCardProps { node: NodeView; actions: CanvasActions; compact: boolean; searchMatched?: boolean; videoHistory?: VideoResultNavigation }
+export interface NodeCardProps { node: NodeView; actions: CanvasActions; compact: boolean; overview?: boolean; dormant?: boolean; searchMatched?: boolean; videoHistory?: VideoResultNavigation }
 
 export function useCanvasActions(handlers: CanvasActions) {
   const hasVideoControl = !!handlers.onNodeStopVideo
@@ -58,6 +60,7 @@ export function useCanvasActions(handlers: CanvasActions) {
 // 只比较卡片真正渲染的字段，详情正文变化不应刷新没有展示它的卡片。
 const CARD_KEYS = ['videoReviewRejected','videoRetryRunId','statePreview','submissionFeedback','error','resultCount','imageError','videoProgress', 'videoProgressLabel', 'videoPaused','videoStopLabel', 'imageProgress','imageProgressAssetId','imageProgressCompact','imagePaused','mediaDisplayOnly','imageDisplayOnly','imageHistoryCount','videoPreferred','id','title','icon','io','model','statusCls','selected','multiSelected','roleText','statusText','previewLabel','preview','extraPromptPreview','inputPreview','role','statText','canResume','runDisabled','settingsOpen','renaming','mediaEmptyText','mediaNotice'] as const
 export function equalNodeCard(a: NodeCardProps, b: NodeCardProps) {
+  if (a.overview !== b.overview || a.dormant !== b.dormant) return false
   if (a.node.videoResumeRunId !== b.node.videoResumeRunId) return false
   if (a.videoHistory !== b.videoHistory) return false
   if (a.node.videoProgressKind !== b.node.videoProgressKind) return false
@@ -69,6 +72,10 @@ export function equalNodeCard(a: NodeCardProps, b: NodeCardProps) {
 }
 
 export function useNodeCard(node: NodeView, actions: CanvasActions) {
+  const previewMemory = useContext(CanvasPreviewMemoryContext)
+  const primaryMedia = node.mediaItems[0]
+  const retainedPreview = primaryMedia?.kind === 'image' && previewMemory?.get(`${previewMemory.scope}:${imagePreviewUrl(primaryMedia.url, primaryMedia.assetId)?.split('?')[0]}`)
+  const [loadedMedia, setLoadedMedia] = useState<string>()
   const canvasThumbs = useMemo(() => node.imageThumbs.slice(0, 4).map(item => ({ ...item, preview: assetPreviewUrl(item.assetId) })), [node.imageThumbs])
   function onThumbnailError(event: React.SyntheticEvent<HTMLImageElement>) {
     const image = event.currentTarget
@@ -105,6 +112,7 @@ export function useNodeCard(node: NodeView, actions: CanvasActions) {
   }, [node.renaming])
   function onNaturalSize(width: number, height: number) {
     const media = node.mediaItems[0]
+    if (media?.kind === 'image') setLoadedMedia(media.url)
     if (node.role === 'image' && media) actions.onImageSize(media.assetId, width, height)
   }
   function onRenameKey(e: KeyboardEvent<HTMLInputElement>) {
@@ -129,5 +137,5 @@ export function useNodeCard(node: NodeView, actions: CanvasActions) {
   }
   const mediaNode = isMediaRole(node.role) || !!node.mediaDisplayOnly || !!node.imageDisplayOnly
   const titleIcon = mediaNode ? node.role === 'video' || node.mediaItems[0]?.kind === 'video' ? 'shot' : node.mediaItems[0]?.kind === 'audio' ? 'audio' : 'image' : node.icon
-  return { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize }
+  return { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize, previewReady: !!retainedPreview || !!loadedMedia && loadedMedia === node.mediaItems[0]?.url }
 }

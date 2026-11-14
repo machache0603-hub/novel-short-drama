@@ -2,11 +2,12 @@ import type { NodeMedia } from '../logic/types'
 import { useMediaPreview } from '../logic/useMediaPreview'
 import styles from '../styles/mediaPreview.module.css'
 import LazyMedia from '../../../components/LazyMedia'
+import type { NodeBox } from '../logic/graph'
 
-interface Props { media: NodeMedia; controls?: boolean; canvasPreview?: boolean; fit?: 'contain' | 'cover'; onNaturalSize?: (width: number, height: number) => void; hideStatus?: boolean; retryImage?: boolean }
+interface Props { media: NodeMedia; controls?: boolean; canvasPreview?: boolean; canvasOverview?: boolean; canvasBox?: NodeBox; fit?: 'contain' | 'cover'; onNaturalSize?: (width: number, height: number) => void; hideStatus?: boolean; retryImage?: boolean }
 
-export default function MediaPreview({ media, controls = false, canvasPreview = false, fit = 'contain', onNaturalSize, hideStatus = false, retryImage = false }: Props) {
-  const { status, imageSource, onImageLoad, onError, setPreviewEl } = useMediaPreview(onNaturalSize, retryImage, media, canvasPreview, !controls || media.kind === 'image')
+export default function MediaPreview({ media, controls = false, canvasPreview = false, canvasBox, canvasOverview = false, fit = 'contain', onNaturalSize, hideStatus = false, retryImage = false }: Props) {
+  const { status, imageSource, onImageLoad, onError, setPreviewEl } = useMediaPreview(onNaturalSize, retryImage, media, canvasPreview, !controls || media.kind === 'image', canvasBox, canvasOverview)
   return (
     <div className={`${styles.frame} ${fit === 'cover' ? styles.cover : ''}`} data-media-kind={media.kind} data-status={status}>
       {status !== 'error' && (media.kind === 'audio' ? (

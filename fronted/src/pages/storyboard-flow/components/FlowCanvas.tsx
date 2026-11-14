@@ -10,11 +10,14 @@ import NodeCard from './NodeCard'
 import CanvasUploadCard from './CanvasUploadCard'
 import type { CanvasUploadDrag, CanvasUploadPreview } from '../logic/useCanvasUploads'
 import EdgeLine from './EdgeLine'
+import OverviewEdges from './OverviewEdges'
 import type { EdgeActionHandler } from '../logic/useEdgeLine'
 import { useStableEvent } from '../logic/useStableEvent'
 import { useCanvasActions } from '../logic/useNodeCard'
 import type { PortContextMenuHandler } from '../logic/useNodePort'
 import { useCanvasWindow } from '../logic/useCanvasWindow'
+import { CanvasPreviewMemoryContext, useCanvasPreviewMemory } from '../logic/useCanvasPreviewMemory'
+import { useCanvasRaster } from '../logic/useCanvasRaster'
 import { useCanvasSearch } from '../logic/useCanvasSearch'
 import type { CanvasSearchEntry } from '../logic/canvasSearch'
 import styles from '../styles/canvas.module.css'
@@ -127,15 +130,20 @@ export default function FlowCanvas({
   zoomOut,
   zoomReset,
 }: FlowCanvasProps) {
+  const previewMemory = useCanvasPreviewMemory(workflowId)
   const selectEdge = useStableEvent(onEdgeClick)
   const openEdgeMenu = useStableEvent(onEdgeContextMenu)
   const actions = useCanvasActions({ onNodeRetryVideo, onNodeStopVideo, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick })
-  const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, setZoomLabelEl, compact } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
+  const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, setZoomLabelEl, compact, overview, raster, detailedIds } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
   const search = useCanvasSearch(workflowId, searchIndex, groups, onLocate, loadSearchDetails)
+  const { setRasterEl, onRasterMouseDown, onRasterContextMenu, onRasterDoubleClick } = useCanvasRaster({ active: raster, nodes: nodeViews, edges: edgeViews, matched: search.matchedIds, actions })
   return (
+    <CanvasPreviewMemoryContext.Provider key={previewMemory.scope} value={previewMemory}>
     <div
       className={styles.wrap}
       data-canvas-connecting={connecting}
+      data-canvas-overview={compact}
+      data-canvas-detail={raster ? 'raster' : overview ? 'overview' : 'full'}
       data-read-only={readOnly}
       data-selection-mode={selectionTools.mode}
       ref={setCanvasWrapEl}
@@ -143,11 +151,14 @@ export default function FlowCanvas({
       onDrop={onImageDrop}
       onMouseDown={onCanvasMouseDown}
       onContextMenu={onCanvasContextMenu}
+      onMouseDownCapture={onRasterMouseDown}
+      onContextMenuCapture={onRasterContextMenu}
+      onDoubleClickCapture={onRasterDoubleClick}
     >
       <div className={styles.grid} data-canvas-grid="true" aria-hidden="true" />
       <div className={styles.world} ref={setWorldEl}>
         <svg className={styles.groupSvg}>{groups.map(group => <GroupFrame readOnly={readOnly} key={group.id} group={group} batchAction={batch?.enabled?batch.groupActions.get(group.id):undefined} batchBusy={batch?.busy} onOpenBatch={batch?.openGroup} onBatchControl={batch?.groupControl} searchMatched={search.matchedGroupIds.has(group.id)} onMove={onGroupMouseDown} onRename={onRenameGroup} onToggle={onToggleGroup} onDissolve={onDissolveGroup} />)}</svg>
-        <svg className={styles.edgeSvg}>
+        <svg className={styles.edgeSvg} data-raster-hidden={raster}>
           <defs>
             <marker id="flowArrowDefault" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
               <path className={styles.arrowDefault} d="M 1 1 L 9 5 L 1 9 Z" />
@@ -165,21 +176,23 @@ export default function FlowCanvas({
               <path className={styles.arrowGhost} d="M 1 1 L 9 5 L 1 9 Z" />
             </marker>
           </defs>
-          {visibleEdges.map(({ edge, index }) => (
+          {overview ? <OverviewEdges edges={visibleEdges} /> : visibleEdges.map(({ edge, index }) => (
             <EdgeLine key={index} edge={edge} index={index} register={edgeElRef} onSelect={selectEdge} onContextMenu={openEdgeMenu} />
           ))}
           <path className={styles.ghostEdge} data-connection-preview="true" ref={setGhostEl} d="" />
         </svg>
 
+        <canvas className={styles.raster} ref={setRasterEl} hidden={!raster} aria-label="任务概览：可选择、拖动、右键操作或双击定位任务；放大可查看详细状态" />
+
         <div className={styles.marquee} ref={setMarqueeEl} aria-hidden="true" />
         <div className={styles.selectionOutline} ref={setSelectionEl} data-selection-outline="true" aria-hidden="true" />
 
-        <div>
+        <div className={styles.nodeLayer} data-raster-hidden={raster}>
           {visibleNodes.map((node) => (
-            <NodeCard key={node.id} node={node} actions={actions} compact={compact} searchMatched={search.matchedIds.has(node.id)} videoHistory={videoHistory?.nodeId === node.id ? videoHistory : undefined} />
+            <NodeCard key={node.id} node={node} actions={actions} compact={compact} dormant={!overview && !detailedIds.has(node.id) && !node.selected && !node.renaming && !node.settingsOpen} overview={!detailedIds.has(node.id) && !node.renaming && !node.settingsOpen} searchMatched={search.matchedIds.has(node.id)} videoHistory={videoHistory?.nodeId === node.id ? videoHistory : undefined} />
           ))}
-          {uploads.map(upload => <CanvasUploadCard key={upload.id} upload={upload} busy={uploadBusy} drag={uploadDrag} onRetry={onUploadRetry} onCancel={onUploadCancel} onDismiss={onUploadDismiss} />)}
         </div>
+        {uploads.map(upload => <CanvasUploadCard key={upload.id} upload={upload} busy={uploadBusy} drag={uploadDrag} onRetry={onUploadRetry} onCancel={onUploadCancel} onDismiss={onUploadDismiss} />)}
         <svg className={styles.alignmentSvg} ref={setAlignmentEl} aria-hidden="true">
           <path className={styles.alignmentGuide} data-alignment-axis="x" d="" />
           <path className={styles.alignmentGuide} data-alignment-axis="y" d="" />
@@ -203,5 +216,6 @@ export default function FlowCanvas({
       </div>
       {connecting && <div className={styles.connectTip}>正在连线：右侧出线接左侧，左侧出线接右侧；拖到目标任务松开，Esc 取消</div>}
     </div>
+    </CanvasPreviewMemoryContext.Provider>
   )
 }

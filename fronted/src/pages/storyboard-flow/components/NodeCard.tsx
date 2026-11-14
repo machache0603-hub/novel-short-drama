@@ -11,8 +11,8 @@ import resultStyles from '../styles/nodeResults.module.css'
 import mediaStyles from '../styles/mediaNodeContent.module.css'
 import VideoResultNavigation from './VideoResultNavigation'
 
-export default memo(function NodeCard({ node, actions, compact, searchMatched = false, videoHistory }: NodeCardProps) {
-  const { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize } = useNodeCard(node, actions)
+export default memo(function NodeCard({ node, actions, compact, overview = false, dormant = false, searchMatched = false, videoHistory }: NodeCardProps) {
+  const { canvasThumbs, onThumbnailError, onRenameKey, onRenameStart, onDoubleClick, setNodeEl, mediaNode, titleIcon, onMediaKeyDown, onNaturalSize, previewReady } = useNodeCard(node, actions)
   return (
             <div
               key={node.id}
@@ -20,12 +20,15 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
               data-node-id={node.id}
               data-node-role={node.role}
               data-node-selected={node.selected}
+              data-node-overview={overview || undefined}
               data-state-preview={node.statePreview || undefined}
               data-search-match={searchMatched || undefined}
               data-image-display-only={(node.imageDisplayOnly || node.mediaDisplayOnly) || undefined}
               className={[
                 styles.node,
                 compact ? styles.compact : '',
+                overview ? styles.overview : '',
+                dormant ? styles.dormant : '',
                 styles[node.statusCls],
                 node.io && !mediaNode ? styles.io : '',
                 mediaNode ? styles.mediaNode : '',
@@ -39,12 +42,12 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
               aria-label={node.statePreview ? `样式示例 ${node.title}` : (node.imageDisplayOnly || node.mediaDisplayOnly) ? `媒体 ${node.title}` : mediaNode ? `编辑${node.role === 'image' ? '图片' : '视频'}任务 ${node.title}` : `任务 ${node.title}`}
               onKeyDown={onMediaKeyDown}
             >
-              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && ((node.resultCount ?? 0) > 1 || (node.role === 'video' && (node.resultCount ?? 0) > 0)) && <button className={resultStyles.trigger} aria-label={`查看生成结果 ${node.resultCount} 个`} aria-expanded={node.role === 'video' ? !!videoHistory : undefined} title="查看已保存的生成结果" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>actions.onNodeImageHistory(e,node.id)}>{node.resultCount} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>}
-              {!node.statePreview && node.role === 'image' && node.selected && !node.multiSelected && <ImageNodeActions node={node} actions={actions} />}
+              {!overview && !(node.imageDisplayOnly || node.mediaDisplayOnly) && ((node.resultCount ?? 0) > 1 || (node.role === 'video' && (node.resultCount ?? 0) > 0)) && <button className={resultStyles.trigger} aria-label={`查看生成结果 ${node.resultCount} 个`} aria-expanded={node.role === 'video' ? !!videoHistory : undefined} title="查看已保存的生成结果" onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>actions.onNodeImageHistory(e,node.id)}>{node.resultCount} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>}
+              {!overview && !node.statePreview && node.role === 'image' && node.selected && !node.multiSelected && <ImageNodeActions node={node} actions={actions} />}
               <div className={mediaNode ? mediaStyles.imageLabel : styles.head} data-node-label="true">
-                {mediaNode ? <FlowIcon name={titleIcon} /> : <span className={styles.headIcon}>
+                {!overview && (mediaNode ? <FlowIcon name={titleIcon} /> : <span className={styles.headIcon}>
                   <FlowIcon name={titleIcon} />
-                </span>}
+                </span>)}
                 {node.renaming ? (
                   <input
                     className={styles.titleInput}
@@ -68,9 +71,10 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
                   </span>
                 )}
               </div>
-              {(node.imageDisplayOnly || node.mediaDisplayOnly) ? <ImageReferenceContent node={node} onNaturalSize={onNaturalSize} /> : mediaNode ? <MediaNodeContent node={node} onNaturalSize={onNaturalSize} /> : <>
+              <div className={styles.cardSurface}>
+              {(node.imageDisplayOnly || node.mediaDisplayOnly) ? <ImageReferenceContent node={node} overview={overview} previewReady={previewReady} onNaturalSize={onNaturalSize} /> : mediaNode ? <MediaNodeContent node={node} overview={overview} previewReady={previewReady} onNaturalSize={onNaturalSize} /> : <>
               <div className={styles.body}>
-                {!compact && <>
+                {!compact && !overview && <>
                 {node.imageThumbs.length > 0 && (
                   <div className={styles.thumbRow}>
                     {canvasThumbs.map((t) => (
@@ -85,10 +89,11 @@ export default memo(function NodeCard({ node, actions, compact, searchMatched = 
                 </>}
               </div>
               </>}
-              {!(node.imageDisplayOnly || node.mediaDisplayOnly) && <TaskCardFeedback node={node} onStopVideo={actions.onNodeStopVideo} onRetryVideo={actions.onNodeRetryVideo} />}
-              {videoHistory && <VideoResultNavigation history={videoHistory} />}
-              {node.videoPreferred && <span className={styles.preferredBadge}>✓ 已采用</span>}
-              {node.canvasPorts.map((port) => <NodePort key={port.id} nodeId={node.id} port={port} direction={port.side === 'left' ? 'input' : 'output'} laneSize={node.height} onStart={actions.onPortMouseDown} onOpenMenu={actions.onPortContextMenu} />)}
+              {!overview && !(node.imageDisplayOnly || node.mediaDisplayOnly) && <TaskCardFeedback node={node} onStopVideo={actions.onNodeStopVideo} onRetryVideo={actions.onNodeRetryVideo} />}
+              </div>
+              {!overview && videoHistory && <VideoResultNavigation history={videoHistory} />}
+              {!overview && node.videoPreferred && <span className={styles.preferredBadge}>✓ 已采用</span>}
+              {!overview && node.canvasPorts.map((port) => <NodePort key={port.id} nodeId={node.id} port={port} direction={port.side === 'left' ? 'input' : 'output'} laneSize={node.height} onStart={actions.onPortMouseDown} onOpenMenu={actions.onPortContextMenu} />)}
             </div>
   )
 }, equalNodeCard)
