@@ -1,10 +1,36 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-15：视频块顶部工具栏（发布准备）
+## 2026-11-15：视频块顶部工具栏（20261115-video-toolbar，已发布）
 
 用户确认本轮其余功能先显示，仅最右侧放大和下载实现。工具栏包含局部重拍、智能超清、视频编辑、视频延长、截取帧、深度动作捕捉、视频修剪、分离音频、工具与AI助手，均禁用并标明尚未开放。放大复用已有原视频预览/播放/关闭，下载复用当前结果的原资产、权限核验和浏览器下载；无视频时禁用，不触发生成。单选时才挂载，原生popover屏幕定位及窄屏横向滚动保留右侧真实操作。只发布用户端静态，后端、后台、EXE0.1.14/桥接0.1.10/原生0.1.41保持，无新依赖、配置、迁移或环境变量。
 
-Browser plugin未提供，使用现有Playwright。隔离Chrome生成真实可解码WebM，1440×1000/440×900、明暗各一组，放大实际播放、Esc关闭、原件逐字节下载、重复点击单次权限探测、403失败恢复、空视频禁用、取消选择与缩放/平移定位核验；所有API为loopback，无生产请求。工作流与精确HEAD46efb84独立完整基线均310通过/20既有失败，无新增；原退出码1保持。初始基线只提取fronted，缺少共享包导致模块加载失败，已保留原日志并改为完整git archive后按原命令重跑；首次夹具未点击延迟播放器的播放按钮而等待，修正为真实点击后通过，未修改产品或放宽断言。最终Linux与公网静态核验回执将在发布后补充。
+Browser plugin未提供，使用现有Playwright。隔离Chrome生成真实可解码WebM，1440×1000/440×900、明暗各一组，放大实际播放、Esc关闭、原件逐字节下载、重复点击单次权限探测、403失败恢复、空视频禁用、取消选择与缩放/平移定位核验；所有API为loopback，无生产请求。工作流与精确HEAD46efb84独立完整基线均310通过/20既有失败，无新增；原退出码1保持。初始基线只提取fronted，缺少共享包导致模块加载失败，已保留原日志并改为完整git archive后按原命令重跑；首次夹具未点击延迟播放器的播放按钮而等待，修正为真实点击后通过，未修改产品或放宽断言。最终Linux与公网回执见下方。
+
+**2026-11-15 06:20:00（UTC+8）已仅静态发布**至 `releases/20261115-video-toolbar`，前版 `releases/20261114-canvas-retry`。39份用户端文件，API PID **2958352**、托管 **2957298** 在静态切换期间保持，后台/后端二进制/客户端包全部保持；静态切换核验19.05秒，准入及公网核验181.1秒，门闸恢复。1418份元数据逐份备份读回，502份原任务/检查点、13份图片/账务及2207份旧静态保持，39份公网文件逐hash核验。
+
+发布前按用户明确授权进行一次受控维护暂停：原23项为独立任务，批次暂停接口不适用；原尝试在身份检查处拒绝，没有登录、调用暂停API或改写记录。随后冻结任务写入并短暂停止API，对1418份元数据完整备份读回，只将20项尚未授予exec_intent、submission=none的排队/准备任务改为现有attention暂停态并递增revision；无任何新增提交许可。按是否存在原上传未知意图使用原封闭原因，其余原因留空，不造错误码。每份原checkpoint、writeGrants、references、session/worker/attempt、预算及其他任务均逐字段保持，原会话不清理，账务不改写。恢复同一二进制API：2950219→2958352；托管PID在维护前已为2957298，本操作未重启托管或本机EXE/Chrome。后续静态切换不再重启服务。维护前后Nginx原字节恢复、健康检查通过。
+
+原任务**保持暂停，由用户在对应任务块手动“继续核对”**；没有自动继续、恢复、重提或取消。既有未知上传仍只核对原journal/原页面，不重新上传或重置许可。此为一次性维护操作，不表示新增普通独立任务的暂停API。维护前备份为 `/var/backups/dreamfactory/20261115-video-toolbar-pause/`；正式发布备份为 `/var/backups/dreamfactory/20261115-video-toolbar/`。不得还原业务备份覆盖现有任务；静态回滚只切前版current，保留兼容后端和全部暂停状态。
+
+Linux8项门禁通过：lint、54项专项、类型检查、build及精确HEAD46efb84基线对照。完整工作流仍为310通过/20既有失败，失败名称相同、无新增，原退出码1保留。实际Linux39份字节与公网39份字节各8项隔离浏览器验收通过：1440×1000/440×900、明暗、原件解码播放/逐字节下载、403恢复、重复点击、空视频禁用、缩放/平移及取消选择。另采集console/overlay：无产品异常；只出现夹具预期的4次Service Worker禁用提示及1次刻意403。截图已查看。没有生产生成、上传测试素材或真实上游重试。
+
+初始精简基线缺共享源码、Linux旧工作区CRLF与git归档LF导致逐字节保护拦截，均改为完整精确HEAD归档后按原断言重跑，未放宽检查；首次播放夹具改为真实点击LazyMedia播放按钮。首次排空等待因用户授权后端暂停而中止，仅中止本代理发布等待进程，恢复Nginx，未切版本；原日志/回执保留。代码实现 `61de11554f1997fb5a6135429f3fbd539089be44` 已推送GitHub。本机证据在 `Temp/novel-video-toolbar-20261115/`，长期工具、冻结源码/基线、暂停审计、Linux测试与公网界面证据在发布备份tools目录。用户刷新网页生效，EXE0.1.14、桥接0.1.10、原生0.1.41均无需更新。
+
+本轮11份改动文件：
+
+```text
+AGENTS.md
+CLAUDE.md
+docs/deployment-aivideo.md
+fronted/scripts/video-node-actions.browser.mjs
+fronted/src/pages/docs/logic/workflowGuide.ts
+fronted/src/pages/storyboard-flow/components/NodeCard.tsx
+fronted/src/pages/storyboard-flow/components/VideoActionIcon.tsx
+fronted/src/pages/storyboard-flow/components/VideoNodeActions.tsx
+fronted/src/pages/storyboard-flow/logic/useVideoNodeActions.ts
+fronted/src/pages/storyboard-flow/logic/videoNodeActions.ts
+fronted/src/pages/storyboard-flow/styles/videoNodeActions.module.css
+```
 
 ## 2026-11-14：审核失败的显式原节点重试（20261114-canvas-retry，已发布）
 
