@@ -1,0 +1,16 @@
+.overlay { position: fixed; inset: 0; z-index: 320; display: grid; place-items: center; padding: 24px; background: #0007; pointer-events: auto; }
+.dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(720px, calc(100dvh - 48px)); overflow: hidden; border: 1px solid var(--ref-border); border-radius: 16px; background: var(--ref-bg); color: var(--ref-text); box-shadow: var(--ref-shadow); }
+.dialog:focus { outline: none; }
+.dialog header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--ref-border); }
+.dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.dialog button { flex: none; border: 1px solid var(--ref-border); border-radius: 8px; background: var(--ref-bg); color: var(--ref-text); cursor: pointer; font: inherit; }
+.dialog button:hover { background: var(--ref-hover); }
+.dialog button:focus-visible { outline: 2px solid var(--ref-accent); outline-offset: 2px; }
+.close { width: 30px; height: 30px; font-size: 20px !important; }
+.content { min-height: 0; overflow: auto; padding: 18px 20px; }
+.content p { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--ref-border); overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.7; }
+.content p:first-child { padding-top: 0; font-weight: 500; }
+.content p:last-child { border-bottom: 0; padding-bottom: 0; }
+.dialog footer { display: flex; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--ref-border); }
+.button { padding: 6px 16px; }
+@media (max-width: 640px) { .overlay { padding: 12px; } .dialog { max-height: calc(100dvh - 24px); } .dialog header, .content { padding: 16px; } .dialog footer { padding: 12px 16px; } }

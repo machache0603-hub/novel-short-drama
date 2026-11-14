@@ -39,6 +39,13 @@
 .notice[data-tone=done] { left: auto; padding: 4px 7px; gap: 0; color: var(--ink-2); }
 .notice button { align-self: flex-start; flex: none; pointer-events: auto; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.subject { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 10px; line-height: 1.4; }
+.body[data-summary=true] { flex: none; overflow: hidden; }
+.body[data-summary=true] > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.4; }
+.notice[data-details=true] .heading button { padding: 1px 4px; font-size: 10px; white-space: nowrap; }
+.notice[data-details=true][data-full=true] { padding: 10px 12px; gap: 4px; }
+.notice[data-details=true]:not([data-full=true]) .subject { display: none; }
+.notice[data-details=true]:not([data-full=true]) .body > p { -webkit-line-clamp: 1; }
 .notice button:disabled { opacity: .5; cursor: default; }
 .notice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
