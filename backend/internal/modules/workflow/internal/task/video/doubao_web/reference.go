@@ -27,7 +27,13 @@ type Ticket struct {
 type Uploader struct{ client *http.Client }
 
 func NewUploader() *Uploader {
-	return &Uploader{client: netguard.NewPublicHTTPClient(2 * time.Minute)}
+	client := netguard.NewPublicHTTPClient(2 * time.Minute)
+	transport := client.Transport.(*http.Transport).Clone()
+	transport.MaxConnsPerHost = 12
+	transport.MaxIdleConnsPerHost = 12
+	transport.MaxIdleConns = 12
+	client.Transport = transport
+	return &Uploader{client: client}
 }
 
 // 固定主机来自官方 ImageX SDK；专用线路只允许已核验的服务域名、地域和运营商标识。
@@ -93,7 +99,9 @@ func (u *Uploader) Upload(ctx context.Context, ticket Ticket, mime string, data 
 	var reply struct {
 		Code json.Number `json:"code"`
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&reply) != nil || reply.Code.String() != "2000" {
+	// 有界读到 EOF 才复用连接，不把下一次上传变成新的 TLS 握手。
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, (64<<10)+1))
+	if resp.StatusCode != http.StatusOK || readErr != nil || len(body) > 64<<10 || json.Unmarshal(body, &reply) != nil || reply.Code.String() != "2000" {
 		return ErrUpload
 	}
 	return nil

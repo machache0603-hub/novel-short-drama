@@ -49,7 +49,13 @@ async function recordReceipt(job,checkpoint,reference,receipt) {
   await chrome.storage.local.set({[key]:next});
 }
 const localEngine=CanvasLocalEngine.create({fetch,extensionId:chrome.runtime.id,version:VERSION});
-let ready = registry.initialize();
+let ready = registry.initialize().then(async()=>{
+  const connection=await config();
+  for(const job of CanvasTaskScheduler.pendingJobs(connection)){
+    const checkpoint=(await chrome.storage.local.get(checkpointKey(job)))[checkpointKey(job)];
+    CanvasReferenceTransfer.resources.restoreReferences({...job,sessionId:job.sessionId||connection.scheduler?.sessionId},checkpoint);
+  }
+});
 ready.catch(() => {});
 const runner = CanvasTaskScheduler.createRunner({ registry,
   reconcile: async () => {
@@ -60,6 +66,7 @@ const runner = CanvasTaskScheduler.createRunner({ registry,
       await ensureOffscreen();
       const result=await chrome.runtime.sendMessage({target:'canvas-transfer',type:'cleanup',clientVersion:VERSION,sessionId:connection.scheduler.sessionId,workerId:connection.scheduler.workerId,baseUrl:connection.baseUrl,deviceId:connection.deviceId,token:connection.token,job});
       if(!result?.ok)throw Error('storage_unknown');
+      CanvasReferenceTransfer.resources.releaseTask({...job,sessionId:job.sessionId||connection.scheduler?.sessionId});
       await clearReceipts(job);
     }});
   },
@@ -143,15 +150,16 @@ async function run(job, connection, active) {
     externallyPaused = ['attention','review'].includes(latest?.phase);
     if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
   };
-  let pendingUploadDiagnostic;
+  let pendingUploadDiagnostic,lastUploadDiagnostic;
+  const serialize=CanvasReferenceTransfer.createSerialQueue();
   const persist = async (value, failure) => {
     checkpoint = structuredClone(value);
-    await chrome.storage.local.set({ [checkpointKey(job)]: checkpoint, ...(failure ? { [diagnosticKey(job)]: CanvasProtocol.safeFailure(job, failure) } : {}) });
-    const diagnostic=safeDiagnostic(failure?.diagnostic||pendingUploadDiagnostic);
+    const diagnostic=safeDiagnostic({...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:CanvasProtocolReferences.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
+    await chrome.storage.local.set({ [checkpointKey(job)]: checkpoint, ...(failure ? { [diagnosticKey(job)]: CanvasProtocol.safeFailure(job, {...failure,...(diagnostic?{diagnostic}:{})}) } : {}) });
     await worker.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure?{reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) });
     pendingUploadDiagnostic=undefined;
   };
-  const observeUpload = async value => {
+  const observeUpload = value => serialize(async () => {
     const key='upload-diagnostic:'+job.id+':'+job.attempt;
     let diagnostic;
     try {
@@ -161,8 +169,9 @@ async function run(job, connection, active) {
       await chrome.storage.local.set({[key]:{schemaVersion:1,jobId:job.id,attempt:job.attempt,sessionId:job.sessionId||'',diagnostic}});
     }catch{throw Object.assign(Error('storage_unknown'),{reason:'storage_unknown',diagnostic:{...safeDiagnostic(value),uploadState:'journal_write_failed'}});}
     pendingUploadDiagnostic=diagnostic;
+    lastUploadDiagnostic=diagnostic;
     return diagnostic;
-  };
+  });
   const transferResult = async mediaUrl => {
     await ensureOffscreen();
     await status({ message: '正在下载、校验并保存成片' });
@@ -184,7 +193,7 @@ async function run(job, connection, active) {
     if (sameAcceptedReceipt(job, checkpoint, latestState.checkpoint)) {
       await ensureOffscreen();
       const cached = await chrome.runtime.sendMessage({ target: 'canvas-transfer', type: 'has-cache', baseUrl: connection.baseUrl, deviceId: connection.deviceId, job: { id: job.id, attempt: job.attempt } });
-      if (cached?.ok && cached.exists) { checkpoint.phase = 'downloading'; await persist(checkpoint); await transferResult(''); return; }
+      if (cached?.ok && cached.exists) { checkpoint.phase = 'downloading'; await serialize(()=>persist(checkpoint)); await transferResult(''); return; }
     }
     await status({ message: '正在检查网页会话与原任务', taskTitle: job.title || '视频任务', mediaOrigin: '' });
     tab = await taskTab(job); await waitForTab(tab.id); await page(tab.id, job, 'init'); await page(tab.id, job, 'ready');
@@ -244,20 +253,20 @@ async function run(job, connection, active) {
         await guard();
       }
     };
-    const result = await CanvasProtocol.runJob({ job, checkpoint, request: (requestPath, body) => page(tab.id, job, 'request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => page(tab.id, job, 'ready'), authorizeWrite,
-      uploadReference: (reference, requestId, authorize) => CanvasReferenceTransfer.uploadReference({ worker, job, reference, requestId, page: referencePage, authorize, guard,
-        record:receipt=>recordReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
-      recoverReference: (reference, requestId) => CanvasReferenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard,
-        read:()=>readReceipt(job,checkpoint,reference),record:receipt=>recordReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
+    const result = await CanvasProtocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => page(tab.id, job, 'request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => page(tab.id, job, 'ready'), authorizeWrite,
+      uploadReference: (reference, requestId, authorize, dispatched) => CanvasReferenceTransfer.uploadReference({ worker, job, reference, requestId, page: referencePage, authorize, dispatched, guard, signal:active.controller.signal,
+        record:receipt=>serialize(()=>recordReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
+      recoverReference: (reference, requestId, _cp, recoverySignal) => CanvasReferenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard, signal:recoverySignal?AbortSignal.any([recoverySignal,active.controller.signal]):active.controller.signal,
+        read:()=>serialize(()=>readReceipt(job,checkpoint,reference)),record:receipt=>serialize(()=>recordReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
       observeProgress: cp => progressObserver.sample(cp),
-      onGenerationProgress: (generationPercent, cp) => worker.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent }),
+      onGenerationProgress: (generationPercent, cp) => serialize(()=>worker.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent })),
       onPhase: phase => status({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'豆包已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }) });
     await guard(); await transferResult(result.mediaUrl);
   } catch (error) {
     if (error?.reason === 'stopped' || error?.message === 'stopped') await status({ message: externallyPaused ? '原任务需要在网页画布中核对或继续。' : '已结束本站等待；远端已提交生成可能继续。', taskTitle: '', mediaOrigin: '' });
     else {
       let reason = error?.reason === 'media_permission' ? 'download_failed' : safeReason(error);
-      const diagnostic = safeDiagnostic(error?.diagnostic);
+      const diagnostic = safeDiagnostic({...error?.diagnostic,referenceTimings:CanvasProtocolReferences.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,error?.diagnostic?.referenceTimings)});
       let phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
       try { await chrome.storage.local.set({ [diagnosticKey(job)]: CanvasProtocol.safeFailure(job, { phase, reason, diagnostic }) }); }
       catch { reason = 'storage_unknown'; phase = 'attention'; }
@@ -271,6 +280,7 @@ async function run(job, connection, active) {
     if (tab) await page(tab.id, job, 'cancel').catch(() => {});
     const latest = await worker.getJob(job.id, job.attempt).catch(() => null);
     if (CanvasTaskScheduler.releasable(latest)) {
+      CanvasReferenceTransfer.resources.releaseTask(job);
       await clearReceipts(job);
       if (tab) await closeTaskTab(job, tab.id);
       else if (connection.heldTask?.id === job.id && connection.heldTask.attempt === job.attempt) await closeTaskTab(job, connection.heldTask.tabId);

@@ -17,11 +17,11 @@ import (
 	doubaoweb "backend/internal/modules/workflow/internal/task/video/doubao_web"
 )
 
-func TestBrowserDirectUploadFourSharedSlotsAndWaitingReceipt(t *testing.T) {
+func TestBrowserDirectUploadTwelveSharedSlotsAndWaitingReceipt(t *testing.T) {
 	s, ctx, token, _, id, req := directUploadFixture(t)
 	owner, _ := workflowUser(ctx)
 	state, _ := s.browserVideos.Load(ctx, owner.ID)
-	for n := 1; n < 5; n++ {
+	for n := 1; n < 13; n++ {
 		state.Jobs[0].References = append(state.Jobs[0].References, domain.BrowserVideoReference{AssetID: fmt.Sprint("image-", n), Mime: "image/png"})
 	}
 	if err := s.browserVideos.Save(ctx, owner.ID, state); err != nil {
@@ -42,7 +42,7 @@ func TestBrowserDirectUploadFourSharedSlotsAndWaitingReceipt(t *testing.T) {
 			return ctx.Err()
 		}
 	}
-	for n := range 5 {
+	for n := range 13 {
 		asset := "owned-image"
 		if n > 0 {
 			asset = fmt.Sprint("image-", n)
@@ -55,7 +55,7 @@ func TestBrowserDirectUploadFourSharedSlotsAndWaitingReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := "uploading"
-		if n == 4 {
+		if n == 12 {
 			want = "waiting"
 		}
 		if result.Phase != want || result.ID != next.ID || result.SHA256 != next.SHA256 {
@@ -63,14 +63,14 @@ func TestBrowserDirectUploadFourSharedSlotsAndWaitingReceipt(t *testing.T) {
 		}
 	}
 	deadline := time.Now().Add(time.Second)
-	for peak.Load() < 4 && time.Now().Before(deadline) {
+	for peak.Load() < 12 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if peak.Load() != 4 {
+	if peak.Load() != 12 {
 		t.Fatal("uploads did not overlap", peak.Load())
 	}
 	state, _ = s.browserVideos.Load(ctx, owner.ID)
-	if len(state.Jobs[0].ReferenceUploads) != 4 {
+	if len(state.Jobs[0].ReferenceUploads) != 12 {
 		t.Fatal("waiting slot must not record an upload intent")
 	}
 }
@@ -198,7 +198,10 @@ func TestBrowserDirectUploadStopsWithTask(t *testing.T) {
 
 func TestBrowserDirectUploadWaitsForCapacityWithoutSavingIntent(t *testing.T) {
 	s, ctx, token, _, id, req := directUploadFixture(t)
-	s.browserUploads = map[string]bool{"another:1": true, "another:2": true, "another:3": true, "another:4": true}
+	s.browserUploads = map[string]bool{}
+	for n := range browserReferenceUploadLimit {
+		s.browserUploads[fmt.Sprint("another:", n)] = true
+	}
 	r, err := s.BrowserReferenceUpload(ctx, token, id, "owned-image", req)
 	if err != nil || r.Phase != "waiting" || r.ID != req.ID || r.SHA256 != req.SHA256 {
 		t.Fatal(r, err)

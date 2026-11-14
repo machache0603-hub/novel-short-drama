@@ -20,6 +20,48 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
+const browserReferenceUploadLimit = 12
+const browserReferenceMemoryBytes int64 = 256 << 20
+
+// 运行时名额按原任务和素材隔离，其他任务碰巧使用相同 ticket ID 也不能互相释放。
+func browserReferenceUploadKey(owner int64, jobID string, attempt uint64, assetID, ticketID string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%d\x00%s\x00%s", owner, jobID, attempt, assetID, ticketID))))
+}
+
+// 调用时持有 browserMu；解码元数据和直传共用原图字节预算。
+func (s *service) changeBrowserReferenceMemoryLocked(delta int64) {
+	s.browserUploadBytes += delta
+	if delta < 0 && s.browserMemoryChanged != nil {
+		close(s.browserMemoryChanged)
+		s.browserMemoryChanged = make(chan struct{})
+	}
+}
+
+func (s *service) acquireBrowserReferenceMemory(ctx context.Context) (func(), error) {
+	for {
+		s.browserMu.Lock()
+		if s.browserUploadBytes+browserReferenceImageBytes <= browserReferenceMemoryBytes {
+			s.changeBrowserReferenceMemoryLocked(browserReferenceImageBytes)
+			s.browserMu.Unlock()
+			return func() {
+				s.browserMu.Lock()
+				s.changeBrowserReferenceMemoryLocked(-browserReferenceImageBytes)
+				s.browserMu.Unlock()
+			}, nil
+		}
+		if s.browserMemoryChanged == nil {
+			s.browserMemoryChanged = make(chan struct{})
+		}
+		changed := s.browserMemoryChanged
+		s.browserMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
 func browserImageMetadata(_ string, data []byte) (domain.BrowserReferenceMetadata, error) {
 	return browserImageMetadataFor(data, 1, "")
 }
@@ -50,6 +92,11 @@ func browserImageMetadataFor(data []byte, number int, name string) (domain.Brows
 }
 
 func (s *service) BrowserReferenceMetadata(ctx context.Context, token, jobID, assetID string) (domain.BrowserReferenceMetadata, error) {
+	releaseMemory, err := s.acquireBrowserReferenceMemory(ctx)
+	if err != nil {
+		return domain.BrowserReferenceMetadata{}, err
+	}
+	defer releaseMemory()
 	release, err := s.acquireBrowserImageSlot(ctx)
 	if err != nil {
 		return domain.BrowserReferenceMetadata{}, err
@@ -118,17 +165,33 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 			s.browserMu.Unlock()
 			return empty, browserError("参考图已有上传记录，请核对原上传，不会重复发送")
 		}
-		if old.Phase == "uploading" && !s.browserUploads[old.ID] {
+		if old.Phase == "uploading" && !s.browserUploads[browserReferenceUploadKey(owner, jobID, state.Jobs[i].Attempt, assetID, old.ID)] {
 			old.Phase = "uncertain"
 		}
 		s.browserMu.Unlock()
 		return old, nil
 	}
-	if len(s.browserUploads) >= 4 {
+	reservationKey := fmt.Sprintf("%d:%s:%s:%d:%s", owner, device, jobID, state.Jobs[i].Attempt, assetID)
+	if len(s.browserUploads)+len(s.browserUploadPreparing) >= browserReferenceUploadLimit || s.browserUploadBytes+browserReferenceImageBytes > browserReferenceMemoryBytes || s.browserUploadPreparing[reservationKey] {
 		s.browserMu.Unlock()
 		return waiting, nil
 	}
+	// 读取原件前预留最大合法原图大小，读回后缩至实际字节；等待者不保存上传意图。
+	if s.browserUploadPreparing == nil {
+		s.browserUploadPreparing = map[string]bool{}
+	}
+	s.browserUploadPreparing[reservationKey] = true
+	s.changeBrowserReferenceMemoryLocked(browserReferenceImageBytes)
+	reserved, reservationBytes := true, int64(browserReferenceImageBytes)
 	s.browserMu.Unlock()
+	defer func() {
+		if reserved {
+			s.browserMu.Lock()
+			delete(s.browserUploadPreparing, reservationKey)
+			s.changeBrowserReferenceMemoryLocked(-reservationBytes)
+			s.browserMu.Unlock()
+		}
+	}()
 	release, err := s.acquireBrowserImageSlot(ctx)
 	if err != nil {
 		return empty, err
@@ -147,6 +210,8 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
+	s.changeBrowserReferenceMemoryLocked(int64(len(data)) - reservationBytes)
+	reservationBytes = int64(len(data))
 	owner, device, state, i, err = s.browserUploadJob(ctx, token, jobID, assetID)
 	if err != nil {
 		return empty, err
@@ -156,7 +221,7 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 			return empty, browserError("参考图正在上传，请读取本次上传进度")
 		}
 	}
-	if len(s.browserUploads) >= 4 {
+	if len(s.browserUploads) >= browserReferenceUploadLimit {
 		return waiting, nil
 	}
 	receipt := domain.BrowserReferenceUpload{ID: req.ID, AssetID: assetID, SHA256: meta.SHA256, Target: target, Phase: "uploading", UpdatedAt: nowStr()}
@@ -167,12 +232,15 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 	if s.browserUploads == nil {
 		s.browserUploads = make(map[string]bool)
 	}
-	key := receipt.ID
 	attempt := state.Jobs[i].Attempt
+	key := browserReferenceUploadKey(owner, jobID, attempt, assetID, receipt.ID)
 	s.browserUploads[key] = true
 	upload := s.browserUpload
 	if upload == nil {
-		upload = doubaoweb.NewUploader().Upload
+		if s.browserUploader == nil {
+			s.browserUploader = doubaoweb.NewUploader()
+		}
+		upload = s.browserUploader.Upload
 	}
 	// 共用应用的关闭信号及后台等待组；授权不落盘、不写日志。
 	if !s.startImageBackground(func() {
@@ -181,19 +249,21 @@ func (s *service) BrowserReferenceUpload(ctx context.Context, token, jobID, asse
 		delete(s.browserUploads, key)
 		return empty, browserError("服务正在重启，请稍后核对本次上传")
 	}
+	delete(s.browserUploadPreparing, reservationKey)
+	reserved = false
 	return receipt, nil
 }
 
 func (s *service) BrowserReferenceUploadStatus(ctx context.Context, token, jobID, assetID string) (domain.BrowserReferenceUpload, error) {
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	_, _, state, i, err := s.browserUploadJob(ctx, token, jobID, assetID)
+	owner, _, state, i, err := s.browserUploadJob(ctx, token, jobID, assetID)
 	if err != nil {
 		return domain.BrowserReferenceUpload{}, err
 	}
 	for _, result := range state.Jobs[i].ReferenceUploads {
 		if result.AssetID == assetID {
-			if result.Phase == "uploading" && !s.browserUploads[result.ID] {
+			if result.Phase == "uploading" && !s.browserUploads[browserReferenceUploadKey(owner, jobID, state.Jobs[i].Attempt, assetID, result.ID)] {
 				result.Phase = "uncertain"
 			}
 			return result, nil
@@ -230,7 +300,9 @@ func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, a
 			}
 		}
 	}()
+	started := time.Now()
 	err := upload(ctx, ticket, mime, data)
+	uploadMs := max(int64(0), time.Since(started).Milliseconds())
 	receipt.Phase = "uploaded"
 	if err != nil {
 		receipt.Phase = "uncertain"
@@ -238,7 +310,8 @@ func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, a
 	receipt.UpdatedAt = nowStr()
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	defer delete(s.browserUploads, receipt.ID)
+	defer delete(s.browserUploads, browserReferenceUploadKey(owner, jobID, attempt, receipt.AssetID, receipt.ID))
+	defer func() { s.changeBrowserReferenceMemoryLocked(-int64(len(data))) }()
 	persistCtx, end := context.WithTimeout(context.Background(), 5*time.Second)
 	defer end()
 	state, loadErr := s.browserVideos.Load(persistCtx, owner)
@@ -247,8 +320,20 @@ func (s *service) runBrowserReferenceUpload(owner int64, device, jobID string, a
 		return
 	}
 	for n, old := range state.Jobs[i].ReferenceUploads {
-		if old.ID == receipt.ID {
+		if old.ID == receipt.ID && old.AssetID == receipt.AssetID && old.SHA256 == receipt.SHA256 && old.Target == receipt.Target {
 			state.Jobs[i].ReferenceUploads[n] = receipt
+		}
+	}
+	for index, ref := range state.Jobs[i].References {
+		if ref.AssetID == receipt.AssetID {
+			timing := domain.ReferenceTiming{AssetID: receipt.AssetID, SHA256: receipt.SHA256, ReferenceIndex: index, Bytes: int64(len(data)), ServerUploadMs: &uploadMs}
+			next := domain.BrowserVideoPreparation{}
+			if state.Jobs[i].Preparation != nil {
+				next = *state.Jobs[i].Preparation
+			}
+			next.ReferenceTimings = []domain.ReferenceTiming{timing}
+			state.Jobs[i].Preparation = mergeBrowserPreparation(state.Jobs[i].Preparation, &next)
+			break
 		}
 	}
 	_ = s.saveBrowserState(ctxutil.WithCurrentUser(persistCtx, ctxutil.User{ID: owner}), owner, state)

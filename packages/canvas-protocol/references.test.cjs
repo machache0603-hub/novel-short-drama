@@ -246,21 +246,31 @@ test('Temporarily unavailable native service preserves verified file for a safe 
   assert.equal((await h.call('start')).phase, 'uploaded'); assert.equal(h.uploads, 1);
 });
 
-test('Hash and MD5 mismatches, bad chunk offsets never dispatch an upload', async () => {
-  for (const field of ['sha256', 'md5']) {
-    const h = harness(); await h.feed({ reference: { ...h.ref, [field]: '0'.repeat(field === 'sha256' ? 64 : 32) } });
+test('SHA256 不符和不连续分块不得上传，MD5 字段仍限制格式', async () => {
+  for (const change of [{sha256:'0'.repeat(64)}]) {
+    const h = harness(); await h.feed({ reference: { ...h.ref, ...change } });
     assert.equal((await h.call('prepare')).reason, 'reference_invalid'); await h.call('start'); assert.equal(h.uploads, 0);
   }
+  const malformed=harness();assert.equal((await malformed.call('begin',{reference:{...malformed.ref,md5:'invalid'}})).reason,'reference_invalid');assert.equal(malformed.uploads,0);
   const h = harness(); await h.call('begin'); assert.equal((await h.call('append', { offset: 1, data: imageBytes.toString('base64') })).reason, 'reference_invalid'); assert.equal(h.uploads, 0);
 });
 
-test('Chunk transfer verifies SHA256 and MD5 across block boundaries before upload', async () => {
-  const bytes = Buffer.concat([imageBytes, Buffer.alloc(600 * 1024 + 63, 0x5a)]), h = harness({ bytes });
+test('2MiB 分块跨边界校验完整 SHA256，MD5 沿用服务端快照', async () => {
+  const bytes = Buffer.concat([imageBytes, Buffer.alloc(2 * 1024 * 1024 + 63, 0x5a)]), h = harness({ bytes });
   await h.call('begin'); assert.equal((await h.call('start')).phase, 'receiving'); assert.equal(h.uploads, 0);
   for (let offset = 0; offset < bytes.length; offset += LIMITS.chunkBytes) assert.equal((await h.call('append', { offset, data: bytes.subarray(offset, offset + LIMITS.chunkBytes).toString('base64') })).phase, 'receiving');
   assert.equal((await h.call('prepare')).phase, 'prepared'); assert.equal(h.uploads, 0);
   assert.equal((await h.call('start')).phase, 'uploaded'); assert.equal(h.file.size, bytes.length);
   assert.equal((await h.call('begin', { reference: { ...h.ref, sha256: '0'.repeat(64) } })).reason, 'reference_invalid'); assert.equal(h.uploads, 1);
+});
+
+test('SHA256 已证明字节相同，不再在页面重复计算 MD5',async()=>{
+  const h=harness(),ref={...h.ref,md5:'0'.repeat(32)};
+  await h.feed({reference:ref});assert.equal((await h.call('prepare')).phase,'prepared');
+  assert.equal((await h.call('start')).phase,'uploaded');
+  const registered=buildRegistration(ref,receipt(ref),{id:'cv_fixture',attempt:1});
+  assert.equal(registered.resource_list[0].meta.image_meta.data.md5,ref.md5);
+  assert.equal(h.uploads,1);
 });
 
 test('Lost page state is unknown and pending/disposed requests cannot restart', async () => {

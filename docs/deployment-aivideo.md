@@ -1,5 +1,78 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-14：DB1～DB4 参考素材并发（20261114-reference-parallel，验收通过、待发布）
+
+计划配套发布后端、管理后台、EXE **0.1.13**、画布协议桥接 **0.1.9** 和个人/托管原生 **0.1.41**。素材按资产 ID＋SHA256＋原序号关联，同名图不会互认；意图、许可和派发按序持久化，传输并发，回执乱序写入原槽。未知不重传，先收束全部在途回执，再发布首先观察到的失败。原 journal 优先核对，继续许可只作用于每个原 SDK。
+
+客户端传输原字节预算 **256MiB**，所有任务共用 **11** 上传槽；原生服务器共用 **12** POST 槽与 **256MiB** 原图字节预算、单解码槽，复用连接。这里的字节预算不是整个进程的 RSS 上限，页面 File、解码和编码临时开销仍占内存。没有 SHA 缓存或有损压缩；原图、视频均不改写，不新增依赖/配置/环境变量/迁移，检查点 schema 1 与回执字段保持。旧任务 87/88/89 不迁移、不自动继续或重提；没有生产上传、真实生成或数据补写。原生成、会话/两次退休/清理、租约、批次和账务规则保持。
+
+已完成本机及 Linux 验收，正式切换尚待发布窗口。Linux 18 项门禁通过：Go 1865 通过／12 条件跳过、专项 race、177 CJS、206 原生、23 托管、11 后台、106 前端专项及同锁构建；完整工作流与 exact HEAD dfd6bea4 同为 310 通过／20 既有失败，无新增。15 个原生隔离浏览器脚本、DB1/DB2 普通／批次共享共四组、双客户端完整恢复链路、双本地引擎全引用和原六项调度、12 组更新界面及 8 项安装保留核验通过。最终 10 图＋1 视频夹具串行→并发：EXE 12857→1295ms（9.93 倍），Chrome 12723→1300ms（9.79 倍），均峰值 11 路；最慢注入 SDK 1200ms。没有生产上传或真实生成，不将此速度外推到实际出口和上游；不宣称 SDK 4000 已修复。
+
+后台每份素材展示原 ID／SHA／序号、字节及实测分段；缺失不补零。真实夹具样例：第 2 份图 660 字节，下载 47ms、送入页面 7ms、校验 14ms、SDK 1176ms；并发段不能相加当作任务总耗时。原生另记录页面授权、服务器 POST 和按序绑定。用户卡片显示保持。
+
+首次 MAIN VM 缺少 performance、offscreen 无参考模块、旧 2/4 槽断言和迟到 ticket 碰撞等失败均保留并修正，完整复跑未放宽身份保护。QA 安装器首次在卸载后的重装返回 0xC0000005（6 项已通过），相同 SHA／模板原断言完整重跑 8 项通过；没有停止用户程序。Windows 安装包仍 NotSigned，Ed25519 更新清单签名核验通过。产物清单首版遗漏已构建后台，被 UI 清单断言拦截；只补齐六份后台文件，18 项门禁及源码逐 hash 保持。正式清单 **51** 文件，隔离页面镜像 **45** 文件，待界面核验和发布回执，不将本节视作已经上线。
+
+冻结源码 1777 文件，manifest `05cd7ae2718cb97b75dd845b7875f414550b09982690e66c614d02cbcc6057ca`，归档 `9de952fe5e3d2811eecb3f77ed2f1a184309bfbc634d2adeeb4fdb29c53bbeca`。本机证据 Temp `novel-reference-parallel-20261114`，首轮及最终日志、基线、夹具报告和截图保留；Browser plugin 未提供，使用既有隔离 Playwright。后续只补文档和发布回执，运行源码、正式客户端和编译产物保持。
+
+本轮修改文件：
+
+```text
+AGENTS.md
+CLAUDE.md
+admin/scripts/reference-timings.test.mjs
+admin/src/api/usageRecords.ts
+admin/src/pages/dashboard/usage-records/components/UsageDetail.tsx
+admin/src/pages/dashboard/usage-records/components/UsageReferenceTimings.tsx
+admin/src/pages/dashboard/usage-records/logic/referenceTimings.ts
+backend/internal/modules/workflow/app/browser_reference_upload.go
+backend/internal/modules/workflow/app/browser_reference_upload_test.go
+backend/internal/modules/workflow/app/browser_video_preparation.go
+backend/internal/modules/workflow/app/browser_video_usage.go
+backend/internal/modules/workflow/app/browser_video_worker.go
+backend/internal/modules/workflow/app/canvas_video_upload_diagnostic.go
+backend/internal/modules/workflow/app/reference_parallel_test.go
+backend/internal/modules/workflow/app/reference_timing.go
+backend/internal/modules/workflow/app/service.go
+backend/internal/modules/workflow/domain/browser_video.go
+backend/internal/modules/workflow/domain/canvas_video.go
+backend/internal/modules/workflow/domain/reference_timing.go
+backend/internal/modules/workflow/domain/reference_timing_test.go
+backend/internal/modules/workflow/domain/usage.go
+backend/internal/modules/workflow/internal/task/video/doubao_web/reference.go
+backend/internal/modules/workflow/internal/task/video/doubao_web/reference_test.go
+clients/desktop-canvas-helper/app/executor.cjs
+clients/desktop-canvas-helper/package-lock.json
+clients/desktop-canvas-helper/package.json
+clients/desktop-canvas-helper/tests/desktop.browser.cjs
+clients/desktop-canvas-helper/tests/update-barrier.test.cjs
+docs/deployment-aivideo.md
+docs/doubao-browser.md
+docs/doubao-canvas-protocol.md
+extensions/doubao-browser/background.js
+extensions/doubao-browser/direct-reference.js
+extensions/doubao-browser/manifest.json
+extensions/doubao-browser/reference-batch.js
+extensions/doubao-browser/reference-timings.js
+extensions/doubao-canvas-bridge/background.js
+extensions/doubao-canvas-bridge/manifest.json
+extensions/doubao-canvas-bridge/tests/bridge.browser.cjs
+extensions/tests/reference-batch.test.mjs
+extensions/tests/reference-concurrency.browser.mjs
+extensions/tests/reference-timings.test.mjs
+packages/canvas-protocol/client.js
+packages/canvas-protocol/core.js
+packages/canvas-protocol/core.test.cjs
+packages/canvas-protocol/reference-resources.test.cjs
+packages/canvas-protocol/reference-transfer.js
+packages/canvas-protocol/references-concurrent.test.cjs
+packages/canvas-protocol/references.js
+packages/canvas-protocol/references.test.cjs
+packages/canvas-protocol/tests/profile-pool.browser.cjs
+packages/canvas-protocol/tests/reference-browser-fixture.cjs
+packages/canvas-protocol/tests/reference-concurrency-report.cjs
+packages/canvas-protocol/upload-diagnostics.js
+```
+
 ## 2026-11-14：上传暂停详情适配（20261114-upload-notice，已发布）
 
 **2026-11-14 13:05:24（UTC+8）** 已从 `releases/20261114-update-retention` 仅发布网站静态到 `releases/20261114-upload-notice`。切换 **31.28 秒**，等待原任务自然结束、准入及工作器保护与恢复共 **422.52 秒**。API **2900226**、原生托管 **2756015 / 0.1.40**、后端 `8e4ee857a95703f9878044b58a2b91fbda5a26fd9ee7210f8c0f9e5578013c9b` 保持，没有服务重启。EXE **0.1.12**、Chrome 桥接 **0.1.8**、原生扩展及全部下载包/签名源保持，本次只需刷新网页。没有依赖、配置、环境变量、迁移、账务、并发、会话或检查点 schema 改动。

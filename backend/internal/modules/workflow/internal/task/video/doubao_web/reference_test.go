@@ -4,9 +4,51 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
+
+func TestReferenceUploaderReusesConnectionAndHasTwelveHostSlots(t *testing.T) {
+	u := NewUploader()
+	transport := u.client.Transport.(*http.Transport)
+	if transport.MaxConnsPerHost != 12 || transport.MaxIdleConnsPerHost != 12 {
+		t.Fatal("原图直传连接上限不一致")
+	}
+	var requests atomic.Int32
+	var connectionsMu sync.Mutex
+	connections := map[string]bool{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		requests.Add(1)
+		connectionsMu.Lock()
+		connections[r.RemoteAddr] = true
+		connectionsMu.Unlock()
+		_, _ = io.WriteString(w, `{"code":2000}`+strings.Repeat(" ", 32<<10))
+	}))
+	defer server.Close()
+	defer transport.CloseIdleConnections()
+	// 只有本测试的 transport 将已通过白名单校验的请求交给隔离 HTTP 夹具。
+	u.client.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		copy := r.Clone(r.Context())
+		url := *r.URL
+		url.Scheme, url.Host = "http", strings.TrimPrefix(server.URL, "http://")
+		copy.URL = &url
+		return server.Client().Transport.RoundTrip(copy)
+	})
+	for range 3 {
+		if err := u.Upload(context.Background(), Ticket{"https://tos-hl-x.snssdk.com/upload/v1/service/object.png", "one-file-authorization"}, "image/png", []byte("fixture")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connectionsMu.Lock()
+	defer connectionsMu.Unlock()
+	if requests.Load() != 3 || len(connections) != 1 {
+		t.Fatal("顺序直传没有复用原连接", requests.Load(), len(connections))
+	}
+}
 
 type transportFunc func(*http.Request) (*http.Response, error)
 

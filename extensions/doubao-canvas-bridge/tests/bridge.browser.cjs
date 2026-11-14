@@ -9,6 +9,9 @@ const http = require('node:http');
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const root = path.resolve(__dirname, '../../..');
+const sourceArgIndex=process.argv.indexOf('--source-root'),sourceRoot=sourceArgIndex>=0?path.resolve(process.argv[sourceArgIndex+1]):root;
+const fullReferences=process.argv.includes('--all-references'),baseline=sourceRoot!==root;
+const concurrency=require(path.join(root,'packages/canvas-protocol/tests/reference-concurrency-report.cjs'));
 const protocol = require(path.join(root, 'packages/canvas-protocol/core.js'));
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(root, 'services/doubao-host')] }));
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -16,11 +19,12 @@ const referenceFixture = require(path.join(root, 'packages/canvas-protocol/tests
 async function main() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mojian-bridge-browser-'));
   const extension = path.join(directory, 'extension');
-  const source = path.join(root, 'extensions/doubao-canvas-bridge');
+  const source = path.join(sourceRoot, 'extensions/doubao-canvas-bridge');
   await fs.cp(source, extension, { recursive: true, filter: item => item !== path.join(source, 'tests') });
   await fs.mkdir(path.join(extension, 'shared'), { recursive: true });
-  for (const name of ['upload-diagnostics.js','core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js']) await fs.copyFile(path.join(root, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
-  const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference')}), referenceReads = [], nativeUploads = [], registrations = [];
+  for (const name of ['upload-diagnostics.js','core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js']) await fs.copyFile(path.join(sourceRoot, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
+  const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference'),full:fullReferences}), referenceReads = [], nativeUploads = [], registrations = [];
+  const readTimes=[];let activeUploads=0,peakUploads=0;
   let job, node, progressJob = false, nodeFailure = false, rejectExec = false, loseExec = false, rejectUpload = true, remoteBlocked = false, sdkUnknown = false, sdkRecoverable = false, resumes=0, blockedCalls = 0, creates = 0, submits = 0, uploads = 0;
   const mediaArg = process.argv.indexOf('--media-file'), sourceArg = process.argv.indexOf('--media-source');
   const mediaFile = mediaArg >= 0 ? process.argv[mediaArg + 1] : null;
@@ -40,7 +44,7 @@ async function main() {
       assert.equal(request.headers.authorization, 'Bearer cv.isolated-fixture');
       if (request.url.endsWith('/claim-next') || job?.references?.length && (request.url.endsWith('/result') || request.method === 'GET' && request.url.includes('/jobs/') && !request.url.includes('/references/'))) {
         assert.equal(request.headers['x-canvas-references-version'], '1', 'reference capability required for claim, job read and result upload');
-        assert.equal(request.headers['x-canvas-client-version'], require('../manifest.json').version);
+        assert.equal(request.headers['x-canvas-client-version'], require(path.join(sourceRoot,'extensions/doubao-canvas-bridge/manifest.json')).version);
       }
       if (request.url.endsWith('/claim-next')) {
         if (job) job.sessionId = body.sessionId;
@@ -49,7 +53,7 @@ async function main() {
       else if (request.url.includes('/references/')) {
         assert.equal(request.headers['x-canvas-job-attempt'], '1');
         const fixture = referenceFixtures.find(value => request.url.endsWith('/' + value.reference.assetId)); assert.ok(fixture);
-        referenceReads.push(fixture.reference.assetId);
+        referenceReads.push(fixture.reference.assetId);const timing={index:fixture.reference.referenceIndex,started:Date.now()};readTimes.push(timing);if(fullReferences)await new Promise(resolve=>setTimeout(resolve,35+(timing.index%4)*10));timing.completedAt=Date.now();
         response.writeHead(200, { 'content-type': fixture.reference.mime, 'content-length': fixture.bytes.length }); response.end(fixture.bytes); return;
       }
       else if (request.url.endsWith('/permit')) { const key = job.id + ':' + body.stage; result = { allowed: !permits.has(key) }; permits.add(key); }
@@ -57,7 +61,7 @@ async function main() {
         assert.equal(request.headers['x-canvas-job-attempt'], '1');
         if (job.phase === 'failed' && !isDeepStrictEqual(body, job.failureEvent)) { response.writeHead(400, { 'content-type': 'application/json' }); response.end(JSON.stringify({ code: 60047 })); return; }
         if (body.phase === 'failed' && job.phase !== 'failed') { assert.equal(body.reason, 'generation_failed'); assert.ok(body.diagnostic); job.failureEvent = clone(body); }
-        events.push(clone(body)); job.phase = body.phase; if (body.checkpoint) job.checkpoint = clone(body.checkpoint); if (body.generationPercent != null) { assert.equal(body.generationPercent,37.5); assert.equal(job.id,'cv_progress-fixture'); node.asset.status=2; }
+        events.push({...clone(body),observedAt:Date.now()}); job.phase = body.phase; if (body.checkpoint) job.checkpoint = clone(body.checkpoint); if (body.generationPercent != null) { assert.equal(body.generationPercent,37.5); assert.equal(job.id,'cv_progress-fixture'); node.asset.status=2; }
       }
       else if (request.url.endsWith('/result')) {
         assert.equal(protocol.validateMediaBytes(data).mime, mediaFormat.mime);
@@ -94,17 +98,17 @@ async function main() {
       if (url.origin !== 'https://www.doubao.com') return route.abort();
       if (remoteBlocked) { blockedCalls++; return route.abort(); }
       assert.equal(request.headers().authorization, undefined, 'website token must never reach Doubao');
-      if (/^\/chat(?:\/conversation-1)?\/?$/.test(url.pathname)) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><title>Isolated Doubao fixture</title><h1>Local protocol fixture</h1><script>' + referenceFixture.pageScript() + referenceFixture.progressScript() + ';window.__fixtureSdkMode=' + JSON.stringify(sdkUnknown ? 'unknown' : sdkRecoverable ? 'recoverable' : 'normal') + ';fetch("/samantha/environment?aid=fixture&device_id=isolated-device")</script>' });
+      if (/^\/chat(?:\/conversation-1)?\/?$/.test(url.pathname)) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><title>Isolated Doubao fixture</title><h1>Local protocol fixture</h1><script>' + referenceFixture.pageScript(fullReferences?referenceFixtures.map(value=>value.reference):undefined) + referenceFixture.progressScript() + ';window.__fixtureSdkMode=' + JSON.stringify(sdkUnknown ? 'unknown' : sdkRecoverable ? 'recoverable' : 'normal') + ';fetch("/samantha/environment?aid=fixture&device_id=isolated-device")</script>' });
       if (url.pathname === '/fixture/progress-state') return route.fulfill({ json: { node, percent: 37.5 } });
       if (url.pathname.startsWith('/samantha/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
       if (url.pathname === '/fixture/native-resume') { resumes++;return route.fulfill({json:{}}); }
       if (url.pathname === '/fixture/native-upload') {
-        const fixture = referenceFixtures.find(value => value.reference.kind === url.searchParams.get('kind'));
+        const fixture = referenceFixtures.find(value => fullReferences?value.reference.referenceIndex===Number(url.searchParams.get('index')):value.reference.kind === url.searchParams.get('kind'));
         const bytes = request.postDataBuffer(), hash = createHash('sha256').update(bytes).digest('hex');
         assert.equal(hash, fixture.reference.sha256); assert.equal(bytes.length, fixture.bytes.length);
         const receipt = job.checkpoint.references.find(value => value.assetId === fixture.reference.assetId);
         assert.equal(receipt.phase, 'intent'); assert.ok(permits.has(job.id + ':reference:' + fixture.reference.assetId));
-        nativeUploads.push({ jobId: job.id, kind: fixture.reference.kind, sha256: hash });
+        const index=Number(url.searchParams.get('index')),value={kind:url.searchParams.get('kind'),sha256:createHash('sha256').update(bytes).digest('hex'),size:bytes.length,index,invocation:Number(url.searchParams.get('invocation')),at:Date.now()};nativeUploads.push(value);peakUploads=Math.max(peakUploads,++activeUploads);if(fullReferences)await new Promise(resolve=>setTimeout(resolve,concurrency.delayFor(index)));else if(sdkRecoverable)await new Promise(resolve=>setTimeout(resolve,80));value.completedAt=Date.now();activeUploads--;
         return route.fulfill({ contentType: 'application/json', body: '{}' });
       }
       const body = request.postDataJSON(); let value;
@@ -112,7 +116,7 @@ async function main() {
         const resource = body.resource_list[0], index = registrations.filter(value => value.jobId === job.id).length;
         const ref = job.references[index], receipt = job.checkpoint.references[index];
         assert.equal(receipt.phase, 'register_intent'); assert.equal(ref.kind === 'video' ? 4 : 2, resource.resource_type);
-        assert.ok(permits.has(job.id + ':register:' + ref.assetId)); registrations.push({ jobId: job.id, kind: ref.kind });
+        assert.ok(permits.has(job.id + ':register:' + ref.assetId)); registrations.push({ jobId: job.id, kind: ref.kind, resource });
         value = { [resource.uri]: { resource_id: 'resource-' + index } };
       }
       else if (url.pathname.endsWith('/doc/create')) { creates++; value = { conversation_id: 'conversation-1', snapshot: { canvas_workspace_id: 'workspace-1' } }; }
@@ -123,9 +127,10 @@ async function main() {
         if (job.references?.length) {
           const operation = body.req.execute_request.operation;
           assert.deepEqual(operation.video_param, { duration: 15, ratio: '16:9' });
-          assert.equal(operation.use_model, 'seedance_v2.0'); assert.equal(operation.prompt, 'video {{ref:1}} image {{ref:2}}');
-          assert.deepEqual(operation.attachments.map(value => value.attachment_type), [2,1]);
-          assert.deepEqual(operation.attachments.map(value => value.prompt_placeholder), ['{{ref:1}}','{{ref:2}}']);
+          assert.equal(operation.use_model, 'seedance_v2.0'); assert.equal(operation.prompt,fullReferences?job.prompt:'video {{ref:1}} image {{ref:2}}');
+          assert.deepEqual(operation.attachments.map(value => value.attachment_type),fullReferences?[2,...Array(10).fill(1)]:[2,1]);
+          assert.deepEqual(operation.attachments.map(value => value.prompt_placeholder),fullReferences?job.references.map((_,i)=>'{{ref:'+(i+1)+'}}'):['{{ref:1}}','{{ref:2}}']);
+          if(fullReferences)assert.deepEqual(operation.attachments.map((value,index)=>index===0?value.video.vid:value.image.uri),['vfixturevideo',...Array.from({length:10},(_,index)=>'tos-fixture/reference-'+(index+1)+'.png')]);
           assert.ok(job.checkpoint.references.every(value => value.phase === 'registered'));
         }
         if (rejectExec) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 4567, data: {} }) });
@@ -224,6 +229,14 @@ async function main() {
     const waitPhase = async wanted => {
       const start = Date.now(); while (!wanted.includes(job.phase)) { if (Date.now() - start > 45000) throw Error('Reference fixture timeout: ' + job.phase + ' ' + JSON.stringify(events.at(-1))); await new Promise(resolve => setTimeout(resolve, 100)); }
     };
+    if(fullReferences){
+      await restoredPopup.locator('#toggle').click();loseExec=false;rejectUpload=false;node=null;nativeUploads.length=0;registrations.length=0;referenceReads.length=0;readTimes.length=0;events.length=0;peakUploads=0;
+      job={id:'cv_bridge_all_references',attempt:1,deviceId:'fixture-device',title:'隔离 10 图加 1 视频',model:'seedance-2.0-fast',prompt:referenceFixtures.map((_,i)=>'{{ref:'+(i+1)+'}}').join(' '),params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},references:referenceFixtures.map(value=>clone(value.reference)),phase:'preparing'};
+      await restoredPopup.locator('#toggle').click();await waitPhase(['done','attention','review','failed']);assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
+      const normalized=registrations.map(value=>value.resource?value:{resource:value});
+      const report=concurrency.report({runtime:'chrome',baseline,fixtures:referenceFixtures,job,reads:referenceReads,readTimes,nativeUploads,registrations:normalized,events,permits,peakUploads,directory});
+      await fs.writeFile(path.join(directory,'reference-concurrency.json'),JSON.stringify(report,null,2));await restoredPopup.screenshot({path:path.join(directory,'reference-concurrency.png')});console.log(JSON.stringify(report));return;
+    }
     await restoredPopup.locator('#toggle').click(); loseExec = false; node = null;
     job = { id: 'cv_reference-fixture', attempt: 1, deviceId: 'fixture-device', title: 'Local PNG and MP4', model: 'seedance-2.0-fast', prompt: 'video {{ref 1}} image {{ref 2}}', params: { mode: 'omni', durationSec: 15, aspectRatio: '16:9' }, references: referenceFixtures.map(value => clone(value.reference)), phase: 'preparing' };
     await restoredPopup.locator('#toggle').click(); await waitPhase(['done','attention','review','failed']);
@@ -262,12 +275,10 @@ async function main() {
     const readsBefore=referenceReads.length;
     await restoredPopup.locator('#toggle').click();await waitPhase(['review','attention','failed']);
     const originalWorkspace=job.checkpoint.workspaceId;
-    for(let index=0;index<2;index++){
-      assert.equal(job.phase,'review',JSON.stringify(events.at(-1)));assert.equal(job.checkpoint.references[index].phase,'intent');
-      const diagnostic=events.at(-1).diagnostic;assert.equal(diagnostic.stage,'reference_upload');assert.equal(diagnostic.referenceIndex,index);assert.equal(diagnostic.uploadState,'sdk_error');assert.equal(diagnostic.uploadCode,4000);assert.equal(diagnostic.httpStatus,503);assert.equal(diagnostic.uploadStage,'prepare');assert.equal(diagnostic.uploadFirst.code,4000);assert.equal(diagnostic.uploadFirst.referenceIndex,0);assert.ok(diagnostic.uploadHistory.length<=8);assert.ok(!JSON.stringify(diagnostic).includes('private'));
-      await restoredPopup.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=index+1;
-      await restoredPopup.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);assert.equal(job.checkpoint.workspaceId,originalWorkspace);
-    }
+    assert.equal(job.phase,'review',JSON.stringify(events.at(-1)));assert.equal(job.checkpoint.references.length,2);assert.ok(job.checkpoint.references.every(value=>value.phase==='intent'));
+    const diagnostic=events.at(-1).diagnostic;assert.equal(diagnostic.stage,'reference_upload');assert.equal(diagnostic.uploadState,'sdk_error');assert.equal(diagnostic.uploadCode,4000);assert.equal(diagnostic.httpStatus,503);assert.equal(diagnostic.uploadStage,'prepare');assert.equal(diagnostic.uploadFirst.code,4000);assert.ok(diagnostic.uploadHistory.length<=8);assert.ok(!JSON.stringify(diagnostic).includes('private'));
+    await restoredPopup.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=1;
+    await restoredPopup.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);assert.equal(job.checkpoint.workspaceId,originalWorkspace);
     assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));assert.equal(referenceReads.length-readsBefore,2);
     assert.equal(resumes,2);assert.equal(nativeUploads.length,5);assert.equal(submits,7);
     const uploadAudit=await context.serviceWorkers()[0].evaluate(async()=> (await chrome.storage.local.get('upload-diagnostic:cv_bridge-upload-continue:1'))['upload-diagnostic:cv_bridge-upload-continue:1']);assert.equal(uploadAudit.diagnostic.uploadFirst.code,4000);assert.equal(uploadAudit.diagnostic.uploadState,'upload_completed');assert.ok(uploadAudit.diagnostic.uploadHistory.some(item=>item.state==='resume_started'));assert.ok(!JSON.stringify(uploadAudit).includes('private fixture'));

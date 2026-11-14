@@ -44,24 +44,26 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     externallyPaused = ['attention','review'].includes(latest?.phase);
     if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
   };
-  let pendingUploadDiagnostic;
+  let pendingUploadDiagnostic,lastUploadDiagnostic;
+  const serialize=referenceTransfer.createSerialQueue();
   const persist = async (value, failure) => {
     checkpoint = structuredClone(value);
     active.checkpoint = checkpoint;
     await store.saveCheckpoint(job, checkpoint);
-    if (failure) await store.saveFailure(job, failure);
-    const diagnostic=safeDiagnostic(failure?.diagnostic||pendingUploadDiagnostic);
+    const diagnostic=safeDiagnostic({...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
+    if (failure) await store.saveFailure(job, {...failure,...(diagnostic?{diagnostic}:{})});
     await api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? {reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) });
     pendingUploadDiagnostic=undefined;
   };
-  const observeUpload = async value => {
+  const observeUpload = value => serialize(async () => {
     let diagnostic;
     try {diagnostic=await store.recordUploadDiagnostic(job,value);}
     catch {throw Object.assign(Error('storage_unknown'),{reason:'storage_unknown',diagnostic:{...safeDiagnostic(value),uploadState:'journal_write_failed'}});}
     // Attach to the next atomic original checkpoint, never replay a review phase.
     pendingUploadDiagnostic=diagnostic;
+    lastUploadDiagnostic=diagnostic;
     return diagnostic;
-  };
+  });
   const localMedia = async () => {
     for (const extension of ['mp4','webm']) {
       const bytes = await fs.readFile(store.mediaFile(job, extension)).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
@@ -87,7 +89,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     active.checkpoint = checkpoint;
     if (sameAcceptedReceipt(job, checkpoint, latestState.checkpoint)) {
       const cached = await localMedia();
-      if (cached) { checkpoint.phase = 'downloading'; await persist(checkpoint); await transferGate(() => uploadMedia(cached)); return; }
+      if (cached) { checkpoint.phase = 'downloading'; await serialize(()=>persist(checkpoint)); await transferGate(() => uploadMedia(cached)); return; }
     }
     // Explicit continuation keeps the original page/SDK handle. A different
     // task still receives its own page and original private session binding.
@@ -131,13 +133,13 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
         await guard();
       }
     };
-    const result = await protocol.runJob({ job, checkpoint, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
-      uploadReference: (reference, requestId, authorize) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, guard,
-        record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
-      recoverReference: (reference, requestId) => referenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard,
-        read:()=>store.referenceReceipt(job,checkpoint,reference),record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
+    const result = await protocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
+      uploadReference: (reference, requestId, authorize, dispatched) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, dispatched, guard, signal:active.controller.signal,
+        record:receipt=>serialize(()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
+      recoverReference: (reference, requestId, _cp, recoverySignal) => referenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard, signal:recoverySignal?AbortSignal.any([recoverySignal,active.controller.signal]):active.controller.signal,
+        read:()=>serialize(()=>store.referenceReceipt(job,checkpoint,reference)),record:receipt=>serialize(()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
       observeProgress: cp => progressObserver.sample(cp),
-      onGenerationProgress: (generationPercent, cp) => api.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent }),
+      onGenerationProgress: (generationPercent, cp) => serialize(()=>api.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent })),
       onPhase: phase => { publish({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }); }
     });
     await guard();
@@ -150,7 +152,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
   } catch (error) {
     if (error?.reason !== 'stopped') {
       let reason = safeReason(error);
-      const diagnostic = safeDiagnostic(error?.diagnostic);
+      const diagnostic = safeDiagnostic({...error?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,error?.diagnostic?.referenceTimings)});
       let phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
       try { await store.saveFailure(job, { phase, reason, diagnostic }); }
       catch { reason = 'storage_unknown'; phase = 'attention'; }
@@ -172,6 +174,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     }
     const latest = await api.getJob(job.id, job.attempt).catch(() => null);
     if (scheduler.releasable(latest)) {
+      referenceTransfer.resources.releaseTask(job);
       if (target && !target.isDestroyed()) await Promise.resolve(target.close()).catch(()=>{});
       const heldTarget = heldTargets.get(scheduler.key(job));
       if (heldTarget && !heldTarget.isDestroyed()) await Promise.resolve(heldTarget.close()).catch(()=>{});

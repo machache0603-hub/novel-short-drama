@@ -19,8 +19,10 @@
     if (DIAGNOSTIC_STAGES.includes(value?.stage)) result.stage = value.stage;
     if (Number.isInteger(value?.assetStatus) && value.assetStatus >= 0 && value.assetStatus <= 3) result.assetStatus = value.assetStatus;
     if (value?.stage === 'reference_upload') {
-      Object.assign(result,referenceTools.safeUploadDiagnostic(value));
+      Object.assign(result,referenceTools?.safeUploadDiagnostic?.(value));
     }
+    const timings=referenceTools?.safeReferenceTimings?.(value?.referenceTimings);
+    if(timings)result.referenceTimings=timings;
     for (const key of ['taskCode', 'assetCode']) if (Number.isSafeInteger(value?.[key])) result[key] = value[key];
     return Object.keys(result).length ? result : undefined;
   }
@@ -133,11 +135,13 @@
     Object.assign(cp, { schemaVersion: 1, jobId: job.id, attempt: job.attempt });
     cp.stage ||= 'new'; cp.phase ||= 'preparing'; cp.submission ||= 'none'; cp.deadlineAt ||= now() + 20 * 60_000;
     const marker = job.id + ':' + job.attempt;
-    const save = async (phase, stage = cp.stage, failure) => {
+    const serialize=options.serialize|| (operation=>operation());
+    const save = (phase, stage = cp.stage, failure, change) => serialize(async () => {
+      change?.();
       cp.phase = phase; cp.stage = stage;
       try { await persist(JSON.parse(JSON.stringify(cp)), failure); } catch { fail('storage_unknown'); }
       await notify(phase);
-    };
+    });
     const checked = async (path, body) => {
       await guard();
       try { const result = await request(path, body); await guard(); return result; }
@@ -176,69 +180,112 @@
       if (!item || item.id !== cp.itemId || item.type !== 102 || item.ext?.mojian_canvas_protocol_v1 !== marker) fail('identity_mismatch', 'review');
     };
     const prepareReferences = async () => {
-      const refs = job.references || [];
-      if (!refs.length) { if (cp.references?.length) fail('checkpoint_invalid'); return; }
+      const refs=job.references||[];
+      if(!refs.length){if(cp.references?.length)fail('checkpoint_invalid');return;}
       cp.references ||= [];
-      if (!Array.isArray(cp.references) || cp.references.length > refs.length) fail('checkpoint_invalid');
-      const receiptKeys = ['uri', 'vid', 'width', 'height', 'format', 'codec', 'duration'];
-      for (let index = 0; index < refs.length; index++) {
-        const ref = refs[index]; let receipt = cp.references[index];
-        if (receipt && (receipt.assetId !== ref.assetId || receipt.sha256 !== ref.sha256 || receipt.referenceIndex !== index || !['intent', 'uploaded', 'register_intent', 'registered'].includes(receipt.phase))) fail('checkpoint_invalid');
-        if (receipt?.phase === 'intent') {
-          let recovered;
-          try { recovered = await options.recoverReference?.(ref, marker + ':ref:' + index, JSON.parse(JSON.stringify(cp))); }
-          catch (error) {
-            if (error?.reason === 'stopped') throw error;
-            if (error?.reason === 'storage_unknown') fail('storage_unknown', 'attention', { ...safeDiagnostic(error.diagnostic),stage:'reference_upload', referenceIndex:index, uploadState:'journal_write_failed' });
-            fail('reference_upload_unknown', 'review', { ...safeDiagnostic(error?.diagnostic), stage:'reference_upload', referenceIndex:index, uploadState:safeDiagnostic(error?.diagnostic)?.uploadState || 'receipt_unavailable' });
-          }
-          if (!recovered) fail('reference_upload_unknown', 'review', { stage:'reference_upload', referenceIndex:index, uploadState:'receipt_unavailable' });
-          try { referenceTools.validateReceipt(recovered, ref); } catch { fail('checkpoint_invalid'); }
-          for (const key of receiptKeys) if (recovered[key] != null) receipt[key] = recovered[key];
-          receipt.phase = 'uploaded'; await save('preparing');
-        }
-        if (receipt?.phase === 'register_intent') fail('reference_register_unknown', 'review');
-        if (!receipt) {
-          if (typeof options.uploadReference !== 'function') fail('reference_upload_unavailable');
-          let authorized = false;
-          try {
-            const uploaded = await options.uploadReference(ref, marker + ':ref:' + index, async () => {
-              if (authorized || now() >= cp.deadlineAt) fail('reference_upload_unknown', 'review');
-              await guard();
-              receipt = { assetId: ref.assetId, sha256: ref.sha256, referenceIndex: index, phase: 'intent' };
-              cp.references.push(receipt); await save('preparing'); await guard();
-              if (await options.authorizeWrite(JSON.parse(JSON.stringify(cp)), 'reference:' + ref.assetId) !== true) fail('reference_upload_unknown', 'review');
-              authorized = true;
-            });
-            if (!authorized) fail('reference_upload_unknown', 'review');
-            referenceTools.validateReceipt(uploaded, ref);
-            for (const key of receiptKeys) if (uploaded[key] != null) receipt[key] = uploaded[key];
-            receipt.phase = 'uploaded'; await save('preparing');
-          } catch (error) {
-            if (error?.reason === 'stopped') throw error;
-            const diagnostic = safeDiagnostic({ ...safeDiagnostic(error?.diagnostic), stage: 'reference_upload', referenceIndex:index });
-            if (error?.reason === 'storage_unknown') fail('storage_unknown', 'attention', { ...diagnostic, uploadState:'journal_write_failed' });
-            if (receipt) fail('reference_upload_unknown', 'review', diagnostic);
-            fail(error?.reason === 'reference_invalid' ? 'reference_invalid' : 'reference_upload_unavailable', 'attention', diagnostic);
-          }
-        }
-        try { referenceTools.validateReceipt(receipt, ref); } catch { fail('checkpoint_invalid'); }
-        if (receipt.phase === 'uploaded') {
-          await guard(); if (now() >= cp.deadlineAt) fail('transport_timeout');
-          receipt.phase = 'register_intent'; await save('preparing'); await guard();
-          if (await options.authorizeWrite(JSON.parse(JSON.stringify(cp)), 'register:' + ref.assetId) !== true) fail('reference_register_unknown', 'review');
-          try {
-            const registered = await checked('/alice/resource/register', referenceTools.buildRegistration(ref, receipt, job));
-            const uri = ref.kind === 'image' ? receipt.uri : 'vod://doubao_user_video/' + receipt.vid;
-            const resourceId = registered?.[uri]?.resource_id;
-            if (!id(resourceId)) fail('reference_register_unknown', 'review');
-            receipt.resourceId = resourceId; receipt.phase = 'registered'; await save('preparing');
-          } catch (error) {
-            if (error?.reason === 'stopped') throw error;
-            fail('reference_register_unknown', 'review', error?.diagnostic);
-          }
-        }
+      if(!Array.isArray(cp.references)||cp.references.length>refs.length)fail('checkpoint_invalid');
+      const receiptKeys=['uri','vid','width','height','format','codec','duration'];
+      for(const [index,receipt] of cp.references.entries()){
+        const ref=refs[index];
+        if(!receipt||receipt.assetId!==ref.assetId||receipt.sha256!==ref.sha256||receipt.referenceIndex!==index||!['intent','uploaded','register_intent','registered'].includes(receipt.phase))fail('checkpoint_invalid');
       }
+      const storeUploaded=async(index,uploaded)=>{
+        const ref=refs[index];
+        try{referenceTools.validateReceipt(uploaded,ref);}catch{fail('checkpoint_invalid');}
+        await save('preparing',cp.stage,undefined,()=>{
+          const receipt=cp.references[index];
+          if(!receipt||receipt.assetId!==ref.assetId||receipt.sha256!==ref.sha256||receipt.referenceIndex!==index||receipt.phase!=='intent')fail('checkpoint_invalid');
+          for(const key of receiptKeys)if(uploaded[key]!=null)receipt[key]=uploaded[key];
+          receipt.phase='uploaded';
+        });
+      };
+      const pendingController=new AbortController();
+      const recover=async index=>{
+        const ref=refs[index],receipt=cp.references[index];
+        if(receipt.phase==='register_intent')fail('reference_register_unknown','review');
+        if(receipt.phase!=='intent')return;
+        let recovered;
+        try{recovered=await options.recoverReference?.(ref,marker+':ref:'+index,JSON.parse(JSON.stringify(cp)),pendingController.signal);}
+        catch(error){
+          if(error?.reason==='stopped')throw error;
+          if(error?.reason==='storage_unknown')fail('storage_unknown','attention',{...safeDiagnostic(error.diagnostic),stage:'reference_upload',referenceIndex:index,uploadState:'journal_write_failed'});
+          fail('reference_upload_unknown','review',{...safeDiagnostic(error?.diagnostic),stage:'reference_upload',referenceIndex:index,uploadState:safeDiagnostic(error?.diagnostic)?.uploadState||'receipt_unavailable'});
+        }
+        if(!recovered)fail('reference_upload_unknown','review',{stage:'reference_upload',referenceIndex:index,uploadState:'receipt_unavailable'});
+        await storeUploaded(index,recovered);
+      };
+      const skipped={};let firstFailure;
+      const failure=error=>{if(error!==skipped&&!firstFailure){firstFailure=error;pendingController.abort();}};
+      const upload=async(index,before=Promise.resolve(),dispatched)=>{
+        const ref=refs[index];let receipt,authorized=false;
+        if(firstFailure)throw skipped;
+        if(typeof options.uploadReference!=='function')fail('reference_upload_unavailable');
+        try{
+          const uploaded=await options.uploadReference(ref,marker+':ref:'+index,async reserve=>{
+            await before;
+            if(firstFailure)throw skipped;
+            if(authorized||now()>=cp.deadlineAt)fail('reference_upload_unknown','review');
+            const waitingSignal=AbortSignal.any([pendingController.signal,AbortSignal.timeout(Math.min(2147483647,Math.max(1,cp.deadlineAt-now())))]);
+            const release=await reserve?.(waitingSignal);
+            try{
+              await guard();if(firstFailure)throw skipped;if(now()>=cp.deadlineAt)fail('transport_timeout');
+              await save('preparing',cp.stage,undefined,()=>{
+                if(cp.references.length!==index)fail('checkpoint_invalid');
+                receipt={assetId:ref.assetId,sha256:ref.sha256,referenceIndex:index,phase:'intent'};
+                cp.references.push(receipt);
+              });
+              await guard();
+              if(await options.authorizeWrite(JSON.parse(JSON.stringify(cp)),'reference:'+ref.assetId)!==true)fail('reference_upload_unknown','review');
+              authorized=true;return release;
+            }catch(error){release?.();throw error;}
+          },dispatched);
+          if(!authorized)fail('reference_upload_unknown','review');
+          await storeUploaded(index,uploaded);
+        }catch(error){
+          if(error===skipped||error?.reason==='stopped')throw error;
+          const diagnostic=safeDiagnostic({...safeDiagnostic(error?.diagnostic),stage:'reference_upload',referenceIndex:index});
+          if(error?.reason==='storage_unknown')fail('storage_unknown','attention',{...diagnostic,uploadState:'journal_write_failed'});
+          if(receipt)fail('reference_upload_unknown','review',diagnostic);
+          fail(error?.reason==='reference_invalid'?'reference_invalid':'reference_upload_unavailable','attention',diagnostic);
+        }
+      };
+      const register=async index=>{
+        const ref=refs[index],receipt=cp.references[index];
+        try{referenceTools.validateReceipt(receipt,ref);}catch{fail('checkpoint_invalid');}
+        if(receipt.phase!=='uploaded')return;
+        await guard();if(now()>=cp.deadlineAt)fail('transport_timeout');
+        await save('preparing',cp.stage,undefined,()=>{receipt.phase='register_intent';});await guard();
+        if(await options.authorizeWrite(JSON.parse(JSON.stringify(cp)),'register:'+ref.assetId)!==true)fail('reference_register_unknown','review');
+        try{
+          const registered=await checked('/alice/resource/register',referenceTools.buildRegistration(ref,receipt,job));
+          const uri=ref.kind==='image'?receipt.uri:'vod://doubao_user_video/'+receipt.vid;
+          const resourceId=registered?.[uri]?.resource_id;
+          if(!id(resourceId))fail('reference_register_unknown','review');
+          await save('preparing',cp.stage,undefined,()=>{receipt.resourceId=resourceId;receipt.phase='registered';});
+        }catch(error){if(error?.reason==='stopped')throw error;fail('reference_register_unknown','review',error?.diagnostic);}
+      };
+      if(!options.parallelReferences){
+        for(let index=0;index<refs.length;index++){
+          if(cp.references[index])await recover(index);else await upload(index);
+          await register(index);
+        }
+        return;
+      }
+      // 先核对全部原 intent，不借升级重新上传。每个未知项独立消费本次继续许可。
+      const originalCount=cp.references.length;
+      await Promise.all(cp.references.map((_,index)=>recover(index).catch(failure)));
+      if(firstFailure)throw firstFailure;
+      let preceding=Promise.resolve();const transfers=[];
+      for(let index=originalCount;index<refs.length;index++){
+        const before=preceding;let unlock;
+        preceding=new Promise(resolve=>{unlock=resolve;});
+        // 下载和页面准备可乱序；取得槽位、持久意图、许可和派发严格按序号。
+        transfers.push(upload(index,before,unlock).catch(failure).finally(unlock));
+      }
+      await Promise.all(transfers);
+      // 所有已派发回执先保存，才发布时间上第一次失败；不会丢弃后到的成功。
+      if(firstFailure)throw firstFailure;
+      for(let index=0;index<refs.length;index++)await register(index);
     };
     try {
       await guard();

@@ -10,6 +10,14 @@ export async function advanceDirectReference(job, initial, io) {
     try { await io.save(local) } catch { throw preparationError('preparation_storage', 'save-checkpoint', index + 1) }
   }
   const progress = step => io.progress({ step, referenceNumber: index + 1 })
+  const measure = async (field, operation) => {
+    const started=performance.now()
+    try { return await operation() }
+    finally {
+      const meta=local.directReference?.meta
+      if(io.observeTiming&&meta?.sha256===ref.sha256&&Number.isSafeInteger(meta.size)&&meta.size>0&&/^[a-f0-9]{64}$/.test(meta.sha256||''))await io.observeTiming({assetId:ref.assetId,sha256:meta.sha256,referenceIndex:index,bytes:meta.size,[field]:Math.max(0,Math.round(performance.now()-started))})
+    }
+  }
   const page = async (command, extra = {}) => {
     if (!io.pageConfirmsActive) await io.confirmActive()
     const result = await io.page(command, { job, canvasURL: local.canvasSessionURL, nodeId: local.canvasNodeId, index, meta: local.directReference.meta, ticketId: local.directReference.ticket?.id, ...extra })
@@ -59,14 +67,16 @@ export async function advanceDirectReference(job, initial, io) {
         return local
       }
       await progress('direct-prepare')
+      await io.beforeUpload?.()
       // 页面刷新后只恢复同一授权和对象，绝不另开一次上传。
-      const prepared = await page('prepare', { savedTicket: direct.ticket })
+      const prepared = direct.ticket ? await page('prepare', { savedTicket: direct.ticket }) : await measure('authorizationMs',()=>page('prepare'))
       if (!direct.ticket) await save({ directReference: { ...direct, ticket: prepared.ticket } })
       await progress('direct-upload')
       await io.confirmActive()
       let status = await io.api(`${path}/direct-upload`, undefined, 'GET')
       const ticket = local.directReference.ticket
       if (status.phase === 'none') {
+        await io.beforeUpload?.()
         const { id, url, authorization, sha256 } = ticket
         status = await io.api(`${path}/direct-upload`, { id, url, authorization, sha256 }, 'PUT')
       }
@@ -86,10 +96,10 @@ export async function advanceDirectReference(job, initial, io) {
         const planned = await native('plan-image', { resource: local.directReference.resource })
         await save({ directReference: { ...local.directReference, nativePlan: planned.plan } })
       }
-      const bound = await native('bind-image', { plan: local.directReference.nativePlan })
+      const bound = await measure('bindingMs',()=>native('bind-image', { plan: local.directReference.nativePlan }))
       await saveBinding(bound.binding)
     } else {
-      await page('bind')
+      await measure('bindingMs',()=>page('bind'))
       await io.checkReference(index, local)
     }
     await save({ referenceIndex: index + 1, directReference: null, uploadIntent: null })

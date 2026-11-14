@@ -61,27 +61,31 @@ type CanvasVideoTaskIDs struct {
 // Numeric protocol diagnostics only. Raw response text, exception messages and
 // credential-bearing URLs must never cross the worker diagnostic boundary.
 type CanvasVideoDiagnostic struct {
-	HTTPStatus      *int                      `json:"httpStatus,omitempty"`
-	BusinessCode    *int64                    `json:"businessCode,omitempty"`
-	Stage           string                    `json:"stage,omitempty"`
-	AssetStatus     *int                      `json:"assetStatus,omitempty"`
-	TaskCode        *int64                    `json:"taskCode,omitempty"`
-	AssetCode       *int64                    `json:"assetCode,omitempty"`
-	ReferenceIndex  *int                      `json:"referenceIndex,omitempty"`
-	UploadState     string                    `json:"uploadState,omitempty"`
-	UploadCode      *int64                    `json:"uploadCode,omitempty"`
-	UploadStage     string                    `json:"uploadStage,omitempty"`
-	UploadError     string                    `json:"uploadError,omitempty"`
-	UploadRevision  *uint64                   `json:"uploadRevision,omitempty"`
-	UploadSDKStatus *int                      `json:"uploadSdkStatus,omitempty"`
-	UploadFirst     *CanvasUploadObservation  `json:"uploadFirst,omitempty"`
-	UploadHistory   []CanvasUploadObservation `json:"uploadHistory,omitempty"`
+	ReferenceTimings []ReferenceTiming         `json:"referenceTimings,omitempty"`
+	HTTPStatus       *int                      `json:"httpStatus,omitempty"`
+	BusinessCode     *int64                    `json:"businessCode,omitempty"`
+	Stage            string                    `json:"stage,omitempty"`
+	AssetStatus      *int                      `json:"assetStatus,omitempty"`
+	TaskCode         *int64                    `json:"taskCode,omitempty"`
+	AssetCode        *int64                    `json:"assetCode,omitempty"`
+	ReferenceIndex   *int                      `json:"referenceIndex,omitempty"`
+	UploadState      string                    `json:"uploadState,omitempty"`
+	UploadCode       *int64                    `json:"uploadCode,omitempty"`
+	UploadStage      string                    `json:"uploadStage,omitempty"`
+	UploadError      string                    `json:"uploadError,omitempty"`
+	UploadRevision   *uint64                   `json:"uploadRevision,omitempty"`
+	UploadSDKStatus  *int                      `json:"uploadSdkStatus,omitempty"`
+	UploadFirst      *CanvasUploadObservation  `json:"uploadFirst,omitempty"`
+	UploadHistory    []CanvasUploadObservation `json:"uploadHistory,omitempty"`
 }
 
 // Only closed stages and finite numeric codes may be persisted or projected.
 func (d *CanvasVideoDiagnostic) Valid() bool {
 	if d == nil {
 		return true
+	}
+	if !ValidReferenceTimings(d.ReferenceTimings) {
+		return false
 	}
 	if d.HTTPStatus != nil && *d.HTTPStatus != 0 && (*d.HTTPStatus < 100 || *d.HTTPStatus > 599) {
 		return false
@@ -117,6 +121,7 @@ func (d *CanvasVideoDiagnostic) Clone() *CanvasVideoDiagnostic {
 		return nil
 	}
 	out := *d
+	out.ReferenceTimings = MergeReferenceTimings(nil, d.ReferenceTimings)
 	for _, value := range []struct {
 		src *int
 		dst **int

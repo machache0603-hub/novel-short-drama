@@ -45,7 +45,7 @@ export interface UsageRecord {
   events?: { time: string; level: string; message: string }[]
   executionMode?: string
   progress?: { phase: string; label: string; percent?: number; updatedAt: string; queue?: { position: number; total: number } }
-  browser?: { connectionName: string; lastSeen?: string; canvasSaved: boolean; submissionStarted: boolean; referenceCount: number }
+  browser?: { connectionName: string; lastSeen?: string; canvasSaved: boolean; submissionStarted: boolean; referenceCount: number; referenceTimings?: ReferenceTiming[] }
   canvas?: CanvasUsage
 }
 
@@ -64,7 +64,21 @@ export interface CanvasUsage {
   uploadedCount: number
   registeredCount: number
   taskIds?: { canvas_id?: string; canvas_sub_id?: string }
-  diagnostic?: { stage?: string; httpStatus?: number; businessCode?: number; assetStatus?: number; taskCode?: number; assetCode?: number }
+  diagnostic?: { stage?: string; httpStatus?: number; businessCode?: number; assetStatus?: number; taskCode?: number; assetCode?: number; referenceTimings?: ReferenceTiming[] }
+}
+
+export interface ReferenceTiming {
+  assetId: string
+  sha256: string
+  referenceIndex: number
+  bytes: number
+  downloadMs?: number
+  pageTransferMs?: number
+  pageValidationMs?: number
+  sdkUploadMs?: number
+  authorizationMs?: number
+  serverUploadMs?: number
+  bindingMs?: number
 }
 
 export interface UsageFilters {

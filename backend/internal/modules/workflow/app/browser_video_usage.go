@@ -136,6 +136,9 @@ func browserUsageRecord(ctx context.Context, owner int64, j domain.BrowserVideoJ
 	// Terminal audit metadata stays frozen even if the connection is later removed.
 	if r.Browser == nil || !browserTerminal(j) || !j.Published || previous == nil || previous.Phase != phase {
 		r.Browser = &domain.BrowserUsage{SubmissionStarted: j.SubmissionStarted, ReferenceCount: len(j.References)}
+		if j.Preparation != nil {
+			r.Browser.ReferenceTimings = domain.MergeReferenceTimings(nil, j.Preparation.ReferenceTimings)
+		}
 		for _, d := range state.Devices {
 			if d.ID == j.DeviceID {
 				r.Browser.ConnectionName = cleanUsageText(d.Name, nil)

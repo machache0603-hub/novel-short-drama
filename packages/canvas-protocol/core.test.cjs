@@ -5,6 +5,13 @@ const vm = require('node:vm');
 const { runJob, pageRequest, safeMediaUrl, validateMediaBytes, safeDiagnostic, safeFailure, ProtocolError } = require('./core.js');
 const { createClient, normalizeBase } = require('./client.js');
 const clone = value => JSON.parse(JSON.stringify(value));
+
+test('offscreen 只加载媒体核心时，安全诊断仍兼容没有参考图模块的上下文',()=>{
+  const context=vm.createContext({});
+  vm.runInContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'core.js'),'utf8'),context);
+  assert.equal(context.CanvasProtocol.safeDiagnostic(undefined),undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.CanvasProtocol.safeDiagnostic({httpStatus:503,secret:'private'}))),{httpStatus:503});
+});
 function harness(settings = {}) {
   const calls = [], saves = [], events = [], server = { node: null };
   const job = { id: 'cv_offline-job', attempt: 1, title: '隔离任务', model: 'seedance-2.0-fast', prompt: 'offline fixture only', params: { mode: 'text', durationSec: 5, aspectRatio: '16:9' } };
@@ -116,6 +123,49 @@ test('native progress is optional, finite, monotonic and cannot finish a video',
 });
 const reference = (index = 0, kind = 'image') => ({ assetId: 'asset-' + index, referenceIndex: index, kind, name: kind === 'image' ? 'reference.png' : 'reference.mp4', mime: kind === 'image' ? 'image/png' : 'video/mp4', size: 300, sha256: String(index + 1).repeat(64), md5: 'a'.repeat(32), ...(kind === 'image' ? { width: 640, height: 360 } : {}) });
 const uploaded = ref => ({ assetId: ref.assetId, referenceIndex: ref.referenceIndex, sha256: ref.sha256, width: 640, height: 360, ...(ref.kind === 'image' ? { uri: 'tos-cn-i-fixture/reference-' + ref.assetId, format: 'png' } : { vid: 'vfixture-reference', duration: 3, format: 'mp4', codec: 'h264' }) });
+
+test('同名不同图的 10 图加 1 视频并发完成，意图前缀、回执和 ref 引用仍按序号',{timeout:3000},async()=>{
+  const h=harness();h.job.params.mode='omni';
+  h.job.references=Array.from({length:11},(_,index)=>({...reference(index,index===4?'video':'image'),sha256:require('node:crypto').createHash('sha256').update(String(index)).digest('hex')}));
+  h.job.prompt=h.job.references.map((_,i)=>'{{ref:'+(i+1)+'}}').join(' ');
+  const started=[],finished=[],grants=[];let unlock;const allStarted=new Promise(resolve=>{unlock=resolve;});
+  const {createSerialQueue}=require('./reference-transfer.js');
+  await h.run({}, {parallelReferences:true,serialize:createSerialQueue(),authorizeWrite:async(cp,stage)=>{grants.push(stage||cp.stage);assert.ok(!cp.references||cp.references.every((ref,i)=>ref.referenceIndex===i));return true;},
+    uploadReference:async(ref,key,authorize,dispatched)=>{
+      await new Promise(r=>setTimeout(r,(10-ref.referenceIndex)*2));await authorize();
+      started.push(ref.referenceIndex);dispatched();if(started.length===11)unlock();await allStarted;
+      await new Promise(r=>setTimeout(r,(10-ref.referenceIndex)*2));finished.push(ref.referenceIndex);return uploaded(ref);
+    }});
+  assert.deepEqual(started,Array.from({length:11},(_,i)=>i));assert.notDeepEqual(finished,started);
+  assert.deepEqual(h.cp.references.map(ref=>ref.assetId),h.job.references.map(ref=>ref.assetId));
+  const operation=h.calls.find(call=>call.path.endsWith('tool/exec')).body.req.execute_request.operation;
+  assert.deepEqual(operation.attachments.map((value,i)=>i===4?value.video.vid:value.image.uri),h.job.references.map(ref=>ref.kind==='video'?'vfixture-reference':'tos-cn-i-fixture/reference-'+ref.assetId));
+  assert.deepEqual(operation.attachments.map(value=>value.prompt_placeholder),h.job.references.map((_,i)=>'{{ref:'+(i+1)+'}}'));
+  assert.deepEqual(grants.filter(value=>value.startsWith('reference:')),h.job.references.map(ref=>'reference:'+ref.assetId));
+});
+
+test('一张先失败后停止新派发，所有已派发的成功回执先保存再暂停',{timeout:3000},async()=>{
+  const h=harness();h.job.params.mode='omni';h.job.references=[reference(0),reference(1),reference(2)];
+  const {createSerialQueue,createResources}=require('./reference-transfer.js'),pool=createResources({uploadLimit:2}),started=[];
+  await assert.rejects(h.run({}, {parallelReferences:true,serialize:createSerialQueue(),uploadReference:async(ref,key,authorize,dispatched)=>{
+    const release=await authorize(signal=>pool.takeUpload(key,signal));started.push(ref.referenceIndex);dispatched();
+    if(ref.referenceIndex===1){await new Promise(r=>setTimeout(r,5));throw Object.assign(Error('sdk'),{diagnostic:{stage:'reference_upload',uploadState:'sdk_error',uploadCode:4000}});}
+    await new Promise(r=>setTimeout(r,30));release();return uploaded(ref);
+  }}),{reason:'reference_upload_unknown',phase:'review'});
+  assert.deepEqual(started,[0,1]);assert.equal(h.cp.references.length,2);
+  assert.equal(h.cp.references[0].phase,'uploaded');assert.equal(h.cp.references[1].phase,'intent');
+  assert.equal(h.events.at(-1).diagnostic.referenceIndex,1);assert.equal(h.events.at(-1).diagnostic.uploadCode,4000);
+  assert.equal(h.calls.some(call=>call.path.endsWith('doc/actions')),false);
+});
+
+test('重启后多个原 intent 独立恢复，既有身份和一次上传许可不变',{timeout:3000},async()=>{
+  const h=harness();h.job.params.mode='omni';h.job.references=[reference(0),reference(1)];h.job.referenceRecovery=7;
+  const cp={schemaVersion:1,jobId:h.job.id,attempt:1,stage:'workspace_ready',phase:'preparing',submission:'none',deadlineAt:1000000,workspaceId:'workspace-1',conversationId:'conversation-1',references:h.job.references.map(ref=>({assetId:ref.assetId,sha256:ref.sha256,referenceIndex:ref.referenceIndex,phase:'intent'}))};
+  const recovered=[],grants=[];
+  await h.run(cp,{parallelReferences:true,serialize:require('./reference-transfer.js').createSerialQueue(),uploadReference:()=>assert.fail('不得重传原图'),recoverReference:async(ref,key,original)=>{assert.equal(original.workspaceId,cp.workspaceId);await new Promise(r=>setTimeout(r,ref.referenceIndex?1:8));recovered.push(ref.referenceIndex);return uploaded(ref);},authorizeWrite:async(_cp,stage)=>{grants.push(stage);return true;}});
+  assert.deepEqual(recovered,[1,0]);assert.equal(grants.some(value=>value?.startsWith('reference:')),false);
+  assert.equal(h.cp.references.every(ref=>ref.phase==='registered'),true);assert.equal(h.calls.some(call=>call.path.endsWith('doc/create')),false);
+});
 test('mixed references retain their original order and feed exact Fast 15s registration and attachments', async () => {
   const h = harness(); h.job.params.mode = 'omni'; h.job.params.durationSec = 15;
   h.job.references = [reference(0, 'video'), reference(1)]; h.job.prompt = 'Use {{ref 2}} and {{ref 1}}';

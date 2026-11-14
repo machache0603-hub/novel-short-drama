@@ -11,6 +11,28 @@
   const failure = state => !['resume_requested','resume_started','resume_active','upload_completed'].includes(state);
   const integer = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'string' && /^-?\d{1,16}$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   const own = (value, key) => { try { return value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value,key)?.value : undefined; } catch { return undefined; } };
+  const timingKeys = ['downloadMs','pageTransferMs','pageValidationMs','sdkUploadMs','authorizationMs','serverUploadMs','bindingMs'];
+  function timings(values) {
+    if (!Array.isArray(values)) return undefined;
+    const result=[], seen=new Set();
+    for (const value of values.slice(0,11)) {
+      if (!value || typeof value.assetId!=='string' || !/^[\w:-]{1,200}$/.test(value.assetId) || value.assetId==='0' || !/^[a-f0-9]{64}$/.test(value.sha256||'') || !Number.isInteger(value.referenceIndex) || value.referenceIndex<0 || value.referenceIndex>10 || seen.has(value.referenceIndex) || !Number.isSafeInteger(value.bytes) || value.bytes<1 || value.bytes>100*1024*1024) continue;
+      const out={assetId:value.assetId,sha256:value.sha256,referenceIndex:value.referenceIndex,bytes:value.bytes};
+      for (const key of timingKeys) if (Number.isSafeInteger(value[key]) && value[key]>=0 && value[key]<=86400000) out[key]=value[key];
+      seen.add(value.referenceIndex);result.push(out);
+    }
+    return result.sort((a,b)=>a.referenceIndex-b.referenceIndex);
+  }
+  function mergeTimings(before,after) {
+    if (!Array.isArray(before) && !Array.isArray(after)) return undefined;
+    const result=new Map();
+    for (const value of [...(timings(before)||[]),...(timings(after)||[])]) {
+      const old=result.get(value.referenceIndex);
+      if (old && (old.assetId!==value.assetId || old.sha256!==value.sha256 || old.bytes!==value.bytes)) continue;
+      result.set(value.referenceIndex,{...value,...old});
+    }
+    return [...result.values()].sort((a,b)=>a.referenceIndex-b.referenceIndex);
+  }
   function observation(value) {
     if (!value || !Number.isInteger(value.referenceIndex) || value.referenceIndex<0 || value.referenceIndex>10 || !Number.isSafeInteger(value.revision) || value.revision<0 || !states.includes(value.state)) return undefined;
     const out={referenceIndex:value.referenceIndex,revision:value.revision,state:value.state};
@@ -24,6 +46,7 @@
   function sanitize(value) {
     if(value?.stage!=='reference_upload')return {};
     const out={};
+    const measured=timings(value.referenceTimings);if(measured)out.referenceTimings=measured;
     if(Number.isInteger(value.referenceIndex)&&value.referenceIndex>=0&&value.referenceIndex<=10)out.referenceIndex=value.referenceIndex;
     if(states.includes(value.uploadState))out.uploadState=value.uploadState;
     if(Number.isSafeInteger(value.uploadCode))out.uploadCode=value.uploadCode;
@@ -36,7 +59,8 @@
     return out;
   }
   function merge(previous, next) {
-    const before=sanitize(previous),after=sanitize(next),out={stage:'reference_upload',...after};
+    const before=sanitize(previous),after=sanitize(next),out={stage:'reference_upload',...before,...after};
+    const measured=mergeTimings(before.referenceTimings,after.referenceTimings);if(measured)out.referenceTimings=measured;
     if(Number.isInteger(next?.httpStatus)&&next.httpStatus>=100&&next.httpStatus<=599)out.httpStatus=next.httpStatus;
     if(Number.isSafeInteger(next?.businessCode))out.businessCode=next.businessCode;
     // Legacy records without this evidence are not invented into a first event.
@@ -100,7 +124,7 @@
       return {state:'paused',...detail};
     } catch { return {state:'resume_unsupported'}; }
   }
-  const api={version:1,states,stages,classes,observation,sanitize,merge,equal,capture,binding,probe,isFailure:failure};
+  const api={version:1,states,stages,classes,observation,sanitize,merge,equal,capture,binding,probe,timings,mergeTimings,isFailure:failure};
   if(install){window.__mojianCanvasUploadDiagnosticsV1=api;return {version:1};}
   return api;
 });

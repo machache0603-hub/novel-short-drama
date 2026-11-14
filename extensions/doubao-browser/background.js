@@ -13,6 +13,7 @@ import { referenceRequest } from './reference-client.js'
 import { inspectTransfer, startTransfer, transferRequest } from './video-transfer-client.js'
 import { sameTransfer, transferDelivery, transferFailure, TRANSFER_TARGET } from './video-transfer-state.js'
 import { advanceBatchReferences } from './reference-batch.js'
+import { mergeReferenceTimings } from './reference-timings.js'
 import { directReferencePage } from './direct-reference-page.js'
 import { nativeReferencePage } from './native-reference-page.js'
 import { canWatchProgress, validProgressSignal } from './progress-watch.js'
@@ -490,15 +491,24 @@ async function prepareOne(config, job, scope = primaryScope, window) {
         throw error
       }
     }
-    const progress = async preparation => {
+    let preparationWrites=Promise.resolve()
+    const serializePreparation=operation=>{const result=preparationWrites.then(operation);preparationWrites=result;preparationWrites.catch(()=>{});return result}
+    const progress = preparation => serializePreparation(async () => {
       const latest = (await scope.read()).local
-      await scope.save({ ...latest, preparation })
-      await report(config, job, 'preparing', { preparation })
-    }
-    const savePreparation = async next => {
+      const measured={...preparation,referenceTimings:mergeReferenceTimings(latest?.preparation?.referenceTimings,preparation.referenceTimings)}
+      await scope.save({ ...latest, preparation:measured })
+      await report(config, job, 'preparing', { preparation:measured })
+    })
+    const savePreparation = next => serializePreparation(async () => {
       const latest = (await scope.read()).local
       await scope.save({ ...next, preparation: latest?.jobId === next.jobId ? latest.preparation : next.preparation })
-    }
+    })
+    const observeTiming=timing=>serializePreparation(async()=>{
+      const latest=(await scope.read()).local
+      const preparation={...latest.preparation,referenceTimings:mergeReferenceTimings(latest.preparation?.referenceTimings,[timing])}
+      await scope.save({...latest,preparation})
+      await report(config,job,'preparing',{preparation})
+    })
     if (!window && await chrome.offscreen.hasDocument()) await referenceRequest('clear').catch(() => {})
     local = await advanceVideoPreparation(job, local, {
       plannedNodes: true, nativeDraft, save: savePreparation,
@@ -506,7 +516,7 @@ async function prepareOne(config, job, scope = primaryScope, window) {
       verifyRetryNode: payload => page(() => retryPageCall(local.tabId, 'verify', payload)),
       call: (command, payload) => page(() => nodeCall(local.tabId, command, payload), false, true),
       directReference: next => advanceBatchReferences(job, next, {
-        save: savePreparation, progress, confirmActive, pageConfirmsActive: !!window || nativeDraft,
+        save: savePreparation, progress, observeTiming, confirmActive, pageConfirmsActive: !!window || nativeDraft,
         api: (path, body, method) => api(config, path, body, method, job),
         page: (command, payload) => page(() => directReferenceCall(next.tabId, command, payload), true, true),
         native: (command, payload) => page(() => nativeReferenceCall(next.tabId, command, payload), true, true),

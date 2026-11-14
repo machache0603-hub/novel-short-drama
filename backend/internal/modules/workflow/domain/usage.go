@@ -65,12 +65,13 @@ type UsageProgress struct {
 }
 
 type BrowserUsage struct {
-	ConnectionID      string `json:"connectionId,omitempty"`
-	ConnectionName    string `json:"connectionName"`
-	LastSeen          string `json:"lastSeen,omitempty"`
-	CanvasSaved       bool   `json:"canvasSaved"`
-	SubmissionStarted bool   `json:"submissionStarted"`
-	ReferenceCount    int    `json:"referenceCount"`
+	ReferenceTimings  []ReferenceTiming `json:"referenceTimings,omitempty"`
+	ConnectionID      string            `json:"connectionId,omitempty"`
+	ConnectionName    string            `json:"connectionName"`
+	LastSeen          string            `json:"lastSeen,omitempty"`
+	CanvasSaved       bool              `json:"canvasSaved"`
+	SubmissionStarted bool              `json:"submissionStarted"`
+	ReferenceCount    int               `json:"referenceCount"`
 }
 
 type UsageEvent struct {

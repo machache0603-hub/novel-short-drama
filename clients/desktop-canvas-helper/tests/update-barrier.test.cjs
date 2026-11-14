@@ -9,6 +9,15 @@ function fixture(options = {}) {
   const barrier = createUpdateBarrier({ freeze: () => { frozen = true; }, currentConnection: () => connection, readConnection: async () => connection, getJob: async () => options.job, ...options, activity: () => typeof options.activity === 'function' ? options.activity() : options.activity || {} });
   return { barrier:async()=>{const value=await barrier();return value?.code??value;},inspect:barrier,frozen:()=>frozen };
 }
+
+test('并发产生的多个原上传 intent 仍阻止安装，不因某一张已有回执放行',async()=>{
+  const connection={pendingJob:{id:'cv_original',attempt:1}}
+  const references=[{assetId:'a',referenceIndex:0,phase:'uploaded'},{assetId:'b',referenceIndex:1,phase:'intent'},{assetId:'c',referenceIndex:2,phase:'intent'}]
+  for(const phase of ['preparing','review','attention']){
+    const result=await fixture({connection,job:{id:'cv_original',attempt:1,phase,checkpoint:{schemaVersion:1,references}}}).barrier()
+    assert.equal(result,phase==='preparing'?'pending_task':'pending_review')
+  }
+});
 test('installation freezes claims before any asynchronous work and rejects in-flight operations', async () => {
   for (const [field, reason] of [['active','task_active'],['claimInFlight','claim_in_flight'],['pairInFlight','pairing_in_flight']]) {
     const f = fixture({ activity: { [field]: true }, readConnection: () => { throw Error('must not read'); } });

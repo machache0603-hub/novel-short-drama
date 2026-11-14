@@ -350,6 +350,10 @@ func (s *service) UpdateBrowserVideo(ctx context.Context, token, id string, even
 	if !validBrowserPreparation(event.Preparation, len(j.References)) {
 		return browserError("无效的准备进度")
 	}
+	if !browserReferenceTimingsMatch(*j, event.Preparation) {
+		return browserError("素材耗时诊断与原任务不一致")
+	}
+	event.Preparation = mergeBrowserPreparation(j.Preparation, event.Preparation)
 	if err := applyBrowserTarget(j, event); err != nil {
 		return err
 	}

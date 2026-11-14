@@ -42,13 +42,11 @@
       try { response = await fetcher(base + jobPath(id) + '/references/' + encodeURIComponent(ref.assetId), { headers: { Authorization: 'Bearer ' + token, 'X-Canvas-Job-Attempt': String(attempt), ...(options.sessionId ? { 'X-Canvas-Session-ID': options.sessionId } : {}), ...(options.workerId ? { 'X-Canvas-Worker-ID': options.workerId } : {}), ...(options.referencesVersion === 1 ? { 'X-Canvas-References-Version': '1' } : {}), ...(/^\d+\.\d+\.\d+$/.test(options.version || '') ? { 'X-Canvas-Client-Version': options.version } : {}) }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(180000) }); }
       catch { throw error('transport_timeout'); }
       if (!response.ok || Number(response.headers.get('content-length') || ref.size) !== ref.size || response.headers.get('content-type')?.split(';')[0] !== ref.mime || !response.body) throw error('reference_invalid');
-      const reader = response.body.getReader(), parts = []; let size = 0;
+      const reader = response.body.getReader(), bytes=new Uint8Array(ref.size); let size = 0;
       try {
-        for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > ref.size) { await reader.cancel(); throw error('reference_invalid'); } parts.push(value); }
+        for (;;) { const { done, value } = await reader.read(); if (done) break; if (size+value.length > ref.size) { await reader.cancel(); throw error('reference_invalid'); } bytes.set(value,size);size+=value.length; }
       } finally { reader.releaseLock(); }
       if (size !== ref.size) throw error('reference_invalid');
-      const bytes = new Uint8Array(size); let offset = 0;
-      for (const part of parts) { bytes.set(part, offset); offset += part.length; }
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
       if (hash !== ref.sha256) throw error('reference_invalid');
       return bytes;

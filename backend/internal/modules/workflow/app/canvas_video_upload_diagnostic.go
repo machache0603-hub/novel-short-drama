@@ -8,6 +8,17 @@ import (
 )
 
 func canvasUploadDiagnosticMatches(j domain.CanvasVideoJob, d *domain.CanvasVideoDiagnostic) bool {
+	if d != nil {
+		for _, timing := range d.ReferenceTimings {
+			if timing.ReferenceIndex >= len(j.References) {
+				return false
+			}
+			ref := j.References[timing.ReferenceIndex]
+			if ref.AssetID != timing.AssetID || ref.SHA256 != timing.SHA256 || ref.Size != timing.Bytes {
+				return false
+			}
+		}
+	}
 	if d == nil || d.Stage != "reference_upload" {
 		return true
 	}
@@ -37,6 +48,9 @@ func canvasMergeUploadDiagnostic(previous, next *domain.CanvasVideoDiagnostic) *
 		return nil
 	}
 	out := next.Clone()
+	if previous != nil {
+		out.ReferenceTimings = domain.MergeReferenceTimings(previous.ReferenceTimings, next.ReferenceTimings)
+	}
 	if previous == nil || !previous.Valid() || previous.Stage != "reference_upload" || next.Stage != "reference_upload" {
 		return out
 	}

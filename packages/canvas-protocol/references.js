@@ -6,7 +6,7 @@
   else root.CanvasProtocolReferences = api;
 })(globalThis, function (uploadDiagnostics) {
   'use strict';
-  const LIMITS = Object.freeze({ images: 10, videos: 1, imageBytes: 20 * 1024 * 1024, videoBytes: 100 * 1024 * 1024, chunkBytes: 512 * 1024 });
+  const LIMITS = Object.freeze({ images: 10, videos: 1, imageBytes: 20 * 1024 * 1024, videoBytes: 100 * 1024 * 1024, chunkBytes: 2 * 1024 * 1024 });
   const validId = value => typeof value === 'string' && /^[\w:-]{1,200}$/.test(value) && value !== '0';
   const validUri = value => typeof value === 'string' && /^tos-[\w-]+\/[\w./-]{1,1900}$/.test(value) && !value.includes('..');
   const invalid = () => { throw Object.assign(new Error('reference_invalid'), { reason: 'reference_invalid' }); };
@@ -97,7 +97,7 @@
     const guard = () => { if (!inScope()) throw new Error('page_changed'); };
     const store = state.referenceUploads ||= Object.create(null);
     let entry = validId(input?.requestId) ? store[input.requestId] : undefined;
-    const snapshot = value => value ? { ok: value.phase !== 'failed' && value.phase !== 'unknown', phase: value.phase, received: value.received, ...(value.receipt ? { receipt: { ...value.receipt } } : {}), ...(value.diagnostic ? { diagnostic: { ...value.diagnostic } } : {}), ...(value.reason ? { reason: value.reason, dispatched: value.dispatched } : {}) } : { ok: true, phase: 'unknown' };
+    const snapshot = value => value ? { ok: value.phase !== 'failed' && value.phase !== 'unknown', phase: value.phase, received: value.received, ...(value.validationMs!==undefined?{validationMs:value.validationMs}:{}), ...(value.receipt ? { receipt: { ...value.receipt } } : {}), ...(value.diagnostic ? { diagnostic: { ...value.diagnostic } } : {}), ...(value.reason ? { reason: value.reason, dispatched: value.dispatched } : {}) } : { ok: true, phase: 'unknown' };
     const release = value => { value.chunks = []; value.received = 0; delete value.file; delete value.decoded; };
     const note = (value, uploadState, detail = {}) => {
       const diagnostic={stage:'reference_upload',referenceIndex:value.reference.referenceIndex,uploadState,uploadRevision:value.recoveryRevision||0,...detail};
@@ -115,28 +115,6 @@
     // Its type/presence proves neither success nor failure. Never cancel without
     // a specific handle: some SDK versions treat an empty argument as cancel-all.
     const cancelUpload = value => { if (value.sdkKey == null) return; try { value.uploader?.getInstance().cancel(value.sdkKey); } catch { /* Keep the original intent tombstone. */ } };
-    const md5 = bytes => {
-      // RFC 1321; the source bytes were independently SHA-256 verified first.
-      const words = new Uint32Array((((bytes.length + 8) >>> 6) + 1) * 16);
-      for (let i = 0; i < bytes.length; i++) words[i >>> 2] |= bytes[i] << ((i & 3) * 8);
-      words[bytes.length >>> 2] |= 0x80 << ((bytes.length & 3) * 8); words[words.length - 2] = (bytes.length * 8) >>> 0; words[words.length - 1] = Math.floor(bytes.length / 0x20000000);
-      const shifts = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
-      const constants = Array.from({ length: 64 }, (_, index) => Math.floor(Math.abs(Math.sin(index + 1)) * 0x100000000) >>> 0);
-      let a = 0x67452301, b = 0xefcdab89, c = 0x98badcfe, d = 0x10325476;
-      for (let block = 0; block < words.length; block += 16) {
-        let aa = a, bb = b, cc = c, dd = d;
-        for (let i = 0; i < 64; i++) {
-          const round = i >>> 4;
-          const f = round === 0 ? (bb & cc) | (~bb & dd) : round === 1 ? (dd & bb) | (~dd & cc) : round === 2 ? bb ^ cc ^ dd : cc ^ (bb | ~dd);
-          const index = round === 0 ? i : round === 1 ? (5 * i + 1) % 16 : round === 2 ? (3 * i + 5) % 16 : (7 * i) % 16;
-          const sum = (aa + f + constants[i] + words[block + index]) | 0;
-          const shift = shifts[round * 4 + (i & 3)], next = (bb + ((sum << shift) | (sum >>> (32 - shift)))) | 0;
-          aa = dd; dd = cc; cc = bb; bb = next;
-        }
-        a = (a + aa) | 0; b = (b + bb) | 0; c = (c + cc) | 0; d = (d + dd) | 0;
-      }
-      return [a, b, c, d].map(word => [0, 8, 16, 24].map(shift => ((word >>> shift) & 255).toString(16).padStart(2, '0')).join('')).join('');
-    };
     const getUploader = async kind => {
       if (!['image', 'video'].includes(kind)) throw new Error('reference_invalid');
       try {
@@ -183,8 +161,8 @@
         }
         const ref = input.reference;
         if (!ref || !validId(ref.assetId) || !['image', 'video'].includes(ref.kind) || !Number.isSafeInteger(ref.referenceIndex) || ref.referenceIndex < 0 || ref.referenceIndex > 10 || !Number.isSafeInteger(ref.size) || ref.size <= 0 || ref.size > (ref.kind === 'image' ? 20 : 100) * 1024 * 1024 || !/^[a-f0-9]{64}$/.test(ref.sha256 || '') || ref.md5 !== undefined && !/^[a-f0-9]{32}$/.test(ref.md5) || !(ref.kind === 'image' ? ['image/png', 'image/jpeg', 'image/webp'].includes(ref.mime) : ref.mime === 'video/mp4') || typeof ref.name !== 'string' || !ref.name || ref.name.length > 255 || /[\\/\0]/.test(ref.name)) return failed('reference_invalid');
-        if (Object.keys(store).length >= 11 || Object.values(store).some(value => ['receiving', 'validating', 'validated', 'prepared', 'uploading'].includes(value.phase))) return failed('reference_upload_unknown');
-        if (Object.values(store).some(value => value.reference.assetId === ref.assetId)) return failed('reference_upload_unknown');
+        if (Object.keys(store).length >= 11) return failed('reference_upload_unknown');
+        if (Object.values(store).some(value => value.reference.assetId === ref.assetId || value.reference.referenceIndex===ref.referenceIndex)) return failed('reference_upload_unknown');
         if (Object.values(store).filter(value => value.reference.kind === ref.kind).length >= (ref.kind === 'image' ? 10 : 1)) return failed('reference_invalid');
         // A permit used for an earlier file cannot continue this new file.
         // Only a later explicit owner action advances beyond this watermark.
@@ -212,14 +190,16 @@
         return snapshot(entry);
       }
       if (!entry) return { ok: true, phase: 'unknown' };
+      if(action==='wait'){if(entry.waiting)await entry.waiting;return snapshot(entry);}
       if (action === 'append') {
         if (entry.phase !== 'receiving') return snapshot(entry);
-        if (!Number.isSafeInteger(input.offset) || input.offset !== entry.received || typeof input.data !== 'string' || !input.data.length || input.data.length > 699052 || input.data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(input.data)) { terminal(entry, 'reference_invalid'); return snapshot(entry); }
+        if (!Number.isSafeInteger(input.offset) || input.offset !== entry.received || typeof input.data !== 'string' || !input.data.length || input.data.length > 2796204 || input.data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(input.data)) { terminal(entry, 'reference_invalid'); return snapshot(entry); }
         let raw; try { raw = atob(input.data); } catch { terminal(entry, 'reference_invalid'); return snapshot(entry); }
-        if (!raw.length || raw.length > 512 * 1024 || entry.received + raw.length > entry.reference.size) { terminal(entry, 'reference_invalid'); return snapshot(entry); }
-        entry.chunks.push(Uint8Array.from(raw, char => char.charCodeAt(0))); entry.received += raw.length; return snapshot(entry);
+        if (!raw.length || raw.length > 2 * 1024 * 1024 || entry.received + raw.length > entry.reference.size) { terminal(entry, 'reference_invalid'); return snapshot(entry); }
+        const decoded=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)decoded[i]=raw.charCodeAt(i);
+        entry.chunks.push(decoded); entry.received += raw.length; return snapshot(entry);
       }
-      if (action !== 'start' && action !== 'prepare') return failed('reference_invalid');
+      if (!['start','dispatch','prepare'].includes(action)) return failed('reference_invalid');
       if (action === 'prepare') {
       if (entry.phase === 'validated') {
         const uploader = await getUploader(entry.reference.kind); guard();
@@ -229,11 +209,12 @@
       if (entry.phase !== 'receiving') return snapshot(entry);
       if (entry.received !== entry.reference.size) { terminal(entry, 'reference_invalid'); return snapshot(entry); }
       entry.phase = 'validating';
+      const validationClock=()=>globalThis.performance?.now()??Date.now(),validationStarted=validationClock();
       const ref = entry.reference, file = new File(entry.chunks, ref.name, { type: ref.mime }); release(entry);
       const bytes = new Uint8Array(await file.arrayBuffer()); guard();
       const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join(''); guard();
       if (digest !== ref.sha256 || file.size !== ref.size) throw new Error('reference_invalid');
-      const actualMd5 = md5(bytes); if (ref.md5 && actualMd5 !== ref.md5) throw new Error('reference_invalid');
+      // SHA256 已与服务端快照逐字节校验，MD5 直接沿用同一快照，不再重复扫描文件。
       const signature = ref.mime === 'image/png' ? bytes[0] === 137 && String.fromCharCode(...bytes.subarray(1, 4)) === 'PNG' : ref.mime === 'image/jpeg' ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 : ref.mime === 'image/webp' ? String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP' : String.fromCharCode(...bytes.subarray(4, 8)) === 'ftyp';
       if (!signature) throw new Error('reference_invalid');
       let decoded;
@@ -251,6 +232,7 @@
       if (entry.phase !== 'validating') return snapshot(entry);
       if (!Number.isSafeInteger(decoded.width) || decoded.width <= 0 || !Number.isSafeInteger(decoded.height) || decoded.height <= 0 || ref.width !== undefined && ref.width !== decoded.width || ref.height !== undefined && ref.height !== decoded.height || ref.kind === 'video' && (!Number.isFinite(decoded.duration) || decoded.duration <= 0)) throw new Error('reference_invalid');
       entry.file = file; entry.decoded = decoded; entry.phase = 'validated';
+      entry.validationMs=Math.max(0,Math.round(validationClock()-validationStarted));
       const uploader = await getUploader(ref.kind); guard(); if (entry.phase !== 'validated') return snapshot(entry);
       entry.uploader = uploader; entry.phase = 'prepared';
       return snapshot(entry);
@@ -309,7 +291,7 @@
         } catch { failedUpload(undefined, 'sdk_rejected'); }
       });
       entry.resume = typeof uploader.resume === 'function' ? () => (entry.waiting = wait(true)) : undefined;
-      entry.waiting = wait(false); await entry.waiting;
+      entry.waiting = wait(false); if(action!=='dispatch')await entry.waiting;
       return snapshot(entry);
     } catch (error) {
       const reason = ['reference_invalid', 'reference_upload_unavailable', 'page_changed'].includes(error?.message) ? error.message : entry?.dispatched ? 'reference_upload_unknown' : 'reference_invalid';
@@ -317,5 +299,5 @@
       return failed(reason, entry?.dispatched === true, entry?.diagnostic);
     }
   }
-  return { pageReference, installUploadDiagnostics:uploadDiagnostics.install, safeUploadDiagnostic:uploadDiagnostics.sanitize, mergeUploadDiagnostic:uploadDiagnostics.merge, sameUploadDiagnostic:uploadDiagnostics.equal, validateReference, validateReceipt, receiptRecord, cachedReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS };
+  return { pageReference, installUploadDiagnostics:uploadDiagnostics.install, safeUploadDiagnostic:uploadDiagnostics.sanitize, safeReferenceTimings:uploadDiagnostics.timings, mergeReferenceTimings:uploadDiagnostics.mergeTimings, mergeUploadDiagnostic:uploadDiagnostics.merge, sameUploadDiagnostic:uploadDiagnostics.equal, validateReference, validateReceipt, receiptRecord, cachedReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS };
 });

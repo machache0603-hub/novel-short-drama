@@ -131,6 +131,10 @@ type service struct {
 	browserEvents             browserRunEvents
 	browserVideos             *repository.BrowserVideoStore
 	browserUploads            map[string]bool
+	browserUploadPreparing    map[string]bool
+	browserUploadBytes        int64
+	browserMemoryChanged      chan struct{}
+	browserUploader           *doubaoweb.Uploader
 	browserImageSlots         chan struct{}
 	browserUpload             func(context.Context, doubaoweb.Ticket, string, []byte) error
 	taskDefaults              *repository.TaskDefaultsStore

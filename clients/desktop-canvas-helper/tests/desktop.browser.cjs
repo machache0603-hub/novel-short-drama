@@ -9,6 +9,9 @@ const http = require('node:http');
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const root = path.resolve(__dirname, '../../..');
+const sourceArgIndex=process.argv.indexOf('--source-root'),sourceRoot=sourceArgIndex>=0?path.resolve(process.argv[sourceArgIndex+1]):root;
+const fullReferences=process.argv.includes('--all-references'),baseline=sourceRoot!==root;
+const concurrency=require(path.join(root,'packages/canvas-protocol/tests/reference-concurrency-report.cjs'));
 const protocol = require(path.join(root, 'packages/canvas-protocol/core.js'));
 const { _electron } = require(require.resolve('playwright', { paths: [path.join(root, 'services/doubao-host')] }));
 const referenceFixture = require(path.join(root, 'packages/canvas-protocol/tests/reference-browser-fixture.cjs'));
@@ -25,7 +28,8 @@ async function main() {
   const movie = mediaFile ? await fs.readFile(mediaFile) : Buffer.from('0000ftypisom00000000000000000000');
   const mediaFormat = protocol.validateMediaBytes(movie), mediaHash = createHash('sha256').update(movie).digest('hex');
   const fixtureMedia = path.join(directory, 'fixture-media' + mediaFormat.extension); await fs.writeFile(fixtureMedia, movie);
-  const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference')});
+  const referenceFixtures = await referenceFixture.references({jpeg:process.argv.includes('--jpeg-reference'),full:fullReferences});
+  const readTimes=[];
   const events = [], permits = new Set(), permitTimes = [], referenceReads = [], uploadedHashes = []; let job, uploads = 0, rejectUpload = false, mediaMetadata = null;
   const server = http.createServer(async (request, response) => {
     const chunks = []; for await (const chunk of request) chunks.push(chunk);
@@ -36,7 +40,7 @@ async function main() {
       assert.equal(request.headers.authorization, 'Bearer cv.electron-fixture');
       if (request.url.endsWith('/claim-next') || job?.references?.length && (request.url.endsWith('/result') || request.method === 'GET' && request.url.includes('/jobs/') && !request.url.includes('/references/'))) {
         assert.equal(request.headers['x-canvas-references-version'], '1', 'reference capability required for claim, job read and result upload');
-        assert.equal(request.headers['x-canvas-client-version'], require('../package.json').version);
+        assert.equal(request.headers['x-canvas-client-version'], require(path.join(sourceRoot,'clients/desktop-canvas-helper/package.json')).version);
       }
       if (request.url.endsWith('/claim-next')) {
         if (job) job.sessionId = body.sessionId;
@@ -46,7 +50,7 @@ async function main() {
       else if (request.url.includes('/references/')) {
         assert.equal(request.headers['x-canvas-job-attempt'], '1');
         const fixture = referenceFixtures.find(value => request.url.endsWith('/' + value.reference.assetId)); assert.ok(fixture);
-        referenceReads.push(fixture.reference.assetId); response.writeHead(200, { 'content-type': fixture.reference.mime, 'content-length': fixture.bytes.length }); response.end(fixture.bytes); return;
+        referenceReads.push(fixture.reference.assetId);const timing={index:fixture.reference.referenceIndex,started:Date.now()};readTimes.push(timing);if(fullReferences)await new Promise(resolve=>setTimeout(resolve,35+(timing.index%4)*10));timing.completedAt=Date.now(); response.writeHead(200, { 'content-type': fixture.reference.mime, 'content-length': fixture.bytes.length }); response.end(fixture.bytes); return;
       }
       else if (request.url.endsWith('/permit')) { const key = job.id + ':' + body.stage; result = { allowed: !permits.has(key) }; permits.add(key); permitTimes.push({ key, at: Date.now() }); }
       else if (request.url.endsWith('/events')) {
@@ -69,9 +73,9 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let application;
   try {
-    application = await _electron.launch({ executablePath, args: [path.join(root, 'clients/desktop-canvas-helper'), '--single-session', '--data-dir=' + path.join(directory, 'data')], timeout: 30000 });
+    application = await _electron.launch({ executablePath, args: [path.join(sourceRoot, 'clients/desktop-canvas-helper'), '--single-session', '--data-dir=' + path.join(directory, 'data')], timeout: 30000 });
     await application.evaluate(({ session }, input) => {
-      const fixture = globalThis.__canvasFixture = { creates: 0, submits: 0, node: null, blockRemote: false, blockedCalls: 0, media: process.getBuiltinModule('fs').readFileSync(input.mediaFile), mime: input.mime, nativeUploads: [], registrations: [], referenceJob: false };
+      const fixture = globalThis.__canvasFixture = { creates: 0, submits: 0, node: null, blockRemote: false, blockedCalls: 0, media: process.getBuiltinModule('fs').readFileSync(input.mediaFile), mime: input.mime, nativeUploads: [], registrations: [], referenceJob: false, activeUploads:0, peakUploads:0 };
       session.fromPartition('persist:canvas-protocol-v1').protocol.handle('https', async request => {
         if (fixture.blockRemote) { fixture.blockedCalls++; return new Response('session unavailable', { status: 403 }); }
         const url = new URL(request.url), packet = data => new Response(JSON.stringify({ code: 0, data }), { headers: { 'content-type': 'application/json' } });
@@ -84,7 +88,7 @@ async function main() {
         if (url.pathname === '/fixture/native-resume') { fixture.resumes=(fixture.resumes||0)+1; return new Response('{}'); }
         if (url.pathname === '/fixture/native-upload') {
           const bytes = Buffer.from(await request.arrayBuffer());
-          fixture.nativeUploads.push({ kind: url.searchParams.get('kind'), sha256: process.getBuiltinModule('crypto').createHash('sha256').update(bytes).digest('hex'), size: bytes.length, at: Date.now() });
+          const index=Number(url.searchParams.get('index')),value={kind:url.searchParams.get('kind'),sha256:process.getBuiltinModule('crypto').createHash('sha256').update(bytes).digest('hex'),size:bytes.length,at:Date.now(),index,invocation:Number(url.searchParams.get('invocation'))};fixture.nativeUploads.push(value);fixture.peakUploads=Math.max(fixture.peakUploads,++fixture.activeUploads);if(input.fullReferences)await new Promise(resolve=>setTimeout(resolve,900+(10-index)*30));else if(fixture.sdkRecoverable)await new Promise(resolve=>setTimeout(resolve,80));value.completedAt=Date.now();fixture.activeUploads--;
           return packet({});
         }
         const body = await request.json();
@@ -96,6 +100,7 @@ async function main() {
         if (url.pathname.endsWith('/doc/get')) return packet({ snapshot: { canvas_workspace_id: 'workspace-1', version: '3', doc: { items: fixture.node ? { [fixture.node.id]: fixture.node } : {} } }, idgen_session: 'Abc1234567' });
         if (url.pathname.endsWith('/doc/actions')) { fixture.node = body.req.actions[0].target_item; return packet({ is_success: true, results: [{ result_code: 0, result_item: fixture.node }] }); }
         if (url.pathname.endsWith('/tool/exec')) {
+          if(input.fullReferences){const operation=body.req.execute_request.operation;const values=operation.attachments.map((value,index)=>index===0?value.video.vid:value.image.uri);if(JSON.stringify(values)!==JSON.stringify(['vfixturevideo',...Array.from({length:10},(_,index)=>'tos-fixture/reference-'+(index+1)+'.png')]))throw Error('reference attachment identity changed');if(JSON.stringify(operation.attachments.map(value=>value.prompt_placeholder))!==JSON.stringify(Array.from({length:11},(_,index)=>'{{ref:'+(index+1)+'}}')))throw Error('reference placeholder order changed');}
           if (fixture.referenceJob) {
             const operation = body.req.execute_request.operation;
             if (operation.use_model !== 'seedance_v2.0' || operation.video_param.duration !== 15 || operation.video_param.ratio !== '16:9' || operation.prompt !== 'video {{ref:1}} image {{ref:2}}' || JSON.stringify(operation.attachments.map(value => value.attachment_type)) !== '[2,1]' || JSON.stringify(operation.attachments.map(value => value.prompt_placeholder)) !== '["{{ref:1}}","{{ref:2}}"]') throw Error('Reference operation changed');
@@ -107,7 +112,7 @@ async function main() {
         }
         return new Response('blocked', { status: 403 });
       });
-    }, { mediaFile: fixtureMedia, mime: mediaFormat.mime, script: referenceFixture.pageScript() + referenceFixture.progressScript() });
+    }, { mediaFile: fixtureMedia, mime: mediaFormat.mime, fullReferences,script: referenceFixture.pageScript(fullReferences?referenceFixtures.map(value=>value.reference):undefined) + referenceFixture.progressScript() });
     if (mediaFile) {
       mediaMetadata = await application.evaluate(async ({ BrowserWindow, session }) => {
         const player = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition('persist:canvas-protocol-v1'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
@@ -125,6 +130,13 @@ async function main() {
     await window.locator('#pair').click();
     await window.waitForFunction(() => document.getElementById('badge').textContent === '正在领取');
     const waitPhase = async wanted => { const start = Date.now(); while (!wanted.includes(job.phase)) { if (Date.now() - start > 45000) throw Error('Reference fixture timeout: ' + job.phase + ' ' + JSON.stringify(events.at(-1))); await new Promise(resolve => setTimeout(resolve, 100)); } };
+    if(fullReferences){
+      job={id:'cv_electron_all_references',attempt:1,title:'隔离 10 图加 1 视频',model:'seedance-2.0-fast',prompt:referenceFixtures.map((_,i)=>'{{ref:'+(i+1)+'}}').join(' '),params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},references:referenceFixtures.map(value=>structuredClone(value.reference)),phase:'preparing'};
+      await waitPhase(['done','attention','review','failed']);assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
+      const counters=await application.evaluate(()=>({nativeUploads:globalThis.__canvasFixture.nativeUploads,registrations:globalThis.__canvasFixture.registrations,peakUploads:globalThis.__canvasFixture.peakUploads}));
+      const report=concurrency.report({runtime:'electron',baseline,fixtures:referenceFixtures,job,reads:referenceReads,readTimes,events:events.filter(value=>value.jobId===job.id),permits,directory,...counters});
+      await fs.writeFile(path.join(directory,'reference-concurrency.json'),JSON.stringify(report,null,2));await window.screenshot({path:path.join(directory,'reference-concurrency.png')});console.log(JSON.stringify(report));return;
+    }
     let referenceCounters;
     const focusedRecovery=process.argv.includes('--upload-recovery-only');
     if(!focusedRecovery){
@@ -200,13 +212,10 @@ async function main() {
     const readsBefore=referenceReads.length;
     await window.locator('#toggle').click();await waitPhase(['review','attention','failed']);
     const originalWorkspace=job.checkpoint.workspaceId;
-    for(let index=0;index<2;index++){
-      assert.equal(job.phase,'review',JSON.stringify(events.at(-1)));assert.equal(job.checkpoint.references[index].phase,'intent');
-      const diagnostic=events.at(-1).diagnostic;assert.equal(diagnostic.stage,'reference_upload');assert.equal(diagnostic.referenceIndex,index);assert.equal(diagnostic.uploadState,'sdk_error');assert.equal(diagnostic.uploadCode,4000);assert.equal(diagnostic.httpStatus,503);assert.equal(diagnostic.uploadStage,'prepare');assert.equal(diagnostic.uploadFirst.code,4000);assert.equal(diagnostic.uploadFirst.referenceIndex,0);assert.ok(diagnostic.uploadHistory.length<=8);assert.ok(!JSON.stringify(diagnostic).includes('private'));
-      await window.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=index+1;
-      await window.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);
-      assert.equal(job.checkpoint.workspaceId,originalWorkspace);
-    }
+    assert.equal(job.phase,'review',JSON.stringify(events.at(-1)));assert.equal(job.checkpoint.references.length,2);assert.ok(job.checkpoint.references.every(value=>value.phase==='intent'));
+    const diagnostic=events.at(-1).diagnostic;assert.equal(diagnostic.stage,'reference_upload');assert.equal(diagnostic.uploadState,'sdk_error');assert.equal(diagnostic.uploadCode,4000);assert.equal(diagnostic.httpStatus,503);assert.equal(diagnostic.uploadStage,'prepare');assert.equal(diagnostic.uploadFirst.code,4000);assert.ok(diagnostic.uploadHistory.length<=8);assert.ok(!JSON.stringify(diagnostic).includes('private'));
+    await window.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=1;
+    await window.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);assert.equal(job.checkpoint.workspaceId,originalWorkspace);
     assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
     assert.equal(referenceReads.length-readsBefore,2,'original bytes are not downloaded or uploaded twice');
     const continued=await application.evaluate(()=>({resumes:globalThis.__canvasFixture.resumes,uploads:globalThis.__canvasFixture.nativeUploads.length,submits:globalThis.__canvasFixture.submits}));

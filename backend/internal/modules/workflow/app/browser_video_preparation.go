@@ -46,6 +46,14 @@ func validBrowserPreparation(p *domain.BrowserVideoPreparation, references int) 
 	if p == nil {
 		return true
 	}
+	if !domain.ValidReferenceTimings(p.ReferenceTimings) {
+		return false
+	}
+	for _, timing := range p.ReferenceTimings {
+		if timing.ReferenceIndex >= references {
+			return false
+		}
+	}
 	return (p.Step == "" || browserPreparationSteps[p.Step] != "") && (p.Reason == "" || browserCanvasReasons[p.Reason] != "") && p.ReloadCount >= 0 && p.ReloadCount <= 1 && (p.ReloadCount == 0 || p.Reason != "") && p.ReferenceNumber >= 0 && p.ReferenceNumber <= references && p.ReceivedBytes >= 0 && p.TotalBytes >= 0 && p.ReceivedBytes <= 30<<20 && p.TotalBytes <= 30<<20 && (p.TotalBytes == 0 || p.ReceivedBytes <= p.TotalBytes)
 }
 

@@ -3,6 +3,7 @@ import { receiptFields, receiptNotice, usageDuration, usageKindLabel, usageModel
 import styles from '../styles/usageRecords.module.css'
 import UsageProgress from './UsageProgress'
 import UsageCanvas from './UsageCanvas'
+import UsageReferenceTimings from './UsageReferenceTimings'
 import { usageHistoryNotice, usageLogEmptyMessage } from '../logic/canvasUsage'
 
 interface Props {
@@ -52,6 +53,7 @@ export default function UsageDetail({ record, busy, error, copied, checkedAt, se
             {record.runId && <div><dt>运行编号</dt><dd>{record.runId}</dd></div>}
           </dl>
           <UsageCanvas record={record} />
+          <UsageReferenceTimings record={record} />
           {record.internalReason && <p>内部原因码：<code>{record.internalReason}</code></p>}
           {record.imageDelivery && <section className={styles.detailSection}>
             <h3>图片结果取回</h3>
