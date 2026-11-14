@@ -47,7 +47,7 @@ function zip(entries) {
 
 await mkdir(unpacked, { recursive: true }); await mkdir(downloads, { recursive: true })
 const entries = await files(source)
-for (const name of ['references.js', 'core.js', 'client.js', 'reference-transfer.js', 'progress.js', 'scheduler.js']) entries.push({ name: 'shared/' + name, data: await readFile(path.join(shared, name)) })
+for (const name of ['upload-diagnostics.js', 'references.js', 'core.js', 'client.js', 'reference-transfer.js', 'progress.js', 'scheduler.js']) entries.push({ name: 'shared/' + name, data: await readFile(path.join(shared, name)) })
 const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json')?.data.toString() || '{}')
 const names = new Set(entries.map(entry => entry.name))
 if (manifest.manifest_version !== 3 || !names.has(manifest.background?.service_worker) || !names.has(manifest.action?.default_popup) || !names.has('offscreen.html') || !names.has('offscreen.js')) throw new Error('Canvas bridge source is incomplete')

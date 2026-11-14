@@ -391,6 +391,10 @@ func canvasJobProgress(j domain.CanvasVideoJob) *contract.VideoProgressDTO {
 		if d.UploadCode != nil {
 			progress.Label += fmt.Sprintf("（错误码 %d）", *d.UploadCode)
 		}
+		if d.HTTPStatus != nil {
+			progress.Label += fmt.Sprintf("；HTTP %d", *d.HTTPStatus)
+		}
+		progress.Label += canvasUploadDiagnosticDetails(d)
 		if d.UploadState == "receipt_unavailable" {
 			progress.Label += "。原记录已保留；无法恢复时请结束本站等待后重新发送"
 		}

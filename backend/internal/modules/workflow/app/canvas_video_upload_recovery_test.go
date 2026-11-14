@@ -118,7 +118,7 @@ func TestCanvasUploadDiagnosticIsClosedClonedAndProjectedWithoutRawData(t *testi
 	}
 	j := domain.CanvasVideoJob{Phase: "review", Reason: "reference_upload_unknown", Diagnostic: cloned, References: []domain.CanvasVideoReference{{Name: "原参考.png", Mime: "image/png"}}}
 	label := canvasJobProgress(j).Label
-	if !strings.Contains(label, "第 1 份参考素材「原参考.png」") || !strings.Contains(label, "上传服务返回错误") || !strings.Contains(label, "1000004") {
+	if !strings.Contains(label, "第 1 份参考素材「原参考.png」") || !strings.Contains(label, "上传 SDK 返回错误") || !strings.Contains(label, "1000004") {
 		t.Fatal(label)
 	}
 	cloned.UploadState = "receipt_unavailable"

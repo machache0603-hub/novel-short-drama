@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { pageReference, validateReference, validateReceipt, receiptRecord, cachedReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS } = require('./references.js');
+const { pageReference, installUploadDiagnostics, validateReference, validateReceipt, receiptRecord, cachedReceipt, validateReceipts, buildPrompt, attachments, buildRegistration, LIMITS } = require('./references.js');
 const imageBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, ...Buffer.from('local fixture bytes')]);
 const videoBytes = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, ...Buffer.from('local mp4 fixture')]);
 function reference(kind = 'image', index = 0) {
@@ -20,19 +20,21 @@ function harness(settings = {}) {
   const cancelledHandles = [];
   const controller = new AbortController();
   const master = { id: 'cv_fixture', attempt: 1, route: '/chat/', controller };
+  const instance={tasks:{},taskList:{},cancel:handle=>{cancelCount++;cancelledHandles.push(handle);}};
   const uploader = {
     upload(file, hooks) {
       uploads++; sdkFile = file; completion = hooks;
-      if (!settings.pending) queueMicrotask(() => settings.error ? hooks.error({ extra: { errorCode:settings.errorCode, secret: 'must not be returned' } }) : hooks.complete({ uploadResult: settings.kind === 'video' ? { Vid: 'vFixture01', VideoMeta: { Width: 1280, Height: 720, Duration: 5, Format: 'mp4', Codec: 'h264', secret: 'ignored' } } : { ImageUri: settings.badUri ? 'https://signed.example/secret' : 'tos-cn-fixture/reference.png', ImageWidth: settings.badDimensions ? 512 : 1280, ImageHeight: 720, secret: 'ignored' } }));
+      instance.tasks['sdk-fixture']={status:1,options:{file},task:{tasks:[]},currentTask:1};instance.taskList['sdk-fixture']=[{index:0},{index:1}];
+      if (!settings.pending) queueMicrotask(() => {if(settings.error){instance.tasks['sdk-fixture'].status=3;hooks.error(settings.errorEvent||{extra:{errorCode:settings.errorCode,secret:'must not be returned'}});}else succeed();});
       if (settings.reject) return Promise.reject(Error('private native SDK exception'));
       const handle = Object.prototype.hasOwnProperty.call(settings, 'handle') ? settings.handle : 'sdk-fixture';
       return settings.directReturn ? handle : Promise.resolve(handle);
     },
-    getInstance: () => ({ cancel: handle => { cancelCount++; cancelledHandles.push(handle); } })
+    getInstance: () => instance
   };
   if (settings.resumable) {
-    uploader.pause = key => { assert.equal(key,'sdk-fixture'); pauseCount++; };
-    uploader.resume = key => { assert.equal(key,'sdk-fixture'); resumeCount++; queueMicrotask(()=>settings.resumeError ? completion.error({extra:{errorCode:1000004}}) : succeed()); };
+    uploader.pause = key => { assert.equal(key,'sdk-fixture'); pauseCount++;if(instance.tasks[key])instance.tasks[key].status=3; };
+    uploader.resume = key => { assert.equal(key,'sdk-fixture'); resumeCount++;if(settings.resumeNoop)return;instance.tasks[key].status=1;if(settings.resumePending)return;queueMicrotask(()=>{if(settings.resumeError){instance.tasks[key].status=3;completion.error({extra:{errorCode:1000004}});}else succeed();}); };
   }
   const factory = function () { return ['serviceContainer', 'resourceStore', 'chat-ioc-manager: cannot bind empty service']; };
   const runtime = () => ({ a: async name => { assert.equal(name, 'attachmentUploadStoreService'); if (settings.serviceUnavailable) throw Error('private runtime exception must not escape'); return { getUploader: async kind => { assert.equal(kind, settings.kind || 'image'); return uploader; } }; } });
@@ -45,6 +47,7 @@ function harness(settings = {}) {
     setTimeout: (callback, milliseconds) => settings.manualTimeout && milliseconds === 180000 ? (uploadTimer = { callback }) : setTimeout(callback, milliseconds),
     clearTimeout: timer => { if (timer !== uploadTimer) clearTimeout(timer); }, queueMicrotask };
   const context = vm.createContext(env);
+  vm.runInContext('('+installUploadDiagnostics.toString()+')(true)',context);
   vm.runInContext('globalThis.invoke = ' + pageReference.toString(), context);
   const ref = reference(settings.kind || 'image');
   if (settings.bytes) Object.assign(ref, { size: settings.bytes.length, sha256: crypto.createHash('sha256').update(settings.bytes).digest('hex'), md5: crypto.createHash('md5').update(settings.bytes).digest('hex') });
@@ -53,9 +56,37 @@ function harness(settings = {}) {
   const input = { id: master.id, attempt: master.attempt, requestId: 'reference-fixture', reference: ref };
   const call = (action, extra = {}) => vm.runInContext('invoke', context)(action, { ...input, ...extra });
   const feed = async (extra = {}) => { assert.equal((await call('begin', extra)).phase, 'receiving'); const bytes = settings.bytes || (settings.kind === 'video' ? videoBytes : imageBytes); return call('append', { offset: 0, data: bytes.toString('base64') }); };
-  const succeed = () => completion.complete({ uploadResult: settings.kind === 'video' ? { Vid: 'vFixture01', VideoMeta: { Width: 1280, Height: 720, Duration: 5, Format: 'mp4', Codec: 'h264' } } : { ImageUri: 'tos-cn-fixture/reference.png', ImageWidth: 1280, ImageHeight: 720 } });
-  return { call, feed, ref, input, master, context, controller, cancelledHandles, succeed, expire: () => uploadTimer.callback(), reactivate:()=>{master.controller=new AbortController();},get uploads() { return uploads; }, get resumes(){return resumeCount;},get pauses(){return pauseCount;}, get cancelled() { return cancelCount; }, get completion() { return completion; }, get file() { return sdkFile; } };
+  const succeed = () => completion.complete({ uploadResult: settings.kind === 'video' ? { Vid: 'vFixture01', VideoMeta: { Width: 1280, Height: 720, Duration: 5, Format: 'mp4', Codec: 'h264' } } : { ImageUri: settings.badUri?'https://signed.example/secret':'tos-cn-fixture/reference.png', ImageWidth: settings.badDimensions?512:1280, ImageHeight: 720 } });
+  return { call, feed, ref, input, master, context, controller, instance, cancelledHandles, succeed, expire: () => uploadTimer.callback(), reactivate:()=>{master.controller=new AbortController();},get uploads() { return uploads; }, get resumes(){return resumeCount;},get pauses(){return pauseCount;}, get cancelled() { return cancelCount; }, get completion() { return completion; }, get file() { return sdkFile; } };
 }
+
+test('SDK 4000 evidence survives a genuine original-task continuation that later times out',async()=>{
+ const h=harness({error:true,errorEvent:{stage:'preUpload',res:{status:503,body:'private'},extra:{errorCode:4000,message:'secret'}},resumable:true,resumePending:true,manualTimeout:true});
+ await h.feed();await h.call('prepare');const first=await h.call('start');assert.equal(first.diagnostic.uploadCode,4000);assert.equal(first.diagnostic.uploadStage,'prepare');assert.equal(first.diagnostic.httpStatus,503);assert.equal(first.diagnostic.uploadError,'server');
+ const pending=h.call('recover',{recoveryRevision:1});await new Promise(resolve=>setImmediate(resolve));h.expire();const result=await pending;
+ assert.equal(result.diagnostic.uploadState,'upload_timeout');assert.equal(result.diagnostic.uploadFirst.code,4000);assert.equal(result.diagnostic.uploadFirst.httpStatus,503);assert.equal(result.diagnostic.uploadFirst.revision,0);assert.equal(result.diagnostic.uploadHistory.at(-1).revision,1);assert.ok(result.diagnostic.uploadHistory.some(x=>x.state==='resume_started'));
+ assert.equal(h.uploads,1);assert.equal(h.resumes,1);assert.equal(JSON.stringify(result).includes('secret'),false);assert.equal(JSON.stringify(result).includes('private'),false);
+});
+
+test('missing, cancelled and replaced SDK tasks return immediately without resuming or reuploading',{timeout:2500},async()=>{
+ for(const[state,mutate]of [['resume_missing',h=>delete h.instance.tasks['sdk-fixture']],['resume_blocked',h=>h.instance.tasks['sdk-fixture'].isBreak=true],['resume_identity',h=>h.instance.tasks['sdk-fixture']={...h.instance.tasks['sdk-fixture']} ]]){
+  const h=harness({error:true,errorCode:4000,resumable:true});await h.feed();await h.call('prepare');await h.call('start');mutate(h);
+  const result=await h.call('recover',{recoveryRevision:1});assert.equal(result.diagnostic.uploadState,state);assert.equal(result.diagnostic.uploadFirst.code,4000);assert.equal(h.resumes,0);assert.equal(h.uploads,1);
+  await h.call('recover',{recoveryRevision:1});assert.equal(h.resumes,0);
+  h.succeed();assert.equal((await h.call('recover',{recoveryRevision:1})).phase,'uploaded','a late original receipt takes precedence over an absent SDK task');
+ }
+});
+
+test('an SDK resume no-op is not mistaken for a running upload or waited on for three minutes',{timeout:2500},async()=>{
+ const h=harness({error:true,errorCode:4000,resumable:true,resumeNoop:true});await h.feed();await h.call('prepare');await h.call('start');
+ const result=await h.call('recover',{recoveryRevision:1});assert.equal(result.diagnostic.uploadState,'resume_noop');assert.equal(result.diagnostic.uploadFirst.code,4000);assert.equal(h.resumes,1);assert.equal(h.uploads,1);
+ await h.call('recover',{recoveryRevision:1});assert.equal(h.resumes,1);
+});
+
+test('an SDK task already running is observed without a duplicate resume',{timeout:2500},async()=>{
+ const h=harness({error:true,errorCode:4000,resumable:true});await h.feed();await h.call('prepare');await h.call('start');h.instance.tasks['sdk-fixture'].status=1;
+ const result=await h.call('recover',{recoveryRevision:1});assert.equal(result.diagnostic.uploadState,'resume_active');assert.equal(h.resumes,0);assert.equal(h.uploads,1);
+});
 
 test('Reference contract enforces actual documented formats and budgets', () => {
   assert.equal(validateReference(reference()).size, imageBytes.length);

@@ -178,7 +178,7 @@ async function main(argv = process.argv.slice(2)) {
     const extension = path.join(output, 'extension'), source = path.join(root, 'extensions/doubao-canvas-bridge');
     await fs.cp(source, extension, { recursive: true, filter: value => value !== path.join(source, 'tests') });
     await fs.mkdir(path.join(extension, 'shared'), { recursive: true });
-    for (const name of ['references.js', 'core.js', 'client.js', 'reference-transfer.js']) await fs.copyFile(path.join(root, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
+    for (const name of ['upload-diagnostics.js', 'references.js', 'core.js', 'client.js', 'reference-transfer.js']) await fs.copyFile(path.join(root, 'packages/canvas-protocol', name), path.join(extension, 'shared', name));
     const manifest = JSON.parse(await fs.readFile(path.join(extension, 'manifest.json'), 'utf8'));
     report.pregrantedForTest = [origin.origin + '/*', ...MEDIA_DOMAINS.map(domain => 'https://*.' + domain + '/*')];
     manifest.host_permissions = [...new Set([...manifest.host_permissions, ...report.pregrantedForTest])];

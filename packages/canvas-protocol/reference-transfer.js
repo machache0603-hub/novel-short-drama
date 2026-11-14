@@ -6,10 +6,10 @@
   'use strict';
   const CHUNK = 512 * 1024;
   // Only bounded file chunks cross MAIN; website credentials stay in this worker.
-  async function uploadReference({ worker, job, reference, requestId, page, authorize, record, guard = async () => {} }) {
+  async function uploadReference({ worker, job, reference, requestId, page, authorize, record, observe, guard = async () => {} }) {
     const checked = async (action, input = {}) => {
       const result = await page(action, { requestId, reference, ...input });
-      if (!result?.ok) throw Object.assign(Error(result?.reason || 'reference_upload_unavailable'), { reason: result?.reason || 'reference_upload_unavailable', diagnostic:result?.diagnostic });
+      if (!result?.ok) {if(result?.diagnostic&&observe)result.diagnostic=await observe(result.diagnostic);throw Object.assign(Error(result?.reason || 'reference_upload_unavailable'), { reason: result?.reason || 'reference_upload_unavailable', diagnostic:result?.diagnostic });}
       return result;
     };
     await guard(); await checked('ready', { kind: reference.kind });
@@ -31,18 +31,20 @@
       const receipt = references.validateReceipt(result.receipt, reference);
       try { await record(receipt); } catch { throw Object.assign(Error('storage_unknown'), { reason:'storage_unknown' }); }
     }
+    if(result.diagnostic&&observe)await observe(result.diagnostic);
     await guard();
     return result.receipt;
   }
-  async function recoverReference({ job, reference, requestId, page, read, record, guard = async () => {} }) {
+  async function recoverReference({ job, reference, requestId, page, read, record, observe, guard = async () => {} }) {
     await guard();
     let receipt;
     try { receipt = await read?.(); } catch { throw Object.assign(Error('storage_unknown'), { reason:'storage_unknown' }); }
     if (receipt) { references.validateReceipt(receipt, reference); await guard(); return receipt; }
     const result = await page('recover', { requestId, reference, recoveryRevision:job.referenceRecovery || 0 });
-    if (!result?.ok || result.phase !== 'uploaded' || !result.receipt) throw Object.assign(Error('reference_upload_unknown'), { reason:'reference_upload_unknown', diagnostic:result?.diagnostic || { stage:'reference_upload', referenceIndex:reference.referenceIndex, uploadState:'receipt_unavailable' } });
+    if (!result?.ok || result.phase !== 'uploaded' || !result.receipt) {if(result?.diagnostic&&observe)result.diagnostic=await observe(result.diagnostic);throw Object.assign(Error('reference_upload_unknown'), { reason:'reference_upload_unknown', diagnostic:result?.diagnostic || { stage:'reference_upload', referenceIndex:reference.referenceIndex, uploadState:'receipt_unavailable' } });}
     receipt = references.validateReceipt(result.receipt, reference);
     try { await record?.(receipt); } catch { throw Object.assign(Error('storage_unknown'), { reason:'storage_unknown' }); }
+    if(result.diagnostic&&observe)await observe(result.diagnostic);
     await guard(); return receipt;
   }
   return { uploadReference, recoverReference, CHUNK };

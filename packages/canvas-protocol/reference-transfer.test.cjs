@@ -84,3 +84,12 @@ test('cache loss queries only the original page and passes the authenticated man
   assert.equal(result.uri,receipt.uri);assert.deepEqual(calls,[['recover',2],['record',receipt.uri]]);
   await assert.rejects(recoverReference({job:{id:'cv_original',attempt:1},reference,requestId:'reference-key',read:async()=>{throw Error('disk');},page:async()=>assert.fail('corrupt disk must not trigger SDK writes')}),{reason:'storage_unknown'});
 });
+
+test('verified original receipt is durable before upload audit failure and recovery reuses it without SDK access',async()=>{
+ const receipt={assetId:reference.assetId,sha256:reference.sha256,referenceIndex:0,width:640,height:360,uri:'tos-cn-fixture/original',format:'png'},order=[];
+ let saved;
+ await assert.rejects(recoverReference({job:{id:'cv_original',attempt:1,referenceRecovery:1},reference,requestId:'reference-key',read:async()=>undefined,page:async()=>({ok:true,phase:'uploaded',receipt,diagnostic:{stage:'reference_upload',referenceIndex:0,uploadState:'upload_completed'}}),record:async value=>{saved=value;order.push('receipt');},observe:async()=>{order.push('audit');throw Object.assign(Error('storage_unknown'),{reason:'storage_unknown'});}}),{reason:'storage_unknown'});
+ assert.deepEqual(order,['receipt','audit']);
+ const recovered=await recoverReference({job:{id:'cv_original',attempt:1},reference,requestId:'reference-key',read:async()=>saved,page:async()=>assert.fail('durable receipt must not resume or upload'),observe:async()=>assert.fail('cached receipt needs no new observation')});
+ assert.equal(recovered.uri,receipt.uri);
+});

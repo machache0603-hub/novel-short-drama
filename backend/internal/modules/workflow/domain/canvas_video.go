@@ -61,15 +61,21 @@ type CanvasVideoTaskIDs struct {
 // Numeric protocol diagnostics only. Raw response text, exception messages and
 // credential-bearing URLs must never cross the worker diagnostic boundary.
 type CanvasVideoDiagnostic struct {
-	HTTPStatus     *int   `json:"httpStatus,omitempty"`
-	BusinessCode   *int64 `json:"businessCode,omitempty"`
-	Stage          string `json:"stage,omitempty"`
-	AssetStatus    *int   `json:"assetStatus,omitempty"`
-	TaskCode       *int64 `json:"taskCode,omitempty"`
-	AssetCode      *int64 `json:"assetCode,omitempty"`
-	ReferenceIndex *int   `json:"referenceIndex,omitempty"`
-	UploadState    string `json:"uploadState,omitempty"`
-	UploadCode     *int64 `json:"uploadCode,omitempty"`
+	HTTPStatus      *int                      `json:"httpStatus,omitempty"`
+	BusinessCode    *int64                    `json:"businessCode,omitempty"`
+	Stage           string                    `json:"stage,omitempty"`
+	AssetStatus     *int                      `json:"assetStatus,omitempty"`
+	TaskCode        *int64                    `json:"taskCode,omitempty"`
+	AssetCode       *int64                    `json:"assetCode,omitempty"`
+	ReferenceIndex  *int                      `json:"referenceIndex,omitempty"`
+	UploadState     string                    `json:"uploadState,omitempty"`
+	UploadCode      *int64                    `json:"uploadCode,omitempty"`
+	UploadStage     string                    `json:"uploadStage,omitempty"`
+	UploadError     string                    `json:"uploadError,omitempty"`
+	UploadRevision  *uint64                   `json:"uploadRevision,omitempty"`
+	UploadSDKStatus *int                      `json:"uploadSdkStatus,omitempty"`
+	UploadFirst     *CanvasUploadObservation  `json:"uploadFirst,omitempty"`
+	UploadHistory   []CanvasUploadObservation `json:"uploadHistory,omitempty"`
 }
 
 // Only closed stages and finite numeric codes may be persisted or projected.
@@ -86,12 +92,10 @@ func (d *CanvasVideoDiagnostic) Valid() bool {
 	if d.ReferenceIndex != nil && (*d.ReferenceIndex < 0 || *d.ReferenceIndex > 10) {
 		return false
 	}
-	switch d.UploadState {
-	case "", "sdk_error", "sdk_rejected", "upload_auth", "upload_timeout", "upload_aborted", "receipt_shape", "receipt_dimensions", "receipt_unavailable", "journal_write_failed":
-	default:
+	if !d.validUploadFields() {
 		return false
 	}
-	if (d.ReferenceIndex != nil || d.UploadState != "" || d.UploadCode != nil) && d.Stage != "reference_upload" {
+	if d.hasUploadFields() && d.Stage != "reference_upload" {
 		return false
 	}
 	switch d.Stage {
@@ -131,6 +135,7 @@ func (d *CanvasVideoDiagnostic) Clone() *CanvasVideoDiagnostic {
 			*value.dst = &copy
 		}
 	}
+	d.cloneUploadFields(&out)
 	return &out
 }
 

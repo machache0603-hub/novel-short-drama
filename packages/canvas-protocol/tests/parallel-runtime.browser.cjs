@@ -110,7 +110,7 @@ async function run(runtime) {
       manifest.host_permissions.push(site+'/*','https://media.doubaocdn.com/*');
       await fs.writeFile(manifestPath,JSON.stringify(manifest));
       await fs.mkdir(path.join(extension,'shared'),{recursive:true});
-      for(const file of ['core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js'])await fs.copyFile(path.join(root,'packages/canvas-protocol',file),path.join(extension,'shared',file));
+      for(const file of ['upload-diagnostics.js','core.js','client.js','references.js','reference-transfer.js','progress.js','scheduler.js'])await fs.copyFile(path.join(root,'packages/canvas-protocol',file),path.join(extension,'shared',file));
       for(const workspace of ['workspace1','workspace2'])await fs.writeFile(path.join(extension,workspace+'.mp4'),movie(workspace));
       const offscreen=path.join(extension,'offscreen.js');
       await fs.writeFile(offscreen,`const actualFetch=fetch;globalThis.fetch=(url,options)=>String(url).startsWith('https://media.doubaocdn.com/')?actualFetch(chrome.runtime.getURL(new URL(url).pathname.slice(1)),options):actualFetch(url,options);\n`+await fs.readFile(offscreen,'utf8'));

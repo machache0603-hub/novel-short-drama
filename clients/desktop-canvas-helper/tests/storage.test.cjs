@@ -38,6 +38,17 @@ test('failure diagnostics survive restart independently of the original checkpoi
   assert.equal(JSON.stringify(record).includes('private'), false);
   assert.deepEqual(await new Store(root).checkpoint(job), checkpoint);
 });
+
+test('upload audit keeps the first SDK error through timeout, restart and later generation failure',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'canvas-upload-audit-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const store=new Store(root),job={id:'cv_original',attempt:1,sessionId:'original_session'},first={referenceIndex:0,revision:0,state:'sdk_error',stage:'prepare',code:4000,httpStatus:503,error:'server'};
+ await store.recordUploadDiagnostic(job,{stage:'reference_upload',referenceIndex:0,uploadState:'sdk_error',uploadCode:4000,uploadFirst:first,uploadHistory:[first]});
+ const diagnostic=await new Store(root).recordUploadDiagnostic(job,{stage:'reference_upload',referenceIndex:0,uploadState:'upload_timeout',uploadRevision:1,uploadHistory:[{referenceIndex:0,revision:1,state:'upload_timeout',error:'timeout'}]});
+ assert.equal(diagnostic.uploadFirst.code,4000);assert.equal(diagnostic.uploadHistory.length,2);assert.equal(diagnostic.httpStatus,undefined);
+ await store.saveFailure(job,{phase:'failed',reason:'generation_failed',diagnostic:{stage:'generation_poll',assetStatus:3,taskCode:2}});
+ const original=JSON.parse(await fs.readFile(path.join(root,'upload-diagnostics/cv_original-1.json'),'utf8'));assert.equal(original.diagnostic.uploadFirst.code,4000);
+ await assert.rejects(store.recordUploadDiagnostic({...job,sessionId:'different'},diagnostic),/local_storage_unavailable/);
+});
 test('reference receipts survive a process restart, reject changed scope and clean only their own job',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'canvas-reference-receipt-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const store=new Store(root),job={id:'cv_original',attempt:1,sessionId:'original-session'},cp={jobId:job.id,attempt:1,workspaceId:'workspace',conversationId:'conversation'};

@@ -124,6 +124,10 @@ async function main() {
     await window.locator('#code').fill(JSON.stringify({ site: 'http://127.0.0.1:' + server.address().port, code: 'electron-code' }));
     await window.locator('#pair').click();
     await window.waitForFunction(() => document.getElementById('badge').textContent === '正在领取');
+    const waitPhase = async wanted => { const start = Date.now(); while (!wanted.includes(job.phase)) { if (Date.now() - start > 45000) throw Error('Reference fixture timeout: ' + job.phase + ' ' + JSON.stringify(events.at(-1))); await new Promise(resolve => setTimeout(resolve, 100)); } };
+    let referenceCounters;
+    const focusedRecovery=process.argv.includes('--upload-recovery-only');
+    if(!focusedRecovery){
     job = { id: 'cv_electron-fixture', attempt: 1, title: '离线 Electron 全链路', model: 'seedance-2.0-fast', prompt: 'fixture only', params: { mode: 'text', durationSec: 5, aspectRatio: '16:9' }, phase: 'preparing' };
     await new Promise((resolve, reject) => { const start = Date.now(); const timer = setInterval(() => { if (job.phase === 'done') { clearInterval(timer); resolve(); } else if (['attention','review','failed'].includes(job.phase) || Date.now() - start > 45000) { clearInterval(timer); reject(Error('Electron fixture failed: ' + JSON.stringify(events.at(-1)))); } }, 100); });
     const counters = await application.evaluate(() => ({ creates: globalThis.__canvasFixture.creates, submits: globalThis.__canvasFixture.submits }));
@@ -145,11 +149,10 @@ async function main() {
     const recovered = await application.evaluate(() => ({ creates: globalThis.__canvasFixture.creates, submits: globalThis.__canvasFixture.submits, blockedCalls: globalThis.__canvasFixture.blockedCalls }));
     assert.deepEqual(recovered, { creates: 2, submits: 2, blockedCalls: 0 }); assert.equal(uploads, 2);
     assert.deepEqual(uploadedHashes, [mediaHash, mediaHash]);
-    const waitPhase = async wanted => { const start = Date.now(); while (!wanted.includes(job.phase)) { if (Date.now() - start > 45000) throw Error('Reference fixture timeout: ' + job.phase + ' ' + JSON.stringify(events.at(-1))); await new Promise(resolve => setTimeout(resolve, 100)); } };
     await window.locator('#toggle').click(); await application.evaluate(() => { Object.assign(globalThis.__canvasFixture, { blockRemote: false, node: null, referenceJob: true }); });
     job = { id: 'cv_electron-reference', attempt: 1, title: 'Local PNG and MP4', model: 'seedance-2.0-fast', prompt: 'video {{ref 1}} image {{ref 2}}', params: { mode: 'omni', durationSec: 15, aspectRatio: '16:9' }, references: referenceFixtures.map(value => structuredClone(value.reference)), phase: 'preparing' };
     await window.locator('#toggle').click(); await waitPhase(['done','attention','review','failed']); assert.equal(job.phase, 'done', JSON.stringify(events.at(-1)));
-    let referenceCounters = await application.evaluate(() => { const value = globalThis.__canvasFixture; return { submits: value.submits, nativeUploads: value.nativeUploads, registrations: value.registrations }; });
+    referenceCounters = await application.evaluate(() => { const value = globalThis.__canvasFixture; return { submits: value.submits, nativeUploads: value.nativeUploads, registrations: value.registrations }; });
     assert.equal(referenceCounters.submits, 3); assert.equal(uploads, 3);
     assert.deepEqual(referenceCounters.nativeUploads.map(value => value.kind), ['video','image']);
     assert.deepEqual(referenceCounters.nativeUploads.map(value => value.sha256), referenceFixtures.map(value => value.reference.sha256));
@@ -189,15 +192,17 @@ async function main() {
     const savedFailure = JSON.parse(await fs.readFile(path.join(directory, 'data/executor-v1/diagnostics/cv_electron-failure-1.json'), 'utf8'));
     assert.deepEqual(savedFailure.diagnostic, job.failureEvent.diagnostic);
     assert.equal(await application.evaluate(() => globalThis.__canvasFixture.submits), 5);
+    }
     await window.locator('#toggle').click();
     await application.evaluate(() => Object.assign(globalThis.__canvasFixture,{node:null,nodeFailure:false,referenceJob:true,sdkRecoverable:true}));
+    const beforeRecovery=await application.evaluate(()=>({uploads:globalThis.__canvasFixture.nativeUploads.length,submits:globalThis.__canvasFixture.submits}));
     job={id:'cv_electron-upload-continue',attempt:1,title:'Original SDK upload continuation',model:'seedance-2.0-fast',prompt:'video {{ref 1}} image {{ref 2}}',params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},references:referenceFixtures.map(value=>structuredClone(value.reference)),phase:'preparing'};
     const readsBefore=referenceReads.length;
     await window.locator('#toggle').click();await waitPhase(['review','attention','failed']);
     const originalWorkspace=job.checkpoint.workspaceId;
     for(let index=0;index<2;index++){
       assert.equal(job.phase,'review',JSON.stringify(events.at(-1)));assert.equal(job.checkpoint.references[index].phase,'intent');
-      assert.deepEqual(events.at(-1).diagnostic,{stage:'reference_upload',referenceIndex:index,uploadState:'sdk_error',uploadCode:1000004});
+      const diagnostic=events.at(-1).diagnostic;assert.equal(diagnostic.stage,'reference_upload');assert.equal(diagnostic.referenceIndex,index);assert.equal(diagnostic.uploadState,'sdk_error');assert.equal(diagnostic.uploadCode,4000);assert.equal(diagnostic.httpStatus,503);assert.equal(diagnostic.uploadStage,'prepare');assert.equal(diagnostic.uploadFirst.code,4000);assert.equal(diagnostic.uploadFirst.referenceIndex,0);assert.ok(diagnostic.uploadHistory.length<=8);assert.ok(!JSON.stringify(diagnostic).includes('private'));
       await window.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=index+1;
       await window.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);
       assert.equal(job.checkpoint.workspaceId,originalWorkspace);
@@ -205,9 +210,11 @@ async function main() {
     assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
     assert.equal(referenceReads.length-readsBefore,2,'original bytes are not downloaded or uploaded twice');
     const continued=await application.evaluate(()=>({resumes:globalThis.__canvasFixture.resumes,uploads:globalThis.__canvasFixture.nativeUploads.length,submits:globalThis.__canvasFixture.submits}));
-    assert.deepEqual(continued,{resumes:2,uploads:5,submits:6});
+    assert.deepEqual(continued,{resumes:2,uploads:beforeRecovery.uploads+2,submits:beforeRecovery.submits+1});
+    const uploadAudit=JSON.parse(await fs.readFile(path.join(directory,'data/executor-v1/upload-diagnostics/'+job.id+'-1.json'),'utf8'));assert.equal(uploadAudit.diagnostic.uploadFirst.code,4000);assert.equal(uploadAudit.diagnostic.uploadState,'upload_completed');assert.ok(uploadAudit.diagnostic.uploadHistory.some(item=>item.state==='resume_started'));assert.ok(!JSON.stringify(uploadAudit).includes('private fixture'));
     assert.ok(events.some(event=>event.jobId===job.id&&event.checkpoint?.references?.[0]?.phase==='registered'));
     await window.screenshot({path:path.join(directory,'upload-continued.png')});
+    if(focusedRecovery){console.log(JSON.stringify({passed:true,focusedRecovery:true,checks:['real isolated Electron original SDK resume','first HTTP 503 / code 4000 retained across two reference recoveries','same file bytes uploaded once','one generation fixture submission','independent upload audit after completion'],screenshot:path.join(directory,'upload-continued.png'),realGeneration:false}));return;}
     console.log(JSON.stringify({ passed: true, checks: ['Electron sandboxed GUI pairing','independent session HTTPS protocol fixture','checkpoint before submit','Node worker auth and attempt','media byte validation and binary upload hash','website token absent from renderer','cached result upload recovers with remote session unavailable and zero remote requests','actual PNG/MP4 decode through native SDK module fixture','video-first references retain indices with Fast15s16:9','authenticated reference read, intent and permit precede upload and registration','reference hash mismatch prevents SDK upload and submission','unknown SDK result preserves intent and prevents reupload','website token absent from Doubao HTTP requests','original native overlay percentage reaches worker API without resubmission', 'first terminal event includes failure code with strict server guards', 'safe local failure record survives task cleanup', ...(mediaFile ? ['actual browser video metadata'] : [])], screenshot: path.join(directory, 'desktop.png'), realGeneration: false, protocolFixture: true, mediaSource, mediaBytes: movie.length, mediaSha256: mediaHash, mediaMetadata, uploadedHashes, referenceReads, referenceCounters }));
   } catch (error) {
     if (application) console.error(await application.evaluate(async ({ BrowserWindow }, input) => Promise.all(BrowserWindow.getAllWindows().filter(window=>window.webContents.getURL().startsWith('https://www.doubao.com/')).map(async window=>({ path:new URL(window.webContents.getURL()).pathname, probe:await window.webContents.executeJavaScript(`(${input.source})('probe',${JSON.stringify(input.args)})`).catch(()=>null), read:await window.webContents.executeJavaScript(`(${input.source})('read',${JSON.stringify(input.args)})`).catch(()=>null) }))), { source:require('../../../packages/canvas-protocol/progress.js').pageProgress.toString(),args:{id:job?.id,attempt:job?.attempt,checkpoint:job?.checkpoint} }).catch(()=>null));

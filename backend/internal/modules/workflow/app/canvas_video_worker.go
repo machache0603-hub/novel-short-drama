@@ -197,6 +197,13 @@ func (s *service) UpdateCanvasVideo(ctx context.Context, token, id string, event
 	if !canvasWorkerMatches(ctx, *j) {
 		return ErrUnauthorized
 	}
+	if !canvasUploadDiagnosticMatches(*j, event.Diagnostic) {
+		return canvasError("上传诊断不属于本任务的素材或继续许可")
+	}
+	event.Diagnostic = canvasMergeUploadDiagnostic(j.Diagnostic, event.Diagnostic)
+	if event.Diagnostic != nil && (!event.Diagnostic.Valid() || !canvasUploadDiagnosticMatches(*j, event.Diagnostic)) {
+		return canvasError("上传诊断与原任务不一致")
+	}
 	if event.Reason == "quota_exhausted" && j.SessionID != "" {
 		if index := canvasSessionIndex(state, device, j.SessionID); index >= 0 {
 			state.Sessions[index].Retired = true

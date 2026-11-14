@@ -1,5 +1,5 @@
 'use strict';
-importScripts('shared/references.js', 'shared/core.js', 'shared/client.js', 'shared/reference-transfer.js', 'shared/progress.js', 'shared/scheduler.js');
+importScripts('shared/upload-diagnostics.js', 'shared/references.js', 'shared/core.js', 'shared/client.js', 'shared/reference-transfer.js', 'shared/progress.js', 'shared/scheduler.js');
 importScripts('local-engine.js');
 const VERSION = chrome.runtime.getManifest().version;
 const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown']);
@@ -143,10 +143,25 @@ async function run(job, connection, active) {
     externallyPaused = ['attention','review'].includes(latest?.phase);
     if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
   };
+  let pendingUploadDiagnostic;
   const persist = async (value, failure) => {
     checkpoint = structuredClone(value);
     await chrome.storage.local.set({ [checkpointKey(job)]: checkpoint, ...(failure ? { [diagnosticKey(job)]: CanvasProtocol.safeFailure(job, failure) } : {}) });
-    await worker.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? { reason: failure.reason, ...(safeDiagnostic(failure.diagnostic) ? { diagnostic: safeDiagnostic(failure.diagnostic) } : {}) } : {}) });
+    const diagnostic=safeDiagnostic(failure?.diagnostic||pendingUploadDiagnostic);
+    await worker.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure?{reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) });
+    pendingUploadDiagnostic=undefined;
+  };
+  const observeUpload = async value => {
+    const key='upload-diagnostic:'+job.id+':'+job.attempt;
+    let diagnostic;
+    try {
+      const old=(await chrome.storage.local.get(key))[key],next=safeDiagnostic(value);
+      if(next?.stage!=='reference_upload'||old&&(old.schemaVersion!==1||old.jobId!==job.id||old.attempt!==job.attempt||old.sessionId!==(job.sessionId||'')||!CanvasProtocolReferences.sameUploadDiagnostic(safeDiagnostic(old.diagnostic),old.diagnostic)))throw Error('local_storage_unavailable');
+      diagnostic=safeDiagnostic(CanvasProtocolReferences.mergeUploadDiagnostic(old?.diagnostic,next));
+      await chrome.storage.local.set({[key]:{schemaVersion:1,jobId:job.id,attempt:job.attempt,sessionId:job.sessionId||'',diagnostic}});
+    }catch{throw Object.assign(Error('storage_unknown'),{reason:'storage_unknown',diagnostic:{...safeDiagnostic(value),uploadState:'journal_write_failed'}});}
+    pendingUploadDiagnostic=diagnostic;
+    return diagnostic;
   };
   const transferResult = async mediaUrl => {
     await ensureOffscreen();
@@ -213,6 +228,7 @@ async function run(job, connection, active) {
     const referencePage = async (action, input) => {
       const current = await chrome.tabs.get(tab.id);
       if (!ownsTaskTab(current, job)) throw Error('session_unavailable');
+      await chrome.scripting.executeScript({target:{tabId:tab.id},world:'MAIN',func:CanvasProtocolReferences.installUploadDiagnostics,args:[true]});
       const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: CanvasProtocolReferences.pageReference, args: [action, { id: job.id, attempt: job.attempt, ...input }] });
       if (results.length !== 1 || results[0].frameId !== 0) throw Error('protocol_unavailable');
       return results[0].result;
@@ -230,9 +246,9 @@ async function run(job, connection, active) {
     };
     const result = await CanvasProtocol.runJob({ job, checkpoint, request: (requestPath, body) => page(tab.id, job, 'request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => page(tab.id, job, 'ready'), authorizeWrite,
       uploadReference: (reference, requestId, authorize) => CanvasReferenceTransfer.uploadReference({ worker, job, reference, requestId, page: referencePage, authorize, guard,
-        record:receipt=>recordReceipt(job,checkpoint,reference,receipt) }),
+        record:receipt=>recordReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
       recoverReference: (reference, requestId) => CanvasReferenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard,
-        read:()=>readReceipt(job,checkpoint,reference),record:receipt=>recordReceipt(job,checkpoint,reference,receipt) }),
+        read:()=>readReceipt(job,checkpoint,reference),record:receipt=>recordReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
       observeProgress: cp => progressObserver.sample(cp),
       onGenerationProgress: (generationPercent, cp) => worker.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent }),
       onPhase: phase => status({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'豆包已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }) });

@@ -68,6 +68,14 @@ class Store {
   checkpoint(job) { return readJson(taskFile(path.join(this.root, 'jobs'), job)); }
   saveCheckpoint(job, checkpoint) { return writeJson(taskFile(path.join(this.root, 'jobs'), job), checkpoint); }
   saveFailure(job, value) { return writeJson(taskFile(path.join(this.root, 'diagnostics'), job), protocol.safeFailure(job, value)); }
+  async recordUploadDiagnostic(job, diagnostic) {
+    const file=taskFile(path.join(this.root,'upload-diagnostics'),job),old=await readJson(file),next=protocol.safeDiagnostic(diagnostic);
+    if(next?.stage!=='reference_upload')throw Error('local_storage_unavailable');
+    if(old&&(old.schemaVersion!==1||old.jobId!==job.id||old.attempt!==job.attempt||old.sessionId!==(job.sessionId||'')||!references.sameUploadDiagnostic(protocol.safeDiagnostic(old.diagnostic),old.diagnostic)))throw Error('local_storage_unavailable');
+    const value=protocol.safeDiagnostic(references.mergeUploadDiagnostic(old?.diagnostic,next));
+    await writeJson(file,{schemaVersion:1,jobId:job.id,attempt:job.attempt,sessionId:job.sessionId||'',diagnostic:value});
+    return value;
+  }
   referenceFile(job, reference) {
     if (!Number.isInteger(reference?.referenceIndex) || reference.referenceIndex < 0 || reference.referenceIndex > 10) throw Error('invalid_reference_identity');
     return taskFile(path.join(this.root,'reference-receipts'),job,'-'+reference.referenceIndex+'.json');

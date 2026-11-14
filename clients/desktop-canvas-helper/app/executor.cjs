@@ -44,12 +44,23 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     externallyPaused = ['attention','review'].includes(latest?.phase);
     if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
   };
+  let pendingUploadDiagnostic;
   const persist = async (value, failure) => {
     checkpoint = structuredClone(value);
     active.checkpoint = checkpoint;
     await store.saveCheckpoint(job, checkpoint);
     if (failure) await store.saveFailure(job, failure);
-    await api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? { reason: failure.reason, ...(safeDiagnostic(failure.diagnostic) ? { diagnostic: safeDiagnostic(failure.diagnostic) } : {}) } : {}) });
+    const diagnostic=safeDiagnostic(failure?.diagnostic||pendingUploadDiagnostic);
+    await api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? {reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) });
+    pendingUploadDiagnostic=undefined;
+  };
+  const observeUpload = async value => {
+    let diagnostic;
+    try {diagnostic=await store.recordUploadDiagnostic(job,value);}
+    catch {throw Object.assign(Error('storage_unknown'),{reason:'storage_unknown',diagnostic:{...safeDiagnostic(value),uploadState:'journal_write_failed'}});}
+    // Attach to the next atomic original checkpoint, never replay a review phase.
+    pendingUploadDiagnostic=diagnostic;
+    return diagnostic;
   };
   const localMedia = async () => {
     for (const extension of ['mp4','webm']) {
@@ -107,7 +118,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     });
     const referencePage = async (action, input) => {
       if (target.isDestroyed()) throw Object.assign(Error('session_unavailable'), { reason: 'session_unavailable' });
-      return target.webContents.executeJavaScript(`(${references.pageReference.toString()})(${JSON.stringify(action)},${JSON.stringify({ id: job.id, attempt: job.attempt, ...input })})`);
+      return target.webContents.executeJavaScript(`(${references.installUploadDiagnostics.toString()})(true);(${references.pageReference.toString()})(${JSON.stringify(action)},${JSON.stringify({ id: job.id, attempt: job.attempt, ...input })})`);
     };
     const authorizeWrite = async (value, stage) => {
       for (;;) {
@@ -122,9 +133,9 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     };
     const result = await protocol.runJob({ job, checkpoint, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
       uploadReference: (reference, requestId, authorize) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, guard,
-        record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt) }),
+        record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
       recoverReference: (reference, requestId) => referenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard,
-        read:()=>store.referenceReceipt(job,checkpoint,reference),record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt) }),
+        read:()=>store.referenceReceipt(job,checkpoint,reference),record:receipt=>store.saveReferenceReceipt(job,checkpoint,reference,receipt),observe:observeUpload }),
       observeProgress: cp => progressObserver.sample(cp),
       onGenerationProgress: (generationPercent, cp) => api.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent }),
       onPhase: phase => { publish({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }); }

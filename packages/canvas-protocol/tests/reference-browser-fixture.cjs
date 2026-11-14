@@ -14,16 +14,18 @@ async function references({jpeg=false}={}) {
 }
 function pageScript() {
   return `window.__fixtureSdkMode='normal';
-    const uploadService={getUploader(kind){let original;return {getInstance(){return {cancel(){}}},pause(key){if(key!==original.handle)throw Error('wrong original handle');},resume(key){
+    const uploadService={getUploader(kind){let original;const instance={tasks:{},taskList:{},cancel(){}};return {getInstance(){return instance},pause(key){if(key!==original.handle)throw Error('wrong original handle');instance.tasks[key].status=3;},resume(key){
       if(key!==original.handle)throw Error('wrong original handle');
-      return fetch('/fixture/native-resume?kind='+kind,{method:'POST'}).then(()=>original.complete());
+      instance.tasks[key].status=1;
+      void fetch('/fixture/native-resume?kind='+kind,{method:'POST'}).then(()=>original.complete());
     },upload(file,callbacks){
-      const unknown=window.__fixtureSdkMode==='unknown',handle=kind==='video'?37:{opaqueTask:37};
-      const complete=()=>callbacks.complete({uploadResult:kind==='image'?{ImageUri:'tos-fixture/reference.png',ImageWidth:16,ImageHeight:16}:{Vid:'vfixturevideo',VideoMeta:{Width:16,Height:16,Duration:1,Format:'mp4',Codec:'h264'}}});
+      const unknown=window.__fixtureSdkMode==='unknown',recoverable=window.__fixtureSdkMode==='recoverable',handle=recoverable?'original-'+kind:kind==='video'?37:{opaqueTask:37};
+      instance.tasks[handle]={status:1,options:{file},task:{tasks:[]},currentTask:1};instance.taskList[handle]=[{index:0},{index:1}];
+      const complete=()=>{callbacks.complete({uploadResult:kind==='image'?{ImageUri:'tos-fixture/reference.png',ImageWidth:16,ImageHeight:16}:{Vid:'vfixturevideo',VideoMeta:{Width:16,Height:16,Duration:1,Format:'mp4',Codec:'h264'}}});delete instance.tasks[handle];delete instance.taskList[handle];};
       original={handle,complete};
       const finished=fetch('/fixture/native-upload?kind='+kind,{method:'POST',body:file}).then(()=>{
         if(unknown)throw Error('isolated unknown SDK receipt');
-        if(window.__fixtureSdkMode==='recoverable'){callbacks.error({extra:{errorCode:1000004,message:'private fixture response'}});return;}
+        if(recoverable){instance.tasks[handle].status=3;callbacks.error({stage:'preUpload',res:{status:503,body:'private fixture response'},extra:{errorCode:4000,message:'private fixture response'}});return;}
         complete();
       });
       if(unknown)return finished.then(()=>handle);

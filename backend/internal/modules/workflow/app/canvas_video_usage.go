@@ -112,6 +112,9 @@ func canvasUsageDiagnosticText(d *domain.CanvasVideoDiagnostic) string {
 	text := ""
 	if stage := stages[d.Stage]; stage != "" {
 		text = "；失败阶段：" + stage
+		if d.Stage == "reference_upload" && (d.UploadState == "upload_completed" || d.UploadState == "resume_requested" || d.UploadState == "resume_started" || d.UploadState == "resume_active") {
+			text = "；上传观察阶段：" + stage
+		}
 	}
 	if d.HTTPStatus != nil {
 		text += fmt.Sprintf("；HTTP 状态：%d", *d.HTTPStatus)
@@ -135,13 +138,13 @@ func canvasUsageDiagnosticText(d *domain.CanvasVideoDiagnostic) string {
 		text += "；上传诊断：" + state
 	}
 	if d.UploadCode != nil {
-		text += fmt.Sprintf("；上传服务错误码：%d", *d.UploadCode)
+		text += fmt.Sprintf("；上传错误码：%d", *d.UploadCode)
 	}
-	return text
+	return text + canvasUploadDiagnosticDetails(d) + canvasUploadHistoryText(d)
 }
 
 func canvasUploadStateLabel(state string) string {
-	return map[string]string{"sdk_error": "上传服务返回错误", "sdk_rejected": "上传调用未成功", "upload_auth": "上传授权获取失败", "upload_timeout": "等待上传回执超时", "upload_aborted": "上传已中断", "receipt_shape": "上传回执字段不完整", "receipt_dimensions": "上传回执尺寸不匹配", "receipt_unavailable": "未找到原上传回执或可继续的上传句柄", "journal_write_failed": "本机回执保存未成功"}[state]
+	return map[string]string{"sdk_error": "上传 SDK 返回错误", "sdk_rejected": "上传调用未成功", "upload_auth": "上传授权获取失败", "upload_timeout": "等待上传回执超时", "upload_aborted": "上传已中断", "receipt_shape": "上传回执字段不完整", "receipt_dimensions": "上传回执尺寸不匹配", "receipt_unavailable": "未找到原上传回执或可继续的上传句柄", "journal_write_failed": "本机回执保存未成功", "resume_requested": "已请求核对原上传", "resume_started": "已确认原上传恢复运行", "resume_active": "原上传仍在运行，等待回执", "resume_missing": "原 SDK 上传任务已不在，无法续传", "resume_completed": "SDK 已结束但缺少成功回执", "resume_blocked": "原 SDK 上传任务已终止，无法续传", "resume_identity": "原 SDK 上传身份已变化，已保留记录", "resume_unsupported": "无法确认原 SDK 上传是否可恢复", "resume_noop": "未确认原上传恢复运行，已停止空等", "upload_completed": "原上传成功回执已确认"}[state]
 }
 
 func canvasUsageDuration(created, finished string) int64 {

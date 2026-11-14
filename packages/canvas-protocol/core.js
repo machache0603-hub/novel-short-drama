@@ -10,7 +10,6 @@
   const RATIOS = ['auto', '16:9', '9:16', '1:1', '4:3', '3:4'];
   const MEDIA_LIMIT = 200 * 1024 * 1024;
   const DIAGNOSTIC_STAGES = ['workspace_create', 'workspace_read', 'reference_upload', 'reference_register', 'node_create', 'generation_submit', 'generation_poll'];
-  const UPLOAD_STATES = ['sdk_error','sdk_rejected','upload_auth','upload_timeout','upload_aborted','receipt_shape','receipt_dimensions','receipt_unavailable','journal_write_failed'];
   const FAILURE_REASONS = ['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown'];
   const numericCode = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'string' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   function safeDiagnostic(value) {
@@ -20,9 +19,7 @@
     if (DIAGNOSTIC_STAGES.includes(value?.stage)) result.stage = value.stage;
     if (Number.isInteger(value?.assetStatus) && value.assetStatus >= 0 && value.assetStatus <= 3) result.assetStatus = value.assetStatus;
     if (value?.stage === 'reference_upload') {
-      if (Number.isInteger(value.referenceIndex) && value.referenceIndex >= 0 && value.referenceIndex <= 10) result.referenceIndex = value.referenceIndex;
-      if (UPLOAD_STATES.includes(value.uploadState)) result.uploadState = value.uploadState;
-      if (Number.isSafeInteger(value.uploadCode)) result.uploadCode = value.uploadCode;
+      Object.assign(result,referenceTools.safeUploadDiagnostic(value));
     }
     for (const key of ['taskCode', 'assetCode']) if (Number.isSafeInteger(value?.[key])) result[key] = value[key];
     return Object.keys(result).length ? result : undefined;
@@ -192,7 +189,7 @@
           try { recovered = await options.recoverReference?.(ref, marker + ':ref:' + index, JSON.parse(JSON.stringify(cp))); }
           catch (error) {
             if (error?.reason === 'stopped') throw error;
-            if (error?.reason === 'storage_unknown') fail('storage_unknown', 'attention', { stage:'reference_upload', referenceIndex:index, uploadState:'journal_write_failed' });
+            if (error?.reason === 'storage_unknown') fail('storage_unknown', 'attention', { ...safeDiagnostic(error.diagnostic),stage:'reference_upload', referenceIndex:index, uploadState:'journal_write_failed' });
             fail('reference_upload_unknown', 'review', { ...safeDiagnostic(error?.diagnostic), stage:'reference_upload', referenceIndex:index, uploadState:safeDiagnostic(error?.diagnostic)?.uploadState || 'receipt_unavailable' });
           }
           if (!recovered) fail('reference_upload_unknown', 'review', { stage:'reference_upload', referenceIndex:index, uploadState:'receipt_unavailable' });
