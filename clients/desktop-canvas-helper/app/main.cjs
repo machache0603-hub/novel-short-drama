@@ -3,7 +3,10 @@ const { app, BrowserWindow, ipcMain, session, safeStorage, shell } = require('el
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
-const { Store, validateBaseUrl, ensureReplaceable } = require('./storage.cjs');
+const { Store } = require('./storage.cjs');
+const { randomUUID } = require('node:crypto');
+const { ConnectionHistory } = require('./connection-history.cjs');
+const { replacePairing, pairingFailure } = require('./pairing.cjs');
 const { createUpdateBarrier } = require('./update-barrier.cjs');
 const { createUpdater } = require('./updater.cjs');
 const updatePublicKey = require('./update-key.cjs');
@@ -21,8 +24,9 @@ const transferGate = scheduler.createGate(1);
 const VERSION = require('../package.json').version;
 const automaticProfiles = !process.argv.includes('--single-session');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-let ui, account, store, registry, runner, profilePool, chromeBroker, dataDirectory, config = {}, quitting = false, settingsInFlight = false;
+let ui, account, store, registry, runner, profilePool, chromeBroker, history, dataDirectory, config = {}, quitting = false, settingsInFlight = false;
 const heldTargets = new Map();
+const retainedPools = new Set();
 let updater, claimInFlight = false, pairInFlight = false, updatesPaused = false;
 let view = { version: VERSION, connected: false, enabled: false, message: '请连接画布，再检查网页会话；可以先使用访客会话，无需导入豆包账号或登录 Cookie。' };
 view.automaticProfiles=automaticProfiles;
@@ -71,6 +75,13 @@ function makePool(connection,root,enabled,onState){
     enabled:()=>enabled()&&!updatesPaused&&!pairInFlight&&!quitting,onState,
   });
 }
+function archivedSources(){
+  const api=connection=>createClient({baseUrl:connection.baseUrl,token:connection.token,fetch:globalThis.fetch,version:VERSION,referencesVersion:1,sessionId:connection.scheduler?.sessionId,workerId:connection.scheduler?.workerId});
+  return history.sources({client:api,poolSources:connection=>new ProfilePool({
+    root:path.join(dataDirectory,'profile-pools',connection.deviceId),connection:{...connection,runtime:'electron'},
+    safeStorage,scheduler,pages:{},enabled:()=>false,client:api,
+  }).updateSources()});
+}
 function ensureProfilePool(){
   if(!config.token||profilePool?.connection.deviceId===config.deviceId)return;
   if(profilePool?.unsettled)throw Error('profile_tasks_unsettled');
@@ -107,6 +118,7 @@ async function start() {
   await app.whenReady();
   app.on('second-instance', () => { if (ui) { ui.show(); ui.focus(); } });
   store = new Store(path.join(app.getPath('userData'), 'executor-v1'), safeStorage);
+  history = new ConnectionHistory(path.join(directory,'retained-connections-v1'),safeStorage);
   config = await store.config();
   registry = scheduler.createRegistry({ read: () => store.config(), write: async value => { await store.saveConfig(value); config = value; } });
   await registry.initialize();
@@ -127,7 +139,7 @@ async function start() {
     getJob: (id, attempt) => client().getJob(id, attempt),
     collectSources:async()=>{
       if(automaticProfiles&&config.token)ensureProfilePool();
-      const parts=await Promise.all([profilePool?profilePool.updateSources():{sources:[],issues:[]},chromeBroker?chromeBroker.updateSources():{sources:[],issues:[]}]);
+      const parts=await Promise.all([profilePool?profilePool.updateSources():{sources:[],issues:[]},chromeBroker?chromeBroker.updateSources():{sources:[],issues:[]},archivedSources()]);
       return{sources:[{runtime:'electron',connectionName:config.name||'',read:()=>store.config(),current:()=>config,getJob:(id,attempt)=>client().getJob(id,attempt)},...parts.flatMap(p=>p.sources)],issues:parts.flatMap(p=>p.issues)};
     },
   });
@@ -152,25 +164,25 @@ async function start() {
   ui.on('closed', () => { ui = null; if (!quitting) app.quit(); });
   ipcMain.handle('canvas-helper:state', event => { assertLocal(event); return view; });
   ipcMain.handle('canvas-helper:pair', async (event, input) => {
-    assertLocal(event); if (runner.active.size || claimInFlight || runner.claiming || pairInFlight || profilePool?.unsettled||profilePool?.busy||['installing','inspecting'].includes(updater.state.phase)) throw Error('task_active');
+    assertLocal(event); if (pairInFlight) return pairingFailure(Error('pairing_in_flight'));
     pairInFlight = true;
     try {
-    await ensureReplaceable(config, (id, attempt) => client().getJob(id, attempt));
-    for (const pending of scheduler.pendingJobs(config)) await registry.release(await client().getJob(pending.id, pending.attempt));
-    if (!input || typeof input.code !== 'string' || typeof input.name !== 'string') throw Error('invalid_pairing');
-    let parsed; try { parsed = JSON.parse(input.code); } catch {}
-    if(parsed?.protocol==='mojian-local-chrome-v1')throw Error('invalid_pairing');
-    const baseUrl = validateBaseUrl(parsed?.site || input.baseUrl);
-    const name = input.name.trim().slice(0, 40); if (!name) throw Error('invalid_pairing');
-    const result = await createClient({ baseUrl, fetch: globalThis.fetch }).pair({ code: parsed?.code || input.code.trim(), name, runtime: 'electron', version: VERSION });
-    await registry.replaceConnection({ baseUrl, name, token: result.token, deviceId: result.deviceId });
-    profilePool=null;
+    await replacePairing({input,
+      activity:()=>({active:runner.active.size>0||!!profilePool?.activeCount||!!chromeBroker?.activeCount,claimInFlight:claimInFlight||runner.claiming||!!profilePool?.claiming||!!chromeBroker?.claiming,maintenanceInFlight:settingsInFlight||!!profilePool?.busy||!!profilePool?.initialization||!!chromeBroker?.checking,updating:['installing','inspecting'].includes(updater.state.phase)}),
+      current:()=>config,
+      pair:({baseUrl,name,code})=>createClient({baseUrl,fetch:globalThis.fetch}).pair({code,name,runtime:'electron',version:VERSION}),
+      preserve:original=>history.preserve(store,original),
+      replace:async({baseUrl,name,token,deviceId})=>registry.change(current=>{for(const key of Object.keys(current))delete current[key];Object.assign(current,{baseUrl,name,token,deviceId,scheduler:{sessionId:randomUUID(),workerId:randomUUID(),pending:{}}});}),
+    });
+    if(profilePool)retainedPools.add(profilePool);profilePool=null;
     updatesPaused = false;
-    return publish({ connected: true, enabled: true, baseUrl, name, message: '已连接。可以先使用网页访客会话发送单项任务；仅在服务端明确要求时再处理登录或验证。' });
+    let retainedConnectionCount;try{retainedConnectionCount=(await history.entries()).length;}catch{}
+    return {ok:true,state:publish({connected:true,enabled:true,baseUrl:config.baseUrl,name:config.name,profilePool:null,taskTitle:undefined,retainedConnectionCount,message:retainedConnectionCount?'已连接。旧连接及其任务记录已独立保留，未向新连接重新提交旧任务。':'已连接。可以从网站画布发送任务；仅在服务端明确要求时处理登录或验证。'})};
+    } catch(error) { return pairingFailure(error);
     } finally { pairInFlight = false; }
   });
-  ipcMain.handle('canvas-helper:enabled', (event, enabled) => { assertLocal(event); if (['installing','inspecting'].includes(updater.state.phase)) throw Error('update_installing'); if (enabled === true) updatesPaused = false; return publish({ enabled: !!config.token && enabled === true, message: enabled ? '等待网页画布的新任务' : '已暂停领取；当前任务继续核对。' }); });
-  ipcMain.handle('canvas-helper:profile-capacity',async(event,value)=>{assertLocal(event);if(updatesPaused||settingsInFlight)throw Error('update_installing');settingsInFlight=true;try{ensureProfilePool();if(!profilePool)throw Error('not_connected');await profilePool.setCapacity(value);return publish({});}finally{settingsInFlight=false;}});
+  ipcMain.handle('canvas-helper:enabled', (event, enabled) => { assertLocal(event); if (pairInFlight||['installing','inspecting'].includes(updater.state.phase)) throw Error('update_installing'); if (enabled === true) updatesPaused = false; return publish({ enabled: !!config.token && enabled === true, message: enabled ? '等待网页画布的新任务' : '已暂停领取；当前任务继续核对。' }); });
+  ipcMain.handle('canvas-helper:profile-capacity',async(event,value)=>{assertLocal(event);if(pairInFlight||updatesPaused||settingsInFlight)throw Error('update_installing');settingsInFlight=true;try{ensureProfilePool();if(!profilePool)throw Error('not_connected');await profilePool.setCapacity(value);return publish({});}finally{settingsInFlight=false;}});
   for (const action of ['check', 'download', 'install', 'recheck']) ipcMain.handle('canvas-helper:update-' + action, event => { assertLocal(event); return updater[action](); });
   ipcMain.handle('canvas-helper:open',async event=>{
     assertLocal(event);
@@ -183,7 +195,8 @@ async function start() {
   });
   ipcMain.handle('canvas-helper:open-original',event=>{assertLocal(event);return openAccount(true).then(()=>true);});
   await ui.loadURL(uiUrl);
-  publish({ connected: !!config.token, enabled: false, baseUrl: config.baseUrl, name: config.name, message: config.token ? '已恢复连接信息。点击开始领取；原待核对任务需要在网页继续。' : view.message });
+  let retainedConnectionCount;try{retainedConnectionCount=(await history.entries()).length;}catch{}
+  publish({ connected: !!config.token, enabled: false, baseUrl: config.baseUrl, name: config.name, retainedConnectionCount, message: config.token ? '已恢复连接信息。点击开始领取；原待核对任务需要在网页继续。' : view.message });
   if (process.argv.includes('--smoke')) {
     const result = await ui.webContents.executeJavaScript('({title:document.title,node:typeof require,bridge:typeof window.canvasHelper,sections:document.querySelectorAll("section").length})');
     const fileArg = process.argv.find(value => value.startsWith('--smoke-report='));

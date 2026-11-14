@@ -1,5 +1,5 @@
 'use strict';
-const elements = Object.fromEntries(['base-url','name','code','pair','badge','message','task','error','toggle','open','pair-form','version','check-update','update-message','update-progress','download-update','install-update','recheck-update','update-blockers','profile-capacity','profile-apply','chrome-connection-code','copy-chrome-code','chrome-pools','profile-pool-panel','open-original'].map(id => [id, document.getElementById(id)]));
+const elements = Object.fromEntries(['base-url','name','code','pair','badge','message','task','error','toggle','open','pair-form','pair-error','retained-connections','version','check-update','update-message','update-progress','download-update','install-update','recheck-update','update-blockers','profile-capacity','profile-apply','chrome-connection-code','copy-chrome-code','chrome-pools','profile-pool-panel','open-original'].map(id => [id, document.getElementById(id)]));
 let current = {};
 let capacityDirty=false;
 function render(state) {
@@ -19,6 +19,8 @@ function render(state) {
   elements['copy-chrome-code'].disabled=!state.chromeConnectionCode;
   elements['chrome-pools'].textContent=state.chromeBrokerUnavailable?'本机桥接端口暂不可用，请检查后重启软件。':`Chrome 连接 ${state.chromePools?.connections?.length||0} 个 · 正在处理 ${state.chromePools?.activeCount||0} 项`;
   elements['profile-pool-panel'].hidden=state.automaticProfiles===false;
+  elements['retained-connections'].hidden=!(state.retainedConnectionCount>0);
+  elements['retained-connections'].textContent=state.retainedConnectionCount>0?`已独立保留 ${state.retainedConnectionCount} 份旧连接记录。旧任务不会向新连接重新提交，仍纳入更新前的安全核对。`:'';
   renderUpdate(state.update || {});
 }
 function renderUpdate(update) {
@@ -45,8 +47,14 @@ function failed() { elements.error.textContent = '操作未完成。请检查连
 elements.code.addEventListener('input', () => { try { const value = JSON.parse(elements.code.value); if (value.site) elements['base-url'].value = value.site; } catch {} });
 elements['pair-form'].addEventListener('submit', async event => {
   event.preventDefault(); elements.pair.disabled = true; elements.error.textContent = '';
-  try { render(await window.canvasHelper.pair({ baseUrl: elements['base-url'].value, name: elements.name.value, code: elements.code.value })); elements.code.value = ''; }
-  catch { failed(); } finally { elements.pair.disabled = false; }
+  elements['pair-error'].hidden=true;
+  try {
+    const result=await window.canvasHelper.pair({baseUrl:elements['base-url'].value,name:elements.name.value,code:elements.code.value});
+    if(result?.ok!==true){elements['pair-error'].textContent=result?.error?.message||'连接操作未完成，原连接和任务均已保留。请稍后重试。';elements['pair-error'].hidden=false;return;}
+    render(result.state);elements.code.value='';
+  }
+  catch { elements['pair-error'].textContent='连接操作未完成，原连接和任务均已保留。请稍后重试。';elements['pair-error'].hidden=false; }
+  finally { elements.pair.disabled = false; }
 });
 elements.toggle.addEventListener('click', async () => { try { render(await window.canvasHelper.setEnabled(!current.enabled)); } catch { failed(); } });
 elements['open-original'].addEventListener('click',async()=>{try{await window.canvasHelper.openOriginalSession();}catch{failed();}});

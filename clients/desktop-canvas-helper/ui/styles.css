@@ -3,3 +3,4 @@
 
 textarea{display:block;width:100%;resize:vertical;min-height:80px;margin-top:7px;padding:10px 12px;background:#111419;border:1px solid #414752;border-radius:7px;font:12px/1.6 monospace;color:inherit}textarea:focus-visible{outline:2px solid #aabbd5;outline-offset:3px}#profile-apply{align-self:center}#chrome-connection-code{word-break:break-all}
 #update-blockers{max-height:220px;overflow:auto;padding-left:22px;color:#c3c7d0;overflow-wrap:anywhere}#update-blockers li{margin:8px 0;line-height:1.6}
+#pair-error{color:#f1a4a4;overflow-wrap:anywhere}#retained-connections{overflow-wrap:anywhere}
