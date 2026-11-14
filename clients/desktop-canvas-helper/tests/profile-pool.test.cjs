@@ -10,6 +10,29 @@ const scheduler=require('../../../packages/canvas-protocol/scheduler.js');
 const delay=()=>new Promise(resolve=>setTimeout(resolve,5));
 async function until(predicate){const deadline=Date.now()+3000;while(!predicate()){assert.ok(Date.now()<deadline,'timed out waiting for durable pool state');await delay();}}
 
+test('retained idle session closes its windows, preserves its identity and waits for an execution slot to retry',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'mojian-retained-retry-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const sessions=[{id:'profile_retained_12345678',deviceId:'device_fixture',profileSequence:1,attempts:1,retryHoldUntil:new Date(Date.now()+1800000).toISOString()}];
+ let acquired=0,releaseNormal,releaseRetry;const started=[],closed=[];
+ const running=new Map();
+ const client=config=>({
+  profiles:async()=>({sequence:sessions.length,sessions:structuredClone(sessions)}),
+  acquireProfile:async req=>{if(acquired++)return null;const p={id:'profile_normal_12345678',deviceId:'device_fixture',profileSequence:2,createRequestId:req.requestId,attempts:0};sessions.push(p);return structuredClone(p);},
+  claimNext:async req=>{const p=sessions.find(s=>s.id===req.sessionId);const id=p.retryHoldUntil?p.retryJobId:'cv_normal';const job=id&&!running.has(id)?{id,attempt:1,sessionId:p.id,phase:'preparing'}:null;if(job)running.set(id,job);return {job,session:structuredClone(p)};},
+  getJob:async id=>({...running.get(id),reclaimable:false}),
+  cleanupProfile:async()=>assert.fail('must not clean retained or active session'),
+ });
+ const pool=new ProfilePool({root,connection:{baseUrl:'https://canvas.example',token:'fixture',deviceId:'device_fixture',runtime:'electron'},safeStorage:{isEncryptionAvailable:()=>false},scheduler,client,capacity:1,enabled:()=>true,pages:{close:async id=>closed.push(id),clear:async()=>assert.fail('original storage cleared')},run:async({job})=>{started.push(job.id);await new Promise(resolve=>{if(job.id==='cv_normal')releaseNormal=resolve;else releaseRetry=resolve;});}});
+ const original=await pool.profiles.create('electron',sessions[0].id);
+ await pool.tick();await until(()=>started.includes('cv_normal'));
+ assert.ok(closed.includes(sessions[0].id));assert.equal(sessions.length,2,'retention does not occupy active capacity');
+ sessions[0].retryJobId='cv_retry';await pool.tick();assert.deepEqual(started,['cv_normal'],'retry exceeded configured execution capacity');
+ releaseNormal();await until(()=>pool.activeCount===0);
+ await pool.tick();await until(()=>started.includes('cv_retry'));
+ const kept=await pool.profiles.load(sessions[0].id);assert.equal(kept.fingerprintSeed,original.fingerprintSeed);assert.equal(kept.id,original.id);assert.equal(kept.runtime,original.runtime);assert.equal(kept.createdAt,original.createdAt);assert.equal(kept.cleared,false);
+ releaseRetry();await until(()=>pool.activeCount===0);assert.deepEqual(started,['cv_normal','cv_retry']);
+});
+
 test('并发启动与设置共用一次初始化，不覆盖已确认的配置数量',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'mojian-pool-init-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  let release,reads=0;const ready=new Promise(resolve=>{release=resolve;});

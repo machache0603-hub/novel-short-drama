@@ -17,6 +17,7 @@
     const call = async (path, method, body, attempt, raw) => {
       const headers = { Accept: 'application/json' };
       if (options.referencesVersion === 1) headers['X-Canvas-References-Version'] = '1';
+      if (options.retryVersion === 1) headers['X-Canvas-Retry-Version'] = '1';
 	  if (options.sessionId) headers['X-Canvas-Session-ID'] = options.sessionId;
 	  if (options.workerId) headers['X-Canvas-Worker-ID'] = options.workerId;
       if (/^\d+\.\d+\.\d+$/.test(options.version || '')) headers['X-Canvas-Client-Version'] = options.version;

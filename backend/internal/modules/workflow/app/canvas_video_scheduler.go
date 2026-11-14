@@ -25,7 +25,7 @@ func canvasWorkerMatches(ctx context.Context, j domain.CanvasVideoJob) bool {
 }
 
 func canvasReclaimable(j domain.CanvasVideoJob) bool {
-	if !canvasTerminal(j) || !j.Published || j.Submission == "intent" || j.Submission == "unknown" || j.ResultWriteIntent && j.ResultAssetID == "" {
+	if !canvasTerminal(j) || !j.Published || (j.Submission == "intent" || j.Submission == "unknown") && !canvasRetryUnsubmitted(j) || j.ResultWriteIntent && j.ResultAssetID == "" {
 		return false
 	}
 	if j.WriteGrants["exec_intent"] && j.Phase == "stopped" && j.Submission != "rejected" {
@@ -87,6 +87,7 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 				state.Devices[i].SchedulerVersion = 1
 			}
 			state.Devices[i].ReferencesVersion = domain.CanvasClient(ctx).ReferencesVersion
+			state.Devices[i].RetryVersion = domain.CanvasClient(ctx).RetryVersion
 			if version := domain.CanvasClient(ctx).Version; validCanvasClientVersion(version) {
 				state.Devices[i].Version = version
 			}
@@ -137,6 +138,9 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 		if j.DeviceID != device || j.Paused || canvasTerminal(*j) || slices.Contains(req.Active, j.ID) || j.Phase == "attention" || j.Phase == "review" {
 			continue
 		}
+		if j.RetrySource != nil && domain.CanvasClient(ctx).RetryVersion != 1 {
+			continue
+		}
 		if canvasNeedsReferences(*j) && !domain.CanvasReferencesCapable(ctx) {
 			continue
 		}
@@ -145,6 +149,10 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 				continue
 			}
 		} else {
+			// A retained original profile is reserved for its explicit retry only.
+			if !state.Sessions[index].RetryHoldUntil.IsZero() {
+				continue
+			}
 			if req.RecoverOnly && !slices.Contains(req.RecoverJobIDs, j.ID) {
 				continue
 			}
@@ -170,6 +178,11 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 		}
 		j.WorkerID, j.ClaimID, j.LeaseUntil = req.WorkerID, req.RequestID, now.Add(2*time.Minute)
 		if j.Phase == "queued" {
+			if j.RetrySource != nil && j.Checkpoint != nil && j.Checkpoint.Stage == "node_ready" && j.Checkpoint.RequestID == "" && len(j.WriteGrants) == 0 {
+				// Queueing does not consume the execution window. Establish it
+				// once at first claim, before any worker receives the checkpoint.
+				j.Checkpoint.DeadlineAt = now.Add(20 * time.Minute).UnixMilli()
+			}
 			j.Phase = "preparing"
 		}
 		j.Revision++

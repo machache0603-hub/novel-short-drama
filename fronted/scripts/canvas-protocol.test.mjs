@@ -178,3 +178,14 @@ test('pairing carries only site and one-time code; heartbeat becomes offline at 
   assert.equal(adapters.canvasVideoOnline(new Date(now-89_999).toISOString(),now),true)
   for(const seen of [new Date(now-90_000).toISOString(),'invalid',new Date(now+1).toISOString()])assert.equal(adapters.canvasVideoOnline(seen,now),false)
 })
+
+test('only confirmed canvas review failures offer a choice for their own run, without rewriting history',()=>{
+  const state={status:'failed',output:'',tokens:0,durationMs:0,videoProgress:{phase:'canvas_failed'},canvasFailure:{stage:'generation_poll',assetStatus:3,taskCode:2}}
+  const options={nodes:[node],nodeById:new Map([['v',node]]),upstreamIdsByNode:new Map(),runStates:{v:state},runStatus:'failed',runId:'cv_original',selected:null,multiSelected:new Set(),settingsOpen:false,instrNodeId:null,inputNodeId:null,renamingNodeId:null,modelNames:new Map(),videoModelNames:new Map()}
+  const before=structuredClone(state),view=buildNodeViews(options)[0]
+  assert.equal(view.videoReviewRejected,true);assert.equal(view.videoRetryRunId,'cv_original');assert.deepEqual(state,before)
+  const owned=new Map([['v',{id:'cv_own',status:'failed'}]])
+  assert.equal(buildNodeViews({...options,runId:'cv_other',videoRuns:owned})[0].videoRetryRunId,'cv_own')
+  for(const diagnostic of [{stage:'generation_submit',assetStatus:3,taskCode:2},{stage:'generation_poll',assetStatus:3,taskCode:'2'},{stage:'generation_poll',assetStatus:1,taskCode:2}])assert.equal(buildNodeViews({...options,runStates:{v:{...state,canvasFailure:diagnostic}}})[0].videoReviewRejected,false)
+  assert.equal(buildNodeViews({...options,runId:'br_other'})[0].videoReviewRejected,false)
+})

@@ -242,13 +242,16 @@ func canvasUsageRecord(ctx context.Context, owner int64, j domain.CanvasVideoJob
 			messages = append(messages, message)
 		}
 	}
+	if newRequest && j.RetrySource != nil {
+		add("用户选择原节点重试；沿用原提交稿和素材登记，不重新上传素材")
+	}
 	if phaseChanged || partial || old != nil && (r.Error != old.Error || r.InternalReason != old.InternalReason) || previous != nil && !reflect.DeepEqual(previous.Diagnostic, u.Diagnostic) {
 		add(label + canvasUsageDiagnosticText(u.Diagnostic))
 	}
 	if previous == nil || previous.CheckpointStage != u.CheckpointStage {
 		add(canvasUsageStages[u.CheckpointStage])
 	}
-	if u.ReferenceCount > 0 && (previous == nil && u.UploadedCount > 0 || previous != nil && (previous.UploadedCount != u.UploadedCount || previous.RegisteredCount != u.RegisteredCount)) {
+	if j.RetrySource == nil && u.ReferenceCount > 0 && (previous == nil && u.UploadedCount > 0 || previous != nil && (previous.UploadedCount != u.UploadedCount || previous.RegisteredCount != u.RegisteredCount)) {
 		add(fmt.Sprintf("素材上传已确认 %d/%d；登记已确认 %d/%d", u.UploadedCount, u.ReferenceCount, u.RegisteredCount, u.ReferenceCount))
 	}
 	if u.SubmissionGranted && (previous == nil || !previous.SubmissionGranted) {

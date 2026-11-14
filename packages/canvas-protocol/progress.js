@@ -12,6 +12,9 @@
     try {
       const cp = input?.checkpoint;
       const valid = value => typeof value === 'string' && /^[\w:-]{1,256}$/.test(value);
+      const marker = input?.retrySource?.marker ?? input?.id + ':' + input?.attempt;
+      if (!valid(marker)) return unknown;
+      const titleId = input?.retrySource ? marker.slice(0, marker.lastIndexOf(':')) : input?.id;
       if (location.origin !== 'https://www.doubao.com' || !valid(input?.id) || !Number.isSafeInteger(input?.attempt) || input.attempt < 1) return unknown;
       const visible = el => !!el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[aria-hidden="true"],[inert]');
       const surfaces = [...document.querySelectorAll('[role="application"][aria-label="无限画布"]')].filter(visible);
@@ -57,7 +60,7 @@
         const previous = globalThis.__mojianCanvasProgressOpenV1;
         if (previous?.key === key) return unknown;
         const blocks = [...document.querySelectorAll('[data-plugin-identifier]')].filter(el => visible(el) && /^block_type:10030\s*\|\s*artifact_block\.resource_type:16$/.test(el.getAttribute('data-plugin-identifier')));
-        const entries = blocks.flatMap(el => [...el.querySelectorAll('button,[role="button"]')]).filter(el => visible(el) && (el.innerText || '').includes(input.id) && !el.disabled && el.getAttribute('aria-disabled') !== 'true');
+        const entries = blocks.flatMap(el => [...el.querySelectorAll('button,[role="button"]')]).filter(el => visible(el) && (el.innerText || '').includes(titleId) && !el.disabled && el.getAttribute('aria-disabled') !== 'true');
         if (blocks.length !== 1 || entries.length !== 1) return unknown;
         globalThis.__mojianCanvasProgressOpenV1 = { key };
         entries[0].click();
@@ -75,7 +78,7 @@
       const env = [...environments][0], projection = env.binding.getProjectionState();
       if (env.runtime.key?.canvasId !== cp.workspaceId || projection.key?.canvasId !== cp.workspaceId || projection.status?.phase !== 'ready') return unknown;
       const item = projection.document?.itemsById?.[cp.itemId];
-      if (!item || item.id !== cp.itemId || item.kind !== 'video' || item.ext?.mojian_canvas_protocol_v1 !== input.id + ':' + input.attempt) return unknown;
+      if (!item || item.id !== cp.itemId || item.kind !== 'video' || item.ext?.mojian_canvas_protocol_v1 !== marker) return unknown;
       const nodes = [...surface.querySelectorAll('.react-flow__node[data-id]')].filter(el => el.dataset.id === cp.itemId && visible(el));
       if (nodes.length !== 1) return unknown;
       const node = nodes[0], resources = [...node.querySelectorAll('[data-canvas-open-resource-id]')].filter(el => el.dataset.canvasOpenResourceId === 'video:' + cp.itemId);

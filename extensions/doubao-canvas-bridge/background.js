@@ -2,7 +2,7 @@
 importScripts('shared/upload-diagnostics.js', 'shared/references.js', 'shared/core.js', 'shared/client.js', 'shared/reference-transfer.js', 'shared/progress.js', 'shared/scheduler.js');
 importScripts('local-engine.js');
 const VERSION = chrome.runtime.getManifest().version;
-const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown']);
+const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown','retry_unavailable']);
 let busy = false;
 let receiving = false;
 let engineSwitching=false;
@@ -10,7 +10,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const checkpointKey = job => 'checkpoint:' + job.id + ':' + job.attempt;
 const diagnosticKey = job => 'diagnostic:' + job.id + ':' + job.attempt;
 const tabKey = job => 'task-tab:' + job.id + ':' + job.attempt;
-const api = config => CanvasWorkerClient.createClient({ baseUrl: config.baseUrl, token: config.token, fetch, version: VERSION, referencesVersion: 1, sessionId: config.scheduler?.sessionId, workerId: config.scheduler?.workerId });
+const api = config => CanvasWorkerClient.createClient({ baseUrl: config.baseUrl, token: config.token, fetch, version: VERSION, referencesVersion: 1, retryVersion: 1, sessionId: config.scheduler?.sessionId, workerId: config.scheduler?.workerId });
 const safeReason = error => {
   const value = error?.reason || error?.code || error?.message;
   if (reasons.has(value)) return value;
@@ -31,6 +31,7 @@ function attentionMessage(reason) {
     reference_upload_unavailable: '当前网页的参考素材上传能力尚未就绪，请检查豆包页面后继续原任务。',
     reference_upload_unknown: '参考素材上传结果待核对，已保留原任务，不会重复上传或提交。',
     reference_register_unknown: '参考素材登记结果待核对，已保留上传回执，不会重复上传或提交。',
+    retry_unavailable: '原视频节点或生成记录已变化，已停止重试。请核对原任务，或在网站选择重新生成。',
   };
   return messages[reason] || '原任务已保留，请在网页画布核对或继续。不会自动重新生成。';
 }
@@ -205,7 +206,7 @@ async function run(job, connection, active) {
     const progressPage = async (id, command, cp) => {
       const current = await chrome.tabs.get(id);
       if (command === 'probe' ? !ownsTaskTab(current, job) : !ownsProgress(current, cp)) return { state: 'unavailable' };
-      const results = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'MAIN', func: CanvasProtocolProgress.pageProgress, args: [command, { id: job.id, attempt: job.attempt, checkpoint: cp }] });
+      const results = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'MAIN', func: CanvasProtocolProgress.pageProgress, args: [command, { id: job.id, attempt: job.attempt, checkpoint: cp, retrySource: job.retrySource }] });
       return results.length === 1 && results[0].frameId === 0 ? results[0].result : { state: 'unavailable' };
     };
     progressObserver = CanvasProtocolProgress.createObserver({

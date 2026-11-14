@@ -239,10 +239,11 @@ func validCanvasReferenceCheckpoints(j domain.CanvasVideoJob, cp *domain.CanvasV
 		if receipt.AssetID != ref.AssetID || receipt.SHA256 != ref.SHA256 || receipt.ReferenceIndex != i || !canvasReferenceReceiptValid(ref, receipt) {
 			return false
 		}
-		if ranks[receipt.Phase] >= 2 && !j.WriteGrants["reference:"+ref.AssetID] {
+		reused := canvasReusedReference(j, i, receipt)
+		if ranks[receipt.Phase] >= 2 && !j.WriteGrants["reference:"+ref.AssetID] && !reused {
 			return false
 		}
-		if ranks[receipt.Phase] >= 4 && !j.WriteGrants["register:"+ref.AssetID] {
+		if ranks[receipt.Phase] >= 4 && !j.WriteGrants["register:"+ref.AssetID] && !reused {
 			return false
 		}
 	}

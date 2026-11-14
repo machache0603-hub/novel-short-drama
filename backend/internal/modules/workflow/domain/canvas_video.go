@@ -17,6 +17,7 @@ type CanvasVideoDevice struct {
 	TokenHash         string    `json:"tokenHash,omitempty"`
 	Busy              bool      `json:"busy,omitempty"`
 	ReferencesVersion int       `json:"referencesVersion,omitempty"`
+	RetryVersion      int       `json:"retryVersion,omitempty"`
 	SchedulerVersion  int       `json:"schedulerVersion,omitempty"`
 	ProfileSequence   uint64    `json:"profileSequence,omitempty"`
 }
@@ -165,6 +166,7 @@ type CanvasVideoCheckpoint struct {
 }
 
 type CanvasVideoJob struct {
+	RetrySource       *CanvasVideoRetrySource   `json:"retrySource,omitempty"`
 	ReferenceRecovery uint64                    `json:"referenceRecovery,omitempty"`
 	ClaimHistory      []CanvasVideoClaimReceipt `json:"claimHistory,omitempty"`
 	Paused            bool                      `json:"paused,omitempty"`
@@ -207,23 +209,24 @@ type CanvasVideoClaimReceipt struct {
 }
 
 type CanvasVideoWork struct {
-	ReferenceRecovery uint64                 `json:"referenceRecovery,omitempty"`
-	Reclaimable       bool                   `json:"reclaimable"`
-	Paused            bool                   `json:"paused,omitempty"`
-	BatchID           string                 `json:"batchId,omitempty"`
-	SessionID         string                 `json:"sessionId,omitempty"`
-	ID                string                 `json:"id"`
-	Attempt           uint64                 `json:"attempt"`
-	DeviceID          string                 `json:"deviceId"`
-	Title             string                 `json:"title"`
-	Prompt            string                 `json:"prompt"`
-	Params            VideoParamsDTO         `json:"params"`
-	References        []CanvasVideoReference `json:"references,omitempty"`
-	Phase             string                 `json:"phase"`
-	Submission        string                 `json:"submission"`
-	Diagnostic        *CanvasVideoDiagnostic `json:"diagnostic,omitempty"`
-	Checkpoint        *CanvasVideoCheckpoint `json:"checkpoint,omitempty"`
-	Revision          uint64                 `json:"revision"`
+	RetrySource       *CanvasVideoRetrySource `json:"retrySource,omitempty"`
+	ReferenceRecovery uint64                  `json:"referenceRecovery,omitempty"`
+	Reclaimable       bool                    `json:"reclaimable"`
+	Paused            bool                    `json:"paused,omitempty"`
+	BatchID           string                  `json:"batchId,omitempty"`
+	SessionID         string                  `json:"sessionId,omitempty"`
+	ID                string                  `json:"id"`
+	Attempt           uint64                  `json:"attempt"`
+	DeviceID          string                  `json:"deviceId"`
+	Title             string                  `json:"title"`
+	Prompt            string                  `json:"prompt"`
+	Params            VideoParamsDTO          `json:"params"`
+	References        []CanvasVideoReference  `json:"references,omitempty"`
+	Phase             string                  `json:"phase"`
+	Submission        string                  `json:"submission"`
+	Diagnostic        *CanvasVideoDiagnostic  `json:"diagnostic,omitempty"`
+	Checkpoint        *CanvasVideoCheckpoint  `json:"checkpoint,omitempty"`
+	Revision          uint64                  `json:"revision"`
 }
 
 type CanvasVideoEvent struct {
@@ -246,14 +249,16 @@ type CanvasVideoState struct {
 // 会话 ID 仅绑定客户端既有存储分区，不包含 Cookie、指纹或其他凭据。
 // 计数在授予提交许可时持久递增，失败和丢失回执均不退回。
 type CanvasVideoSession struct {
-	ID              string `json:"id"`
-	DeviceID        string `json:"deviceId"`
-	Attempts        int    `json:"attempts"`
-	Retired         bool   `json:"retired,omitempty"`
-	ProfileSequence uint64 `json:"profileSequence,omitempty"`
-	CreateRequestID string `json:"createRequestId,omitempty"`
-	Cleaning        bool   `json:"cleaning,omitempty"`
-	Closed          bool   `json:"closed,omitempty"`
+	RetryHoldUntil  time.Time `json:"retryHoldUntil,omitzero"`
+	RetryJobID      string    `json:"retryJobId,omitempty"`
+	ID              string    `json:"id"`
+	DeviceID        string    `json:"deviceId"`
+	Attempts        int       `json:"attempts"`
+	Retired         bool      `json:"retired,omitempty"`
+	ProfileSequence uint64    `json:"profileSequence,omitempty"`
+	CreateRequestID string    `json:"createRequestId,omitempty"`
+	Cleaning        bool      `json:"cleaning,omitempty"`
+	Closed          bool      `json:"closed,omitempty"`
 }
 
 type CanvasVideoProfileRequest struct {
@@ -298,6 +303,30 @@ type canvasClientKey struct{}
 type CanvasVideoClient struct {
 	Version           string
 	ReferencesVersion int
+	RetryVersion      int
+}
+
+// Explicit original-node resubmission only; never a new workspace or identity.
+// The old terminal job and schema-1 checkpoint remain immutable.
+type CanvasVideoRetrySource struct {
+	JobID     string             `json:"jobId"`
+	Attempt   uint64             `json:"attempt"`
+	Marker    string             `json:"marker"`
+	RequestID string             `json:"requestId"`
+	TaskIDs   CanvasVideoTaskIDs `json:"taskIds"`
+}
+
+type CanvasVideoRetryStatus struct {
+	Available bool      `json:"available"`
+	Reason    string    `json:"reason,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
+	RunID     string    `json:"runId,omitempty"`
+}
+
+func WithCanvasRetry(ctx context.Context, version int) context.Context {
+	client := CanvasClient(ctx)
+	client.RetryVersion = version
+	return context.WithValue(ctx, canvasClientKey{}, client)
 }
 
 func WithCanvasClient(ctx context.Context, version string, referencesVersion int) context.Context {

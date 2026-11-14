@@ -9,7 +9,7 @@ const scheduler = shared('scheduler.js');
 const { sameAcceptedReceipt } = require('./storage.cjs');
 const { downloadMedia, saveMedia } = require('./media.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown']);
+const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown','retry_unavailable']);
 function safeReason(error) { const reason = error?.reason || error?.code || error?.message; return reasons.has(reason) ? reason : 'worker_error'; }
 function safeDiagnostic(value) {
   return protocol.safeDiagnostic(value);
@@ -25,6 +25,7 @@ function attentionMessage(reason) {
     reference_upload_unavailable: '当前网页的参考素材上传能力尚未就绪，请检查豆包页面后继续原任务。',
     reference_upload_unknown: '参考素材上传结果待核对，已保留原任务，不会重复上传或提交。',
     reference_register_unknown: '参考素材登记结果待核对，已保留上传回执，不会重复上传或提交。',
+    retry_unavailable: '原视频节点或生成记录已变化，已停止重试。请核对原任务，或在网站选择重新生成。',
   };
   return messages[reason] || '原任务已保留，请在网页画布核对或继续。不会自动重新生成。';
 }
@@ -110,7 +111,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     await call('ready', {});
     const readProgress = (window, command, cp) => {
       if (!window || window.isDestroyed()) return Promise.resolve({ state: 'unavailable' });
-      return window.webContents.executeJavaScript(`(${progress.pageProgress.toString()})(${JSON.stringify(command)},${JSON.stringify({ id: job.id, attempt: job.attempt, checkpoint: cp })})`);
+      return window.webContents.executeJavaScript(`(${progress.pageProgress.toString()})(${JSON.stringify(command)},${JSON.stringify({ id: job.id, attempt: job.attempt, checkpoint: cp, retrySource: job.retrySource })})`);
     };
     progressObserver = progress.createObserver({
       probe: () => readProgress(target, 'probe'),

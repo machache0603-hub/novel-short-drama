@@ -1,6 +1,8 @@
 import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
 import { useCanvasImageRatios } from './useCanvasImageRatios'
-import { resumeCanvasVideo } from '../../../api/canvasVideo'
+import { resumeCanvasVideo, retryCanvasVideo } from '../../../api/canvasVideo'
+import { isCanvasReviewFailure } from './canvasFailure'
+import { useCanvasRetryChoice } from './useCanvasRetryChoice'
 import { isCanvasVideoModel, isCanvasVideoRun, canvasVideoPaused } from './videoExecutionAdapters'
 import { useAssetPicker } from './useAssetPicker'
 import { useTaskDefaults } from './useTaskDefaults'
@@ -3832,10 +3834,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const workflowId = viewportRef.current.workflowId
     if (!current() || !loaded || !workflowId || isAdminView() || statePreview) return
     if (legacyRunStatus === 'running' || runStartPendingRef.current) throw new Error('当前分支正在运行，请完成后再提交视频。')
-    if (referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === nodeId)) throw new Error('此任务的参考素材仍在上传，请等待完成。')
+    const originalRetry = !!retryRunId && isCanvasVideoRun(retryRunId)
+    if (!originalRetry && referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === nodeId)) throw new Error('此任务的参考素材仍在上传，请等待完成。')
     flushEditorDrafts()
     const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from: nodeId, mode: 'single', retryRunId })
-    if (check.issues.length) { setRunCheck(check); throw new Error('此任务仍有未完成的配置，请查看检查结果。') }
+    if (!originalRetry && check.issues.length) { setRunCheck(check); throw new Error('此任务仍有未完成的配置，请查看检查结果。') }
     if (!await doSave(true, true, 30000)) throw new Error('保存未成功，此任务尚未提交，请重试。')
     if (!current()) return
     const ticket = videoRuns.capture()
@@ -3853,7 +3856,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const before = existing?.id
     try {
       const signal = AbortSignal.timeout(30000)
-      const { runId } = await (retryRunId ? retryBrowserVideo(workflowId, retryRunId, signal) : runWorkflow(workflowId, nodeId, 'single', signal))
+      const { runId } = await (retryRunId ? originalRetry ? retryCanvasVideo(workflowId, retryRunId, signal) : retryBrowserVideo(workflowId, retryRunId, signal) : runWorkflow(workflowId, nodeId, 'single', signal))
       return runId
     } catch (error) {
       if (!current()) return
@@ -3955,10 +3958,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const candidate = graphRef.current.nodes.find(node => node.id === from)
     if (mode === 'single' && candidate?.role === 'video' && !candidate.mediaDisplayOnly) {
       if (!loaded || isAdminView() || statePreview || legacyRunStatus === 'running' || runStartPendingRef.current) return
-      if (referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === from)) { showToast('此任务的参考素材仍在上传'); return }
+      const originalRetry = !!retryRunId && isCanvasVideoRun(retryRunId)
+      if (!originalRetry && referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === from)) { showToast('此任务的参考素材仍在上传'); return }
       flushEditorDrafts()
       const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from, mode, retryRunId })
-      if (check.issues.length) { setRunCheck(check); return }
+      if (!originalRetry && check.issues.length) { setRunCheck(check); return }
       setRunCheck(null)
       videoRuns.submit(from, retryRunId)
       return
@@ -4070,9 +4074,17 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     void startRunFlow(id, 'downstream')
   }
 
-  // 再次生成始终重跑当前节点，视频结果由服务端追加到该节点的历史。
+  const canvasRetryChoice = useCanvasRetryChoice(wfId, () => viewportRef.current.workflowId, (nodeId, sourceRunId) => { void startRunFlow(nodeId, 'single', sourceRunId) })
+
+  // Confirmed canvas review failures offer an explicit choice, never auto-retry.
   function rerunOnlyNode(id: string) {
     if (!id || !graphRef.current.nodes.some(node => node.id === id)) return
+    const owned = videoRuns.get(id)
+    const sourceRunId = owned?.id ?? activeRunRef.current.runId
+    if (!isAdminView() && !statePreview && isCanvasVideoRun(sourceRunId) && isCanvasReviewFailure(owned?.states[id] ?? runStates[id])) {
+      void canvasRetryChoice.open(id, sourceRunId)
+      return
+    }
     void startRunFlow(id, 'single')
   }
 
@@ -4146,6 +4158,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const active = activeRunRef.current
     if (isCanvasVideoRun(sourceRunId)) {
       const tracked = videoRuns.get(nodeId)
+      if (!isAdminView() && loaded && !statePreview && isCanvasReviewFailure(tracked?.id === sourceRunId ? tracked.states[nodeId] : active.runId === sourceRunId ? runStates[nodeId] : undefined)) {
+        await canvasRetryChoice.open(nodeId, sourceRunId)
+        return
+      }
       if (tracked?.id === sourceRunId && tracked.status === 'running') {
         if (isAdminView() || !loaded || !canvasVideoPaused(tracked.states[nodeId]?.videoProgress?.phase)) throw new Error('任务状态已变化，请刷新后重试。')
         await resumeCanvasVideo(sourceRunId)
@@ -4383,6 +4399,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     cancelDelete: () => setDeleteConfirm(null),
     stopPausedVideo,
     retryRejectedVideo,
+    canvasRetryChoice,
     canRetryVideo: loaded && !!wfId && !isAdminView(),
     canStopVideo: loaded && !!wfId && !isAdminView() && ([...videoRuns.runs.values()].some(run=>run.status==='running')||runId.startsWith('br_')||isCanvasVideoRun(runId)||['doubao_prepare_all','canvas_protocol_batch'].includes(batch.batch?.mode??'')),
     // 任务指令(节点级)

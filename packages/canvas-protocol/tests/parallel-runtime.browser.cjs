@@ -10,6 +10,12 @@ const root = path.resolve(__dirname,'../../..');
 const { _electron, chromium } = require(require.resolve('playwright',{paths:[path.join(root,'services/doubao-host')]}));
 const clone = value => structuredClone(value);
 const movie = workspace => Buffer.from('0000ftypisom0000000000000000'+workspace);
+const retryMode=process.argv.includes('--retry');
+function initialState(){
+ const state={creates:0,submits:0,workspaces:{},retry:retryMode};
+ if(retryMode)state.workspaces.workspace1={node:{id:'original-node',type:102,ext:{mojian_canvas_protocol_v1:'cv_original:1'},asset:{status:3,gen_task_info:{code:2,request_id:'original-request',extras:{canvas_id:'original-task',canvas_sub_id:'original-sub'}}}}};
+ return state;
+}
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function upstream(state, pathname, body) {
@@ -29,9 +35,10 @@ function upstream(state, pathname, body) {
   }
   if (pathname.endsWith('/tool/exec')) {
     if (record.submitted) throw Error('duplicate_submit');
+    if(state.retry){if(body.req.biding_item.id!=='original-node'||body.req.biding_item.ext.mojian_canvas_protocol_v1!=='cv_original:1'||body.req.execute_request.request_id==='original-request'||body.req.execute_request.operation.attachments.map(a=>a.image.uri).join(',')!=='tos-fixture/one.png,tos-fixture/two.png')throw Error('retry_identity_mismatch');}
     record.submitted=true;state.submits++;
     record.node.asset={status:1,gen_task_info:{request_id:body.req.execute_request.request_id,extras:{canvas_id:'task-'+workspace,canvas_sub_id:'sub-'+workspace}},video_info:{video_model:JSON.stringify({video_list:{main:{main_url:btoa('https://media.doubaocdn.com/'+workspace+'.mp4?lr=unwatermarked')}}})}};
-    if (state.submits===2) for (const record of Object.values(state.workspaces)) if(record.node?.asset.gen_task_info)record.node.asset.status=2;
+    if (state.submits===(state.retry?1:2)) for (const record of Object.values(state.workspaces)) if(record.node?.asset.gen_task_info)record.node.asset.status=2;
     return {canvas_workspace_id:workspace,binding_item:record.node,task_snapshot:{request_id:body.req.execute_request.request_id}};
   }
   throw Error('unknown_path');
@@ -39,10 +46,17 @@ function upstream(state, pathname, body) {
 
 async function run(runtime) {
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'canvas-parallel-'+runtime+'-'));
-  const state={creates:0,submits:0,workspaces:{}};
+  const state=initialState();
   const jobs=new Map(['a','b'].map(name=>['cv_parallel_'+name,{id:'cv_parallel_'+name,attempt:1,title:'并行任务 '+name,prompt:'isolated '+name,params:{mode:'text',durationSec:15,aspectRatio:'16:9'},phase:'queued'}]));
+  if(retryMode){
+    jobs.clear();
+    const references=[0,1].map(i=>({assetId:'asset-'+i,referenceIndex:i,kind:'image',name:'同名.png',mime:'image/png',size:10,sha256:String(i).repeat(64),md5:String(i).repeat(32),width:4,height:3}));
+    const checkpoints=references.map((r,i)=>({assetId:r.assetId,referenceIndex:i,sha256:r.sha256,phase:'registered',uri:i?'tos-fixture/two.png':'tos-fixture/one.png',width:4,height:3,format:'png',resourceId:'resource-'+i}));
+    jobs.set('cv_retry',{id:'cv_retry',attempt:1,title:'原节点重试',prompt:'第一张{{ref:1}} 第二张{{ref:2}}',params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},phase:'queued',references,retrySource:{jobId:'cv_original',attempt:1,marker:'cv_original:1',requestId:'original-request',taskIds:{canvas_id:'original-task',canvas_sub_id:'original-sub'}},checkpoint:{schemaVersion:1,jobId:'cv_retry',attempt:1,phase:'preparing',stage:'node_ready',submission:'none',conversationId:'conversation-workspace1',workspaceId:'workspace1',workspaceVersion:'3',idgenSession:'Abc1234567',itemId:'original-node',references:checkpoints,deadlineAt:Date.now()+120000}});
+  }
+  const expectedCount=retryMode?1:2;
   const receipts=new Map(),permits=new Set(),uploads=[],errors=[];
-  let attempts=0, sessionId;
+  let attempts=retryMode?1:0, sessionId;
   const server=http.createServer(async(req,res)=>{
     try {
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const bytes=Buffer.concat(chunks);
@@ -68,7 +82,8 @@ async function run(runtime) {
             if(data.allowed){permits.add(key);if(body.stage==='exec_intent')attempts++;}
             assert.ok(attempts<=2);
           } else if(req.url.endsWith('/result')) {
-            assert.equal(state.submits,2,'第二项必须在第一项完成前已提交');
+            if(application)Object.assign(state,await application.evaluate(()=>({creates:globalThis.__parallelFixture.creates,submits:globalThis.__parallelFixture.submits})));
+            assert.equal(state.submits,expectedCount,'原节点重试只提交一次；普通并行两项必须先提交后回传');
             const expected=movie(job.checkpoint.workspaceId);assert.equal(hash(bytes),hash(expected),'成片必须属于本项工作区');
             uploads.push(id);job.phase='done';
           } else data={...clone(job),reclaimable:job.phase==='done'};
@@ -86,7 +101,7 @@ async function run(runtime) {
       const arg=process.argv.indexOf('--electron');assert.ok(arg>=0);
       application=await _electron.launch({executablePath:process.argv[arg+1],args:[path.join(root,'clients/desktop-canvas-helper'),'--single-session','--data-dir='+path.join(directory,'data')],timeout:30000});
       await application.evaluate(({session},input)=>{
-        const state=globalThis.__parallelFixture={creates:0,submits:0,workspaces:{}};
+        const state=globalThis.__parallelFixture=input.state;
         const upstream=eval('('+input.source+')');
         session.fromPartition('persist:canvas-protocol-v1').protocol.handle('https',async req=>{
           const url=new URL(req.url);
@@ -97,7 +112,7 @@ async function run(runtime) {
           const body=req.method==='POST'?await req.json():null;
           return new Response(JSON.stringify({code:0,data:upstream(state,url.pathname,body)}),{headers:{'content-type':'application/json'}});
         });
-      },{source:upstream.toString(),html});
+      },{source:upstream.toString(),html,state:clone(state)});
       // 测试端只读取计数，生成状态保存在 Electron 主进程的独立夹具。
       const timer=setInterval(()=>{void application.evaluate(()=>({creates:globalThis.__parallelFixture.creates,submits:globalThis.__parallelFixture.submits})).then(v=>Object.assign(state,v)).catch(()=>{});},20);
       application.__fixtureTimer=timer;
@@ -130,13 +145,13 @@ async function run(runtime) {
     await ui.locator('#code').fill(JSON.stringify({site,code:'isolated-parallel'}));
     await ui.locator('#pair').click();
     const deadline=Date.now()+45000;
-    while(uploads.length<2&&Date.now()<deadline&&!errors.length)await new Promise(resolve=>setTimeout(resolve,100));
-    assert.deepEqual(errors,[]);assert.equal(uploads.length,2,'两个并行任务均回传');
-    assert.equal(state.creates,2);assert.equal(state.submits,2);assert.equal(attempts,2);
-    assert.equal(new Set([...jobs.values()].map(j=>j.checkpoint.workspaceId)).size,2);
-    assert.equal(new Set([...jobs.values()].map(j=>j.checkpoint.requestId)).size,2);
+    while(uploads.length<expectedCount&&Date.now()<deadline&&!errors.length)await new Promise(resolve=>setTimeout(resolve,100));
+    assert.deepEqual(errors,[]);assert.equal(uploads.length,expectedCount,'原任务成片回传');
+    assert.equal(state.creates,retryMode?0:2);assert.equal(state.submits,expectedCount);assert.equal(attempts,2);
+    assert.equal(new Set([...jobs.values()].map(j=>j.checkpoint.workspaceId)).size,expectedCount);
+    assert.equal(new Set([...jobs.values()].map(j=>j.checkpoint.requestId)).size,expectedCount);
     await ui.screenshot({path:path.join(directory,'parallel.png')});
-    return {runtime,passed:true,submits:2,uploads:2,isolatedWorkspaces:2,realGeneration:false,screenshot:path.join(directory,'parallel.png')};
+    return {runtime,mode:retryMode?'original-node-retry':'parallel',passed:true,submits:state.submits,resultTransfers:uploads.length,workspaceCreates:state.creates,referenceUploads:0,realGeneration:false,screenshot:path.join(directory,'parallel.png')};
   } finally {
     if(application){clearInterval(application.__fixtureTimer);await application.close();}
     if(context)await context.close();

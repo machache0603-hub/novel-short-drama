@@ -1,5 +1,10 @@
 import type { NodeRun } from './types'
 
+export function isCanvasReviewFailure(state: NodeRun | undefined): boolean {
+  const d = state?.canvasFailure
+  return state?.status === 'failed' && state.videoProgress?.phase === 'canvas_failed' && d?.stage === 'generation_poll' && d.assetStatus === 3 && d.taskCode === 2
+}
+
 const stages: Record<string, string> = {
   workspace_create: '创建生成任务时请求被拒绝',
   workspace_read: '核对原任务时请求被拒绝',
@@ -16,7 +21,7 @@ export function canvasFailureMessage(state: NodeRun | undefined): string | undef
   const d = state.canvasFailure
   // Only the verified generation-task enum REVIEW_FAIL=2, never a request or asset code.
   // Source and scope: docs/doubao-canvas-protocol.md, 2026-11-13 review diagnosis.
-  const reviewFailed = d?.stage === 'generation_poll' && d.assetStatus === 3 && d.taskCode === 2
+  const reviewFailed = isCanvasReviewFailure(state)
   const message = reviewFailed ? '内容审核未通过，请检查提示词及参考素材；如有异议，请向原平台反馈'
     : d?.stage && Object.hasOwn(stages, d.stage) ? stages[d.stage] : '生成失败，当前记录缺少详细诊断'
   const details: string[] = []

@@ -10,7 +10,7 @@
   const RATIOS = ['auto', '16:9', '9:16', '1:1', '4:3', '3:4'];
   const MEDIA_LIMIT = 200 * 1024 * 1024;
   const DIAGNOSTIC_STAGES = ['workspace_create', 'workspace_read', 'reference_upload', 'reference_register', 'node_create', 'generation_submit', 'generation_poll'];
-  const FAILURE_REASONS = ['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown'];
+  const FAILURE_REASONS = ['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown','retry_unavailable'];
   const numericCode = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'string' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   function safeDiagnostic(value) {
     const result = {};
@@ -134,7 +134,18 @@
     if (cp.deadlineAt != null && (!Number.isSafeInteger(cp.deadlineAt) || cp.deadlineAt <= 0)) fail('checkpoint_invalid');
     Object.assign(cp, { schemaVersion: 1, jobId: job.id, attempt: job.attempt });
     cp.stage ||= 'new'; cp.phase ||= 'preparing'; cp.submission ||= 'none'; cp.deadlineAt ||= now() + 20 * 60_000;
-    const marker = job.id + ':' + job.attempt;
+    const retry = job.retrySource;
+    if (retry && (!id(retry.jobId) || !Number.isSafeInteger(retry.attempt) || retry.attempt < 1 || !id(retry.marker) || !id(retry.requestId) || !id(retry.taskIds?.canvas_id) || !id(retry.taskIds?.canvas_sub_id) || !id(job.sessionId) || !['node_ready','exec_intent','accepted','generating','downloading','received'].includes(cp.stage) || !id(cp.workspaceId) || !id(cp.conversationId) || !id(cp.itemId))) fail('checkpoint_invalid');
+    const marker = retry ? retry.marker : job.id + ':' + job.attempt;
+    if (retry) {
+      const refs = job.references || [];
+      if ((cp.references || []).length !== refs.length) fail('checkpoint_invalid');
+      for (const [index, ref] of refs.entries()) {
+        const receipt = cp.references[index];
+        if (receipt?.phase !== 'registered' || receipt.referenceIndex !== index) fail('checkpoint_invalid');
+        try { referenceTools.validateReceipt(receipt, ref); } catch { fail('checkpoint_invalid'); }
+      }
+    }
     const serialize=options.serialize|| (operation=>operation());
     const save = (phase, stage = cp.stage, failure, change) => serialize(async () => {
       change?.();
@@ -317,8 +328,15 @@
       }
       if (cp.stage === 'node_ready') {
         const item = await read(); checkNode(item);
-        if (item.asset?.gen_task_info || [1, 2, 3].includes(item.asset?.status)) fail('identity_mismatch', 'review');
-        cp.requestId = 'canvas-video:' + cp.itemId + ':' + randomId(); cp.submission = 'intent';
+        if (retry) {
+          const info = item.asset?.gen_task_info, ids = info?.extras;
+          if (item.asset?.status !== 3 || info?.code !== 2 || ids?.canvas_id !== retry.taskIds.canvas_id || ids?.canvas_sub_id !== retry.taskIds.canvas_sub_id || info.request_id && info.request_id !== retry.requestId) fail('retry_unavailable', 'attention');
+        } else if (item.asset?.gen_task_info || [1, 2, 3].includes(item.asset?.status)) fail('identity_mismatch', 'review');
+        // A retry interrupted before its intent/grant still keeps the same
+        // preassigned request ID on explicit continuation. Never replace it.
+        if (!retry || !cp.requestId) cp.requestId = 'canvas-video:' + cp.itemId + ':' + randomId();
+        cp.submission = 'intent';
+        if (retry && cp.requestId === retry.requestId) fail('checkpoint_invalid');
         const refs = job.references || [];
         if (refs.length && (cp.references?.length !== refs.length || cp.references.some(r => r.phase !== 'registered'))) fail('checkpoint_invalid');
         const prompt = refs.length ? referenceTools.buildPrompt(job.prompt, refs) : job.prompt;
@@ -326,6 +344,7 @@
         if (accepted?.canvas_workspace_id !== cp.workspaceId || accepted.binding_item?.id !== cp.itemId || accepted.task_snapshot?.request_id !== cp.requestId) fail('submission_unknown', 'review');
         const ids = accepted.binding_item.asset?.gen_task_info?.extras || {};
         if (!id(ids.canvas_id) || !id(ids.canvas_sub_id)) fail('submission_unknown', 'review');
+        if (retry && ids.canvas_id === retry.taskIds.canvas_id && ids.canvas_sub_id === retry.taskIds.canvas_sub_id) fail('submission_unknown', 'review');
         cp.taskIds = { canvas_id: ids.canvas_id, canvas_sub_id: ids.canvas_sub_id }; cp.submission = 'accepted';
         await save('accepted', 'accepted');
       }
@@ -336,6 +355,7 @@
         const item = await read(); checkNode(item);
         const info = item.asset?.gen_task_info || {};
         if (info.request_id !== cp.requestId || !id(info.extras?.canvas_id) || !id(info.extras?.canvas_sub_id)) fail('submission_unknown', 'review');
+        if (retry && info.extras.canvas_id === retry.taskIds.canvas_id && info.extras.canvas_sub_id === retry.taskIds.canvas_sub_id) fail('submission_unknown', 'review');
         cp.taskIds = { canvas_id: info.extras.canvas_id, canvas_sub_id: info.extras.canvas_sub_id }; cp.submission = 'accepted';
         await save('accepted', 'accepted');
       }

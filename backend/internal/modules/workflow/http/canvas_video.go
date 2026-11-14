@@ -39,6 +39,11 @@ type canvasVideoProfiles interface {
 	CleanupCanvasVideoProfile(context.Context, string, string, bool) (map[string]any, error)
 }
 
+type canvasVideoRetry interface {
+	CanvasVideoRetryStatus(context.Context, string, string) (domain.CanvasVideoRetryStatus, error)
+	RetryCanvasVideo(context.Context, string, string) (string, error)
+}
+
 func (h *Handler) RegisterCanvasVideoRoutes(mux *http.ServeMux) {
 	svc, ok := h.svc.(canvasVideoService)
 	if !ok {
@@ -58,6 +63,17 @@ func (h *Handler) RegisterCanvasVideoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/workflows/canvas-video/jobs/{jobId}/resume", func(w http.ResponseWriter, r *http.Request) {
 		browserResponse(w, nil, svc.ResumeCanvasVideo(r.Context(), r.PathValue("jobId")))
 	})
+	if retry, ok := h.svc.(canvasVideoRetry); ok {
+		mux.HandleFunc("GET /api/workflows/{workflowId}/canvas-video/{jobId}/retry", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			value, err := retry.CanvasVideoRetryStatus(r.Context(), r.PathValue("workflowId"), r.PathValue("jobId"))
+			browserResponse(w, value, err)
+		})
+		mux.HandleFunc("POST /api/workflows/{workflowId}/canvas-video/{jobId}/retry", func(w http.ResponseWriter, r *http.Request) {
+			id, err := retry.RetryCanvasVideo(r.Context(), r.PathValue("workflowId"), r.PathValue("jobId"))
+			browserResponse(w, map[string]string{"runId": id}, err)
+		})
+	}
 }
 func (h *Handler) RegisterCanvasVideoWorkerRoutes(mux *http.ServeMux) {
 	svc, ok := h.svc.(canvasVideoService)
@@ -72,6 +88,9 @@ func (h *Handler) RegisterCanvasVideoWorkerRoutes(mux *http.ServeMux) {
 				referencesVersion = 1
 			}
 			ctx := domain.WithCanvasClient(domain.WithCanvasAttempt(r.Context(), attempt), r.Header.Get("X-Canvas-Client-Version"), referencesVersion)
+			if r.Header.Get("X-Canvas-Retry-Version") == "1" {
+				ctx = domain.WithCanvasRetry(ctx, 1)
+			}
 			ctx = domain.WithCanvasWorker(ctx, r.Header.Get("X-Canvas-Session-ID"), r.Header.Get("X-Canvas-Worker-ID"))
 			handler(w, r.WithContext(ctx))
 		})

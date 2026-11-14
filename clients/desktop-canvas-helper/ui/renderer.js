@@ -11,7 +11,7 @@ function render(state) {
   if (state.name && !elements.name.matches(':focus')) elements.name.value = state.name;
   if(state.profilePool){
     const p=state.profilePool;
-    elements.task.textContent=`正在处理 ${state.activeCount||0} 项 · EXE 配置 ${p.profileCount}/${p.capacity} · 待回收 ${p.retiredCount||0}`;
+    elements.task.textContent=`正在处理 ${state.activeCount||0} 项 · EXE 执行配置 ${p.activeProfileCount??p.profileCount}/${p.capacity}${p.retainedCount?` · 重试保留 ${p.retainedCount} 份`:''} · 待回收 ${p.retiredCount||0}`;
     if(!capacityDirty&&!elements['profile-capacity'].matches(':focus'))elements['profile-capacity'].value=String(p.capacity);
   }
   elements['profile-apply'].disabled=!state.connected;

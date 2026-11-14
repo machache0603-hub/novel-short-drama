@@ -45,7 +45,7 @@ async function download(source) {
 }
 async function transfer(input) {
   const key = input.baseUrl + ':' + input.deviceId + ':' + input.job.id + ':' + input.job.attempt;
-  const api = CanvasWorkerClient.createClient({ baseUrl: input.baseUrl, token: input.token, fetch, version: input.clientVersion, referencesVersion: 1, sessionId: input.sessionId, workerId: input.workerId });
+  const api = CanvasWorkerClient.createClient({ baseUrl: input.baseUrl, token: input.token, fetch, version: input.clientVersion, referencesVersion: 1, retryVersion: 1, sessionId: input.sessionId, workerId: input.workerId });
   let media = await cached(key);
   if (!media) { await checkCacheCapacity(); media = { ...await download(input.mediaUrl), savedAt: Date.now() }; await cached(key, media); }
   const latest = await api.getJob(input.job.id, input.job.attempt);
@@ -62,7 +62,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message?.target !== 'canvas-transfer') return;
   if (message.type === 'cleanup') {
     (async()=>{
-      const api=CanvasWorkerClient.createClient({baseUrl:message.baseUrl,token:message.token,fetch,version:message.clientVersion,referencesVersion:1,sessionId:message.sessionId,workerId:message.workerId});
+      const api=CanvasWorkerClient.createClient({baseUrl:message.baseUrl,token:message.token,fetch,version:message.clientVersion,referencesVersion:1,retryVersion:1,sessionId:message.sessionId,workerId:message.workerId});
       const latest=await api.getJob(message.job?.id,message.job?.attempt);
       if(!latest?.reclaimable||latest.id!==message.job?.id||latest.attempt!==message.job?.attempt)throw Error('state_unknown');
       await cached(message.baseUrl+':'+message.deviceId+':'+message.job.id+':'+message.job.attempt,null);

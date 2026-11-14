@@ -18,16 +18,25 @@ func (s *service) CanvasVideoProfiles(ctx context.Context, token string) (domain
 	}
 	result := domain.CanvasVideoProfilePool{Sessions: []domain.CanvasVideoSession{}}
 	changed := false
+	for i, profile := range state.Sessions {
+		if profile.DeviceID == device && !profile.Closed && !profile.Retired && !profile.RetryHoldUntil.IsZero() && !profile.RetryHoldUntil.After(time.Now()) && !slices.ContainsFunc(state.Jobs, func(j domain.CanvasVideoJob) bool {
+			return j.SessionID == profile.ID && j.DeviceID == device && !canvasReclaimable(j)
+		}) {
+			state.Sessions[i].Retired = true
+			changed = true
+		}
+	}
 	for i, d := range state.Devices {
 		if d.ID == device {
 			result.Sequence = d.ProfileSequence
-			if time.Since(d.LastSeen) > 20*time.Second || d.SchedulerVersion < 2 || validCanvasClientVersion(domain.CanvasClient(ctx).Version) && d.Version != domain.CanvasClient(ctx).Version {
+			if time.Since(d.LastSeen) > 20*time.Second || d.SchedulerVersion < 2 || d.RetryVersion != domain.CanvasClient(ctx).RetryVersion || validCanvasClientVersion(domain.CanvasClient(ctx).Version) && d.Version != domain.CanvasClient(ctx).Version {
 				state.Devices[i].LastSeen = time.Now()
 				state.Devices[i].SchedulerVersion = 2
 				if version := domain.CanvasClient(ctx).Version; validCanvasClientVersion(version) {
 					state.Devices[i].Version = version
 				}
 				state.Devices[i].ReferencesVersion = domain.CanvasClient(ctx).ReferencesVersion
+				state.Devices[i].RetryVersion = domain.CanvasClient(ctx).RetryVersion
 				changed = true
 			}
 		}
@@ -73,7 +82,7 @@ func (s *service) AcquireCanvasVideoProfile(ctx context.Context, token string, r
 			}
 			return &profile, nil
 		}
-		if !profile.Closed {
+		if !profile.Closed && (profile.RetryHoldUntil.IsZero() || profile.RetryJobID != "") {
 			active++
 		}
 	}
@@ -97,6 +106,7 @@ func (s *service) AcquireCanvasVideoProfile(ctx context.Context, token string, r
 		state.Devices[di].Version = version
 	}
 	state.Devices[di].ReferencesVersion = domain.CanvasClient(ctx).ReferencesVersion
+	state.Devices[di].RetryVersion = domain.CanvasClient(ctx).RetryVersion
 	// 已清理且没有任何保留任务引用的旧登记可裁剪；单调序号防止重放旧申请。
 	if req.Sequence > 128 {
 		state.Sessions = slices.DeleteFunc(state.Sessions, func(p domain.CanvasVideoSession) bool {
@@ -129,7 +139,10 @@ func (s *service) CleanupCanvasVideoProfile(ctx context.Context, token, id strin
 		result["allowed"] = true
 		return result, nil
 	}
-	if !profile.Retired {
+	if !profile.RetryHoldUntil.IsZero() && profile.RetryHoldUntil.After(time.Now()) {
+		return result, nil
+	}
+	if !profile.Retired && profile.RetryHoldUntil.IsZero() {
 		return result, nil
 	}
 	for _, job := range state.Jobs {
@@ -141,6 +154,7 @@ func (s *service) CleanupCanvasVideoProfile(ctx context.Context, token, id strin
 		return nil, canvasError("本地配置尚未取得清理许可")
 	}
 	profile.Cleaning = true
+	profile.Retired = true
 	if confirm {
 		profile.Closed = true
 		profile.Cleaning = false

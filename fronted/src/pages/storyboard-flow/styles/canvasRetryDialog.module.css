@@ -1,0 +1,4 @@
+.dialog { width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.option { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+.option h3 { margin: 0 0 8px; font-size: 15px; }
+.option p { line-height: 1.65; overflow-wrap: anywhere; }

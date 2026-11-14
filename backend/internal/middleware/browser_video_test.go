@@ -35,7 +35,7 @@ func TestCanvasVideoWorkerCORSStaysNarrow(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if tc.status == 200 {
-			if w.Code != 204 || w.Header().Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Canvas-Job-Attempt") || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Canvas-References-Version") || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Canvas-Client-Version") {
+			if w.Code != 204 || w.Header().Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Canvas-Job-Attempt") || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Canvas-References-Version") || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Canvas-Client-Version") || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Canvas-Retry-Version") {
 				t.Fatal(w.Code, w.Header())
 			}
 		} else if w.Code != tc.status {

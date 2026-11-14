@@ -16,7 +16,12 @@ import (
 )
 
 func canvasWork(j domain.CanvasVideoJob) *domain.CanvasVideoWork {
-	return &domain.CanvasVideoWork{ReferenceRecovery: j.ReferenceRecovery, Reclaimable: canvasReclaimable(j), Paused: j.Paused, BatchID: j.BatchID, SessionID: j.SessionID, ID: j.ID, Attempt: j.Attempt, DeviceID: j.DeviceID, Title: j.Title, Prompt: j.Prompt, Params: j.Params, References: append([]domain.CanvasVideoReference(nil), j.References...), Phase: j.Phase, Submission: j.Submission, Diagnostic: cloneCanvasDiagnostic(j.Diagnostic), Checkpoint: cloneCanvasCheckpoint(j.Checkpoint), Revision: j.Revision}
+	work := &domain.CanvasVideoWork{ReferenceRecovery: j.ReferenceRecovery, Reclaimable: canvasReclaimable(j), Paused: j.Paused, BatchID: j.BatchID, SessionID: j.SessionID, ID: j.ID, Attempt: j.Attempt, DeviceID: j.DeviceID, Title: j.Title, Prompt: j.Prompt, Params: j.Params, References: append([]domain.CanvasVideoReference(nil), j.References...), Phase: j.Phase, Submission: j.Submission, Diagnostic: cloneCanvasDiagnostic(j.Diagnostic), Checkpoint: cloneCanvasCheckpoint(j.Checkpoint), Revision: j.Revision}
+	if j.RetrySource != nil {
+		copy := *j.RetrySource
+		work.RetrySource = &copy
+	}
+	return work
 }
 
 func validCanvasDiagnostic(diagnostic *domain.CanvasVideoDiagnostic) bool {
@@ -48,6 +53,7 @@ func (s *service) ClaimCanvasVideo(ctx context.Context, token string) (*domain.C
 				state.Devices[i].Version = client.Version
 			}
 			state.Devices[i].ReferencesVersion = client.ReferencesVersion
+			state.Devices[i].RetryVersion = client.RetryVersion
 		}
 	}
 	for i := range state.Jobs {
@@ -90,6 +96,9 @@ func (s *service) CanvasVideoJob(ctx context.Context, token, id string) (*domain
 	if !canvasWorkerMatches(ctx, state.Jobs[i]) {
 		return nil, ErrUnauthorized
 	}
+	if state.Jobs[i].RetrySource != nil && domain.CanvasClient(ctx).RetryVersion != 1 {
+		return nil, canvasError("请更新客户端以执行原节点重试")
+	}
 	if state.Jobs[i].SessionID != "" && !canvasTerminal(state.Jobs[i]) && time.Until(state.Jobs[i].LeaseUntil) < time.Minute {
 		state.Jobs[i].LeaseUntil = time.Now().Add(2 * time.Minute)
 		if err := s.canvasVideos.Save(ctx, owner, state); err != nil {
@@ -115,6 +124,9 @@ func (s *service) canvasWorkerContext(ctx context.Context, token, id string) (co
 	if !canvasWorkerMatches(ctx, state.Jobs[i]) {
 		return ctx, "", ErrUnauthorized
 	}
+	if state.Jobs[i].RetrySource != nil && domain.CanvasClient(ctx).RetryVersion != 1 {
+		return ctx, "", canvasError("请更新客户端以执行原节点重试")
+	}
 	if canvasNeedsReferences(state.Jobs[i]) && !domain.CanvasReferencesCapable(ctx) {
 		return ctx, "", canvasError("请更新画布协议客户端以处理原参考素材任务")
 	}
@@ -128,6 +140,9 @@ func validCanvasCheckpoint(j domain.CanvasVideoJob, cp *domain.CanvasVideoCheckp
 		return false
 	}
 	if !validCanvasReferenceCheckpoints(j, cp) {
+		return false
+	}
+	if r := j.RetrySource; r != nil && (cp.RequestID != "" && cp.RequestID == r.RequestID || cp.Submission == "accepted" && cp.TaskIDs == r.TaskIDs) {
 		return false
 	}
 	if j.Checkpoint == nil && cp.DeadlineAt > time.Now().Add(95*time.Minute).UnixMilli() {
@@ -336,6 +351,9 @@ func (s *service) UpdateCanvasVideo(ctx context.Context, token, id string, event
 		}
 		j.Run.States[j.NodeID] = st
 	}
+	if event.Phase == "failed" {
+		holdCanvasReviewSession(&state, *j, time.Now())
+	}
 	if err = s.saveCanvasState(ctx, owner, state); err != nil {
 		return err
 	}
@@ -416,6 +434,9 @@ func (s *service) PermitCanvasVideo(ctx context.Context, token, id, stage string
 	if !validIntent {
 		return nil, canvasError("原操作意图尚未持久保存，不能授予许可")
 	}
+	if j.RetrySource != nil && (stage != "exec_intent" || domain.CanvasClient(ctx).RetryVersion != 1) {
+		return nil, canvasError("原节点重试只允许一次新的生成提交，不能重新上传或创建节点")
+	}
 	if stage == "exec_intent" && j.SessionID != "" {
 		index := canvasSessionIndex(state, device, j.SessionID)
 		if index < 0 || state.Sessions[index].Retired || state.Sessions[index].Attempts >= 2 {
@@ -423,6 +444,10 @@ func (s *service) PermitCanvasVideo(ctx context.Context, token, id, stage string
 		}
 		state.Sessions[index].Attempts++
 		state.Sessions[index].Retired = state.Sessions[index].Attempts >= 2
+		if j.RetrySource != nil {
+			state.Sessions[index].RetryHoldUntil = time.Time{}
+			state.Sessions[index].RetryJobID = ""
+		}
 	}
 	if j.WriteGrants == nil {
 		j.WriteGrants = map[string]bool{}
@@ -742,6 +767,13 @@ func (s *service) stopCanvasVideoLocked(ctx context.Context, wf, id string) erro
 		return nil
 	}
 	j.Phase = "stopped"
+	if canvasRetryUnsubmitted(*j) {
+		if index := canvasSessionIndex(state, j.DeviceID, j.SessionID); index >= 0 {
+			state.Sessions[index].RetryHoldUntil = time.Now()
+			state.Sessions[index].RetryJobID = ""
+			state.Sessions[index].Retired = true
+		}
+	}
 	j.Revision++
 	j.Run.Status = "stopped"
 	j.Run.FinishedAt = nowStr()

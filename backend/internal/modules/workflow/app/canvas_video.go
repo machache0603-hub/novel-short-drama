@@ -345,6 +345,7 @@ func (s *service) startCanvasVideo(ctx context.Context, f workflowFile, node Nod
 }
 
 var canvasReasons = map[string]string{
+	"retry_unavailable":            "原视频节点或生成记录已变化，已停止原节点重试；请核对原任务或选择重新生成",
 	"session_unavailable":          "当前网页会话不可用，请打开豆包检查；如服务端明确要求，再处理登录或验证",
 	"protocol_unavailable":         "当前网页协议尚未就绪，请更新客户端后检查原任务",
 	"transport_timeout":            "通信超时，已保留原任务，请继续检查",
@@ -379,6 +380,10 @@ func canvasProgress(phase, reason string) *contract.VideoProgressDTO {
 // upload intents never count as completed files or as generation percentages.
 func canvasJobProgress(j domain.CanvasVideoJob) *contract.VideoProgressDTO {
 	progress := canvasProgress(j.Phase, j.Reason)
+	if j.RetrySource != nil && (j.Phase == "queued" || j.Phase == "preparing") && j.Reason == "" {
+		progress.Label = "核对原任务"
+		return progress
+	}
 	if (j.Phase == "review" && j.Reason == "reference_upload_unknown" || j.Phase == "attention" && j.Reason == "storage_unknown") && j.Diagnostic != nil && j.Diagnostic.Valid() && j.Diagnostic.Stage == "reference_upload" {
 		d := j.Diagnostic
 		if d.ReferenceIndex != nil && *d.ReferenceIndex < len(j.References) {

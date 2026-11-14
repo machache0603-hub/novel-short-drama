@@ -24,6 +24,6 @@ export function usePausedVideoControl(node: NodeView, onStop?: (id: string) => P
     finally { pending.current = false; setBusy(false) }
   }
   const available = !!(node.videoPaused || node.videoStopLabel) && !!onStop || node.videoReviewRejected && !!node.videoRetryRunId && !!onRetry
-  const actionLabel = node.videoReviewRejected ? busy ? '正在提交…' : '重试' : busy ? '正在结束…' : node.videoStopLabel || '结束本次任务'
+  const actionLabel = node.videoReviewRejected ? busy ? '正在核对…' : node.videoRetryRunId?.startsWith('cv_') ? '选择重试方式' : '重试' : busy ? '正在结束…' : node.videoStopLabel || '结束本次任务'
   return { stop, resume, busy, error, available, resumeLabel: node.videoResumeRunId && onRetry ? '继续核对' : undefined, actionLabel: available || node.statePreview && (node.videoPaused || node.videoReviewRejected) ? actionLabel : undefined }
 }

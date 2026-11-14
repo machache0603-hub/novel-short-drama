@@ -57,7 +57,7 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
   if (node.role === 'image' && node.imageFeedback) return { ...node.imageFeedback, full }
   const error = node.imageError || node.error
   if (node.videoPaused) return { label: '已暂停', message: error || '请在浏览器扩展中继续检查，或结束本次任务后重新发送。', ...canvasUploadNotice(node.modelRef, error), tone: 'paused', full }
-  if (node.videoReviewRejected) return { label: '审核不通过', message: node.videoRetryRunId ? '请检查提示词和参考素材。点击重试将在原视频节点重新生成。' : '请检查提示词和参考素材；此记录缺少原视频节点信息，暂不可原位重试。', tone: 'error', full }
+  if (node.videoReviewRejected) return { label: '审核不通过', message: node.videoRetryRunId?.startsWith('cv_') ? '请检查提示词和参考素材；可选择原节点重试或重新生成，原会话可用性需先核对。' : node.videoRetryRunId ? '请检查提示词和参考素材。点击重试将在原视频节点重新生成。' : '请检查提示词和参考素材；此记录缺少原视频节点信息，暂不可原位重试。', tone: 'error', full }
   if (error && node.statusCls === 'stFailed') return { label: node.role === 'video' ? '视频生成失败' : node.role === 'image' ? '图片生成失败' : '任务执行失败', message: error, tone: 'error', full }
   if (node.imagePaused) return { label: '已暂停', message: '可继续原任务', full }
   if (Number.isInteger(node.queuePosition) && Number.isInteger(node.queueTotal) && node.queuePosition! > 0 && node.queueTotal! >= node.queuePosition!) return { label: '排队中', queue: `${node.queuePosition}/${node.queueTotal}`, full }

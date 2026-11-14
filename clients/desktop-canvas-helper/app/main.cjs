@@ -33,7 +33,7 @@ view.automaticProfiles=automaticProfiles;
 const uiUrl = pathToFileURL(path.join(__dirname, '../ui/index.html')).href;
 function publish(value) { view = { ...view, ...value, ...(config.scheduler ? {sessionAttempts:config.scheduler.attempts||0,sessionRetired:config.scheduler.retired===true}:{}), activeCount:(runner?.active.size||0)+(profilePool?.activeCount||0)+(chromeBroker?.activeCount||0) }; if (ui && !ui.isDestroyed()) ui.webContents.send('canvas-helper:state', view); return view; }
 function assertLocal(event) { if (!ui || event.sender !== ui.webContents || event.senderFrame?.url !== uiUrl) throw Error('untrusted_sender'); }
-function client() { return createClient({ baseUrl: config.baseUrl, token: config.token, fetch: globalThis.fetch, version: VERSION, referencesVersion: 1, sessionId: config.scheduler?.sessionId, workerId: config.scheduler?.workerId }); }
+function client() { return createClient({ baseUrl: config.baseUrl, token: config.token, fetch: globalThis.fetch, version: VERSION, referencesVersion: 1, retryVersion: 1, sessionId: config.scheduler?.sessionId, workerId: config.scheduler?.workerId }); }
 
 async function createAccount(show = false, url = 'https://www.doubao.com/chat/', loadTimeout = 0) {
   const window = new BrowserWindow({ width: 1200, height: 820, show, title: '豆包 · 画布协议专用会话', webPreferences: { session: session.fromPartition('persist:canvas-protocol-v1'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, backgroundThrottling: false } });
@@ -69,14 +69,14 @@ async function run(job, active) {
 
 function makePool(connection,root,enabled,onState){
   return new ProfilePool({root,connection,safeStorage,scheduler,
-    client:value=>createClient({baseUrl:value.baseUrl,token:value.token,fetch:globalThis.fetch,version:connection.runtime==='chrome'?connection.clientVersion||VERSION:VERSION,referencesVersion:1,sessionId:value.scheduler?.sessionId,workerId:value.scheduler?.workerId}),
+    client:value=>createClient({baseUrl:value.baseUrl,token:value.token,fetch:globalThis.fetch,version:connection.runtime==='chrome'?connection.clientVersion||VERSION:VERSION,referencesVersion:1,retryVersion:1,sessionId:value.scheduler?.sessionId,workerId:value.scheduler?.workerId}),
     run:input=>require('./executor.cjs').executeTask({...input,publish,transferGate}),
     pages:profiles=>connection.runtime==='chrome'?createChromeProfilePages({app,profiles}):createElectronProfilePages({app,BrowserWindow,session,profiles}),
     enabled:()=>enabled()&&!updatesPaused&&!pairInFlight&&!quitting,onState,
   });
 }
 function archivedSources(){
-  const api=connection=>createClient({baseUrl:connection.baseUrl,token:connection.token,fetch:globalThis.fetch,version:VERSION,referencesVersion:1,sessionId:connection.scheduler?.sessionId,workerId:connection.scheduler?.workerId});
+  const api=connection=>createClient({baseUrl:connection.baseUrl,token:connection.token,fetch:globalThis.fetch,version:VERSION,referencesVersion:1,retryVersion:1,sessionId:connection.scheduler?.sessionId,workerId:connection.scheduler?.workerId});
   return history.sources({client:api,poolSources:connection=>new ProfilePool({
     root:path.join(dataDirectory,'profile-pools',connection.deviceId),connection:{...connection,runtime:'electron'},
     safeStorage,scheduler,pages:{},enabled:()=>false,client:api,

@@ -99,7 +99,8 @@ class ProfilePool {
   }
   report(reason) {
     if (!this.state) return;
-    this.onState({activeCount:this.activeCount,capacity:this.capacity,profileCount:Object.keys(this.state.sessions).length,retiredCount:Object.values(this.state.sessions).filter(p=>p.retired).length,unconfirmed:this.unsettled,...(reason?{reason}:{})});
+    const sessions=Object.values(this.state.sessions);
+    this.onState({activeCount:this.activeCount,capacity:this.capacity,profileCount:sessions.length,activeProfileCount:sessions.filter(p=>!p.closed&&(!p.retryHoldUntil||p.retryJobId)).length,retainedCount:sessions.filter(p=>!p.closed&&p.retryHoldUntil&&!p.retryJobId).length,retiredCount:sessions.filter(p=>p.retired).length,unconfirmed:this.unsettled,...(reason?{reason}:{})});
   }
   async cleanup(session) {
     const worker=this.workers.get(session.id);
@@ -141,12 +142,19 @@ class ProfilePool {
           const page=worker.heldTargets.get(this.scheduler.key(job));if(page&&!page.isDestroyed())await page.close();
           worker.heldTargets.delete(this.scheduler.key(job));await worker.store.clearMedia(job);
         }});
-        if(profile.retired||profile.closed)await this.cleanup(profile).catch(error=>{if(!['profile_not_reclaimable','profile_active'].includes(error.message))cleanupWaiting=true;});
+        if(profile.retired||profile.closed||profile.retryHoldUntil&&Date.parse(profile.retryHoldUntil)<=Date.now())await this.cleanup(profile).catch(error=>{if(!['profile_not_reclaimable','profile_active'].includes(error.message))cleanupWaiting=true;});
         else if(!worker.runner.active.size&&!worker.runner.claiming&&!worker.config.scheduler?.claim&&!this.scheduler.pendingJobs(worker.config).length)await this.pages.close(profile.id).catch(()=>{cleanupWaiting=true;});
       }
       if(this.enabled()){
-        await Promise.all([...this.workers.values()].map(worker=>worker.runner.tick().catch(()=>this.report('profile_waiting'))));
-        while(Object.keys(this.state.sessions).length<this.capacity&&this.enabled()){
+        // Retained idle profiles use disk only. An explicit retry waits for an
+        // execution slot; it cannot increase the configured parallel capacity.
+        const selected=new Set([...this.workers.values()].filter(w=>w.runner.active.size||w.runner.claiming));
+        const eligible=[...this.workers.entries()].filter(([id])=>{
+          const p=this.state.sessions[id];return p&&!p.closed&&(!p.retryHoldUntil||p.retryJobId);
+        }).sort(([a],[b])=>Number(!!this.state.sessions[b].retryJobId)-Number(!!this.state.sessions[a].retryJobId));
+        for(const [,worker] of eligible)if(selected.size<this.capacity)selected.add(worker);
+        for(const worker of selected)await worker.runner.tick().catch(()=>this.report('profile_waiting'));
+        while(Object.values(this.state.sessions).filter(p=>!p.closed&&(!p.retryHoldUntil||p.retryJobId)).length<this.capacity&&this.enabled()){
           this.state.intent||={requestId:randomUUID(),sequence:this.state.sequence+1};
           await this.save();
           const profile=await api.acquireProfile({...this.state.intent,capacity:this.capacity});

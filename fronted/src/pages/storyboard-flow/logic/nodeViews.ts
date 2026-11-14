@@ -1,6 +1,6 @@
 import { currentTextResult } from './resultTextEditing'
 import { generationError } from '../../../utils/siteErrors'
-import { canvasFailureMessage } from './canvasFailure'
+import { canvasFailureMessage, isCanvasReviewFailure } from './canvasFailure'
 import { imageNodeFeedback } from './imageTaskFeedback'
 import { selectedResultIndex, selectedResultState } from './nodeResultSelection'
 import { assetRawUrl, assetPreviewUrl } from '../../../api/asset'
@@ -190,8 +190,8 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
       autoOutputFor: n.autoOutputFor,
       videoProgress: videoProgress?.value,
       videoPaused,
-      videoReviewRejected: n.role === 'video' && !n.mediaDisplayOnly && rs?.status === 'failed' && rs.videoFailureCode === 'content_review',
-      videoRetryRunId: n.role === 'video' && !n.mediaDisplayOnly && rs?.status === 'failed' && rs.videoFailureCode === 'content_review' ? rs.videoRetryRunId : undefined,
+      videoReviewRejected: n.role === 'video' && !n.mediaDisplayOnly && rs?.status === 'failed' && (rs.videoFailureCode === 'content_review' || isCanvasVideoRun(nodeRunId) && isCanvasReviewFailure(rs)),
+      videoRetryRunId: n.role === 'video' && !n.mediaDisplayOnly && rs?.status === 'failed' ? isCanvasVideoRun(nodeRunId) && isCanvasReviewFailure(rs) ? nodeRunId : rs.videoFailureCode === 'content_review' ? rs.videoRetryRunId : undefined : undefined,
       videoProgressLabel: videoProgress?.label,
       videoProgressKind: videoProgress?.kind,
       videoProgressCompact: videoProgress?.compact,

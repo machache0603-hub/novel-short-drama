@@ -3,6 +3,7 @@ import { previewNoop, preventPreviewAction, previewSelectionTools } from '../log
 import TaskDefaultsDialog from './TaskDefaultsDialog'
 import BrowserVideoDialog from './BrowserVideoDialog'
 import CanvasVideoDialog from './CanvasVideoDialog'
+import CanvasRetryDialog from './CanvasRetryDialog'
 import TaskCardFeedbackProvider from './TaskCardFeedbackProvider'
 import { CANVAS_MEDIA_ACCEPT } from '../logic/canvasImages'
 import type { Theme } from '../../../hooks/useTheme'
@@ -173,6 +174,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.inputSourceView && <InputSourcesDialog view={flow.inputSourceView} onClose={flow.closeInputSources} onLocate={flow.locateInputSource} onRestore={flow.restoreSourceInput} restoring={flow.sourceRestoring} />}
       {flow.comparisonNodeId && <VideoComparisonDialog key={flow.wfId + flow.comparisonNodeId} nodes={flow.nodes} edges={flow.comparisonEdges} states={flow.comparisonStates} sourceId={flow.comparisonNodeId} onClose={flow.closeVideoComparison} onPrefer={flow.adoptVideo} onDownload={flow.downloads.start} downloadBusy={flow.downloads.isBusy} />}
       {flow.runCheck && <RunCheckDialog check={flow.runCheck} onClose={flow.closeRunCheck} onRefresh={flow.refreshRunCheck} onRun={flow.runAfterCheck} onLocate={flow.locateRunIssue} running={flow.runCheckRunning} />}
+      {flow.canvasRetryChoice.choice && <CanvasRetryDialog ui={flow.canvasRetryChoice} />}
       {flow.toast && <FlowToast message={flow.toast} />}
       {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} onRetry={flow.retrySave} saving={flow.saving} />}
       </div>
