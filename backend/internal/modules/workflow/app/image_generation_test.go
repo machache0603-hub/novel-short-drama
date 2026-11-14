@@ -2,6 +2,7 @@ package app
 
 import (
 	imagegen "backend/internal/modules/workflow/internal/task/image"
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -138,7 +139,9 @@ func TestImageGenerationConsumesConnectedCurrentImage(t *testing.T) {
 	s := newTestService(t)
 	s.routes = &routeRegistry{Groups: []modelRoute{{Name: "测试模型", Kind: "image", Model: "gpt-image-2", Enabled: true, Members: []routeMember{{Provider: "p"}}}}}
 	ctx := testWorkflowContext()
-	s.assets = &imageTestAssets{}
+	assets := newReferenceContractAssets(t)
+	assets.files["a"], assets.files["b"] = assets.files["connected-old"], assets.files["connected-current"]
+	s.assets = assets
 	s.assetSink = &versionAssetSink{}
 	captured := make(captureImageGenerator, 1)
 	s.imageFactory = func(string, string) (imagegen.Generator, error) { return captured, nil }
@@ -156,7 +159,7 @@ func TestImageGenerationConsumesConnectedCurrentImage(t *testing.T) {
 	}
 	select {
 	case req := <-captured:
-		if req.Prompt != "第1张参考图" || len(req.References) != 1 || req.References[0].Name != "新图.png" || string(req.References[0].Data) != "b" {
+		if req.Prompt != "第1张参考图" || len(req.References) != 1 || req.References[0].Name != "新图.png" || !bytes.Equal(req.References[0].Data, assets.files["b"]) {
 			t.Fatalf("wrong current reference: %+v", req.References)
 		}
 	case <-time.After(time.Second):

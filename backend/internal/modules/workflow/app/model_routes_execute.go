@@ -8,6 +8,7 @@ import (
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/providerfail"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 )
 
 type routeTarget struct {
+	ImageReferenceLimits                                 *contract.EffectiveImageReferenceLimits
 	ID, Name, Base, Key, PublicBase, Protocol, UnitPrice string
 	Price                                                *modelPrice
 	Catalog                                              *contract.CatalogVideoModel
@@ -39,8 +41,8 @@ func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
 		s.imageModels.mu.Lock()
 		defer s.imageModels.mu.Unlock()
 		for _, p := range s.imageModels.managed {
-			if p.ID == id && p.Enabled && p.Key != "" && slices.Contains(p.Models, g.Model) && imagegen.Capabilities(p.Protocol, g.Model) != nil {
-				return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, PublicBase: p.PublicBase, Protocol: p.Protocol, UnitPrice: p.UnitPrice, Price: priceForModel(p.Prices, g.Model)}, true
+			if p.ID == id && p.Enabled && p.Key != "" && slices.Contains(p.Models, g.Model) && providerImageLimits(p, g.Model) != nil {
+				return routeTarget{ImageReferenceLimits: providerImageLimits(p, g.Model), ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, PublicBase: p.PublicBase, Protocol: p.Protocol, UnitPrice: p.UnitPrice, Price: priceForModel(p.Prices, g.Model)}, true
 			}
 		}
 	} else {
@@ -127,6 +129,12 @@ func (s *service) executeRoute(ctx context.Context, kind, model string, invoke f
 		usageFrom(ctx).provider(strings.TrimSpace(p.Name+" "+p.ID), p.Base, p.Key)
 		e = invoke(attempt, p)
 		release()
+		var referenceError *imageReferenceCandidateError
+		if kind == "image" && errors.As(e, &referenceError) {
+			usageFrom(ctx).event("info", "参考图不满足候选渠道限制，已跳过；未提交上游")
+			last = e
+			continue
+		}
 		if e != nil {
 			usageFrom(ctx).event("error", "服务商请求失败："+e.Error())
 		} else {
@@ -188,9 +196,18 @@ func (g routedImage) Generate(ctx context.Context, r imagegen.RequestDTO) (out i
 		c, cancel := context.WithTimeout(c, 31*time.Minute)
 		defer cancel()
 		r.Model = g.model
-		request, e := imagegen.NormalizeParams(p.Protocol, r)
+		candidate := r
+		limits := imageTargetReferenceLimits(p, g.model)
+		candidate.ReferenceLimits = &limits
+		if e := contract.ValidateImageReferenceSizes(candidate.References, limits); e != nil {
+			return &imageReferenceCandidateError{e}
+		}
+		request, e := imagegen.NormalizeParams(p.Protocol, candidate)
 		if e != nil {
-			return routeNotSubmitted(c, e)
+			return &imageReferenceCandidateError{e}
+		}
+		if e = imagegen.ValidateReferences(c, p.Protocol, request); e != nil {
+			return &imageReferenceCandidateError{e}
 		}
 		if imagegen.Protocol(p.Protocol) == imagegen.ProtocolTasks && strings.HasPrefix(r.Model, "gemini-") {
 			if p.Price != nil && p.Price.Mode != "per_request" {

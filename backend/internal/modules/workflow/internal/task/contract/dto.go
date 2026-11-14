@@ -3,7 +3,6 @@ package contract
 
 import (
 	"context"
-	"fmt"
 )
 
 type AttachmentDTO struct{ Name, Kind string }
@@ -66,6 +65,7 @@ type ImageReferenceDTO struct {
 }
 
 type ImageRequestDTO struct {
+	ReferenceLimits                        *EffectiveImageReferenceLimits `json:"-"`
 	Prompt, Model, AspectRatio, Resolution string
 	Quality                                string
 	References                             []ImageReferenceDTO
@@ -74,14 +74,15 @@ type ImageRequestDTO struct {
 // ImageCapabilitiesDTO describes selectable site parameters without credentials.
 // Empty qualities means the upstream determines quality and no field is sent.
 type ImageCapabilitiesDTO struct {
-	AspectRatiosByResolution map[string][]string `json:"aspectRatiosByResolution,omitempty"`
-	Resolutions              []string            `json:"resolutions"`
-	AspectRatios             []string            `json:"aspectRatios"`
-	Qualities                []string            `json:"qualities"`
-	MaxReferences            int                 `json:"maxReferences"`
-	DefaultResolution        string              `json:"defaultResolution"`
-	DefaultQuality           string              `json:"defaultQuality,omitempty"`
-	Note                     string              `json:"note,omitempty"`
+	ReferenceLimits          *ImageReferenceBounds `json:"referenceLimits,omitempty"`
+	AspectRatiosByResolution map[string][]string   `json:"aspectRatiosByResolution,omitempty"`
+	Resolutions              []string              `json:"resolutions"`
+	AspectRatios             []string              `json:"aspectRatios"`
+	Qualities                []string              `json:"qualities"`
+	MaxReferences            int                   `json:"maxReferences"`
+	DefaultResolution        string                `json:"defaultResolution"`
+	DefaultQuality           string                `json:"defaultQuality,omitempty"`
+	Note                     string                `json:"note,omitempty"`
 }
 
 type ImageMediaDTO struct {
@@ -94,18 +95,26 @@ type ImageGenerator interface {
 	Generate(context.Context, ImageRequestDTO) (ImageMediaDTO, error)
 }
 
-func ValidateImageReferenceSizes(refs []ImageReferenceDTO) error {
-	total := 0
+func ValidateImageReferenceSizes(refs []ImageReferenceDTO, limits ...EffectiveImageReferenceLimits) error {
+	selected := DefaultImageReferenceLimits(DefaultImageReferenceCount, false)
+	if len(limits) > 0 {
+		selected = limits[0]
+	}
+	total := int64(0)
 	for _, ref := range refs {
-		if len(ref.Data) >= 50<<20 {
-			return fmt.Errorf("单张参考图须小于 50MB")
-		}
-		total += len(ref.Data)
-		if total >= 80<<20 {
-			return fmt.Errorf("参考图合计须小于 80MB")
+		total += int64(len(ref.Data))
+		if err := selected.ImageReferenceBounds.Validate(len(refs), int64(len(ref.Data)), total); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func (r ImageRequestDTO) Limits(modelMaximum int, asynchronous bool) EffectiveImageReferenceLimits {
+	if r.ReferenceLimits != nil {
+		return *r.ReferenceLimits
+	}
+	return DefaultImageReferenceLimits(modelMaximum, asynchronous)
 }
 
 type VideoMediaDTO struct {

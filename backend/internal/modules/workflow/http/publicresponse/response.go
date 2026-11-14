@@ -55,7 +55,7 @@ func node(value domain.NodeDTO) domain.NodeDTO {
 		generation := *value.ImageGeneration
 		generation.ErrorCode = publicerr.ImageCode(generation.Error, 0)
 		if generation.Error != "" {
-			generation.Error = publicerr.ImageMessage(generation.ErrorCode)
+			generation.Error = publicerr.ImagePublicMessage(generation.Error, generation.ErrorCode)
 		}
 		generation.NoticeCode = publicerr.ImageCode(generation.Notice, 0)
 		if generation.Notice != "" {
@@ -79,7 +79,7 @@ func ImageError(w http.ResponseWriter, err error) {
 		copy = *business
 	}
 	code := publicerr.ImageCode(err.Error(), copy.Code)
-	copy.Message = publicerr.ImageMessage(code)
+	copy.Message = publicerr.ImagePublicMessage(copy.Message, code)
 	response.ErrorData(w, &copy, struct {
 		ErrorCode string `json:"errorCode"`
 	}{code})

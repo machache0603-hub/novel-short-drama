@@ -130,6 +130,7 @@ func TestImageSubmissionPendingKeepsOriginalRequestTariffAndNoRefund(t *testing.
 	s.imageModels.mu.Lock()
 	s.imageModels.managed[0].Key = "new-key"
 	s.imageModels.managed[0].Prices["gpt-image-2"] = modelPrice{Mode: "per_request", UnitPrice: "9"}
+	s.imageModels.managed[0].ReferenceLimits = &contract.ImageReferenceLimits{MaxReferences: imageLimitValue(1), MaxImageBytes: imageLimitValue(int64(1 << 20)), CompressionThresholdBytes: imageLimitValue(int64(256 << 10)), MaxRequestBytes: imageLimitValue(int64(1 << 20)), AutoCompress: imageLimitValue(false)}
 	s.imageModels.mu.Unlock()
 	close(allow)
 	state = waitDelivered(t, s, wf, node)

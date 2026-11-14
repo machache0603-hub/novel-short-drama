@@ -1,11 +1,14 @@
 package app
 
 import (
+	"backend/internal/modules/workflow/internal/task/contract"
 	imagegen "backend/internal/modules/workflow/internal/task/image"
+	"backend/internal/pkg/errs"
 	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/response"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -14,19 +17,36 @@ import (
 )
 
 type imageProviderView struct {
-	Protocol   string   `json:"protocol"`
-	UnitPrice  string   `json:"unitPrice,omitempty"`
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Base       string   `json:"base"`
-	PublicBase string   `json:"publicBase"`
-	Models     []string `json:"models"`
-	Enabled    bool     `json:"enabled"`
-	KeyMasked  string   `json:"keyMasked"`
+	ReferenceLimits          *contract.ImageReferenceLimits         `json:"referenceLimits,omitempty"`
+	EffectiveReferenceLimits contract.EffectiveImageReferenceLimits `json:"effectiveReferenceLimits"`
+	ReferenceLimitsDefault   bool                                   `json:"referenceLimitsDefault"`
+	Revision                 string                                 `json:"revision"`
+	Protocol                 string                                 `json:"protocol"`
+	UnitPrice                string                                 `json:"unitPrice,omitempty"`
+	ID                       string                                 `json:"id"`
+	Name                     string                                 `json:"name"`
+	Base                     string                                 `json:"base"`
+	PublicBase               string                                 `json:"publicBase"`
+	Models                   []string                               `json:"models"`
+	Enabled                  bool                                   `json:"enabled"`
+	KeyMasked                string                                 `json:"keyMasked"`
 }
 
 func imageProviderDTO(p managedImageProvider) imageProviderView {
-	return imageProviderView{Protocol: imagegen.Protocol(p.Protocol), UnitPrice: p.UnitPrice, ID: p.ID, Name: p.Name, Base: p.Base, PublicBase: p.PublicBase, Models: append([]string{}, p.Models...), Enabled: p.Enabled, KeyMasked: maskKey(p.Key)}
+	maximum := 0
+	for _, model := range p.Models {
+		if c := imagegen.Capabilities(p.Protocol, model); c != nil {
+			if maximum == 0 {
+				maximum = c.MaxReferences
+			} else {
+				maximum = min(maximum, c.MaxReferences)
+			}
+		}
+	}
+	if maximum == 0 {
+		maximum = contract.DefaultImageReferenceCount
+	}
+	return imageProviderView{ReferenceLimits: p.ReferenceLimits.Clone(), EffectiveReferenceLimits: p.ReferenceLimits.Effective(maximum, imagegen.Protocol(p.Protocol) == imagegen.ProtocolTasks), ReferenceLimitsDefault: p.ReferenceLimits.IsDefault(), Revision: imageProviderRevision(p), Protocol: imagegen.Protocol(p.Protocol), UnitPrice: p.UnitPrice, ID: p.ID, Name: p.Name, Base: p.Base, PublicBase: p.PublicBase, Models: append([]string{}, p.Models...), Enabled: p.Enabled, KeyMasked: maskKey(p.Key)}
 }
 func (r *imageModelRegistry) adminList() []imageProviderView {
 	r.mu.Lock()
@@ -68,6 +88,13 @@ func (r *imageModelRegistry) saveManaged(ctx context.Context, id string, p manag
 		if index < 0 {
 			return imageProviderView{}, fmt.Errorf("服务商不存在")
 		}
+		edit, fromHTTP := ctx.Value(imageProviderEditKey{}).(imageProviderEdit)
+		if fromHTTP && (edit.revision != "" && edit.revision != imageProviderRevision(next[index]) || edit.limitsSpecified && edit.revision == "") {
+			return imageProviderView{}, imageProviderEditConflict()
+		}
+		if p.ReferenceLimits == nil && (!fromHTTP || !edit.limitsSpecified) {
+			p.ReferenceLimits = next[index].ReferenceLimits.Clone()
+		}
 		if p.Key == "" {
 			p.Key = next[index].Key
 		}
@@ -78,6 +105,14 @@ func (r *imageModelRegistry) saveManaged(ctx context.Context, id string, p manag
 		p.ID = "ip_" + randHex(12)
 		p.Enabled = false
 		p.Prices = nil
+	}
+	if err := p.ReferenceLimits.Validate(p.Protocol == imagegen.ProtocolTasks); err != nil {
+		return imageProviderView{}, err
+	}
+	if p.ReferenceLimits.IsDefault() {
+		p.ReferenceLimits = nil
+	} else {
+		p.ReferenceLimits = p.ReferenceLimits.Clone()
 	}
 	seen := map[string]bool{}
 	for _, model := range p.Models {
@@ -136,14 +171,30 @@ func (m *Module) registerImageAdminRoutes(mux *http.ServeMux) {
 		if !guard(w, r) {
 			return
 		}
-		var p managedImageProvider
+		var raw json.RawMessage
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
-		if d.Decode(&p) != nil {
+		if d.Decode(&raw) != nil {
 			response.Error(w, invalidImageConfiguration(fmt.Errorf("请求格式错误")))
 			return
 		}
-		item, err := m.svc.imageModels.saveManaged(r.Context(), r.PathValue("id"), p)
+		var p struct {
+			managedImageProvider
+			Revision string `json:"revision"`
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &p) != nil || json.Unmarshal(raw, &fields) != nil {
+			response.Error(w, invalidImageConfiguration(fmt.Errorf("请求格式错误，参考图限制须使用整数数值")))
+			return
+		}
+		_, specified := fields["referenceLimits"]
+		ctx := context.WithValue(r.Context(), imageProviderEditKey{}, imageProviderEdit{p.Revision, specified})
+		item, err := m.svc.imageModels.saveManaged(ctx, r.PathValue("id"), p.managedImageProvider)
 		if err != nil {
+			var conflict *errs.Error
+			if errors.As(err, &conflict) && conflict.Status == http.StatusConflict {
+				response.Error(w, err)
+				return
+			}
 			response.Error(w, invalidImageConfiguration(err))
 			return
 		}

@@ -40,7 +40,8 @@ import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
 // 画布的几何写入(节点位移、世界变换、拖拽中的连线重绘)全部走回调式 ref + 命令式 DOM,
 // 不经过 React 渲染,以满足本项目的 React Compiler lint 约束并保证拖拽流畅。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { adoptImage, appendImage, currentImage, generatedImagePatch, imageFileError, imageReferenceSizeError } from './imageTask'
+import { adoptImage, appendImage, currentImage, generatedImagePatch, imageFileError, imageReferenceSizeError, imageReferenceError } from './imageTask'
+import { imageReferenceLimits, imageReferenceUploadBatches } from './imageReferenceLimits'
 import { pollRun } from './runPolling'
 import { ApiError } from '../../../api/http'
 import { imageRunActive, nodeRunActive, runActivityReason, type RunActivityNode } from './runAvailability'
@@ -1296,6 +1297,12 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (!drop) { showToast('请拖到目标任务块或连接点后松开'); return }
       const result = connectCanvasNodes(graphRef.current.nodes, graphRef.current.edges, drag.from, drop.id, fromSide, drop.side)
       if (result.error || !result.nodes || !result.edges) { showToast(result.error || '连接失败'); return }
+      const target = result.nodes.find(node => node.id === drop.id)
+      const source = result.nodes.find(node => node.id === drag.from)
+      if (target?.role === 'image' && !target.imageDisplayOnly && source?.role === 'image') {
+        const error = imageReferenceError(collectImageReferences(target, result.nodes, result.edges), currentImageReferenceLimits(target))
+        if (error) { showToast(error); return }
+      }
       setNodes(result.nodes)
       setEdges(result.edges)
     }
@@ -1396,7 +1403,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     if (matchingPrompt(plan.targetId) !== plan.prompt) throw new Error('正文已变化，请重新匹配。')
     workflowGraph.flush()
     const graph = workflowGraph.readGraph(), target = graph.nodes.find(node => node.id === plan.targetId)
-    const next = applyReferenceMatch(graph, plan, { model: videoModels.find(model => model.ref === target?.model), imageMax: userId ? imageModelCatalogs.current.get(userId)?.find(model => model.ref === target?.model)?.capabilities?.maxReferences : undefined })
+    const next = applyReferenceMatch(graph, plan, { model: videoModels.find(model => model.ref === target?.model), imageMax: currentImageReferenceLimits(target) })
     if (next === graph) { showToast('已确认，本次不添加图片引用'); return }
     graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
     setNodes(next.nodes)
@@ -3140,25 +3147,34 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const node = graphRef.current.nodes.find(item => item.id === id)
     if (!node || imageTaskLocked(id)) return false
     const references = [...new Map([...(node.image?.references ?? []), ...items].map(item => [item.assetId, item])).values()]
-    const sizeError = imageReferenceSizeError(collectImageReferences({ ...node, image: { ...node.image, references } }, graphRef.current.nodes, graphRef.current.edges))
+    const sizeError = imageReferenceError(collectImageReferences({ ...node, image: { ...node.image, references } }, graphRef.current.nodes, graphRef.current.edges), currentImageReferenceLimits(node))
     if (sizeError) { showToast(sizeError); return false }
     updateImageConfig(id, { references })
     return true
+  }
+  function currentImageReferenceLimits(node: FlowNode | undefined) {
+    const model = userId ? imageModelCatalogs.current.get(userId)?.find(item => item.ref === node?.model) : undefined
+    return imageReferenceLimits(model?.capabilities)
   }
   async function uploadImageFiles(id: string, files: File[], asReference = false): Promise<NodeAttachment[]> {
     if (imageTaskLocked(id)) throw new Error('当前图片任务正在执行，请完成后再修改素材。')
     const currentNode = graphRef.current.nodes.find(node => node.id === id)
     const currentRefs = asReference && currentNode ? collectImageReferences(currentNode, graphRef.current.nodes, graphRef.current.edges) : []
-    const error = imageFileError(files, !asReference) || imageReferenceSizeError([...currentRefs, ...files])
+    const limits = asReference ? currentImageReferenceLimits(currentNode) : undefined
+    const error = imageFileError(files, !asReference, limits) || (asReference ? imageReferenceError([...currentRefs, ...files], limits) : imageReferenceSizeError(files))
     if (error) throw new Error(error)
     const workflowId = viewportRef.current.workflowId, opening = openingRef.current
     taskImageUploadsRef.current++
     try {
-      const assets = await uploadAssets(ATTACH_DIR, files, files.map(file => file.name), 'rename')
-      if (viewportRef.current.workflowId !== workflowId || opening !== openingRef.current) return []
+      const uploaded: NodeAttachment[] = []
+      for (const batch of asReference ? imageReferenceUploadBatches(files) : [files]) {
+        const assets = await uploadAssets(ATTACH_DIR, batch, batch.map(file => file.name), 'rename')
+        uploaded.push(...uniqueAttachments(assets))
+        if (viewportRef.current.workflowId !== workflowId || opening !== openingRef.current) return []
+      }
       const node = graphRef.current.nodes.find(item => item.id === id)
       if (!node || node.role !== 'image') return []
-      const items = uniqueAttachments(assets)
+      const items = [...new Map(uploaded.map(item => [item.assetId, item])).values()]
       if (asReference) { if (!addImageReferences(id, items)) return [] }
       else if (items[0]) commitNodeFields(id, appendImage(node, items[0], 'upload', newNodeId(), new Date().toISOString()))
       return items
@@ -3607,8 +3623,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }
     try {
       const model = videoModels.find(item => item.ref === node.model)
-      const imageModel = userId ? imageModelCatalogs.current.get(userId)?.find(item => item.ref === node.model) : undefined
-      const patch = mentionReferencePatch(node, graph.nodes, graph.edges, items, model, imageModel?.capabilities?.maxReferences)
+      const patch = mentionReferencePatch(node, graph.nodes, graph.edges, items, model, currentImageReferenceLimits(node))
       if (Object.keys(patch).length) commitNodeFields(nodeId, patch)
       return true
     } catch (error) { showToast(error instanceof Error ? error.message : '参考图添加失败，请重试。'); return false }

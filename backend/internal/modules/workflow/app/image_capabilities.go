@@ -9,6 +9,10 @@ import (
 func intersectImageCapabilities(a, b *contract.ImageCapabilitiesDTO) *contract.ImageCapabilitiesDTO {
 	if a == nil {
 		copy := *b
+		if b.ReferenceLimits != nil {
+			bounds := *b.ReferenceLimits
+			copy.ReferenceLimits = &bounds
+		}
 		copy.Resolutions = slices.Clone(b.Resolutions)
 		copy.AspectRatios = slices.Clone(b.AspectRatios)
 		copy.Qualities = slices.Clone(b.Qualities)
@@ -49,6 +53,16 @@ func intersectImageCapabilities(a, b *contract.ImageCapabilitiesDTO) *contract.I
 	a.AspectRatios = intersection(a.AspectRatios, b.AspectRatios)
 	a.Qualities = intersection(a.Qualities, b.Qualities)
 	a.MaxReferences = min(a.MaxReferences, b.MaxReferences)
+	if b.ReferenceLimits != nil {
+		if a.ReferenceLimits == nil {
+			bounds := *b.ReferenceLimits
+			a.ReferenceLimits = &bounds
+		} else {
+			a.ReferenceLimits.MaxImageBytes = min(a.ReferenceLimits.MaxImageBytes, b.ReferenceLimits.MaxImageBytes)
+			a.ReferenceLimits.MaxTotalBytes = min(a.ReferenceLimits.MaxTotalBytes, b.ReferenceLimits.MaxTotalBytes)
+		}
+		a.ReferenceLimits.MaxReferences = a.MaxReferences
+	}
 	if !slices.Contains(a.Resolutions, a.DefaultResolution) {
 		a.DefaultResolution = ""
 		if len(a.Resolutions) > 0 {

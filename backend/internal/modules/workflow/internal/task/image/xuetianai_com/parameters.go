@@ -36,8 +36,9 @@ func ValidateParams(r contract.ImageRequestDTO) error {
 	if r.Model != "gpt-image-2" {
 		return fmt.Errorf("xuetianai 请选择 gpt-image-2")
 	}
-	if len(r.References) > 14 {
-		return fmt.Errorf("参考图最多 14 张")
+	maximum := r.Limits(Capabilities(r.Model).MaxReferences, false).MaxReferences
+	if len(r.References) > maximum {
+		return fmt.Errorf("参考图最多 %d 张", maximum)
 	}
 	if _, err := NormalizeQuality(r.Quality); err != nil {
 		return err

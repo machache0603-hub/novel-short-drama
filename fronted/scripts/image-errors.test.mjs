@@ -26,6 +26,14 @@ const {imageNodeFeedback}=load(resolve(root,'src/pages/storyboard-flow/logic/ima
 const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
 const catalog=JSON.parse(readFileSync(resolve(root,'../backend/internal/pkg/publicerr/image_notices.json'),'utf8'))
 
+test('configured numerical limit messages survive closed presentation without leaking raw diagnostics',()=>{
+  for(const raw of ['单张参考图须小于 30MB','参考图合计须小于 120MB','参考图最多 32 张','图片请求超过 72MB，请减少参考图或缩短提示词后重试']){
+    assert.equal(image.imagePublicMessage(raw,'reference_size'),raw)
+    assert.equal(imageNodeFeedback({role:'image',imageGeneration:{status:'failed',error:raw}}).message,raw)
+    for(const bad of [raw+' https://private.example',raw+'<script>','private '+raw])assert.equal(image.imagePublicMessage(bad,'reference_size'),catalog.notices.reference_size.message)
+  }
+})
+
 test('backend and browser classify the same historical and local errors',()=>{
   const cases=JSON.parse(readFileSync(resolve(root,'../backend/internal/pkg/publicerr/testdata/image_cases.json'),'utf8'))
   for(const item of cases)assert.equal(image.imageErrorCode(item.raw,undefined,item.businessCode),item.want,item.raw)

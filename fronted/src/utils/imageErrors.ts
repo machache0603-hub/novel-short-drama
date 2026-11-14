@@ -27,6 +27,13 @@ export function imageErrorCode(raw?: string, code?: unknown, businessCode?: numb
 }
 
 export function imageErrorMessage(code: ImageErrorCode): string { return notices[code].message }
+const referenceLimitPatterns = catalog.referenceLimitPatterns.map(pattern => new RegExp(pattern))
+export function imagePublicMessage(raw: string | undefined, code: ImageErrorCode): string {
+  let text = (raw ?? '').replace(/^图片生成配置不合法：/, '')
+  const parts = text.split(': ')
+  if (parts.length === 2 && parts[0] === parts[1]) text = parts[0]
+  return referenceLimitPatterns.some(pattern => pattern.test(text)) ? text : imageErrorMessage(code)
+}
 export function isImageErrorMessage(raw: string): boolean { return messageCodes.has(raw) }
 
 export function useOfficialImageHelp(url?: string): string | undefined {

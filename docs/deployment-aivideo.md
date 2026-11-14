@@ -1,5 +1,87 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-14：图片服务商动态参考图限制（20261114-image-reference-limits，待发布）
+
+图片服务商编辑表单新增参考图限制，默认仍为型号能力（目前14张）、单张原图<50MiB、合计<80MiB；异步请求体≤48MiB、>2MiB静态图压缩、长边3072，JPEG92/85。同步默认不额外限制请求体、不压缩。可调范围、单位及默认回落见 [接入文档](image-tasks-api.md#2026-11-14按服务商设置参考图限制)。配置存既有 JSONB／platform-image-providers.json，清空恢复默认、后端范围及交叉校验、编辑摘要冲突409、空Key保留、启停和价格语义均覆盖，不需要迁移、依赖或环境变量。
+
+路由公共能力对启用可执行渠道取张数／单张／合计最小值；受理时冻结候选限制，受理前检查原图和精确JSON预算，候选费用预留前再次复核，不满足的候选不外呼也不记健康失败。队列不持有原图缓冲。压缩转换与实际提交共用函数，预检和候选复核增加CPU开销；真正持久化后只使用原Body／幂等键／售价和任务恢复。旧提交／图片历史／下载恢复、计费钱包、执行并发、视频和DB1～DB4不改。前端正在生成或暂停的原任务不显示新上限错误，不重提。
+
+全部参考入口使用模型capabilities.referenceLimits，缺失回落旧字节常量和型号数量；超限整组拒绝、显示实际数值且不含服务商名称。资产上传单张200MiB、整个multipart单批256MiB不改；图片任务参考上传按原图每批最多255MiB给表单留余量，全批成功后整体加入并按资产ID去重，失败后已成功的资产可能仍留在资产库。原素材块上传不改。
+
+Linux 18项门禁通过：Go 1896通过／12条件跳过／0失败，go vet/test/build全量及图片相关race通过；CJS177、原生206、托管23、后台14、前端专项124通过，前后台同锁ci/lint/build通过。完整工作流330项与 exact HEAD 5e8f31e8 同为310通过／20既有失败，失败名称完整对照无新增。最后仅修改图片编辑器对原任务的显示保护，后端、客户端、托管和后台逐hash完全相同的门禁复用，前端lint/build/专项及完整对照按最终源码重跑；工具与原始日志保留。
+
+首轮增加了旧capabilities缺失场景的兼容性错误，已恢复旧参数函数边界并由参考入口独立校验，无断言放宽；单字节图片测试夹具改为真实PNG，契约类型移入既有internal/task/contract，架构检查通过。另一次独立HEAD基线出现Node测试进程“Unable to deserialize cloned data due to invalid or unsupported version”，只执行到245项，未算通过；保留原日志后按完全相同命令重跑基线及当前版，均完整330项并恢复相同310/20。隔离浏览器的初版路由、夹具分页结构及选择器错误同样保留，最终无应用错误。
+
+Browser plugin未提供，使用已有Playwright／本机Chrome headless，业务API全部为loopback夹具。Linux实际45份静态字节的16项检查覆盖默认／自定义、范围与交叉校验、实际字节保存、恢复默认、409保留草稿、同步协议、1440×1050与390×844明暗主题及底部操作、@资产库及画布选图、超限不部分添加、已有60MB资产在提高限制后可用、实际2张／1MB提示、原运行和暂停任务保护。页面身份、非空、覆盖层、控制台、交互和截图均核验，生产业务请求／真实生成均0。截图在Temp/novel-image-reference-limits-20261114/ui-linux-final，已实际查看。
+
+只发布后端、用户端和后台；EXE0.1.13、画布协议桥接0.1.9、个人／托管原生0.1.41及其下载／签名清单保持逐字节一致，客户端无需更新，托管不重启。旧安装器QA沿用此前相同SHA验证记录，本轮不声称重新安装或真实生成。上游当前页面HTTP200且server:cloudflare，但文档脚本403；以用户核对的文档为依据，不将“未写大小限制”解释为无限制。历史105MB／413仅与100MB边界相容，未确认套餐和拒绝方；Cloudflare当前Enterprise可设到5GB，并非本轮确认的默认500MB。提高本站限制不保证上游接受32张或更大请求；Base64、进程内存、上行与超时仍须考虑。PG只验证共用JSON序列化和条件测试，未连接真实PostgreSQL执行本轮配置写入。
+
+冻结源码1793份，manifest `8173bbfb00af7f785d273cc9317215382bc663360c421ee7f0bae6839eb55696`，归档 `e69e05986e5b941068b5f58c927ca661a1efc9ccec9a7912c9a7aec14138d2f9`；后端SHA256 `32734fd5feb1028d4b5a9c3e9e25986b5660767603745039126c7223825171a2`。冻结后只补充测试／发布回执文档，运行源码保持。当前尚未切换，计划从releases/20261114-reference-parallel发布到releases/20261114-image-reference-limits；先暂停新提交并等全站无活动生成，备份读回，保护原任务、暂停标记、检查点、图片和账务，不恢复／重提旧任务，不强制终止。正式回执在本节后续补齐。
+
+回滚优先采用静态回滚或兼容前滚；管理员已保存新referenceLimits后，不得直接回退到会忽略这些字段的旧后端并继续写服务商配置。完整程序回滚同样要求无活动任务、原配置／检查点和账务核对，不得恢复业务备份覆盖新数据。
+
+本轮修改文件（含测试与文档）：
+
+```text
+AGENTS.md
+CLAUDE.md
+admin/scripts/image-reference-limits.test.mjs
+admin/src/api/imageProviders.ts
+admin/src/pages/dashboard/image-models/components/ReferenceLimitsSection.tsx
+admin/src/pages/dashboard/image-models/index.tsx
+admin/src/pages/dashboard/image-models/logic/referenceLimits.ts
+admin/src/pages/dashboard/image-models/logic/useImageProviders.ts
+admin/src/pages/dashboard/image-models/styles/imageProviders.module.css
+admin/src/pages/dashboard/image-models/styles/referenceLimits.module.css
+backend/internal/modules/workflow/app/image_capabilities.go
+backend/internal/modules/workflow/app/image_generation.go
+backend/internal/modules/workflow/app/image_generation_test.go
+backend/internal/modules/workflow/app/image_provider_admin.go
+backend/internal/modules/workflow/app/image_reference_limits.go
+backend/internal/modules/workflow/app/image_reference_limits_test.go
+backend/internal/modules/workflow/app/image_submission_test.go
+backend/internal/modules/workflow/app/model_routes_execute.go
+backend/internal/modules/workflow/app/queue_references.go
+backend/internal/modules/workflow/http/publicresponse/image_test.go
+backend/internal/modules/workflow/http/publicresponse/response.go
+backend/internal/modules/workflow/internal/task/contract/dto.go
+backend/internal/modules/workflow/internal/task/contract/image_reference_limits.go
+backend/internal/modules/workflow/internal/task/contract/image_reference_limits_test.go
+backend/internal/modules/workflow/internal/task/image/image_tasks/models.go
+backend/internal/modules/workflow/internal/task/image/image_tasks/reference_budget.go
+backend/internal/modules/workflow/internal/task/image/image_tasks/reference_limits_test.go
+backend/internal/modules/workflow/internal/task/image/image_tasks/reference_upload.go
+backend/internal/modules/workflow/internal/task/image/image_tasks/service.go
+backend/internal/modules/workflow/internal/task/image/reference_limits.go
+backend/internal/modules/workflow/internal/task/image/xuetianai_com/parameters.go
+backend/internal/modules/workflow/internal/task/image/xuetianai_com/reference_budget.go
+backend/internal/modules/workflow/internal/task/image/xuetianai_com/reference_limits_test.go
+backend/internal/modules/workflow/internal/task/image/xuetianai_com/service.go
+backend/internal/modules/workflow/repository/providers/image.go
+backend/internal/modules/workflow/repository/providers/image_limits_test.go
+backend/internal/pkg/publicerr/image.go
+backend/internal/pkg/publicerr/image_notices.json
+docs/canvas-mentions.md
+docs/deployment-aivideo.md
+docs/gpt-image-tasks.md
+docs/image-tasks-api.md
+docs/xuetianai-images.md
+fronted/scripts/image-errors.test.mjs
+fronted/scripts/image-parameters.test.mjs
+fronted/scripts/image-reference-limits.test.mjs
+fronted/src/api/workflow.ts
+fronted/src/pages/docs/logic/workflowGuide.ts
+fronted/src/pages/storyboard-flow/logic/imageParameters.ts
+fronted/src/pages/storyboard-flow/logic/imageReferenceLimits.ts
+fronted/src/pages/storyboard-flow/logic/imageTask.ts
+fronted/src/pages/storyboard-flow/logic/imageTaskFeedback.ts
+fronted/src/pages/storyboard-flow/logic/mentionReferencePatch.ts
+fronted/src/pages/storyboard-flow/logic/referenceMatch.ts
+fronted/src/pages/storyboard-flow/logic/useImageTaskPanel.ts
+fronted/src/pages/storyboard-flow/logic/useStoryboardFlow.ts
+fronted/src/utils/imageErrors.ts
+```
+
 ## 2026-11-14：DB1～DB4 参考素材并发（20261114-reference-parallel，已发布）
 
 已配套发布后端、管理后台、EXE **0.1.13**、画布协议桥接 **0.1.9** 和个人/托管原生 **0.1.41**。素材按资产 ID＋SHA256＋原序号关联，同名图不会互认；意图、许可和派发按序持久化，传输并发，回执乱序写入原槽。未知不重传，先收束全部在途回执，再发布首先观察到的失败。原 journal 优先核对，继续许可只作用于每个原 SDK。

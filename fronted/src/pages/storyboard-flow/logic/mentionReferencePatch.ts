@@ -1,11 +1,12 @@
-import type { ApiVideoModel } from '../../../api/workflow'
+import type { ApiImageReferenceLimits, ApiVideoModel } from '../../../api/workflow'
 import type { FlowEdge, FlowNode, NodeAttachment } from './types'
 import { collectImageReferences } from './imageReferences'
-import { imageReferenceSizeError } from './imageTask'
+import { imageReferenceError } from './imageTask'
+import { imageReferenceLimits } from './imageReferenceLimits'
 import { collectVideoReferences, videoReferenceLimits, videoModes } from './videoModes'
 import { canvasVideoMediaError, canvasVideoReferenceMode } from './canvasVideoReferences'
 
-export function mentionReferencePatch(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[], items: NodeAttachment[], model?: ApiVideoModel, imageMax = 14): Partial<FlowNode> {
+export function mentionReferencePatch(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[], items: NodeAttachment[], model?: ApiVideoModel, imageMax: number | ApiImageReferenceLimits = 14): Partial<FlowNode> {
   if (!items.length || items.some(item => item.kind !== 'img')) throw new Error('请选择图片参考素材。')
   const imageTask = node.role === 'image'
   const existing = imageTask ? collectImageReferences(node, nodes, edges) : collectVideoReferences(node.id, nodes, edges)
@@ -18,9 +19,9 @@ export function mentionReferencePatch(node: FlowNode, nodes: FlowNode[], edges: 
   if (!fresh.length) return {}
   const all = [...existing, ...fresh]
   if (imageTask) {
-    const error = imageReferenceSizeError(all)
+    const limits = typeof imageMax === 'number' ? { ...imageReferenceLimits(), maxReferences: imageMax } : imageMax
+    const error = imageReferenceError(all, limits)
     if (error) throw new Error(error)
-    if (all.length > imageMax) throw new Error(`当前模型最多支持 ${imageMax} 张参考图。`)
     return { image: { ...node.image, references: [...node.image?.references ?? [], ...fresh] } }
   }
   const limits = videoReferenceLimits(model)

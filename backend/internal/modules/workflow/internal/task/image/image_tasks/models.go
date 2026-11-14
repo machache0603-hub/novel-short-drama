@@ -85,8 +85,9 @@ func ValidateParams(r contract.ImageRequestDTO) error {
 	if !slices.Contains(c.Resolutions, resolution) {
 		return fmt.Errorf("模型 %s 仅支持 %s 分辨率，请重新选择", r.Model, strings.Join(c.Resolutions, " / "))
 	}
-	if len(r.References) > c.MaxReferences {
-		return fmt.Errorf("参考图最多 %d 张", c.MaxReferences)
+	maximum := r.Limits(c.MaxReferences, true).MaxReferences
+	if len(r.References) > maximum {
+		return fmt.Errorf("参考图最多 %d 张", maximum)
 	}
 	if _, err := NormalizeQuality(r.Model, r.Quality); err != nil {
 		return err

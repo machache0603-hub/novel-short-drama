@@ -1,9 +1,13 @@
-import { imageErrorCode, imageErrorFromCause, imageErrorNotice, type ImageErrorCode } from '../../../utils/imageErrors'
+import { imageErrorCode, imageErrorFromCause, imageErrorNotice, imagePublicMessage, type ImageErrorCode } from '../../../utils/imageErrors'
 import type { FlowNode, NodeRun } from './types'
 import type { TaskCardMessage } from './taskCardFeedback'
 
 export function imageNotice(code: ImageErrorCode, model = ''): TaskCardMessage {
   return imageErrorNotice(code, model)
+}
+export function imageMessageFeedback(raw: string | undefined, model = '', suppliedCode?: ImageErrorCode): TaskCardMessage {
+  const code = suppliedCode ?? imageErrorCode(raw) ?? 'unknown'
+  return { ...imageNotice(code, model), message: imagePublicMessage(raw, code) }
 }
 
 export function imageNodeFeedback(node: FlowNode, run?: NodeRun): TaskCardMessage | undefined {
@@ -16,13 +20,13 @@ export function imageNodeFeedback(node: FlowNode, run?: NodeRun): TaskCardMessag
     return { ...imageNotice(code, model), tone: 'status', progress: state.progress, progressKind: 'indeterminate' }
   }
   if (state?.status === 'running' || state?.status === 'succeeded') return undefined
-  if (state?.status === 'failed') return imageNotice(imageErrorCode(state.error, state.errorCode) ?? 'unknown', model)
+  if (state?.status === 'failed') return imageMessageFeedback(state.error, model, imageErrorCode(state.error, state.errorCode))
   if (state?.status === 'stopped') return imageNotice('stopped', model)
   if (run?.status === 'failed' && run.error) return imageNotice(imageErrorCode(run.error, run.errorCode) ?? 'unknown', run.inputSnapshot?.model || node.model)
 }
 
 export function imageCauseFeedback(cause: unknown, model: string): TaskCardMessage {
-  return imageNotice(imageErrorFromCause(cause), model)
+  return imageMessageFeedback(cause instanceof Error ? cause.message : undefined,model,imageErrorFromCause(cause))
 }
 
 // Link events must not select, drag or open the task editor. Never prevent the

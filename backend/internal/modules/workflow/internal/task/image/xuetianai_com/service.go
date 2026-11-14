@@ -98,37 +98,36 @@ func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (c
 	if err := ValidateParams(r); err != nil {
 		return xuetianRejected(ctx, err)
 	}
-	if r.Model != "gpt-image-2" || strings.TrimSpace(r.Prompt) == "" || len(r.References) > 14 {
-		return xuetianRejected(ctx, fmt.Errorf("xuetianai 请选择 gpt-image-2，填写提示词，参考图最多 14 张"))
+	if strings.TrimSpace(r.Prompt) == "" {
+		return xuetianRejected(ctx, fmt.Errorf("请填写图片提示词"))
 	}
-	size, err := XuetianSize(r.AspectRatio, r.Resolution)
-	if err != nil {
-		return xuetianRejected(ctx, err)
-	}
-	if err := contract.ValidateImageReferenceSizes(r.References); err != nil {
+	limits := r.Limits(Capabilities(r.Model).MaxReferences, false)
+	if err := contract.ValidateImageReferenceSizes(r.References, limits); err != nil {
 		return xuetianRejected(ctx, err)
 	}
 	refs := []string{}
 	for _, ref := range r.References {
 		mime := http.DetectContentType(ref.Data)
-		if len(ref.Data) == 0 || len(ref.Data) >= 50<<20 || (mime != "image/png" && mime != "image/jpeg" && mime != "image/webp") {
-			return xuetianRejected(ctx, fmt.Errorf("xuetianai 参考图须为 PNG、JPEG 或 WebP，单张小于 50MB，合计小于 80MB"))
+		if _, err := ReferenceWireBytes(ctx, ref, limits); err != nil {
+			return xuetianRejected(ctx, err)
 		}
 		refs = append(refs, "data:"+mime+";base64,"+base64.StdEncoding.EncodeToString(ref.Data))
 	}
 	path := "/v1/images/generations"
-	body := map[string]any{"model": r.Model, "prompt": r.Prompt, "n": 1, "size": size, "response_format": "url"}
-	quality, _ := NormalizeQuality(r.Quality)
-	if quality == "medium" {
-		body["quality"] = "standard"
-	} else if quality == "high" {
-		body["quality"] = "hd"
-	}
 	if len(refs) > 0 {
 		path = "/v1/images/edits"
-		body["image"] = refs
 	}
-	raw, _ := json.Marshal(body)
+	body, err := imageRequestBody(r, refs)
+	if err != nil {
+		return xuetianRejected(ctx, err)
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return xuetianRejected(ctx, err)
+	}
+	if err = limits.ValidateRequestBytes(int64(len(raw))); err != nil {
+		return xuetianRejected(ctx, err)
+	}
 
 	charge := g.price
 	if err = meter.Observe(ctx, meter.Usage{Status: "running", EstimatedCost: charge, CostSource: "configured_price"}); err != nil {

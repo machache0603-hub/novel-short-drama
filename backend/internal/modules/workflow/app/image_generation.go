@@ -39,7 +39,7 @@ func (s *service) ImageModels(ctx context.Context) (ImageModelsDTO, error) {
 			}
 			for _, p := range s.imageModels.managed {
 				if p.ID == m.Provider && p.Enabled && p.Key != "" && slices.Contains(p.Models, g.Model) {
-					current := imagegen.Capabilities(p.Protocol, g.Model)
+					current := providerImageCapabilities(p, g.Model)
 					if current == nil {
 						continue
 					}
@@ -177,24 +177,44 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 		}
 	}
 	request := imagegen.RequestDTO{Prompt: prompt, Model: model, AspectRatio: params.AspectRatio, Resolution: params.Resolution, Quality: params.Quality}
+	admission, err := s.admitRoute("image", model)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !accepted {
+			admission.release()
+		}
+	}()
+	limits := imageRouteReferenceLimits(admission.targets, model)
+	budgets := make([]imageReferenceBudget, len(admission.targets))
+	for i, target := range admission.targets {
+		budgets[i].target = target
+	}
 	seen := map[string]bool{}
 	snapRefs := []AttachmentDTO{}
-	total := 0
+	total := int64(0)
 	for _, a := range refs {
 		if seen[a.AssetID] {
 			continue
 		}
 		seen[a.AssetID] = true
-		if len(seen) > 14 {
-			return invalidImageConfiguration(fmt.Errorf("参考图最多 14 张"))
+		if e := limits.ImageReferenceBounds.Validate(len(seen), 0, 0); e != nil {
+			return invalidImageConfiguration(e)
 		}
 		file, e := s.assets.ReadAsset(ctx, a.AssetID)
 		if e != nil {
 			return invalidImageConfiguration(fmt.Errorf("无法读取参考图"))
 		}
-		total += len(file.Data)
-		if !strings.HasPrefix(file.Mime, "image/") || len(file.Data) >= 50<<20 || total >= 80<<20 {
-			return invalidImageConfiguration(fmt.Errorf("参考图格式无效或超过大小限制（单张小于 50MB，合计小于 80MB）"))
+		total += int64(len(file.Data))
+		if !strings.HasPrefix(file.Mime, "image/") {
+			return invalidImageConfiguration(fmt.Errorf("参考图格式无效"))
+		}
+		if e := limits.ImageReferenceBounds.Validate(len(seen), int64(len(file.Data)), total); e != nil {
+			return invalidImageConfiguration(e)
+		}
+		for i := range budgets {
+			budgets[i].probe(ctx, model, imagegen.ReferenceDTO{Name: a.Name, Mime: file.Mime, Data: file.Data})
 		}
 		// Validate now, but do not retain full reference files in waiting jobs.
 		// Read and authorize them again only after receiving execution capacity.
@@ -205,22 +225,33 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 	if err != nil {
 		return err
 	}
-	admission, err := s.admitRoute("image", model)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if !accepted {
-			admission.release()
-		}
-	}()
 	// Validate every admitted fallback before creating a job or a wallet hold.
 	// Stale drafts (notably Lite at 2K/4K) must never be silently downgraded.
-	for _, target := range admission.targets {
-		if request, err = imagegen.NormalizeParams(target.Protocol, request); err != nil {
+	eligible := make([]routeTarget, 0, len(admission.targets))
+	var referenceErr error
+	for _, budget := range budgets {
+		target := budget.target
+		candidate := request
+		candidateLimits := imageTargetReferenceLimits(target, model)
+		candidate.ReferenceLimits = &candidateLimits
+		if candidate, err = imagegen.NormalizeParams(target.Protocol, candidate); err != nil {
 			return invalidImageConfiguration(err)
 		}
+		if budget.err != nil {
+			referenceErr = budget.err
+			continue
+		}
+		if e := imagegen.ValidateRequestBudget(target.Protocol, candidate, budget.sizes); e != nil {
+			referenceErr = e
+			continue
+		}
+		request.Quality = candidate.Quality
+		eligible = append(eligible, target)
 	}
+	if len(eligible) == 0 {
+		return invalidImageConfiguration(referenceErr)
+	}
+	admission.targets = eligible
 	params.Quality = request.Quality
 	job := &ImageGenerationDTO{ID: "img_" + randHex(12), Model: n.Model, Status: "running", Phase: "queued", ProgressKind: "stage"}
 	initialQuote := imageTargetQuote(admission.targets[0], request)
@@ -378,7 +409,7 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 		var media imagegen.MediaDTO
 		if e == nil {
 			defer releaseSlot()
-			request.References, e = s.queuedImageReferences(ctx, snapRefs)
+			request.References, e = s.queuedImageReferences(ctx, snapRefs, limits)
 			if e == nil {
 				trace.running()
 				media, e = generator.Generate(ctx, request)

@@ -150,34 +150,24 @@ func (g *Generator) Generate(ctx context.Context, r contract.ImageRequestDTO) (c
 	if strings.TrimSpace(r.Prompt) == "" {
 		return contract.ImageMediaDTO{}, fmt.Errorf("请填写图片提示词")
 	}
-	if len(r.References) > 14 {
-		return contract.ImageMediaDTO{}, fmt.Errorf("参考图最多 14 张")
+	limits := r.Limits(Capabilities(r.Model).MaxReferences, true)
+	if err := contract.ValidateImageReferenceSizes(r.References, limits); err != nil {
+		return contract.ImageMediaDTO{}, err
 	}
-	size, err := ImageSizeForModel(r.Model, r.AspectRatio, r.Resolution)
+	images, err := referenceUploadImages(ctx, r.References, limits)
 	if err != nil {
 		return contract.ImageMediaDTO{}, err
 	}
-	if err := contract.ValidateImageReferenceSizes(r.References); err != nil {
-		return contract.ImageMediaDTO{}, err
-	}
-	images, err := referenceUploadImages(ctx, r.References)
+	body, err := imageRequestBody(r, images)
 	if err != nil {
 		return contract.ImageMediaDTO{}, err
-	}
-	body := map[string]any{"model": r.Model, "prompt": r.Prompt, "size": size, "n": 1, "response_format": "url"}
-	quality, _ := NormalizeQuality(r.Model, r.Quality) // validated before network I/O
-	if quality != "" && quality != "auto" {
-		body["quality"] = quality
-	}
-	if len(images) > 0 {
-		body["image"] = images
 	}
 	data, err := json.Marshal(body)
 	if err != nil {
 		return contract.ImageMediaDTO{}, err
 	}
-	if len(data) > imageSubmissionMaxBytes {
-		return contract.ImageMediaDTO{}, fmt.Errorf("图片请求超过 48MB，请减少参考图或缩短提示词后重试")
+	if err := limits.ValidateRequestBytes(int64(len(data))); err != nil {
+		return contract.ImageMediaDTO{}, err
 	}
 	key := make([]byte, 16)
 	if _, err = rand.Read(key); err != nil {

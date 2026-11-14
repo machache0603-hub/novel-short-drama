@@ -80,7 +80,9 @@ export interface ApiImageVersion {
 export interface ApiModelRequestPrice { min: string; max: string }
 export type ApiModelPrice = (ApiModelRequestPrice & { mode: 'per_request' | 'per_second' })
   | { mode: 'per_token'; input: ApiModelRequestPrice; output: ApiModelRequestPrice }
+export interface ApiImageReferenceLimits { maxReferences: number; maxImageBytes: number; maxTotalBytes: number }
 export interface ApiImageCapabilities {
+  referenceLimits?: ApiImageReferenceLimits
   // Missing entries inherit aspectRatios; an explicit [] allows no combination.
   aspectRatiosByResolution?: Record<string, string[]>
   resolutions: string[]

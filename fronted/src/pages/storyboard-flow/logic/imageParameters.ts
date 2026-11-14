@@ -1,5 +1,6 @@
 import type { ApiImageConfig, ApiImageModel, ApiImageQuality } from '../../../api/workflow'
 import type { VideoParameterOption } from './useVideoParameterSelect'
+import { imageReferenceLimits } from './imageReferenceLimits'
 
 const legacyRatios = ['1:1', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4']
 const legacyResolutions = ['1K', '2K', '4K']
@@ -43,7 +44,8 @@ export function imageParameterView(model: ApiImageModel | undefined, config: Api
   if (!allowedRatios.includes(ratio)) issues.push(`当前模型不支持已保存的 ${ratio} 比例，请重新选择。`)
   if (allowedRatios.includes(ratio) && allowedResolutions.includes(resolution) && !resolutionRatios.includes(ratio)) issues.push(`当前模型的 ${resolution} 不支持 ${ratio}，请调整分辨率或比例。`)
   if (quality && !allowedQualities.includes(quality)) issues.push('当前模型不支持已保存的图片质量，请重新选择。')
-  if (capabilities && referenceCount > capabilities.maxReferences) issues.push(`当前模型最多支持 ${capabilities.maxReferences} 张参考图，已添加 ${referenceCount} 张，请移除多余图片或断开对应连线。`)
+  const referenceMaximum = imageReferenceLimits(capabilities).maxReferences
+  if (capabilities && referenceCount > referenceMaximum) issues.push(`当前模型最多支持 ${referenceMaximum} 张参考图，已添加 ${referenceCount} 张，请移除多余图片或断开对应连线。`)
   return {
     ratio, resolution, quality,
     ratios: choices(allowedRatios.filter(value => resolutionRatios.includes(value)), ratio, disabled),

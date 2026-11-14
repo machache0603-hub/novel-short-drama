@@ -7,14 +7,15 @@ import { assetPreviewUrl } from '../../../api/asset'
 import { listImageModels, generateNodeImage, type ApiImageModel, type ApiImageQuality } from '../../../api/workflow'
 import type { FlowController } from './useStoryboardFlow'
 import type { FlowNode, NodeAttachment } from './types'
-import { currentImage, imageVersions, imageReferenceSizeError } from './imageTask'
+import { currentImage, imageVersions, imageReferenceError } from './imageTask'
+import { imageReferenceLimits } from './imageReferenceLimits'
 import { imageParameterView, imageQualityPatch } from './imageParameters'
 import { imageProgressLabel } from './imageGenerationProgress'
 import { imageGenerationControl } from './imageGenerationControl'
 import { referenceDisplayItem } from './referenceDisplay'
 import type { TaskCardMessage } from './taskCardFeedback'
-import { imageErrorCode, imageErrorFromCause, imageErrorMessage } from '../../../utils/imageErrors'
-import { imageNotice } from './imageTaskFeedback'
+import { imageErrorCode, imageErrorFromCause, imagePublicMessage } from '../../../utils/imageErrors'
+import { imageMessageFeedback } from './imageTaskFeedback'
 import { ApiError } from '../../../api/http'
 
 // 编辑器会按节点挂载和卸载；保留已读取的管理分组目录，避免每次打开都先显示加载态。
@@ -58,9 +59,12 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   const references = (node.image?.references ?? []).map(item => ({ ...item, url: assetPreviewUrl(item.assetId) }))
   const inputReferences = collectImageReferences(node, flow.nodes, flow.imageEdges)
   const candidates = inputReferences.filter(item => !item.own).map(item => ({ ...item, sourceTitle: item.source, url: item.thumb }))
-  const referenceSizeError = imageReferenceSizeError(inputReferences)
   const selectedModel = models.find(item => item.ref === node.model)
-  const parameters = imageParameterView(selectedModel, node.image, inputReferences.length, disabled)
+  const referenceLimits = imageReferenceLimits(selectedModel?.capabilities)
+  // 已受理（包括暂停核对）的任务继续原请求；新设置只校验可编辑的新任务草稿。
+  const referenceSizeError = generating ? '' : imageReferenceError(inputReferences, referenceLimits)
+  const parameters = imageParameterView(selectedModel, node.image, generating ? 0 : inputReferences.length, disabled)
+  const referenceLimitNote = selectedModel && !generating ? `参考图最多 ${referenceLimits.maxReferences} 张，单张小于 ${referenceLimits.maxImageBytes / 1024 / 1024}MB，合计小于 ${referenceLimits.maxTotalBytes / 1024 / 1024}MB（含连线图片）。` : ''
   const composer = useVideoComposer({ id: node.id, role: 'image', attachments: [], inputContent: imageReferencePrompt(prompt, inputReferences), inputReadOnly: disabled, inputLoading: false }, inputReferences,
     (_id, value) => setPrompt(value), (id, files) => flow.uploadImageFiles(id, files, true), async () => false, [], composerReferenceSources(flow, node.id))
   const versions = imageVersions(node).toReversed().map(version => ({ ...version, url: assetPreviewUrl(version.attachment.assetId), selected: version.id === current?.id, time: version.createdAt ? new Date(version.createdAt).toLocaleString() : '历史上传', label: version.source === 'generated' ? '生成' : version.source === 'asset' ? '资产库' : '上传' }))
@@ -115,7 +119,7 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
     } catch (cause) {
       if (!alive.current) return
       const code = imageErrorFromCause(cause)
-      const message = imageErrorMessage(code)
+      const message = imagePublicMessage(cause instanceof Error ? cause.message : undefined,code)
       setError(message)
       const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && code !== 'duplicate'
       if (rejected || cause instanceof Error && cause.message === '保存失败，未提交生成') {
@@ -179,8 +183,9 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   const feedbackError = parameters.parameterError || referenceSizeError || error || composer.error
   const feedback: TaskCardMessage | undefined = controlBusy ? { label: controlBusy === 'pause' ? '正在暂停任务' : '正在继续任务' }
     : busy || composer.pastingImages ? { label: '正在上传素材' }
-    : feedbackError ? imageNotice(imageErrorCode(feedbackError) ?? 'unknown', node.model)
+    : parameters.parameterError || referenceSizeError ? { label: '请调整图片参考或参数', message: parameters.parameterError || referenceSizeError, tone: 'error' }
+    : feedbackError ? imageMessageFeedback(feedbackError, node.model)
     : node.imageGeneration?.status === 'running' || node.imageGeneration?.status === 'failed' || view?.imageProgress != null ? undefined
     : requestPending ? { label: '正在提交图片任务' } : undefined
-  return { ...parameters, feedback, composer, inputReferences: inputReferences.map(referenceDisplayItem), generating, generationLabel, paused: control.paused, showGenerationControl: controlBusy != null || control.canPause || control.canResume, controlBusy, changeGeneration: () => void changeGeneration(), generate: () => void generate(), canGenerate, modelOptions, setModel, setRatio, setResolution, setQuality, setUploadEl, pickUpload, current, prompt, disabled, busy, error: referenceSizeError || error || composer.error, modelNotice, references, candidates, versions, historyOpen, toggleHistory, choose, setName, setPrompt, restorePrompt, removeReference, addReference, referenceCurrent, pickAsset, onFiles, onPaste, onDragOver, onDrop, onKeyDown }
+  return { ...parameters, capabilityNote: [parameters.capabilityNote, referenceLimitNote].filter(Boolean).join(' '), feedback, composer, inputReferences: inputReferences.map(referenceDisplayItem), generating, generationLabel, paused: control.paused, showGenerationControl: controlBusy != null || control.canPause || control.canResume, controlBusy, changeGeneration: () => void changeGeneration(), generate: () => void generate(), canGenerate, modelOptions, setModel, setRatio, setResolution, setQuality, setUploadEl, pickUpload, current, prompt, disabled, busy, error: referenceSizeError || error || composer.error, modelNotice, references, candidates, versions, historyOpen, toggleHistory, choose, setName, setPrompt, restorePrompt, removeReference, addReference, referenceCurrent, pickAsset, onFiles, onPaste, onDragOver, onDrop, onKeyDown }
 }

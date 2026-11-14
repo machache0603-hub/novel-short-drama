@@ -55,3 +55,24 @@ func TestNoImageFailureProjectionPreservesPrivateDiagnostic(t *testing.T) {
 		t.Fatal("projection not idempotent")
 	}
 }
+
+func TestImageReferenceDynamicLimitsStayClosedAndDoNotRewriteStoredErrors(t *testing.T) {
+	for _, raw := range []string{"单张参考图须小于 30MB", "参考图合计须小于 120MB", "参考图最多 32 张", "图片请求超过 72MB，请减少参考图或缩短提示词后重试"} {
+		n := domain.NodeDTO{Role: "image", ImageGeneration: &domain.ImageGenerationDTO{ID: "original", Status: "failed", Error: raw}}
+		if out := node(n); out.ImageGeneration.Error != raw || n.ImageGeneration.Error != raw {
+			t.Fatal(out.ImageGeneration)
+		}
+		w := httptest.NewRecorder()
+		ImageError(w, errs.InvalidParam(60024, "图片生成配置不合法："+raw))
+		var body struct{ Message string }
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		if body.Message != raw {
+			t.Fatal(w.Body.String())
+		}
+		for _, bad := range []string{raw + " https://private.example/key", raw + "<script>", "private-provider " + raw} {
+			if got := publicerr.ImagePublicMessage(bad, "reference_size"); got == bad || strings.Contains(got, "private") {
+				t.Fatal(got)
+			}
+		}
+	}
+}

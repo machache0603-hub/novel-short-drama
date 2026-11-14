@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/modules/workflow/providers/pricing"
 	"context"
 	"encoding/json"
@@ -10,16 +11,17 @@ import (
 )
 
 type ManagedImageProvider struct {
-	Prices     map[string]pricing.Price `json:"prices,omitempty"`
-	Protocol   string                   `json:"protocol"`
-	UnitPrice  string                   `json:"unitPrice,omitempty"`
-	ID         string                   `json:"id"`
-	Name       string                   `json:"name"`
-	Base       string                   `json:"base"`
-	Key        string                   `json:"key,omitempty"`
-	PublicBase string                   `json:"publicBase"`
-	Models     []string                 `json:"models"`
-	Enabled    bool                     `json:"enabled"`
+	ReferenceLimits *contract.ImageReferenceLimits `json:"referenceLimits,omitempty"`
+	Prices          map[string]pricing.Price       `json:"prices,omitempty"`
+	Protocol        string                         `json:"protocol"`
+	UnitPrice       string                         `json:"unitPrice,omitempty"`
+	ID              string                         `json:"id"`
+	Name            string                         `json:"name"`
+	Base            string                         `json:"base"`
+	Key             string                         `json:"key,omitempty"`
+	PublicBase      string                         `json:"publicBase"`
+	Models          []string                       `json:"models"`
+	Enabled         bool                           `json:"enabled"`
 }
 type ImageProviderStore struct {
 	Path string

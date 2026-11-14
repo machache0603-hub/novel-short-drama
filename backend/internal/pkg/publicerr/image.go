@@ -26,14 +26,16 @@ type imageRule struct {
 }
 
 var imageCatalog = func() struct {
-	Notices  map[string]ImageNotice `json:"notices"`
-	APICodes map[int]string         `json:"apiCodes"`
-	Rules    []imageRule            `json:"rules"`
+	ReferenceLimitPatterns []string               `json:"referenceLimitPatterns"`
+	Notices                map[string]ImageNotice `json:"notices"`
+	APICodes               map[int]string         `json:"apiCodes"`
+	Rules                  []imageRule            `json:"rules"`
 } {
 	var catalog struct {
-		Notices  map[string]ImageNotice `json:"notices"`
-		APICodes map[int]string         `json:"apiCodes"`
-		Rules    []imageRule            `json:"rules"`
+		ReferenceLimitPatterns []string               `json:"referenceLimitPatterns"`
+		Notices                map[string]ImageNotice `json:"notices"`
+		APICodes               map[int]string         `json:"apiCodes"`
+		Rules                  []imageRule            `json:"rules"`
 	}
 	if err := json.Unmarshal(imageCatalogJSON, &catalog); err != nil {
 		panic(err)
@@ -46,6 +48,28 @@ var imageCatalog = func() struct {
 	}
 	return catalog
 }()
+
+var imageReferenceLimitPatterns = func() []*regexp.Regexp {
+	patterns := make([]*regexp.Regexp, 0, len(imageCatalog.ReferenceLimitPatterns))
+	for _, pattern := range imageCatalog.ReferenceLimitPatterns {
+		patterns = append(patterns, regexp.MustCompile(pattern))
+	}
+	return patterns
+}()
+
+// 只允许固定模板与数值；任意上游文本仍映射为封闭文案。
+func ImagePublicMessage(raw, code string) string {
+	text := strings.TrimPrefix(raw, "图片生成配置不合法：")
+	if parts := strings.Split(text, ": "); len(parts) == 2 && parts[0] == parts[1] {
+		text = parts[0]
+	}
+	for _, pattern := range imageReferenceLimitPatterns {
+		if pattern.MatchString(text) {
+			return text
+		}
+	}
+	return ImageMessage(code)
+}
 
 func ImageMessage(code string) string {
 	if notice, ok := imageCatalog.Notices[code]; ok {

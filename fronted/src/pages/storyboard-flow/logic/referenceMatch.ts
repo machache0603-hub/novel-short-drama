@@ -1,6 +1,6 @@
 import type { EditableGraph } from './types'
 import type { FlowNode, NodeAttachment } from './types'
-import type { ApiVideoModel } from '../../../api/workflow'
+import type { ApiImageReferenceLimits, ApiVideoModel } from '../../../api/workflow'
 import { mentionReferencePatch } from './mentionReferencePatch'
 import { currentImage } from './imageTask'
 import { connectCanvasNodes } from './canvasConnections'
@@ -174,7 +174,7 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
   return { targetId, prompt, available: candidates, rows: [...rows.filter(row => row.matched || row.retained), ...fuzzyRows, ...rows.filter(row => !row.matched && !row.retained && !row.candidates.some(candidate => suggested.has(candidate.key)))] }
 }
 
-export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPlan, limits?: { model?: ApiVideoModel; imageMax?: number }): EditableGraph {
+export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPlan, limits?: { model?: ApiVideoModel; imageMax?: number | ApiImageReferenceLimits }): EditableGraph {
   const target = graph.nodes.find(node => node.id === plan.targetId)
   if (!target || target.autoOutputFor || target.imageGeneration?.status === 'running') throw new Error('任务状态已变化，请关闭后重新匹配。')
   const pending = plan.rows.find(referenceRowPending)

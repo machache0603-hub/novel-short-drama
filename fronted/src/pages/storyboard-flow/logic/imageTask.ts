@@ -1,6 +1,7 @@
 import type { FlowNode, NodeAttachment } from './types'
-import type { ApiImageVersion } from '../../../api/workflow'
+import type { ApiImageReferenceLimits, ApiImageVersion } from '../../../api/workflow'
 import { repairImageSelection } from './imageSelectionRepair'
+import { imageReferenceLimits } from './imageReferenceLimits'
 
 export function imageVersions(node: FlowNode): ApiImageVersion[] {
   if (node.imageHistory?.length) return node.imageHistory
@@ -36,17 +37,21 @@ export function appendImage(node: FlowNode, attachment: NodeAttachment, source: 
   const version: ApiImageVersion = { id, attachment: { ...attachment }, createdAt, source }
   return { imageHistory: [...history, version], imageCurrentId: id, attachments: [{ ...attachment }], title: !history.length && (!node.title.trim() || node.title === '图片块' || node.title === '图片') ? attachment.name : node.title }
 }
-export function imageFileError(files: File[], single = true) {
+export function imageFileError(files: File[], single = true, limits?: ApiImageReferenceLimits) {
   if (!files.length) return '请选择图片。'
   if (single && files.length !== 1) return '一个图片块每次只能放一张图片，请逐张添加以保留历史。'
   if (files.some(file => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) || !file.size)) return '请选择 PNG、JPEG、WebP 或 GIF 图片。'
-  const sizeError = imageReferenceSizeError(files)
+  const sizeError = imageReferenceSizeError(files, limits)
   if (sizeError) return sizeError
   return ''
 }
 
-export function imageReferenceSizeError(items: { size?: number }[]) {
-  if (items.some(item => (item.size ?? 0) >= 50 * 1024 * 1024)) return '单张参考图须小于 50MB。'
-  if (items.reduce((total, item) => total + (item.size ?? 0), 0) >= 80 * 1024 * 1024) return '参考图合计须小于 80MB（含已添加和连线图片）。'
+export function imageReferenceSizeError(items: { size?: number }[], limits = imageReferenceLimits()) {
+  if (items.some(item => (item.size ?? 0) >= limits.maxImageBytes)) return `单张参考图须小于 ${limits.maxImageBytes / 1024 / 1024}MB。`
+  if (items.reduce((total, item) => total + (item.size ?? 0), 0) >= limits.maxTotalBytes) return `参考图合计须小于 ${limits.maxTotalBytes / 1024 / 1024}MB（含已添加和连线图片）。`
   return ''
+}
+
+export function imageReferenceError(items: { size?: number }[], limits = imageReferenceLimits()) {
+  return imageReferenceSizeError(items, limits) || (items.length > limits.maxReferences ? `当前模型最多支持 ${limits.maxReferences} 张参考图。` : '')
 }
