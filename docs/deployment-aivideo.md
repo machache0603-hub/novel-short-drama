@@ -1,10 +1,45 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-14：EXE 更新保留（20261114-update-retention，待发布）
+## 2026-11-14：EXE 更新保留（20261114-update-retention，已发布）
 
-本轮只发布 EXE 0.1.12 安装/便携包与签名更新清单，修复已停止、未提交生成的 88/89 及失效旧连接阻塞安装的问题。保留安装与清理许可分离：安装前完整复制并读回校验原加密连接、调度与配置元数据、检查点、素材回执、诊断、缓存成片，再次核对屏障与原文件；未知领取/分配、活动执行及不可读存储仍拦截。浏览器数据原位保持，未知任务不判可回收，不重新生成。
+**2026-11-14 12:03:57（UTC+8）** 已从 `releases/20261114-upload-observability` 纯静态发布至 `releases/20261114-update-retention`。仅 EXE **0.1.12** 安装包、便携包和签名更新清单四条路径改变。切换 **32.25 秒**，准入/工作器保护及恢复共 **129.34 秒**；API **2900226**、原生托管 **2756015 / 0.1.40**、后端二进制 `8e4ee857a95703f9878044b58a2b91fbda5a26fd9ee7210f8c0f9e5578013c9b` 保持，无服务重启。Chrome 桥接 **0.1.8**、DB1/DB2 原生、网站及共用协议、会话分配/清理、计费、资产、并发和批次规则均保持，无依赖、用户配置、环境变量、迁移或检查点 schema 新增。
 
-计划纯静态发布至 releases/20261114-update-retention，前版 releases/20261114-upload-observability。API 2900226、原生托管 2756015/0.1.40、后端、网站、桥接 0.1.8、原生扩展及业务规则保持，无配置/环境变量/迁移/依赖新增。按既有发布门闸等待原任务自然结束，确认无活动生成后短时冻结工作器，原身份/租约/检查点、图片及账务完整核对；不停止、恢复或重提任务。旧更新器需手动下载安装包首次升级。完成后追加实际回执，不宣称本机已安装。
+本机原程序为 **0.1.10**。88、89 都已停止，原本机与服务器检查点处于 `workspace_ready / submission=none`，尚未提交视频生成；一份旧连接已撤销。旧更新检查错误地将“原记录不可清理”同时当作“程序不可更新”，又要求失效旧连接在线，形成死锁。新逻辑仅对这些核实已停止且未提交的上传任务开放保留更新；活动执行、提交未知、当前连接不可读、未知领取/分配和损坏存储仍拦截。已归档且不调度的旧连接只核对本机完整身份与记录，不用撤销凭据查询上游。
+
+安装前暂停新领取，逐份复制并读回校验加密连接、调度、物理配置元数据、检查点、素材回执、诊断和缓存成片到本机 `update-preserved-v1`，再次检查安装屏障、备份和纳入保留范围的原文件大小/SHA256；任何变化或失败均停止安装。浏览器数据留在原目录，不复制/清理，不把原任务改判为可回收，不恢复或重提。临时 SDK 句柄不能跨进程重启恢复。只读重新核对不会写备份或启动安装；用户仍须点击安装。
+
+- Linux **4 项**门禁通过：包与冻结源码、**165 CJS / 203 原生**、完整工作流基线对照。exact HEAD `e18de90` 与当前均为 **310 通过 / 20 既有失败**，无新增。非桌面运行字节保持，未将上一轮 Go 检查记为本轮执行。
+- **12 组**真实 Electron 更新 UI、**8 组**配对/重启和 **8 项**真实隔离安装、重装、卸载通过；旧 DPAPI 配对、未知检查点、Cookie、归档连接和配置记录保持。760×850 与 440×900 界面已查看，安装按钮从受保护状态经显式重新核对变为可用，安装先备份/复核再调用夹具启动器，页面/控制台错误、生产网络及真实生成为 **0**。Browser plugin 未提供，使用既有 Playwright。
+- 直接 Node 管道启动同一 QA 安装器的两次 `0xC0000005` 失败保存在 `installer-qa.log` / `installer-qa-C.log`；改用系统 Shell 启动后，安装器 `f26eb7ff8c39c4d7ebaf7840ddf6216ebac60136771ec89bbe3560bb2ae1723e`、模板和原断言保持，8 项全部通过，没有将失败记作通过。
+- 发布前全站 **0 活动生成**，没有强制停止、恢复或重提。**1105 份元数据逐份读回、207 原任务、13 图片/账务及 2196 旧静态保持**；4 条公网路径完整字节与固定签名源、鉴权/CORS 核验通过，临时门闸恢复。原检查点、身份及租约保持，沿用既有原生只读 `lastSeen` 派生审计排除规则。
+- 本机已使用同一保留模块备份并读回校验 **95 份记录**，原 **94 份元数据**逐 hash 保持，未读取 Cookie/浏览器存储或更改旧任务。运行中的 0.1.10 无法从服务器替换其旧更新检查，首次仍需正常退出后安装 0.1.12；窗口 native pipe / 浏览器访问 host 当前不可用，没有强制退出、替换运行实例或宣称用户已完成升级。
+
+正式安装器 **114510741 字节**，SHA256 `26b81d5d3ab558516f573118b6e7e8dbd51c632d94862d7d6d2d606737a91c97`；便携 ZIP `18acd3dedcdadea7373ff8129f401a7a53eff218ecd7341a96526851150247a3`；签名清单 `e19aee14d058f15aa3e1b3a35b7e52c647808587890a670aa663da4f0251ce75`。清单签名与 Windows Authenticode 分别核验，安装器沿既有签名状态。冻结源码 **1744 文件**，manifest `fb6c58d7488ba3a3972c7048114802003c1707685baf548086e7f3bc405b1ce3`，归档 `4e6d5a18c16c948f4d83060f8ed1d8c4268719a4651d36c08ac5bfdee92ae288`。实现提交 `89647dc` 已推送 GitHub。本轮只解决安装更新死锁，不宣称上传 4000/审核失败已恢复，也不包含待继续核验的 720p 接入。
+
+私有备份 `/var/backups/dreamfactory/20261114-update-retention/`，永久 `tools/` 保留冻结源码、包与签名清单、构建、UI、首次失败及重跑记录并逐 hash 读回。本机证据在 Temp `novel-update-retention-20261114`。回滚前确认无活动生成，执行 `python3 /var/backups/dreamfactory/20261114-update-retention/tools/release.py rollback`；只切回前版静态，不重启 API/托管，不还原业务/账务/图片或检查点，不自动降级本机客户端或继续旧任务。
+
+本次改动文件：
+
+```text
+AGENTS.md
+CLAUDE.md
+clients/desktop-canvas-helper/app/connection-history.cjs
+clients/desktop-canvas-helper/app/main.cjs
+clients/desktop-canvas-helper/app/profile-pool.cjs
+clients/desktop-canvas-helper/app/update-barrier.cjs
+clients/desktop-canvas-helper/app/update-preservation.cjs
+clients/desktop-canvas-helper/app/update-sources.cjs
+clients/desktop-canvas-helper/app/updater.cjs
+clients/desktop-canvas-helper/package-lock.json
+clients/desktop-canvas-helper/package.json
+clients/desktop-canvas-helper/tests/update-barrier.test.cjs
+clients/desktop-canvas-helper/tests/update-preservation.test.cjs
+clients/desktop-canvas-helper/tests/update-sources.test.cjs
+clients/desktop-canvas-helper/tests/updater.test.cjs
+clients/desktop-canvas-helper/tests/updates.browser.cjs
+docs/deployment-aivideo.md
+docs/doubao-canvas-protocol.md
+```
 
 ## 2026-11-14：DB3／DB4 上传诊断与恢复核对（20261114-upload-observability，已上线）
 
