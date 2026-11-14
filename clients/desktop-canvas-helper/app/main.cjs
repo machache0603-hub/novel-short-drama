@@ -21,7 +21,7 @@ const transferGate = scheduler.createGate(1);
 const VERSION = require('../package.json').version;
 const automaticProfiles = !process.argv.includes('--single-session');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-let ui, account, store, registry, runner, profilePool, chromeBroker, dataDirectory, config = {}, quitting = false;
+let ui, account, store, registry, runner, profilePool, chromeBroker, dataDirectory, config = {}, quitting = false, settingsInFlight = false;
 const heldTargets = new Map();
 let updater, claimInFlight = false, pairInFlight = false, updatesPaused = false;
 let view = { version: VERSION, connected: false, enabled: false, message: '请连接画布，再检查网页会话；可以先使用访客会话，无需导入豆包账号或登录 Cookie。' };
@@ -122,9 +122,14 @@ async function start() {
   });
   const installBlocker = createUpdateBarrier({
     freeze: () => { updatesPaused = true; publish({ enabled: false, message: '已暂停领取，正在核对是否可以安装更新。' }); },
-    activity: () => ({ active: runner.active.size > 0||!!profilePool?.activeCount||!!chromeBroker?.activeCount, claimInFlight: claimInFlight || runner.claiming||!!profilePool?.unsettled||!!profilePool?.busy||!!chromeBroker?.unsettled, pairInFlight }),
+    activity: () => ({ active:runner.active.size>0||!!profilePool?.activeCount||!!chromeBroker?.activeCount,claimInFlight:claimInFlight||runner.claiming||!!profilePool?.claiming||!!chromeBroker?.claiming,pairInFlight,maintenanceInFlight:settingsInFlight||!!profilePool?.busy||!!profilePool?.initialization||!!chromeBroker?.checking,jobs:[...[...runner.active.values()].map(state=>({jobId:state.job.id,attempt:state.job.attempt,title:state.job.title,runtime:'electron',connectionName:config.name})),...(profilePool?.updateJobs||[]),...(chromeBroker?.updateJobs||[])] }),
     readConnection: () => store.config(), currentConnection: () => config,
     getJob: (id, attempt) => client().getJob(id, attempt),
+    collectSources:async()=>{
+      if(automaticProfiles&&config.token)ensureProfilePool();
+      const parts=await Promise.all([profilePool?profilePool.updateSources():{sources:[],issues:[]},chromeBroker?chromeBroker.updateSources():{sources:[],issues:[]}]);
+      return{sources:[{runtime:'electron',connectionName:config.name||'',read:()=>store.config(),current:()=>config,getJob:(id,attempt)=>client().getJob(id,attempt)},...parts.flatMap(p=>p.sources)],issues:parts.flatMap(p=>p.issues)};
+    },
   });
   updater = createUpdater({ currentVersion: VERSION, publicKey: updatePublicKey, cacheDirectory: path.join(directory, 'updates-v1'), fetch: (...args) => globalThis.fetch(...args), getInstallBlocker: installBlocker,
     onState: update => publish({ update }),
@@ -138,7 +143,7 @@ async function start() {
   });
   view.update = updater.state;
   if(!process.argv.includes('--smoke')){
-    try{chromeBroker=await createChromeBroker({root:path.join(directory,'chrome-broker-v1'),safeStorage,makePool,onState:summary=>publish({chromePools:summary}),version:VERSION});view.chromeConnectionCode=chromeBroker.connectionCode;}
+    try{chromeBroker=await createChromeBroker({root:path.join(directory,'chrome-broker-v1'),safeStorage,makePool,onState:summary=>publish({chromePools:summary}),version:VERSION,paused:()=>updatesPaused||pairInFlight||quitting});view.chromeConnectionCode=chromeBroker.connectionCode;}
     catch{view.chromeBrokerUnavailable=true;}
   }
   ui = new BrowserWindow({ width: 760, height: 850, minWidth: 440, minHeight: 620, show: !process.argv.includes('--smoke'), title: '画布协议辅助程序', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
@@ -147,7 +152,7 @@ async function start() {
   ui.on('closed', () => { ui = null; if (!quitting) app.quit(); });
   ipcMain.handle('canvas-helper:state', event => { assertLocal(event); return view; });
   ipcMain.handle('canvas-helper:pair', async (event, input) => {
-    assertLocal(event); if (runner.active.size || claimInFlight || runner.claiming || pairInFlight || profilePool?.unsettled||profilePool?.busy||updater.state.phase === 'installing') throw Error('task_active');
+    assertLocal(event); if (runner.active.size || claimInFlight || runner.claiming || pairInFlight || profilePool?.unsettled||profilePool?.busy||['installing','inspecting'].includes(updater.state.phase)) throw Error('task_active');
     pairInFlight = true;
     try {
     await ensureReplaceable(config, (id, attempt) => client().getJob(id, attempt));
@@ -164,9 +169,9 @@ async function start() {
     return publish({ connected: true, enabled: true, baseUrl, name, message: '已连接。可以先使用网页访客会话发送单项任务；仅在服务端明确要求时再处理登录或验证。' });
     } finally { pairInFlight = false; }
   });
-  ipcMain.handle('canvas-helper:enabled', (event, enabled) => { assertLocal(event); if (updater.state.phase === 'installing') throw Error('update_installing'); if (enabled === true) updatesPaused = false; return publish({ enabled: !!config.token && enabled === true, message: enabled ? '等待网页画布的新任务' : '已暂停领取；当前任务继续核对。' }); });
-  ipcMain.handle('canvas-helper:profile-capacity',async(event,value)=>{assertLocal(event);ensureProfilePool();if(!profilePool)throw Error('not_connected');await profilePool.setCapacity(value);return publish({});});
-  for (const action of ['check', 'download', 'install']) ipcMain.handle('canvas-helper:update-' + action, event => { assertLocal(event); return updater[action](); });
+  ipcMain.handle('canvas-helper:enabled', (event, enabled) => { assertLocal(event); if (['installing','inspecting'].includes(updater.state.phase)) throw Error('update_installing'); if (enabled === true) updatesPaused = false; return publish({ enabled: !!config.token && enabled === true, message: enabled ? '等待网页画布的新任务' : '已暂停领取；当前任务继续核对。' }); });
+  ipcMain.handle('canvas-helper:profile-capacity',async(event,value)=>{assertLocal(event);if(updatesPaused||settingsInFlight)throw Error('update_installing');settingsInFlight=true;try{ensureProfilePool();if(!profilePool)throw Error('not_connected');await profilePool.setCapacity(value);return publish({});}finally{settingsInFlight=false;}});
+  for (const action of ['check', 'download', 'install', 'recheck']) ipcMain.handle('canvas-helper:update-' + action, event => { assertLocal(event); return updater[action](); });
   ipcMain.handle('canvas-helper:open',async event=>{
     assertLocal(event);
     if(automaticProfiles){

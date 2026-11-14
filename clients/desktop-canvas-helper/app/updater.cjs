@@ -8,7 +8,7 @@ const UPDATE_ROOT = 'https://aivideo.qiongzt.com/clients/updates/';
 const UPDATE_FEED = UPDATE_ROOT + 'latest.json';
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const MAX_UPDATE_BYTES = 512 * 1024 * 1024;
-const terminalBlockers = new Set(['task_active', 'claim_in_flight', 'pairing_in_flight', 'pending_task', 'pending_review', 'state_unknown', 'storage_unknown', 'connection_unknown']);
+const terminalBlockers = new Set(['task_active','claim_in_flight','claim_unknown','pairing_in_flight','profile_checking','profile_intent_unknown','pending_task','pending_review','state_unknown','storage_unknown','connection_unknown']);
 const texts = {
   update_check_failed: '检查更新失败，请稍后重试。',
   update_manifest_invalid: '更新信息未通过校验，未下载或安装。',
@@ -17,10 +17,13 @@ const texts = {
   update_not_ready: '请先检查更新并下载新版本。',
   update_install_failed: '未能启动安装程序，请重试；软件已暂停领取。',
   task_active: '当前任务尚未结束，请完成或处理后再安装更新。',
-  claim_in_flight: '正在核对领取结果，请稍后再安装更新。',
+  claim_in_flight: '本次领取仍在等待响应，已暂停新的领取。响应结束后请重新核对任务。',
+  claim_unknown: '存在未确认的领取记录。请恢复连接并核对原领取结果，再重新核对安装条件。',
+  profile_checking: '本机配置正在读取或保存。操作结束后请重新核对任务。',
+  profile_intent_unknown: '原配置分配结果尚未确认，已保留本机记录；请先处理原连接。',
   pairing_in_flight: '正在连接画布，请连接操作结束后再安装更新。',
   pending_task: '原任务尚未结束，请先在网页画布处理或结束等待，再安装更新。',
-  pending_review: '原任务仍待核对，请先在网页画布处理或结束等待，再安装更新。',
+  pending_review: '原任务仍待核对，已保留原会话和记录。请先在网页处理；仅结束等待的未知任务仍不能安装更新。',
   state_unknown: '暂时无法确认任务状态，已暂停领取；确认原任务后再安装更新。',
   storage_unknown: '暂时无法读取本机任务状态，已暂停领取，未启动更新安装。',
   connection_unknown: '暂时无法核对原连接的任务，已暂停领取，未启动更新安装。',
@@ -108,8 +111,9 @@ function createUpdater(options) {
   if (typeof fetch !== 'function' || typeof getInstallBlocker !== 'function' || typeof launchInstaller !== 'function' || typeof options.cacheDirectory !== 'string' || !path.isAbsolute(options.cacheDirectory)) throw Error('invalid_update_options');
   const directory = path.resolve(options.cacheDirectory), installer = path.join(directory, 'MojianCanvasHelper-Setup.exe');
   let latest = null, busy = false;
-  let state = { phase: 'idle', version: currentVersion, latestVersion: '', progress: 0, message: '点击检查更新，软件仅在你确认后下载和安装。', errorCode: '' };
-  const snapshot = () => ({ ...state });
+  const clearBlockers = {blocked:false,blockers:[],blockerCount:0};
+  let state = { phase:'idle',version:currentVersion,latestVersion:'',progress:0,message:'点击检查更新，软件仅在你确认后下载和安装。',errorCode:'',...clearBlockers };
+  const snapshot = () => ({ ...state,blockers:state.blockers.map(value=>({...value})) });
   function publish(value) {
     state = { ...state, ...value };
     try { onState?.(snapshot()); } catch {}
@@ -125,11 +129,27 @@ function createUpdater(options) {
     } finally { busy = false; }
   }
   const request = (url, milliseconds, accept) => fetch(url, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', headers: { Accept: accept, 'Accept-Encoding': 'identity' }, signal: AbortSignal.timeout(milliseconds) });
+  const inspectTasks = async () => {
+    let reason;
+    try{reason=await getInstallBlocker();}catch{reason='state_unknown';}
+    if(reason==null)return null;
+    const input=typeof reason==='object'?reason:{code:reason};
+    const code=terminalBlockers.has(input.code)?input.code:'state_unknown';
+    const clean=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').slice(0,160):'';
+    const blockers=Array.isArray(input.blockers)?input.blockers.slice(0,100).map(row=>({
+      code:terminalBlockers.has(row?.code)?row.code:'state_unknown',
+      ...(['electron','chrome'].includes(row?.runtime)?{runtime:row.runtime}:{}),connectionName:clean(row?.connectionName),title:clean(row?.title),
+      ...(/^[A-Za-z0-9_-]{1,128}$/.test(row?.jobId||'')&&Number.isSafeInteger(row?.attempt)&&row.attempt>0?{jobId:row.jobId,attempt:row.attempt}:{})
+    })):[];
+    const blockerCount=Number.isSafeInteger(input.blockerCount)&&input.blockerCount>=blockers.length?input.blockerCount:blockers.length;
+    return {code,blockers,blockerCount};
+  };
+  const showBlockers = result => publish({phase:'ready',blocked:true,errorCode:result.code,message:texts[result.code],blockers:result.blockers,blockerCount:result.blockerCount});
   return Object.freeze({
     get state() { return snapshot(); },
     check: () => perform(async () => {
       latest = null;
-      publish({ phase: 'checking', latestVersion: '', progress: 0, message: '正在检查更新…', errorCode: '' });
+      publish({ phase: 'checking', latestVersion: '', progress: 0, message: '正在检查更新…', errorCode: '',...clearBlockers });
       const response = await request(UPDATE_FEED, 20000, 'application/json');
       let body;
       try { body = await responseBody(response, UPDATE_FEED, MAX_MANIFEST_BYTES); }
@@ -148,7 +168,7 @@ function createUpdater(options) {
     }, 'update_check_failed'),
     download: () => perform(async () => {
       if (!latest || compareVersion(latest.version, currentVersion) <= 0) throw failure('update_not_ready');
-      publish({ phase: 'downloading', progress: 0, message: '正在下载并校验更新…', errorCode: '' });
+      publish({ phase: 'downloading', progress: 0, message: '正在下载并校验更新…', errorCode: '',...clearBlockers });
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
       if (await verifyFile(installer, latest)) return publish({ phase: 'ready', progress: 100, message: '更新已校验，点击安装更新；安装前会核对原任务。', errorCode: '' });
       const temporary = path.join(directory, 'installer-' + randomUUID() + '.tmp');
@@ -177,17 +197,18 @@ function createUpdater(options) {
     }, 'update_download_failed'),
     install: () => perform(async () => {
       if (!latest || state.phase !== 'ready') throw failure('update_not_ready');
-      publish({ phase: 'installing', message: '正在核对原任务与更新文件…', errorCode: '' });
+      publish({ phase: 'installing', message: '正在核对原任务与更新文件…', errorCode: '',...clearBlockers });
       if (!await verifyFile(installer, latest)) throw failure('update_file_invalid');
-      let reason;
-      try { reason = await getInstallBlocker(); } catch { reason = 'state_unknown'; }
-      if (reason !== null && reason !== undefined) {
-        const code = terminalBlockers.has(reason) ? reason : 'state_unknown';
-        return publish({ phase: 'ready', message: texts[code], errorCode: code });
-      }
+      const blocked=await inspectTasks();if(blocked)return showBlockers(blocked);
       await launchInstaller(installer, latest.version);
       return publish({ phase: 'installing', message: '已启动安装程序，当前软件即将退出。', errorCode: '' });
     }, 'update_install_failed'),
+    recheck:()=>perform(async()=>{
+      if(!latest||state.phase!=='ready')throw failure('update_not_ready');
+      publish({phase:'inspecting',message:'正在只读核对原任务，不会领取或生成新任务…',errorCode:''});
+      const blocked=await inspectTasks();if(blocked)return showBlockers(blocked);
+      return publish({phase:'ready',message:'原任务已核对，可以点击安装更新并重启。',errorCode:'',...clearBlockers});
+    },'update_install_failed'),
   });
 }
 module.exports = { createUpdater, verifyManifest, compareVersion, UPDATE_FEED, MAX_UPDATE_BYTES };

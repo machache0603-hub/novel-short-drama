@@ -26,6 +26,9 @@ class ProfilePool {
     this.queue = Promise.resolve();
   }
   get activeCount() { return [...this.workers.values()].reduce((sum,w)=>sum+w.runner.active.size,0); }
+  get claiming() { return [...this.workers.values()].some(w=>w.runner.claiming); }
+  get updateJobs() { return [...this.workers.values()].flatMap(w=>[...w.runner.active.values()].map(state=>({jobId:state.job.id,attempt:state.job.attempt,title:state.job.title,runtime:this.connection.runtime,connectionName:this.connection.name}))); }
+  updateSources() { return require('./update-sources.cjs').readPoolUpdateSources(this); }
   get unsettled() { return !this.initialized || !this.state || !!this.state.intent || Object.values(this.state.sessions).some(p=>!p.closed&&!this.workers.has(p.id)) || [...this.workers.values()].some(w=>w.runner.claiming||this.scheduler.pendingJobs(w.config).length||w.config.scheduler?.claim); }
   save() {
     const snapshot=structuredClone(this.state);

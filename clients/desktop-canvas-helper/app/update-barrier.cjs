@@ -1,43 +1,77 @@
 'use strict';
 const { pendingJobs } = require('./storage.cjs');
 
-// Freeze new claims synchronously, then inspect durable identity. A late claim
-// still belongs to its original task and must finish through the normal runner.
-function createUpdateBarrier({ freeze, activity, readConnection, currentConnection, getJob }) {
+const safeText = value => typeof value==='string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').slice(0,160) : '';
+const terminal = new Set(['done','failed','stopped']);
+const phases = new Set(['queued','preparing','submitting','accepted','generating','downloading','saving','review','attention',...terminal]);
+const identity = value => JSON.stringify({token:value?.token,baseUrl:value?.baseUrl,deviceId:value?.deviceId,sessionId:value?.scheduler?.sessionId,workerId:value?.scheduler?.workerId,claim:value?.scheduler?.claim,pending:pendingJobs(value)});
+const connectionIdentity=value=>JSON.stringify({token:value?.token,baseUrl:value?.baseUrl,deviceId:value?.deviceId,sessionId:value?.scheduler?.sessionId,workerId:value?.scheduler?.workerId});
+
+// Pending records are not in-flight claims. Inspect each original connection;
+// they need not be removed from the durable registry before a safe upgrade.
+function createUpdateBarrier({ freeze, activity, readConnection, currentConnection, getJob, collectSources, timeoutMs=45000 }) {
+  const blocked = (code,blockers=[]) => {
+    if(code==='task_active'&&!blockers.length)blockers=(activity().jobs||[]).filter(j=>/^[A-Za-z0-9_-]{1,128}$/.test(j?.jobId||'')&&Number.isSafeInteger(j.attempt)&&j.attempt>0).map(j=>({code,jobId:j.jobId,attempt:j.attempt,title:safeText(j.title),runtime:['electron','chrome'].includes(j.runtime)?j.runtime:undefined,connectionName:safeText(j.connectionName)}));
+    return{code,blockers:blockers.slice(0,100),blockerCount:blockers.length};
+  };
   const busy = () => {
     const state = activity();
     if (state.active) return 'task_active';
     if (state.claimInFlight) return 'claim_in_flight';
     if (state.pairInFlight) return 'pairing_in_flight';
+    if (state.maintenanceInFlight) return 'profile_checking';
     return null;
   };
   return async function installBlocker() {
     freeze();
-    let reason = busy();
-    if (reason) return reason;
-    let saved;
-    try { saved = await readConnection(); } catch { return 'storage_unknown'; }
-    if (!saved || typeof saved !== 'object') return 'storage_unknown';
-    reason = busy();
-    if (reason) return reason;
-    const current = currentConnection();
-    if (['token', 'baseUrl', 'deviceId'].some(key => (saved[key] || '') !== (current[key] || ''))) return 'connection_unknown';
-    let jobs;
-    try { jobs = pendingJobs(saved); if (JSON.stringify(jobs) !== JSON.stringify(pendingJobs(current))) return 'storage_unknown'; }
-    catch { return 'storage_unknown'; }
-    if (saved.scheduler?.claim || current.scheduler?.claim) return 'claim_in_flight';
-    for (const pending of jobs) {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(pending.id || '') || !Number.isSafeInteger(pending.attempt) || pending.attempt < 1) return 'storage_unknown';
-    let job;
-    try { job = await getJob(pending.id, pending.attempt); } catch { return 'state_unknown'; }
-    reason = busy();
-    if (reason) return reason;
-    if (!job || job.id !== pending.id || job.attempt !== pending.attempt) return 'state_unknown';
-    if (['attention', 'review'].includes(job.phase)) return 'pending_review';
-    if (job.reclaimable === false) return 'pending_review';
-    if (!['done', 'failed', 'stopped'].includes(job.phase)) return 'pending_task';
-    }
-    return null;
+    let expired=false,timer;
+    const inspect=async()=>{
+      let reason=busy();if(reason)return blocked(reason);
+      let catalog;
+      try{catalog=collectSources?await collectSources():{sources:[{read:readConnection,current:currentConnection,getJob}],issues:[]};}
+      catch{return blocked('storage_unknown');}
+      reason=busy();if(reason)return blocked(reason);
+      if(!catalog||!Array.isArray(catalog.sources)||!Array.isArray(catalog.issues))return blocked('storage_unknown');
+      const blockers=catalog.issues.map(value=>({code:['state_unknown','storage_unknown','connection_unknown','profile_intent_unknown'].includes(value.code)?value.code:'state_unknown',runtime:['electron','chrome'].includes(value.runtime)?value.runtime:undefined,connectionName:safeText(value.connectionName)}));
+      const snapshots=[],work=[];
+      for(const source of catalog.sources){
+        if(expired)return blocked('state_unknown');
+        const label={runtime:['electron','chrome'].includes(source.runtime)?source.runtime:undefined,connectionName:safeText(source.connectionName)};
+        try{
+          const saved=await source.read();
+          if(!saved||typeof saved!=='object'){blockers.push({code:'storage_unknown',...label});continue;}
+          const current=await source.current();
+          if(connectionIdentity(saved)!==connectionIdentity(current)){blockers.push({code:'connection_unknown',...label});continue;}
+          if(identity(saved)!==identity(current)){blockers.push({code:'storage_unknown',...label});continue;}
+          snapshots.push({source,signature:identity(saved)});
+          if(saved.scheduler?.claim)blockers.push({code:'claim_unknown',...label});
+          for(const job of pendingJobs(saved))work.push({source,label,job});
+        }catch{blockers.push({code:'storage_unknown',...label});}
+      }
+      for(let offset=0;offset<work.length&&!expired;offset+=4){
+        const rows=await Promise.all(work.slice(offset,offset+4).map(async({source,label,job})=>{
+          const info={...label,jobId:job.id,attempt:job.attempt};
+          try{
+            const latest=await source.getJob(job.id,job.attempt);
+            if(!latest||latest.id!==job.id||latest.attempt!==job.attempt||source.sessionId&&latest.sessionId!==source.sessionId||!phases.has(latest.phase))return{code:'state_unknown',...info};
+            info.title=safeText(latest.title);info.phase=latest.phase;
+            if(['review','attention'].includes(latest.phase)||terminal.has(latest.phase)&&latest.reclaimable!==true)return{code:'pending_review',...info};
+            if(!terminal.has(latest.phase))return{code:'pending_task',...info};
+            return null;
+          }catch{return{code:'state_unknown',...info};}
+        }));blockers.push(...rows.filter(Boolean));
+      }
+      if(expired)return blocked('state_unknown');
+      reason=busy();if(reason)return blocked(reason,blockers);
+      for(const{source,signature}of snapshots){
+        try{if(identity(await source.read())!==signature||identity(await source.current())!==signature)return blocked('storage_unknown',blockers);}
+        catch{return blocked('storage_unknown',blockers);}
+      }
+      reason=busy();if(reason)return blocked(reason,blockers);
+      return blockers.length?blocked(blockers[0].code,blockers):null;
+    };
+    try{return await Promise.race([inspect(),new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(blocked('state_unknown'));},timeoutMs);})]);}
+    finally{clearTimeout(timer);}
   };
 }
 module.exports = { createUpdateBarrier };

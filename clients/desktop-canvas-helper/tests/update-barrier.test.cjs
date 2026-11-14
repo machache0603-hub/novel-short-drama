@@ -7,7 +7,7 @@ function fixture(options = {}) {
   let frozen = false;
   const connection = options.connection || {};
   const barrier = createUpdateBarrier({ freeze: () => { frozen = true; }, currentConnection: () => connection, readConnection: async () => connection, getJob: async () => options.job, ...options, activity: () => typeof options.activity === 'function' ? options.activity() : options.activity || {} });
-  return { barrier, frozen: () => frozen };
+  return { barrier:async()=>{const value=await barrier();return value?.code??value;},inspect:barrier,frozen:()=>frozen };
 }
 test('installation freezes claims before any asynchronous work and rejects in-flight operations', async () => {
   for (const [field, reason] of [['active','task_active'],['claimInFlight','claim_in_flight'],['pairInFlight','pairing_in_flight']]) {
@@ -31,7 +31,7 @@ test('review, attention and unknown original task states never permit installer 
 });
 test('unpaired idle state or confirmed original terminal state permits explicit installation', async () => {
   assert.equal(await fixture().barrier(), null);
-  for (const phase of ['done', 'failed', 'stopped']) assert.equal(await fixture({ connection: { pendingJob: { id: 'cv_original', attempt: 1 } }, job: { id: 'cv_original', attempt: 1, phase } }).barrier(), null);
+  for (const phase of ['done', 'failed', 'stopped']) assert.equal(await fixture({ connection: { pendingJob: { id: 'cv_original', attempt: 1 } }, job: { id: 'cv_original', attempt: 1, phase,reclaimable:true } }).barrier(), null);
 });
 test('a late claim or task appearing while durable storage is read still blocks installation', async () => {
   let activity = {};
@@ -49,5 +49,5 @@ test('安装更新检查全部并行任务及停止后仍未知的原提交',asy
   const checked=[];
   const result=await fixture({connection,getJob:async(id,attempt)=>{checked.push(id);return {id,attempt,phase:id==='cv_a'?'done':'stopped',reclaimable:id==='cv_a'};}}).barrier();
   assert.deepEqual(checked,['cv_a','cv_b']);assert.equal(result,'pending_review');
-  assert.equal(await fixture({connection:{scheduler:{claim:'unknown-claim',pending:{}}}}).barrier(),'claim_in_flight');
+  assert.equal(await fixture({connection:{scheduler:{claim:'unknown-claim',pending:{}}}}).barrier(),'claim_unknown');
 });

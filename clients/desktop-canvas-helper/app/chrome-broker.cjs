@@ -7,7 +7,7 @@ const {Store,validateBaseUrl}=require('./storage.cjs');
 const deviceId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
 const extensionId=value=>typeof value==='string'&&/^[a-p]{32}$/.test(value);
 
-async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},version}){
+async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},version,paused=()=>false}){
  const secretStore=new Store(path.join(root,'identity'),safeStorage);
  let identity=await secretStore.config();
  if(!identity.token){identity={token:randomBytes(32).toString('base64url')};await secretStore.saveConfig(identity);}
@@ -26,10 +26,11 @@ async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},vers
   const store=new Store(path.join(directory,name),safeStorage),config=await store.config();
   if(config.token&&config.deviceId===name&&config.runtime==='chrome')await load(config,store);
  }
- let server;
+ let server,mutations=0;
  const port=identity.port||0;
  server=http.createServer(async(req,res)=>{
   const reply=(status,value)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(value));};
+  let mutating=false;
   try{
    const expected='127.0.0.1:'+server.address().port;
    if(req.headers.host!==expected)return reply(403,{ok:false});
@@ -50,6 +51,8 @@ async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},vers
     const entry=connections.get(url.searchParams.get('deviceId'));if(entry&&entry.config.extensionId!==origin.slice('chrome-extension://'.length))return reply(403,{ok:false});return reply(200,{ok:true,value:entry?snapshot(entry):null});
    }
    if(req.method!=='POST'||!['/connect','/settings','/open'].includes(url.pathname))return reply(404,{ok:false});
+   if(paused())return reply(409,{ok:false});
+   mutating=true;mutations++;
    const parts=[];let bytes=0;
    for await(const chunk of req){bytes+=chunk.length;if(bytes>16384)return reply(413,{ok:false});parts.push(chunk);}
    let body;try{body=JSON.parse(Buffer.concat(parts).toString());}catch{return reply(400,{ok:false});}
@@ -78,15 +81,24 @@ async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},vers
    }
    await entry.pool.inspect(body.sessionId);return reply(200,{ok:true,value:true});
   }catch{return reply(409,{ok:false});}
+  finally{if(mutating)mutations--;}
  });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
  identity.port=server.address().port;await secretStore.saveConfig(identity);
- const tick=async()=>{for(const entry of connections.values())try{await entry.pool.tick();}catch{entry.summary={...entry.summary,reason:'profile_waiting'};}report();};
+ const tick=async()=>{if(paused())return;for(const entry of connections.values()){if(paused())break;try{await entry.pool.tick();}catch{entry.summary={...entry.summary,reason:'profile_waiting'};}}report();};
  const timer=setInterval(()=>{void tick();},2500);timer.unref();
  return {
   get connectionCode(){return JSON.stringify({protocol:'mojian-local-chrome-v1',origin:'http://127.0.0.1:'+identity.port,token:identity.token,version});},
   get activeCount(){return [...connections.values()].reduce((n,e)=>n+e.pool.activeCount,0);},
   get unsettled(){return [...connections.values()].some(e=>e.pool.unsettled||e.pool.busy);},
+  get claiming(){return [...connections.values()].some(e=>e.pool.claiming);},
+  get updateJobs(){return [...connections.values()].flatMap(e=>e.pool.updateJobs||[]);},
+  get checking(){return mutations>0||[...connections.values()].some(e=>e.pool.busy||e.pool.initialization);},
+  async updateSources(){
+   const entries=[...connections.values()],parts=await Promise.all(entries.map(e=>e.pool.updateSources()));
+   if(entries.length!==connections.size||entries.some(e=>connections.get(e.config.deviceId)!==e))throw Error('connection_unknown');
+   return{sources:parts.flatMap(p=>p.sources),issues:parts.flatMap(p=>p.issues)};
+  },
   async close(){clearInterval(timer);for(const e of connections.values()){e.enabled=false;e.pool.abort();}await new Promise(resolve=>server.close(resolve));},
  };
 }

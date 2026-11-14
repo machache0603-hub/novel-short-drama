@@ -30,6 +30,18 @@ test('signed manifest is strict, origin scoped, UTF-8 and independently verifiab
   assert.throws(() => verifyManifest(Buffer.alloc(65537), keys.publicKey), /update_manifest_invalid/);
 });
 
+test('paused original tasks have safe details, explicit read-only recheck, and no automatic installation',async t=>{
+ let checked=0,ended=false;
+ const f=await fixture(t,{getInstallBlocker:async()=>{checked++;return ended?null:{code:'pending_review',blockerCount:2,blockers:[{code:'pending_review',jobId:'cv_original',attempt:1,title:'87',runtime:'electron',connectionName:'本机',token:'secret',path:'private-path'},{code:'pending_review',jobId:'cv_chrome',attempt:1,title:'88',runtime:'chrome'}]};}});
+ await f.updater.check();await f.updater.download();await f.updater.install();
+ assert.equal(f.updater.state.phase,'ready');assert.equal(f.updater.state.errorCode,'pending_review');assert.equal(f.updater.state.blocked,true);assert.equal(f.updater.state.blockerCount,2);assert.equal(f.launches.length,0);
+ assert.equal(JSON.stringify(f.updater.state).includes('secret'),false);assert.equal(JSON.stringify(f.updater.state).includes('private-path'),false);
+ const returned=f.updater.state;returned.blockers[0].title='changed';assert.equal(f.updater.state.blockers[0].title,'87');
+ await f.updater.recheck();assert.equal(checked,2);assert.equal(f.updater.state.blocked,true);assert.equal(f.launches.length,0);
+ ended=true;await f.updater.recheck();assert.equal(checked,3);assert.equal(f.updater.state.blocked,false);assert.equal(f.updater.state.phase,'ready');assert.deepEqual(f.updater.state.blockers,[]);assert.equal(f.launches.length,0);
+ await f.updater.install();assert.equal(checked,4);assert.equal(f.launches.length,1);assert.equal(f.calls.length,2);
+});
+
 test('check, download and installation are separate explicit requests with no credentials', async t => {
   const f = await fixture(t);
   assert.equal(f.updater.state.phase, 'idle'); assert.equal(f.calls.length, 0);
@@ -40,7 +52,7 @@ test('check, download and installation are separate explicit requests with no cr
   await f.updater.install(); await f.updater.check(); assert.equal(f.launches.length, 1); assert.equal(f.calls.length, 2);
   assert.equal(f.launches[0][1], '0.1.3');
   for (const call of f.calls) { assert.equal(call.options.credentials, 'omit'); assert.equal(call.options.redirect, 'error'); assert.equal(call.options.headers.Authorization, undefined); assert.equal(call.options.headers.Cookie, undefined); assert.ok(call.options.signal instanceof AbortSignal); }
-  assert.deepEqual(Object.keys(f.updater.state).sort(), ['errorCode', 'latestVersion', 'message', 'phase', 'progress', 'version']);
+  assert.deepEqual(Object.keys(f.updater.state).sort(), ['blocked','blockerCount','blockers','errorCode','latestVersion','message','phase','progress','version']);
   const copy = f.updater.state; copy.phase = 'unsafe'; assert.equal(f.updater.state.phase, 'installing');
 });
 

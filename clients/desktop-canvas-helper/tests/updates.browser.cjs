@@ -42,7 +42,7 @@ async function main() {
       const ui = BrowserWindow.getAllWindows().find(value => value.webContents.getURL().endsWith('/ui/index.html'));
       if (!ui || app.getPath('userData') !== input.profile || app.getPath('sessionData') !== input.profile) throw Error('isolated_ui_required');
       const expectedUrl = ui.webContents.getURL();
-      const fixture = globalThis.__updateUIFixture = { mode: 'current', checkHold: true, downloadHold: true, blocker: 'pending_review', calls: [], launches: [], blockedNetwork: 0, blockers: 0, version: input.version, latestVersion: input.latestVersion };
+      const fixture = globalThis.__updateUIFixture = { mode:'current',checkHold:true,downloadHold:true,blocker:{code:'pending_review',blockerCount:2,blockers:[{code:'pending_review',jobId:'cv_original',attempt:1,title:'87',runtime:'electron',connectionName:'本机 EXE'},{code:'pending_review',jobId:'cv_chrome',attempt:1,title:'88',runtime:'chrome',connectionName:'个人 Chrome'}]},calls:[],launches:[],blockedNetwork:0,blockers:0,version:input.version,latestVersion:input.latestVersion };
       for (const target of [session.defaultSession, session.fromPartition('persist:canvas-protocol-v1')]) target.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => { fixture.blockedNetwork++; callback({ cancel: true }); });
       globalThis.fetch = async () => { fixture.blockedNetwork++; throw Error('real_network_blocked'); };
       const original = await ui.webContents.executeJavaScript('window.canvasHelper.state()');
@@ -81,7 +81,7 @@ async function main() {
         fixture.publish(fixture.controller.state);
       };
       const assertLocal = event => { if (event.sender !== ui.webContents || event.senderFrame?.url !== expectedUrl) throw Error('untrusted_sender'); };
-      for (const action of ['check', 'download', 'install']) {
+      for (const action of ['check', 'download', 'install', 'recheck']) {
         ipcMain.removeHandler('canvas-helper:update-' + action);
         ipcMain.handle('canvas-helper:update-' + action, event => { assertLocal(event); return fixture.controller[action](); });
       }
@@ -122,11 +122,26 @@ async function main() {
     await window.waitForFunction(() => document.getElementById('update-message').textContent.includes('原任务仍待核对'));
     assert.equal(await window.locator('#install-update').isVisible(), true);
     assert.equal(await window.locator('#badge').innerText(), '已暂停领取');
+    assert.equal(await window.locator('#install-update').isDisabled(),true);
+    assert.match(await window.locator('#update-blockers').innerText(),/DB3.*任务「87」/);
+    assert.match(await window.locator('#update-blockers').innerText(),/DB4.*任务「88」/);
     assert.equal(await application.evaluate(() => globalThis.__updateUIFixture.launches.length), 0);
+    await window.locator('#recheck-update').click();await window.waitForFunction(()=>document.getElementById('recheck-update').offsetParent!==null);
+    assert.equal(await application.evaluate(()=>globalThis.__updateUIFixture.launches.length),0);
     await window.screenshot({ path: path.join(directory, 'update-blocked-original-task.png'), fullPage: true });
+    await window.locator('.update-section').screenshot({path:path.join(directory,'update-panel-desktop.png')});
     checks.push('an original task awaiting review blocks installation, retains the ready update and leaves new claims paused');
+    checks.push('DB3 and DB4 original tasks are named separately; recheck reads while admission stays paused and never launches the installer');
+    await window.setViewportSize({width:440,height:900});await window.locator('#recheck-update').scrollIntoViewIfNeeded();
+    assert.equal(await window.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await window.screenshot({path:path.join(directory,'update-blocked-narrow.png'),fullPage:true});await window.locator('.update-section').screenshot({path:path.join(directory,'update-panel-narrow.png')});await window.setViewportSize({width:760,height:850});
+    checks.push('blocked task list, disabled installation and explicit recheck remain readable at 440px');
 
     await application.evaluate(() => { globalThis.__updateUIFixture.blocker = null; });
+    await window.locator('#recheck-update').click();await window.waitForFunction(()=>document.getElementById('update-message').textContent.includes('原任务已核对'));
+    assert.equal(await window.locator('#install-update').isEnabled(),true);
+    assert.equal(await window.locator('#update-blockers').isVisible(),false);
+    assert.equal(await application.evaluate(()=>globalThis.__updateUIFixture.launches.length),0);
     await window.locator('#install-update').click();
     await window.waitForFunction(() => document.getElementById('update-message').textContent.includes('已启动安装程序'));
     await window.evaluate(() => window.canvasHelper.installUpdate());
