@@ -1,10 +1,34 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-14：上传暂停详情适配（20261114-upload-notice，待发布）
+## 2026-11-14：上传暂停详情适配（20261114-upload-notice，已发布）
 
-仅用户端静态改动：具名 DB3/DB4 上传诊断在卡片显示素材名与当前原因，完整文本移到画布缩放外的详情弹窗；卡片不内部滚动，保留原停止/继续操作。后端、客户端、桥接、原生及原任务、会话、素材、费用和并发规则不变，无新依赖/配置/迁移/环境变量。用户已结束 720p 需求。
+**2026-11-14 13:05:24（UTC+8）** 已从 `releases/20261114-update-retention` 仅发布网站静态到 `releases/20261114-upload-notice`。切换 **31.28 秒**，等待原任务自然结束、准入及工作器保护与恢复共 **422.52 秒**。API **2900226**、原生托管 **2756015 / 0.1.40**、后端 `8e4ee857a95703f9878044b58a2b91fbda5a26fd9ee7210f8c0f9e5578013c9b` 保持，没有服务重启。EXE **0.1.12**、Chrome 桥接 **0.1.8**、原生扩展及全部下载包/签名源保持，本次只需刷新网页。没有依赖、配置、环境变量、迁移、账务、并发、会话或检查点 schema 改动。
 
-新 89 的首图上传 SDK 4000 / HTTP 200 / transfer，尚未生成。原图只读取回并核对任务 SHA，PNG 结构/CRC/Pillow 和 Chrome、Electron 解码均正常；未发现格式误标或文件损坏，确切上游拒绝原因尚不明确。没有重新上传、恢复或提交生成。计划按既有静态流程发布至 releases/20261114-upload-notice；发布完成后追加回执，不把本段记作已经上线。
+DB3/DB4 的具名上传暂停卡片现在显示一行素材名和当前原因，保留“结束本站等待 / 继续核对”，卡片内不再滚动。查看详情在画布缩放外打开完整弹窗，所有原公开诊断、首错、文件名保留；长名称仅在卡片省略。Esc 关闭、Tab 焦点约束并返回原按钮，不触发生成或继续。API、DB1/DB2 和不匹配的旧提示保持原展示；未改写历史记录或生成行为。
+
+新 89 `cv_885fc0bc11444cd047c2c355126f4f33` 首图在 `transfer` 报 SDK **4000**，记录 HTTP **200**，没有生成许可。已按用户要求只读取回原图，与任务快照 SHA256 `e45bd0dc23c5f3e731e68ab977b431b89f640570067d9a2956e61d86d6fb5d1f` 一致：**20261209 字节，3840×2160，8 位 RGB PNG**。PNG 结构/CRC/Pillow 严格完整解码全部通过；无透明、ICC、EXIF、动画、截断或尾部垃圾；Chrome 157、相同 Electron 44.11.1 / Chromium 152 的 Image.decode / createImageBitmap 也通过。原图的同 SHA 在 **12 份历史任务**已有成功上传登记回执，含完成视频的 84、85、86 等。因此没有发现文件损坏或格式误标，也不能将 4000 解释为额度、审核或大小超限；上传服务本次具体触发原因仍未查明。没有重传、恢复、重提或真实生成，原图没有改写；后续只读快照中该 89 已 stopped，并非本代理发送停止。720p 需求已按用户要求结束。
+
+- **5 项 Linux 门禁**通过：源码范围、lint、tsc+Vite、**115 前端专项**、完整工作流基线对照。exact HEAD `b1a1277` 与当前均为 **310 通过 / 20 既有失败**，无新增。后端、客户端、共用核心、原生和后台源码字节保持；Go/CJS/原生门禁未在本轮重复执行或记作新通过。
+- 本机、Linux 构建及公网实际字节各 **8 组 UI 检查**通过，覆盖 DB3/DB4、1440×1000 和 440×900、深浅主题、长名/首次错误、焦点/ESC、刷新不重提及原任务继续按钮。截图已查看；页面/控制台错误、生产业务请求与真实生成为 **0**。使用既有隔离 Playwright，Browser plugin 未提供。唯一继续操作只发往 loopback 夹具。
+- 切换前确认全站 **0 活动生成**，临时门闸恢复。**1112 份元数据逐份读回、214 原任务、13 图片/账务和 2164 旧静态保持**；39 公网静态、固定签名源、鉴权/CORS 通过。沿用既有原生只读 lastSeen 派生字段排除规则，原身份、租约与检查点保留。
+
+冻结源码 **1748 文件**，manifest `ce102120f39c138f8da3452e6c03c32cd23855220ed4a30c618f1471d70d63d0`，归档 `3e0d56cb523f82c45b3f01f27ea731a1b25f9b0c60706f593feac2bd17eb3e6b`；实现 `198b9f1` 已推送 GitHub。永久备份 `/var/backups/dreamfactory/20261114-upload-notice/`，`tools/` 保存冻结源码、构建/测试/界面与只读原图核验证据并逐 hash 读回；私有原图仅保留在本机与隔离取证临时目录，没有进入 Git 或公开下载。回滚前确认无活动生成并执行 `python3 /var/backups/dreamfactory/20261114-upload-notice/tools/release.py rollback`，只切回前版静态，不重启服务、还原业务或自动继续旧任务。展示问题已经修复，不宣称上游 SDK 4000 已消除。
+
+修改文件：
+
+```text
+AGENTS.md
+CLAUDE.md
+docs/deployment-aivideo.md
+docs/doubao-canvas-protocol.md
+fronted/scripts/canvas-upload-notice.test.mjs
+fronted/src/pages/storyboard-flow/components/TaskCardNotice.tsx
+fronted/src/pages/storyboard-flow/components/TaskCardNoticeDetails.tsx
+fronted/src/pages/storyboard-flow/logic/canvasUploadNotice.ts
+fronted/src/pages/storyboard-flow/logic/taskCardFeedback.ts
+fronted/src/pages/storyboard-flow/styles/taskCardDetails.module.css
+fronted/src/pages/storyboard-flow/styles/taskCardFeedback.module.css
+```
 
 ## 2026-11-14：EXE 更新保留（20261114-update-retention，已发布）
 
