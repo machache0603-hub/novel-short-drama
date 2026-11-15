@@ -1,0 +1,14 @@
+{
+  "commit": "b2a734b96536eca5a42b03cb5f68354abb2553bf",
+  "sourceCount": 17,
+  "sourceRawGitExactCount": 15,
+  "sourceLFNormalizedExact": true,
+  "dist": "C:\\Users\\macha\\AppData\\Local\\Temp\\novel-node-independent-deploy-20261115\\public-dist",
+  "verifiedFiles": 39,
+  "indexSha256": "6806eac1fcbc2c142c0693472770f95b1e55335445639bbc18aa50756274c7bc",
+  "expectedManifestSha256": "ba2559a293b9a1b27b1840e83fd504e020f4be47bfef64c8386bf7a45530d960",
+  "harnessSha256": "ae4da51a24c5713c62f9ce845cad6501831dbc1df32d596d278b977af6ffc952",
+  "businessOrigin": "isolated 127.0.0.1 ephemeral port",
+  "externalPageRequestsAllowed": false,
+  "realGeneration": false
+}

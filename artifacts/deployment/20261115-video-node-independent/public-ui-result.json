@@ -1,0 +1,30 @@
+{
+  "passed": 10,
+  "checks": [
+    "API/dark/1440: A/B concurrent, 180-node unrelated cycle ignored, no full-canvas GET/PUT, scoped request <1KB",
+    "completion reads only the original target/run result; no full-canvas read",
+    "DB1/light/1440: A/B concurrent, 180-node unrelated cycle ignored, no full-canvas GET/PUT, scoped request <1KB",
+    "DB2/dark/1440: A/B concurrent, 180-node unrelated cycle ignored, no full-canvas GET/PUT, scoped request <1KB",
+    "DB3/dark/440: A/B concurrent, 180-node unrelated cycle ignored, no full-canvas GET/PUT, scoped request <1KB",
+    "DB4/light/440: A/B concurrent, 180-node unrelated cycle ignored, no full-canvas GET/PUT, scoped request <1KB",
+    "lost POST -> pending review -> reload GET only -> explicit original-ID reconciliation, exactly one POST",
+    "HTTP409/60052 retains the original journal and performs read-only reconciliation instead of treating it as unaccepted",
+    "explicit unaccepted failure acknowledges persisted draft revisions; edited retry uses a new ID and correct base",
+    "late whole-canvas save response preserves newer independent draft and version in the next autosave"
+  ],
+  "errors": [],
+  "consoles": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONTENT_LENGTH_MISMATCH"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 409 (Conflict)"
+    }
+  ],
+  "externalRequests": 0,
+  "productionGenerationRequests": 0,
+  "totalSubmissions": 15,
+  "maxSubmissionBytes": 407
+}

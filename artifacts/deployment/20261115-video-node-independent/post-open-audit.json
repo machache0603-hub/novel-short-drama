@@ -1,0 +1,27 @@
+{
+  "snapshotJobs": 535,
+  "changesAfterGatesRestored": [
+    {
+      "beforePhase": "attention",
+      "afterPhase": "attention",
+      "changedFields": [
+        "leaseUntil"
+      ],
+      "checkpointPreserved": true,
+      "grantsPreserved": true,
+      "referencesPreserved": true,
+      "identityPreserved": true
+    },
+    {
+      "beforePhase": "review",
+      "afterPhase": "review",
+      "changedFields": [
+        "leaseUntil"
+      ],
+      "checkpointPreserved": true,
+      "grantsPreserved": true,
+      "referencesPreserved": true,
+      "identityPreserved": true
+    }
+  ]
+}
