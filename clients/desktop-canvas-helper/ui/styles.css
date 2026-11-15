@@ -95,6 +95,7 @@ button[data-busy="true"]::before { content: ""; flex: none; width: 12px; height:
 #pair-error, #error { margin-top: 12px; padding: 10px 12px; border: 1px solid #754e50; border-radius: 6px; background: #38292d; color: #ecc0c0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .action-toast { position: fixed; z-index: 10; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100% - 36px)); padding: 11px 16px; color: #e0e8f3; background: #293443; border: 1px solid #64738a; border-radius: 8px; box-shadow: 0 8px 28px #0006; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; pointer-events: none; }
 footer { margin-top: 16px; font-size: 11px; line-height: 1.65; }
+.confirm-panel { margin-top: 12px; padding: 10px 12px; color: #e4ceaa; border: 1px solid #6a573e; background: #352d23; border-radius: 6px; font-size: 12px; line-height: 1.6; }
 
 @media (max-width: 760px) {
   main { padding: 22px 20px 18px; }

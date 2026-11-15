@@ -44,6 +44,14 @@ type canvasVideoRetry interface {
 	RetryCanvasVideo(context.Context, string, string) (string, error)
 }
 
+type canvasVideoConnectionControls interface {
+	CanvasVideoConnection(context.Context, string) (domain.CanvasConnectionStatus, error)
+	StopCanvasVideoConnection(context.Context, string) (domain.CanvasConnectionStatus, error)
+	StartCanvasVideoConnection(context.Context, string) (domain.CanvasConnectionStatus, error)
+	DisconnectCanvasVideoConnection(context.Context, string) (domain.CanvasConnectionStatus, error)
+	DisconnectCanvasVideo(context.Context, string, bool) (domain.CanvasConnectionStatus, error)
+}
+
 func (h *Handler) RegisterCanvasVideoRoutes(mux *http.ServeMux) {
 	svc, ok := h.svc.(canvasVideoService)
 	if !ok {
@@ -60,6 +68,18 @@ func (h *Handler) RegisterCanvasVideoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/workflows/canvas-video/devices/{deviceId}", func(w http.ResponseWriter, r *http.Request) {
 		browserResponse(w, nil, svc.RevokeCanvasVideo(r.Context(), r.PathValue("deviceId")))
 	})
+	if controls, ok := h.svc.(canvasVideoConnectionControls); ok {
+		mux.HandleFunc("POST /api/workflows/canvas-video/devices/{deviceId}/disconnect", func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				StopTasks bool `json:"stopTasks"`
+			}
+			if !decodeBrowser(w, r, &req) {
+				return
+			}
+			value, err := controls.DisconnectCanvasVideo(r.Context(), r.PathValue("deviceId"), req.StopTasks)
+			browserResponse(w, value, err)
+		})
+	}
 	mux.HandleFunc("POST /api/workflows/canvas-video/jobs/{jobId}/resume", func(w http.ResponseWriter, r *http.Request) {
 		browserResponse(w, nil, svc.ResumeCanvasVideo(r.Context(), r.PathValue("jobId")))
 	})
@@ -94,6 +114,25 @@ func (h *Handler) RegisterCanvasVideoWorkerRoutes(mux *http.ServeMux) {
 			ctx = domain.WithCanvasWorker(ctx, r.Header.Get("X-Canvas-Session-ID"), r.Header.Get("X-Canvas-Worker-ID"))
 			handler(w, r.WithContext(ctx))
 		})
+	}
+	if controls, ok := h.svc.(canvasVideoConnectionControls); ok {
+		worker("GET /api/canvas-video/connection", func(w http.ResponseWriter, r *http.Request) {
+			value, err := controls.CanvasVideoConnection(r.Context(), browserToken(r))
+			browserResponse(w, value, err)
+		})
+		for _, action := range []struct {
+			name string
+			call func(context.Context, string) (domain.CanvasConnectionStatus, error)
+		}{{"stop", controls.StopCanvasVideoConnection}, {"start", controls.StartCanvasVideoConnection}, {"disconnect", controls.DisconnectCanvasVideoConnection}} {
+			worker("POST /api/canvas-video/connection/"+action.name, func(w http.ResponseWriter, r *http.Request) {
+				var req struct{}
+				if !decodeBrowser(w, r, &req) {
+					return
+				}
+				value, err := action.call(r.Context(), browserToken(r))
+				browserResponse(w, value, err)
+			})
+		}
 	}
 	if profiles, ok := h.svc.(canvasVideoProfiles); ok {
 		worker("GET /api/canvas-video/profiles", func(w http.ResponseWriter, r *http.Request) {

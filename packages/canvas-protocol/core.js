@@ -10,6 +10,7 @@
   const RATIOS = ['auto', '16:9', '9:16', '1:1', '4:3', '3:4'];
   const MEDIA_LIMIT = 200 * 1024 * 1024;
   const DIAGNOSTIC_STAGES = ['workspace_create', 'workspace_read', 'reference_upload', 'reference_register', 'node_create', 'generation_submit', 'generation_poll'];
+  const FAILURE_SOURCES = ['checkpoint_save','event_report','receipt_save','diagnostic_save'];
   const FAILURE_REASONS = ['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown','retry_unavailable'];
   const numericCode = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'string' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   function safeDiagnostic(value) {
@@ -17,6 +18,7 @@
     if (Number.isInteger(value?.httpStatus) && value.httpStatus >= 100 && value.httpStatus <= 599) result.httpStatus = value.httpStatus;
     if (Number.isSafeInteger(value?.businessCode)) result.businessCode = value.businessCode;
     if (DIAGNOSTIC_STAGES.includes(value?.stage)) result.stage = value.stage;
+    if (FAILURE_SOURCES.includes(value?.failureSource)) result.failureSource = value.failureSource;
     if (Number.isInteger(value?.assetStatus) && value.assetStatus >= 0 && value.assetStatus <= 3) result.assetStatus = value.assetStatus;
     if (value?.stage === 'reference_upload') {
       Object.assign(result,referenceTools?.safeUploadDiagnostic?.(value));
@@ -150,7 +152,7 @@
     const save = (phase, stage = cp.stage, failure, change) => serialize(async () => {
       change?.();
       cp.phase = phase; cp.stage = stage;
-      try { await persist(JSON.parse(JSON.stringify(cp)), failure); } catch { fail('storage_unknown'); }
+      try { await persist(JSON.parse(JSON.stringify(cp)), failure); } catch (error) { fail('storage_unknown', 'attention', error?.diagnostic); }
       await notify(phase);
     });
     const checked = async (path, body) => {

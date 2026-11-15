@@ -9,17 +9,38 @@ import (
 const CanvasVideoProtocol = "doubao-canvas-workspace"
 
 type CanvasVideoDevice struct {
-	ID                string    `json:"id"`
-	Name              string    `json:"name"`
-	Runtime           string    `json:"runtime"`
-	Version           string    `json:"version"`
-	LastSeen          time.Time `json:"lastSeen"`
-	TokenHash         string    `json:"tokenHash,omitempty"`
-	Busy              bool      `json:"busy,omitempty"`
-	ReferencesVersion int       `json:"referencesVersion,omitempty"`
-	RetryVersion      int       `json:"retryVersion,omitempty"`
-	SchedulerVersion  int       `json:"schedulerVersion,omitempty"`
-	ProfileSequence   uint64    `json:"profileSequence,omitempty"`
+	State             string                `json:"state,omitempty"`
+	PendingJobs       []CanvasConnectionJob `json:"pendingJobs,omitempty"`
+	PendingJobCount   int                   `json:"pendingJobCount,omitempty"`
+	ID                string                `json:"id"`
+	Name              string                `json:"name"`
+	Runtime           string                `json:"runtime"`
+	Version           string                `json:"version"`
+	LastSeen          time.Time             `json:"lastSeen"`
+	TokenHash         string                `json:"tokenHash,omitempty"`
+	Busy              bool                  `json:"busy,omitempty"`
+	ReferencesVersion int                   `json:"referencesVersion,omitempty"`
+	RetryVersion      int                   `json:"retryVersion,omitempty"`
+	SchedulerVersion  int                   `json:"schedulerVersion,omitempty"`
+	ProfileSequence   uint64                `json:"profileSequence,omitempty"`
+}
+
+// Connection controls expose task identity and state, never prompts or credentials.
+type CanvasConnectionJob struct {
+	ID         string `json:"id"`
+	Attempt    uint64 `json:"attempt"`
+	Title      string `json:"title"`
+	Phase      string `json:"phase"`
+	Submission string `json:"submission"`
+}
+
+type CanvasConnectionStatus struct {
+	DeviceID          string                `json:"deviceId"`
+	State             string                `json:"state"`
+	PendingJobs       []CanvasConnectionJob `json:"pendingJobs"`
+	PendingJobCount   int                   `json:"pendingJobCount"`
+	UnsettledJobCount int                   `json:"unsettledJobCount"`
+	CanForget         bool                  `json:"canForget"`
 }
 
 // Reference snapshots authorize only the bytes selected for this job. They
@@ -62,6 +83,7 @@ type CanvasVideoTaskIDs struct {
 // Numeric protocol diagnostics only. Raw response text, exception messages and
 // credential-bearing URLs must never cross the worker diagnostic boundary.
 type CanvasVideoDiagnostic struct {
+	FailureSource    string                    `json:"failureSource,omitempty"`
 	ReferenceTimings []ReferenceTiming         `json:"referenceTimings,omitempty"`
 	HTTPStatus       *int                      `json:"httpStatus,omitempty"`
 	BusinessCode     *int64                    `json:"businessCode,omitempty"`
@@ -84,6 +106,11 @@ type CanvasVideoDiagnostic struct {
 func (d *CanvasVideoDiagnostic) Valid() bool {
 	if d == nil {
 		return true
+	}
+	switch d.FailureSource {
+	case "", "checkpoint_save", "event_report", "receipt_save", "diagnostic_save":
+	default:
+		return false
 	}
 	if !ValidReferenceTimings(d.ReferenceTimings) {
 		return false

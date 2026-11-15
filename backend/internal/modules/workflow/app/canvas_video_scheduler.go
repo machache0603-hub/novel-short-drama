@@ -81,6 +81,9 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 	if err != nil {
 		return nil, err
 	}
+	if !canvasConnectionAccepts(state, device) {
+		return nil, canvasError("该连接已暂停领取，请在辅助程序显式开始领取")
+	}
 	for i := range state.Devices {
 		if state.Devices[i].ID == device {
 			if state.Devices[i].SchedulerVersion < 1 {

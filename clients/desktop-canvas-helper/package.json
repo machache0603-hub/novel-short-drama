@@ -1,7 +1,7 @@
 {
   "name": "mojian-canvas-helper",
   "productName": "Mojian Canvas Helper",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "description": "Local Electron executor for the independent Doubao canvas protocol",
   "main": "app/main.cjs",

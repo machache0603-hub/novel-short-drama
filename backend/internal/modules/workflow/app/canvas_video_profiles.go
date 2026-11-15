@@ -67,6 +67,9 @@ func (s *service) AcquireCanvasVideoProfile(ctx context.Context, token string, r
 	if err != nil {
 		return nil, err
 	}
+	if !canvasConnectionAccepts(state, device) {
+		return nil, canvasError("该连接已暂停领取，请在辅助程序显式开始领取")
+	}
 	di := slices.IndexFunc(state.Devices, func(d domain.CanvasVideoDevice) bool { return d.ID == device })
 	if di < 0 {
 		return nil, ErrUnauthorized

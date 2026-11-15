@@ -15,15 +15,28 @@
 .note { padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-2); }
 .devices { margin-top: 18px; }
 .devices > p { color: var(--ink-3); }
-.device { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
-.device > div { min-width: 0; overflow-wrap: anywhere; }
+.device { padding: 11px 0; border-bottom: 1px solid var(--line); }
+.deviceTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.deviceTop > div { min-width: 0; overflow-wrap: anywhere; }
 .device strong { display: block; font-weight: 500; }
 .device small { display: block; color: var(--ink-3); }
 .device button { flex-shrink: 0; }
+.confirmation { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; }
+.confirmation:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.confirmTitle { margin: 0 0 8px; font-weight: 600; }
+.blockers { max-height: 180px; overflow: auto; margin: 8px 0; padding-left: 20px; }
+.blockers li { margin-bottom: 6px; }
+.blockers li span { display: block; color: var(--ink-2); font-size: 12px; }
+.disconnectNotice { margin: 8px 0; color: var(--ink-2); }
+.confirmActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.dialog .stopDisconnect { border-color: color-mix(in srgb, #d46b54 65%, var(--line)); color: var(--ink); }
+.deviceFeedback { padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); margin: 10px 0 0; overflow-wrap: anywhere; }
+.deviceFeedback[data-tone="error"] { border-color: #b96758; }
 .pairing { display: grid; gap: 8px; margin-top: 18px; }
 .pairing label { color: var(--ink-2); }
 .pairing textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); color: var(--ink); resize: vertical; font: 12px/1.6 monospace; }
 .pairing button { justify-self: start; }
 .message { min-height: 22px; margin: 12px 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.message:empty { display: none; }
 .dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
 @media (max-width: 560px) { .overlay { padding: 12px; } .dialog { padding: 18px; max-height: calc(100dvh - 24px); } .clients { grid-template-columns: 1fr; } }

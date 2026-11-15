@@ -14,6 +14,10 @@
   function actionError(error, fallback) {
     const messages = {
       not_connected: '尚未连接网站，请先完成上方配对。',
+      connection_control_unavailable: '服务器尚未支持连接停止与同步，请更新服务器后再操作；原记录仍保留。',
+      connection_unavailable: '暂时无法确认网站连接状态，已停止本次操作，请检查网络后重试。',
+      connection_expired: '连接已失效或已被网站解除，请重新配对；原任务记录仍保留。',
+      task_active: '原任务仍在结束处理中，已暂停新领取，请稍后重试；原记录保留。',
       invalid_profile_capacity: '配置数量须为 1～16 的整数；输入值尚未生效。',
       update_installing: '正在核对更新或处理其他设置，请等待当前操作完成。若已暂停领取，可在核对后手动开始领取。',
       pairing_in_flight: '正在连接网站，请等待本次连接完成。',

@@ -21,7 +21,7 @@ func (s *service) checkCanvasBatchDevice(ctx context.Context, ref string) error 
 		return err
 	}
 	if !slices.ContainsFunc(devices, func(d domain.CanvasVideoDevice) bool {
-		return d.ID == device && d.SchedulerVersion >= 1
+		return d.ID == device && canvasConnectionState(d) == "active" && d.SchedulerVersion >= 1
 	}) {
 		return batchError("请更新并保持 DB3/DB4 客户端在线，启用批量任务能力")
 	}
@@ -99,6 +99,17 @@ func (s *service) advanceCanvasVideoBatch(ctx context.Context, f workflowFile) (
 			}
 			if e != nil || hash != r.Fingerprints[item.NodeID] {
 				r.Batch.Status, r.Batch.Message = "paused", "排队任务的内容已变化，请核对后取消剩余并重新提交"
+				break
+			}
+			device, _ := canvasModel(node.Model)
+			s.canvasMu.Lock()
+			connectionState, stateErr := s.canvasVideos.Load(ctx, u.ID)
+			s.canvasMu.Unlock()
+			if stateErr != nil {
+				return true, stateErr
+			}
+			if !canvasConnectionAccepts(connectionState, device) {
+				r.Batch.Status, r.Batch.Message = "paused", "执行连接已暂停或解除，后续任务保持暂停"
 				break
 			}
 			intent := batchRunIntent{BatchID: r.Batch.ID, RunID: "cv_" + randHex(16)}

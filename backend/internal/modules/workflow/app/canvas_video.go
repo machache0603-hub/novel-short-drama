@@ -48,10 +48,12 @@ func (s *service) CanvasVideoDevices(ctx context.Context) ([]domain.CanvasVideoD
 	if err != nil {
 		return nil, err
 	}
-	devices := append([]domain.CanvasVideoDevice{}, state.Devices...)
+	devices := slices.DeleteFunc(append([]domain.CanvasVideoDevice{}, state.Devices...), func(d domain.CanvasVideoDevice) bool { return canvasConnectionState(d) == "revoked" })
 	for i := range devices {
 		devices[i].TokenHash = ""
-		devices[i].Busy = slices.ContainsFunc(state.Jobs, func(j domain.CanvasVideoJob) bool { return j.DeviceID == devices[i].ID && canvasPending(j) })
+		status := canvasConnectionSnapshot(state, devices[i].ID)
+		devices[i].State, devices[i].PendingJobs, devices[i].PendingJobCount = status.State, status.PendingJobs, status.PendingJobCount
+		devices[i].Busy = status.PendingJobCount > 0
 	}
 	return devices, nil
 }
@@ -95,7 +97,7 @@ func (s *service) PairCanvasVideo(ctx context.Context, code, name, runtime, vers
 	if time.Now().After(state.PairExpires) || !browserSame(state.PairHash, browserHash(code)) {
 		return nil, ErrUnauthorized
 	}
-	if len(state.Devices) >= 16 {
+	if len(slices.DeleteFunc(append([]domain.CanvasVideoDevice{}, state.Devices...), func(d domain.CanvasVideoDevice) bool { return canvasConnectionState(d) == "revoked" })) >= 16 {
 		return nil, canvasError("画布协议连接数量已达上限")
 	}
 	id := randHex(12)
@@ -136,33 +138,15 @@ func (s *service) canvasAuthState(ctx context.Context, token string) (int64, str
 		return 0, "", state, err
 	}
 	for _, d := range state.Devices {
-		if d.ID == parts[2] && browserSame(d.TokenHash, browserHash(token)) {
+		if d.ID == parts[2] && canvasConnectionState(d) != "revoked" && browserSame(d.TokenHash, browserHash(token)) {
 			return owner, d.ID, state, nil
 		}
 	}
 	return 0, "", state, ErrUnauthorized
 }
 func (s *service) RevokeCanvasVideo(ctx context.Context, id string) error {
-	u, err := workflowUser(ctx)
-	if err != nil {
-		return err
-	}
-	if ctxutil.IsReadOnly(ctx) || s.canvasVideos == nil {
-		return ErrUnauthorized
-	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
-	if err != nil {
-		return err
-	}
-	for _, j := range state.Jobs {
-		if j.DeviceID == id && canvasPending(j) {
-			return canvasError("请先结束该连接的未完成任务，再解除连接")
-		}
-	}
-	state.Devices = slices.DeleteFunc(state.Devices, func(d domain.CanvasVideoDevice) bool { return d.ID == id })
-	return s.saveCanvasState(ctx, u.ID, state)
+	_, err := s.DisconnectCanvasVideo(ctx, id, false)
+	return err
 }
 func (s *service) canvasVideoModels(ctx context.Context) ([]VideoModelDTO, error) {
 	devices, err := s.CanvasVideoDevices(ctx)
@@ -268,6 +252,7 @@ var canvasReasons = map[string]string{
 
 func canvasProgress(phase, reason string) *contract.VideoProgressDTO {
 	labels := map[string]string{"queued": "视频生成中", "preparing": "视频生成中", "submitting": "视频生成中", "accepted": "视频生成中", "generating": "视频生成中", "downloading": "视频生成中", "saving": "视频生成中", "review": "提交结果待核对", "attention": "客户端需要处理", "done": "视频已保存"}
+	labels["queued"] = "等待执行器领取任务"
 	label := labels[phase]
 	if reason != "" && canvasReasons[reason] != "" {
 		label = canvasReasons[reason]
@@ -281,6 +266,12 @@ func canvasJobProgress(j domain.CanvasVideoJob) *contract.VideoProgressDTO {
 	progress := canvasProgress(j.Phase, j.Reason)
 	if j.RetrySource != nil && (j.Phase == "queued" || j.Phase == "preparing") && j.Reason == "" {
 		progress.Label = "核对原任务"
+		return progress
+	}
+	if j.Phase == "queued" && j.Reason == "" {
+		if j.SessionID != "" {
+			progress.Label = "等待原执行器继续任务"
+		}
 		return progress
 	}
 	if (j.Phase == "review" && j.Reason == "reference_upload_unknown" || j.Phase == "attention" && j.Reason == "storage_unknown") && j.Diagnostic != nil && j.Diagnostic.Valid() && j.Diagnostic.Stage == "reference_upload" {

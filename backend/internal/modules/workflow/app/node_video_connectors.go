@@ -90,11 +90,6 @@ func (s *service) commitCanvasNodeVideo(ctx context.Context, workflowID string, 
 	if err != nil {
 		return "", err
 	}
-	if !slices.ContainsFunc(state.Devices, func(d domain.CanvasVideoDevice) bool {
-		return d.ID == device
-	}) {
-		return "", canvasError("请先连接 EXE 辅助程序或 Chrome 桥接扩展")
-	}
 	intent, _ := ctx.Value(batchRunKey{}).(batchRunIntent)
 	if intent.RunID != "" {
 		if i := canvasJobIndex(state, intent.RunID, ""); i >= 0 {
@@ -111,6 +106,9 @@ func (s *service) commitCanvasNodeVideo(ctx context.Context, workflowID string, 
 			return "", ErrAlreadyRun
 		}
 		return j.ID, nil
+	}
+	if !canvasConnectionAccepts(state, device) {
+		return "", canvasError("该执行连接已暂停或解除，请先在辅助程序连接并开始领取")
 	}
 	for _, j := range state.Jobs {
 		if j.WorkflowID == workflowID && j.NodeID == node.ID && canvasPending(j) {

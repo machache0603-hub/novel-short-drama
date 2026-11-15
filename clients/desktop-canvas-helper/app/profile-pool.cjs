@@ -6,7 +6,7 @@ const { LocalProfiles } = require('./local-profiles.cjs');
 
 // 调度状态和物理配置均先持久保存，再启动页面。每份配置独立持有任务登记。
 class ProfilePool {
-  constructor({ root, connection, safeStorage, scheduler, client, run, pages, enabled, onState = () => {}, capacity = 3 }) {
+  constructor({ root, connection, safeStorage, scheduler, client, run, pages, enabled, control, startFence, onState = () => {}, capacity = 3 }) {
     this.root = path.resolve(root);
     this.connection = connection;
     this.safeStorage = safeStorage;
@@ -15,6 +15,7 @@ class ProfilePool {
     this.run = run;
     this.enabled = enabled;
     this.onState = onState;
+    this.control=control;this.startFence=startFence;this.connectionState='active';this.checkedConnectionAt=0;
     this.capacity = capacity;
     this.profiles = new LocalProfiles(path.join(this.root,'profiles'));
     this.pages = typeof pages==='function'?pages(this.profiles):pages;
@@ -81,7 +82,7 @@ class ProfilePool {
     const api=()=>this.client(worker.config);
     worker.runner=this.scheduler.createRunner({registry,
       claim:intent=>api().claimNext(intent),
-      enabled:()=>this.enabled()&&!!this.state.sessions[session.id]&&!this.state.sessions[session.id].closed&&!worker.profile.cleaning,
+      enabled:()=>this.enabled()&&this.connectionState==='active'&&!!this.state.sessions[session.id]&&!this.state.sessions[session.id].closed&&!worker.profile.cleaning,
       run:async(job,active)=>{
         try{await this.profiles.bind(session.id,job);}catch(error){await api().event(job.id,job.attempt,{phase:'attention',reason:'storage_unknown'}).catch(()=>{});throw error;}
         return this.run({job,active,api:api(),sessionId:session.id,registry,store,heldTargets:worker.heldTargets,createAccount:(...args)=>this.pages.open(worker.profile,...args)});
@@ -98,9 +99,9 @@ class ProfilePool {
     return worker;
   }
   report(reason) {
-    if (!this.state) return;
+    if (!this.state) {this.onState({activeCount:this.activeCount,capacity:this.capacity,connectionState:this.connectionState,...(reason?{reason}:{})});return;}
     const sessions=Object.values(this.state.sessions);
-    this.onState({activeCount:this.activeCount,capacity:this.capacity,profileCount:sessions.length,activeProfileCount:sessions.filter(p=>!p.closed&&(!p.retryHoldUntil||p.retryJobId)).length,retainedCount:sessions.filter(p=>!p.closed&&p.retryHoldUntil&&!p.retryJobId).length,retiredCount:sessions.filter(p=>p.retired).length,unconfirmed:this.unsettled,...(reason?{reason}:{})});
+    this.onState({activeCount:this.activeCount,capacity:this.capacity,profileCount:sessions.length,activeProfileCount:sessions.filter(p=>!p.closed&&(!p.retryHoldUntil||p.retryJobId)).length,retainedCount:sessions.filter(p=>!p.closed&&p.retryHoldUntil&&!p.retryJobId).length,retiredCount:sessions.filter(p=>p.retired).length,unconfirmed:this.unsettled,connectionState:this.connectionState,...(reason?{reason}:{})});
   }
   async cleanup(session) {
     const worker=this.workers.get(session.id);
@@ -128,6 +129,13 @@ class ProfilePool {
     if(this.busy)return;
     this.busy=true;
     try {
+      if(this.control&&Date.now()-this.checkedConnectionAt>=12000){
+        this.checkedConnectionAt=Date.now();
+        try{const state=await this.control(this.connection).inspect();this.connectionState=state.state;}
+        catch(error){if(error?.code==='connection_expired')this.connectionState='expired';else if(error?.code!=='connection_control_unavailable')throw error;}
+        if(['revoked','expired'].includes(this.connectionState)){await this.stopLocal();this.report('connection_revoked');return;}
+      }
+      if(['revoked','expired'].includes(this.connectionState))return;
       await this.initialize();
       const api=this.client(this.connection),remote=await api.profiles();
       let cleanupWaiting=false;
@@ -145,7 +153,7 @@ class ProfilePool {
         if(profile.retired||profile.closed||profile.retryHoldUntil&&Date.parse(profile.retryHoldUntil)<=Date.now())await this.cleanup(profile).catch(error=>{if(!['profile_not_reclaimable','profile_active'].includes(error.message))cleanupWaiting=true;});
         else if(!worker.runner.active.size&&!worker.runner.claiming&&!worker.config.scheduler?.claim&&!this.scheduler.pendingJobs(worker.config).length)await this.pages.close(profile.id).catch(()=>{cleanupWaiting=true;});
       }
-      if(this.enabled()){
+      if(this.enabled()&&this.connectionState==='active'){
         // Retained idle profiles use disk only. An explicit retry waits for an
         // execution slot; it cannot increase the configured parallel capacity.
         const selected=new Set([...this.workers.values()].filter(w=>w.runner.active.size||w.runner.claiming));
@@ -176,6 +184,16 @@ class ProfilePool {
     await this.initialize();this.capacity=value;this.state.capacity=value;await this.save();this.report();
   }
   abort(){for(const worker of this.workers.values())worker.runner.abort();}
+  async startConnection(){const operation=async assertCurrent=>{if(this.control){const status=await this.control(this.connection).start();assertCurrent();if(status.state!=='active')throw Error('connection_expired');this.connectionState='active';this.checkedConnectionAt=Date.now();}};return this.startFence?this.startFence.run(operation):operation(()=>{});}
+  async stopLocal(){
+    this.abort();
+    for(const [id,worker] of this.workers){
+      for(const item of worker.runner.active.values())if(item.target&&!item.target.isDestroyed())await Promise.resolve(item.target.close()).catch(()=>{});
+      for(const page of worker.heldTargets.values())if(!page.isDestroyed())await Promise.resolve(page.close()).catch(()=>{});
+      worker.heldTargets.clear();await this.pages.close?.(id).catch(()=>{});
+    }
+  }
+  async flush(){await this.queue;for(const worker of this.workers.values())await worker.registry.change(()=>{});}
   async inspect(id){
     await this.initialize();
     const session=id?this.state.sessions[id]:Object.values(this.state.sessions).find(p=>!p.closed&&!p.cleaning);

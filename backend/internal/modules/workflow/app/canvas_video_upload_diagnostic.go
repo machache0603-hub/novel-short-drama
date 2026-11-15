@@ -95,6 +95,9 @@ func canvasUploadDiagnosticDetails(d *domain.CanvasVideoDiagnostic) string {
 		return ""
 	}
 	text := ""
+	if label := map[string]string{"checkpoint_save": "检查点保存未确认", "event_report": "任务状态上报未确认", "receipt_save": "上传回执保存未确认", "diagnostic_save": "诊断记录保存未确认"}[d.FailureSource]; label != "" {
+		text += "；首次失败来源：" + label
+	}
 	if label := canvasUploadStageLabel(d.UploadStage); label != "" {
 		text += "；上传子阶段：" + label
 	}

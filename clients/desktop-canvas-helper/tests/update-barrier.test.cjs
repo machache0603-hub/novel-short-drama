@@ -75,10 +75,13 @@ test('only a stopped, unsubmitted upload with both original checkpoints can use 
   assert.notEqual((await check({readCheckpoint:async()=>null})({allowPreservation:true})).code,'preserved_tasks');
 });
 
-test('dormant archived credentials are not required for preservation, but unknown claims remain blocked',async()=>{
+test('only quiescent dormant credentials and unknown claims allow verified preservation',async()=>{
   const config={token:'private',pendingJob:{id:'cv_old',attempt:1}},calls=[];
-  const barrier=createUpdateBarrier({freeze:()=>{},activity:()=>({}),collectSources:async()=>({issues:[],sources:[{retained:true,read:async()=>config,current:()=>config,getJob:async()=>{calls.push('network');throw Error('revoked');}}]})});
+  let quiescent=false;
+  const barrier=createUpdateBarrier({freeze:()=>{},activity:()=>({}),collectSources:async()=>({issues:[],sources:[{retained:true,quiescent,read:async()=>config,current:()=>config,getJob:async()=>{calls.push('network');throw Error('revoked');}}]})});
+  assert.equal((await barrier({allowPreservation:true})).code,'state_unknown');assert.deepEqual(calls,['network']);calls.length=0;quiescent=true;
   assert.equal((await barrier({allowPreservation:true})).code,'preserved_tasks');assert.deepEqual(calls,[]);
   config.scheduler={claim:'unknown_original_claim'};
-  assert.equal((await barrier({allowPreservation:true})).code,'claim_unknown');
+  assert.equal((await barrier({allowPreservation:true})).code,'preserved_tasks');
+  assert.equal((await barrier()).code,'claim_unknown');
 });

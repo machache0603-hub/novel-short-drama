@@ -34,8 +34,9 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
       catch{return blocked('storage_unknown');}
       reason=busy();if(reason)return blocked(reason);
       if(!catalog||!Array.isArray(catalog.sources)||!Array.isArray(catalog.issues))return blocked('storage_unknown');
-      const blockers=catalog.issues.map(value=>({code:['state_unknown','storage_unknown','connection_unknown','profile_intent_unknown'].includes(value.code)?value.code:'state_unknown',runtime:['electron','chrome'].includes(value.runtime)?value.runtime:undefined,connectionName:safeText(value.connectionName)}));
+      const blockers=catalog.issues.filter(value=>!(allowPreservation&&value.preservationSafe&&value.code==='profile_intent_unknown')).map(value=>({code:['state_unknown','storage_unknown','connection_unknown','profile_intent_unknown'].includes(value.code)?value.code:'state_unknown',runtime:['electron','chrome'].includes(value.runtime)?value.runtime:undefined,connectionName:safeText(value.connectionName)}));
       const snapshots=[],work=[],preserved=[];
+      for(const issue of catalog.issues)if(allowPreservation&&issue.preservationSafe&&issue.code==='profile_intent_unknown')preserved.push({issue:issue.code,runtime:issue.runtime,connectionName:safeText(issue.connectionName)});
       for(const source of catalog.sources){
         if(expired)return blocked('state_unknown');
         const label={runtime:['electron','chrome'].includes(source.runtime)?source.runtime:undefined,connectionName:safeText(source.connectionName)};
@@ -46,8 +47,9 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
           if(connectionIdentity(saved)!==connectionIdentity(current)){blockers.push({code:'connection_unknown',...label});continue;}
           if(identity(saved)!==identity(current)){blockers.push({code:'storage_unknown',...label});continue;}
           snapshots.push({source,signature:identity(saved)});
-          if(saved.scheduler?.claim)blockers.push({code:'claim_unknown',...label});
-          if(allowPreservation && source.retained) preserved.push({connection:connectionIdentity(saved)});
+          const canPreserve=allowPreservation&&(source.maintenanceStopped===true||source.retained&&source.quiescent===true);
+          if(saved.scheduler?.claim&&!canPreserve)blockers.push({code:'claim_unknown',...label});
+          if(canPreserve) preserved.push({connection:connectionIdentity(saved),claim:saved.scheduler?.claim});
           for(const job of pendingJobs(saved))work.push({source,label,job});
         }catch{blockers.push({code:'storage_unknown',...label});}
       }
@@ -57,7 +59,7 @@ function createUpdateBarrier({ freeze, activity, readConnection, currentConnecti
           try{
             // A manually replaced connection is dormant. Preserve its records
             // without requiring credentials that may already have been revoked.
-            if(allowPreservation && source.retained){preserved.push({jobId:job.id,attempt:job.attempt});return null;}
+            if(allowPreservation && (source.maintenanceStopped===true||source.retained&&source.quiescent===true)){preserved.push({jobId:job.id,attempt:job.attempt});return null;}
             const latest=await source.getJob(job.id,job.attempt);
             if(!latest||latest.id!==job.id||latest.attempt!==job.attempt||source.sessionId&&latest.sessionId!==source.sessionId||!phases.has(latest.phase))return{code:'state_unknown',...info};
             info.title=safeText(latest.title);info.phase=latest.phase;

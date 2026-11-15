@@ -1,14 +1,15 @@
 'use strict';
 const ids = ['base-url','name','code','pair','badge','message','task','error','toggle','open','pair-form','pair-error','retained-connections','version','check-update','update-message','update-progress','download-update','install-update','recheck-update','update-blockers','profile-capacity','profile-apply','chrome-connection-code','copy-chrome-code','chrome-pools','profile-pool-panel','open-original','pair-status','toggle-feedback','open-feedback','original-feedback','profile-feedback','copy-feedback','update-feedback','profile-applied','profile-hint','profile-draft-status','summary-connection','summary-active','summary-capacity','action-toast'];
-const elements = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
+const elements = Object.fromEntries([...ids,'disconnect','disconnect-confirm','confirm-disconnect','cancel-disconnect','disconnect-feedback','stop-install-update','stop-install-confirm','confirm-stop-install','cancel-stop-install'].map(id => [id, document.getElementById(id)]));
 const { validateCapacity, actionError, createActions } = window.CanvasHelperFeedback;
 let current = {}, capacityDirty = false, toastTimer, copyTimer, activeUpdateButton;
-const feedbackIds = { pair:'pair-status', toggle:'toggle-feedback', open:'open-feedback', original:'original-feedback', capacity:'profile-feedback', copy:'copy-feedback', update:'update-feedback' };
+const feedbackIds = { pair:'pair-status', toggle:'toggle-feedback', open:'open-feedback', original:'original-feedback', capacity:'profile-feedback', copy:'copy-feedback', update:'update-feedback',disconnect:'disconnect-feedback' };
 const actions = createActions({ changed: syncControls, slow: key => feedback(key, '仍在处理，请稍候；本次操作尚未结束。', 'pending') });
 function text(id, value) { if (elements[id]) elements[id].textContent = value; }
 function feedback(key, message, tone = 'success', announce = false) {
   const node = elements[feedbackIds[key]];
   if (node) { node.textContent = message; node.dataset.tone = tone; node.hidden = !message; }
+  if(tone==='pending'&&elements['action-toast']){clearTimeout(toastTimer);elements['action-toast'].hidden=true;}
   if (announce && elements['action-toast']) {
     clearTimeout(toastTimer);
     text('action-toast', message); elements['action-toast'].dataset.tone = tone; elements['action-toast'].hidden = false;
@@ -22,11 +23,14 @@ function button(id, disabled, label, busy) {
 }
 function syncControls() {
   const update = current.update || {}, updateBusy = ['checking','downloading','installing','inspecting'].includes(update.phase);
-  button('pair', false, actions.busy('pair') ? '正在连接…' : '连接', actions.busy('pair'));
+  button('pair', actions.busy('disconnect')||actions.busy('update'), actions.busy('pair') ? '正在连接…' : '连接', actions.busy('pair'));
   for (const id of ['base-url', 'name', 'code']) elements[id].disabled = actions.busy('pair');
   button('toggle', !current.connected, actions.busy('toggle') ? '正在切换…' : current.enabled ? '暂停领取' : '开始领取', actions.busy('toggle'));
   button('open', false, actions.busy('open') ? '正在打开…' : '打开豆包 / 检查会话', actions.busy('open'));
   button('open-original', false, actions.busy('original') ? '正在打开…' : '查看原有会话', actions.busy('original'));
+  button('disconnect',!current.connected||actions.busy('update'),actions.busy('disconnect')?'正在停止并解除…':'停止任务并解除连接',actions.busy('disconnect'));
+  button('confirm-disconnect',actions.busy('update'),'确认停止并解除',actions.busy('disconnect'));
+  elements['cancel-disconnect'].disabled=actions.busy('disconnect');
   const capacity = validateCapacity(elements['profile-capacity'].value);
   elements['profile-capacity'].setAttribute('aria-invalid', String(!capacity.ok));
   elements['profile-capacity'].disabled = actions.busy('capacity');
@@ -37,11 +41,14 @@ function syncControls() {
   button('download-update', updateLock, update.phase === 'downloading' ? '正在下载…' : '下载更新', update.phase === 'downloading' || actions.busy('update') && activeUpdateButton === 'download-update');
   button('install-update', updateLock || update.blocked === true, update.phase === 'installing' ? '正在启动安装…' : '安装更新并重启', update.phase === 'installing' || actions.busy('update') && activeUpdateButton === 'install-update');
   button('recheck-update', updateLock, update.phase === 'inspecting' ? '正在核对…' : '重新核对任务', update.phase === 'inspecting' || actions.busy('update') && activeUpdateButton === 'recheck-update');
+  button('stop-install-update',updateLock,actions.busy('update')&&activeUpdateButton==='stop-install-update'?'正在停止并核验…':'停止本机全部任务并安装更新',actions.busy('update')&&activeUpdateButton==='stop-install-update');
+  button('confirm-stop-install',updateLock,'确认停止并安装',actions.busy('update')&&activeUpdateButton==='stop-install-update');
+  elements['cancel-stop-install'].disabled=updateLock;
 }
 function render(state) {
   current = state;
   text('error', '');
-  const status = state.connected ? state.enabled ? '正在领取' : '已暂停领取' : '未连接';
+  const status = state.connectionState==='revoked'?'已解绑':state.connectionState==='expired'?'连接失效':state.connected ? state.enabled ? '正在领取' : '已暂停领取' : '未连接';
   text('badge', status); elements.badge.dataset.state = state.connected ? state.enabled ? 'active' : 'paused' : 'offline';
   text('version', state.version ? 'v' + state.version : '正在读取版本');
   text('message', state.message || '等待连接');
@@ -63,8 +70,8 @@ function render(state) {
   elements['chrome-connection-code'].value = state.chromeConnectionCode || '';
   text('chrome-pools', state.chromeBrokerUnavailable ? '本机桥接端口暂不可用，请检查后重启软件。' : `Chrome 连接 ${state.chromePools?.connections?.length || 0} 个 · 正在处理 ${state.chromePools?.activeCount || 0} 项`);
   elements['profile-pool-panel'].hidden = state.automaticProfiles === false;
-  elements['retained-connections'].hidden = !(state.retainedConnectionCount > 0);
-  text('retained-connections', state.retainedConnectionCount > 0 ? `已独立保留 ${state.retainedConnectionCount} 份旧连接记录。旧任务不会向新连接重新提交，仍纳入更新前的安全核对。` : '');
+  elements['retained-connections'].hidden = !(state.retainedConnectionCount > 0||state.recoveryConnectionCount>0);
+  text('retained-connections', [state.retainedConnectionCount>0?`${state.retainedConnectionCount} 份旧连接待核对`:'',state.recoveryConnectionCount>0?`${state.recoveryConnectionCount} 份恢复档案（不参与执行）`:''].filter(Boolean).join('；')+(state.retainedConnectionCount>0||state.recoveryConnectionCount>0?'。已确认结束的旧登记会自动清理，未知记录保留，不向新连接重新提交。':''));
   renderUpdate(state.update || {});
 }
 function renderCapacityDraft() {
@@ -77,6 +84,8 @@ function renderUpdate(update) {
   text('update-message', update.message || '点击检查是否有新版本，不会自动下载或安装。');
   elements['download-update'].hidden = !['available','downloading'].includes(update.phase);
   elements['install-update'].hidden = update.phase !== 'ready';
+  elements['stop-install-update'].hidden = update.phase !== 'ready';
+  if(update.phase!=='ready')elements['stop-install-confirm'].hidden=true;
   elements['recheck-update'].hidden = update.phase !== 'ready' || update.blocked !== true;
   const reasons = { task_active:'任务仍在处理', pending_review:'原任务待核对', pending_task:'原任务尚未结束', state_unknown:'暂时无法读取原任务状态', storage_unknown:'本机记录暂时不可读', connection_unknown:'原连接身份待核对', claim_unknown:'原领取结果尚未确认', profile_intent_unknown:'原配置分配结果尚未确认' };
   const list = elements['update-blockers']; list.replaceChildren();
@@ -122,6 +131,11 @@ elements.toggle.addEventListener('click', () => {
     render(result); feedback('toggle', result.enabled ? '已开始领取新任务。' : '已暂停领取新任务，当前任务继续核对。', 'success', true);
   }, '领取状态未能确认，请查看上方执行状态后再操作。');
 });
+elements.disconnect.addEventListener('click',()=>{elements['disconnect-confirm'].hidden=false;feedback('disconnect','请确认是否停止当前连接任务并解除连接。','info');});
+elements['cancel-disconnect'].addEventListener('click',()=>{elements['disconnect-confirm'].hidden=true;feedback('disconnect','已取消解除连接。','info');});
+elements['confirm-disconnect'].addEventListener('click',()=>run('disconnect','正在停止当前连接任务并与网站解除连接…',()=>window.canvasHelper.disconnectConnection(),state=>{
+  render(state);elements['disconnect-confirm'].hidden=true;feedback('disconnect','已与网站解除连接，原任务与恢复记录已保留。','success',true);
+},'解除连接尚未确认，已暂停领取，请检查网站连接状态；原记录仍保留。'));
 elements.open.addEventListener('click', () => run('open', '正在打开执行会话…', () => window.canvasHelper.openDoubao(), opened => {
   feedback('open', opened === true ? '已打开执行会话窗口，请在弹出的窗口中查看。' : '暂无可查看的执行配置；有新任务时会自动创建。', opened === true ? 'success' : 'info', true);
 }, '会话窗口未能打开，请稍后重试；原任务和会话仍保留。'));
@@ -141,6 +155,14 @@ for (const [id, method, pending] of [
     const tone = update.phase === 'error' ? 'error' : update.blocked ? 'info' : 'success';
     feedback('update', update.message || '本次更新操作已完成，请查看更新状态。', tone, true);
   }, '更新操作未完成，请查看更新状态并稍后重试；原任务记录仍保留。');
+});
+elements['stop-install-update'].addEventListener('click',()=>{elements['stop-install-confirm'].hidden=false;feedback('update','请确认停止本软件全部关联任务并安装。上游已受理的生成可能继续。','info');});
+elements['cancel-stop-install'].addEventListener('click',()=>{elements['stop-install-confirm'].hidden=true;feedback('update','已取消停止并安装。','info');});
+elements['confirm-stop-install'].addEventListener('click',()=>{
+  if(actions.busy('update'))return;activeUpdateButton='stop-install-update';
+  return run('update','正在停止本机全部关联任务、保存原记录并核验安装条件…',()=>window.canvasHelper.stopAndInstallUpdate(),update=>{
+    renderUpdate(update);elements['stop-install-confirm'].hidden=true;feedback('update',update.message||'已完成任务停止与安装核验。',update.phase==='error'?'error':update.blocked?'info':'success',true);
+  },'停止或安装尚未完成。已暂停新领取，原任务记录仍保留；请查看状态后重试。');
 });
 elements['profile-capacity'].addEventListener('input', () => { capacityDirty = true; feedback('capacity', '', 'info'); renderCapacityDraft(); syncControls(); });
 elements['profile-apply'].addEventListener('click', () => {

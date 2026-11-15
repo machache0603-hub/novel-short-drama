@@ -69,7 +69,7 @@ func canvasRetryStatus(state domain.CanvasVideoState, source domain.CanvasVideoJ
 		return deny("原会话未保留或已超过 30 分钟保留期，请选择重新生成")
 	}
 	if !slices.ContainsFunc(state.Devices, func(d domain.CanvasVideoDevice) bool {
-		return d.ID == source.DeviceID && d.RetryVersion == 1 && now.Sub(d.LastSeen) < time.Minute
+		return d.ID == source.DeviceID && canvasConnectionState(d) == "active" && d.RetryVersion == 1 && now.Sub(d.LastSeen) < time.Minute
 	}) {
 		return deny("请更新并连接支持原节点重试的 EXE 或 Chrome 桥接客户端")
 	}

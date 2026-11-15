@@ -41,6 +41,9 @@ func (s *service) ClaimCanvasVideo(ctx context.Context, token string) (*domain.C
 	if err != nil {
 		return nil, err
 	}
+	if !canvasConnectionAccepts(state, device) {
+		return nil, canvasError("该连接已暂停领取，请在辅助程序显式开始领取")
+	}
 	client := domain.CanvasClient(ctx)
 	if client.Version != "" && !validCanvasClientVersion(client.Version) {
 		return nil, canvasError("客户端版本无效")
@@ -385,6 +388,9 @@ func (s *service) PermitCanvasVideo(ctx context.Context, token, id, stage string
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
 		return nil, err
+	}
+	if !canvasConnectionAccepts(state, device) {
+		return map[string]bool{"allowed": false, "stopped": true}, nil
 	}
 	i := canvasJobIndex(state, id, device)
 	if i < 0 || state.Jobs[i].Attempt != domain.CanvasAttempt(ctx) {
@@ -766,24 +772,7 @@ func (s *service) stopCanvasVideoLocked(ctx context.Context, wf, id string) erro
 	if canvasTerminal(*j) {
 		return nil
 	}
-	j.Phase = "stopped"
-	if canvasRetryUnsubmitted(*j) {
-		if index := canvasSessionIndex(state, j.DeviceID, j.SessionID); index >= 0 {
-			state.Sessions[index].RetryHoldUntil = time.Now()
-			state.Sessions[index].RetryJobID = ""
-			state.Sessions[index].Retired = true
-		}
-	}
-	j.Revision++
-	j.Run.Status = "stopped"
-	j.Run.FinishedAt = nowStr()
-	st := j.Run.States[j.NodeID]
-	st.Status = "idle"
-	st.Error = ""
-	st.Queue = nil
-	st.VideoProgress = nil
-	j.Run.States[j.NodeID] = st
-	j.Run.Logs = append(j.Run.Logs, LogEntry{Time: time.Now().Format("15:04:05"), Level: "info", Message: "已结束本站等待；远端已提交的生成不会因此撤回"})
+	markCanvasJobStopped(&state, j)
 	if err = s.saveCanvasState(ctx, u.ID, state); err != nil {
 		return err
 	}

@@ -40,6 +40,7 @@ async function inventory(root) {
   }
   await walk(path.join(root,'executor-v1'));
   await walk(path.join(root,'retained-connections-v1'));
+  await walk(path.join(root,'recovery-connections-v1'));
   await pools(path.join(root,'profile-pools'));
   await walk(path.join(root,'chrome-broker-v1','identity'));
   await walk(path.join(root,'chrome-broker-v1','connections'));

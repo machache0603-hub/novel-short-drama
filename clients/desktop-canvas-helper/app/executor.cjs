@@ -8,6 +8,7 @@ const progress = shared('progress.js');
 const scheduler = shared('scheduler.js');
 const { sameAcceptedReceipt } = require('./storage.cjs');
 const { downloadMedia, saveMedia } = require('./media.cjs');
+const { persistenceFailure, persistChecked } = require('./persistence-errors.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown','retry_unavailable']);
 function safeReason(error) { const reason = error?.reason || error?.code || error?.message; return reasons.has(reason) ? reason : 'worker_error'; }
@@ -31,6 +32,9 @@ function attentionMessage(reason) {
 }
 
 async function executeTask({ job, active, api, sessionId, registry, store, heldTargets, createAccount, publish, transferGate }) {
+  const abortNetwork = () => api.abort?.();
+  active.controller.signal.addEventListener('abort', abortNetwork, { once:true });
+  if (active.controller.signal.aborted) abortNetwork();
   publish({ message: '正在检查网页会话与原任务', taskTitle: job.title || '视频任务' });
   let checkpoint = job.checkpoint || {};
   let target, progressObserver, completed = false, externallyPaused = false, checkpointReadable = true, latestState;
@@ -50,16 +54,16 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
   const persist = async (value, failure) => {
     checkpoint = structuredClone(value);
     active.checkpoint = checkpoint;
-    await store.saveCheckpoint(job, checkpoint);
+    await persistChecked('checkpoint_save', () => store.saveCheckpoint(job, checkpoint));
     const diagnostic=safeDiagnostic({...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
-    if (failure) await store.saveFailure(job, {...failure,...(diagnostic?{diagnostic}:{})});
-    await api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? {reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) });
+    if (failure) await persistChecked('diagnostic_save', () => store.saveFailure(job, {...failure,...(diagnostic?{diagnostic}:{})}));
+    await persistChecked('event_report', () => api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? {reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) }));
     pendingUploadDiagnostic=undefined;
   };
   const observeUpload = value => serialize(async () => {
     let diagnostic;
     try {diagnostic=await store.recordUploadDiagnostic(job,value);}
-    catch {throw Object.assign(Error('storage_unknown'),{reason:'storage_unknown',diagnostic:{...safeDiagnostic(value),uploadState:'journal_write_failed'}});}
+    catch (error) {throw persistenceFailure({diagnostic:{...safeDiagnostic(value),...safeDiagnostic(error?.diagnostic),uploadState:'journal_write_failed'}},'diagnostic_save');}
     // Attach to the next atomic original checkpoint, never replay a review phase.
     pendingUploadDiagnostic=diagnostic;
     lastUploadDiagnostic=diagnostic;
@@ -136,9 +140,9 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     };
     const result = await protocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
       uploadReference: (reference, requestId, authorize, dispatched) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, dispatched, guard, signal:active.controller.signal,
-        record:receipt=>serialize(()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
+        record:receipt=>serialize(()=>persistChecked('receipt_save',()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt))),observe:observeUpload }),
       recoverReference: (reference, requestId, _cp, recoverySignal) => referenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard, signal:recoverySignal?AbortSignal.any([recoverySignal,active.controller.signal]):active.controller.signal,
-        read:()=>serialize(()=>store.referenceReceipt(job,checkpoint,reference)),record:receipt=>serialize(()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
+        read:()=>serialize(()=>store.referenceReceipt(job,checkpoint,reference)),record:receipt=>serialize(()=>persistChecked('receipt_save',()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt))),observe:observeUpload }),
       observeProgress: cp => progressObserver.sample(cp),
       onGenerationProgress: (generationPercent, cp) => serialize(()=>api.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent })),
       onPhase: phase => { publish({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }); }
@@ -151,7 +155,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       await uploadMedia(media);
     });
   } catch (error) {
-    if (error?.reason !== 'stopped') {
+    if (error?.reason !== 'stopped' && !active.controller.signal.aborted) {
       let reason = safeReason(error);
       const diagnostic = safeDiagnostic({...error?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,error?.diagnostic?.referenceTimings)});
       let phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
@@ -167,6 +171,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       publish({ message: externallyPaused ? '原任务需要在网页画布中核对或继续。' : '已结束本站等待，远端已提交生成可能继续。', taskTitle: '' });
     }
   } finally {
+    active.controller.signal.removeEventListener('abort', abortNetwork);
     await progressObserver?.dispose();
     if (target && !target.isDestroyed()) {
       await target.webContents.executeJavaScript(`(${protocol.pageRequest.toString()})('cancel',${JSON.stringify({ id: job.id, attempt: job.attempt })})`).catch(() => {});

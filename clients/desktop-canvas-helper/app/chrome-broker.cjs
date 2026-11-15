@@ -17,7 +17,7 @@ async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},vers
  const report=()=>onState({connections:[...connections.values()].map(snapshot),activeCount:[...connections.values()].reduce((n,e)=>n+e.pool.activeCount,0)});
  async function load(config,store){
   const entry={config,store,enabled:false,summary:{}};
-  entry.pool=makePool(config,path.join(root,'pools',config.deviceId),()=>entry.enabled,summary=>{entry.summary=summary;report();});
+  entry.pool=makePool(config,path.join(root,'pools',config.deviceId),()=>entry.enabled,summary=>{entry.summary=summary;if(['revoked','expired'].includes(summary.connectionState))entry.enabled=false;report();});
   connections.set(config.deviceId,entry);return entry;
  }
  const directory=path.join(root,'connections');await fs.mkdir(directory,{recursive:true,mode:0o700});
@@ -76,7 +76,7 @@ async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},vers
    if(!entry)return reply(404,{ok:false});
    if(url.pathname==='/settings'){
     if(body.capacity!==undefined)await entry.pool.setCapacity(body.capacity);
-    if(typeof body.enabled==='boolean')entry.enabled=body.enabled;
+    if(typeof body.enabled==='boolean'){if(body.enabled===true&&typeof entry.pool.startConnection==='function')await entry.pool.startConnection();entry.enabled=body.enabled;}
     report();return reply(200,{ok:true,value:snapshot(entry)});
    }
    await entry.pool.inspect(body.sessionId);return reply(200,{ok:true,value:true});
@@ -94,8 +94,16 @@ async function createChromeBroker({root,safeStorage,makePool,onState=()=>{},vers
   get claiming(){return [...connections.values()].some(e=>e.pool.claiming);},
   get updateJobs(){return [...connections.values()].flatMap(e=>e.pool.updateJobs||[]);},
   get checking(){return mutations>0||[...connections.values()].some(e=>e.pool.busy||e.pool.initialization);},
-  async updateSources(){
-   const entries=[...connections.values()],parts=await Promise.all(entries.map(e=>e.pool.updateSources()));
+  get connections(){return [...connections.values()].map(e=>e.config);},
+  async stopLocal(){for(const e of connections.values()){e.enabled=false;await e.pool.stopLocal();}report();},
+  async flush(){for(const e of connections.values())await e.pool.flush();},
+  async updateSources({maintenanceProofs=new Set()}={}){
+   const entries=[...connections.values()],parts=await Promise.all(entries.map(async e=>{
+    const stopped=maintenanceProofs.has(JSON.stringify([e.config.baseUrl,e.config.deviceId,e.config.token]));
+    const part=await e.pool.updateSources({retained:stopped});
+    if(stopped){part.sources=part.sources.map(s=>({...s,maintenanceStopped:true}));part.issues=part.issues.map(i=>({...i,preservationSafe:true}));}
+    return part;
+   }));
    if(entries.length!==connections.size||entries.some(e=>connections.get(e.config.deviceId)!==e))throw Error('connection_unknown');
    return{sources:parts.flatMap(p=>p.sources),issues:parts.flatMap(p=>p.issues)};
   },

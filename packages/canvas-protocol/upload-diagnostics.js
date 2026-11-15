@@ -8,6 +8,7 @@
   const states = ['sdk_error','sdk_rejected','upload_auth','upload_timeout','upload_aborted','receipt_shape','receipt_dimensions','receipt_unavailable','journal_write_failed','resume_requested','resume_started','resume_active','resume_missing','resume_completed','resume_blocked','resume_identity','resume_unsupported','resume_noop','upload_completed'];
   const stages = ['routing','checksum','prepare','initialize','transfer','merge','commit','browser'];
   const classes = ['transport','timeout','authorization','timestamp','rate_limit','server','file_read','result','cancelled','unknown'];
+  const sources = ['checkpoint_save','event_report','receipt_save','diagnostic_save'];
   const failure = state => !['resume_requested','resume_started','resume_active','upload_completed'].includes(state);
   const integer = value => typeof value === 'number' && Number.isSafeInteger(value) ? value : typeof value === 'string' && /^-?\d{1,16}$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   const own = (value, key) => { try { return value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value,key)?.value : undefined; } catch { return undefined; } };
@@ -46,6 +47,7 @@
   function sanitize(value) {
     if(value?.stage!=='reference_upload')return {};
     const out={};
+    if(sources.includes(value.failureSource))out.failureSource=value.failureSource;
     const measured=timings(value.referenceTimings);if(measured)out.referenceTimings=measured;
     if(Number.isInteger(value.referenceIndex)&&value.referenceIndex>=0&&value.referenceIndex<=10)out.referenceIndex=value.referenceIndex;
     if(states.includes(value.uploadState))out.uploadState=value.uploadState;
@@ -65,6 +67,11 @@
     if(Number.isSafeInteger(next?.businessCode))out.businessCode=next.businessCode;
     // Legacy records without this evidence are not invented into a first event.
     const first=before.uploadFirst||after.uploadFirst;if(first)out.uploadFirst=first;
+    if(before.failureSource){
+      out.failureSource=before.failureSource;
+      if(Number.isInteger(previous?.httpStatus)&&previous.httpStatus>=100&&previous.httpStatus<=599)out.httpStatus=previous.httpStatus;
+      if(Number.isSafeInteger(previous?.businessCode))out.businessCode=previous.businessCode;
+    }
     const history=[],seen=new Set();
     for(const item of [...(before.uploadHistory||[]),...(after.uploadHistory||[])]){const key=JSON.stringify(item);if(!seen.has(key)){seen.add(key);history.push(item);}}
     if(history.length)out.uploadHistory=history.slice(-8);

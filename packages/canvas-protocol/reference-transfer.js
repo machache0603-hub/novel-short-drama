@@ -7,6 +7,13 @@
   const CHUNK = 2 * 1024 * 1024;
   const MEMORY_BYTES = 256 * 1024 * 1024, UPLOAD_LIMIT = 11;
   const stopped = () => Object.assign(Error('stopped'), { reason:'stopped' });
+  function receiptFailure(error) {
+    const diagnostic={stage:'reference_upload',...references.safeUploadDiagnostic({stage:'reference_upload',...error?.diagnostic})};
+    diagnostic.failureSource ||= 'receipt_save';
+    if(Number.isInteger(error?.diagnostic?.httpStatus)&&error.diagnostic.httpStatus>=100&&error.diagnostic.httpStatus<=599)diagnostic.httpStatus=error.diagnostic.httpStatus;
+    if(Number.isSafeInteger(error?.diagnostic?.businessCode))diagnostic.businessCode=error.diagnostic.businessCode;
+    return Object.assign(Error('storage_unknown'),{reason:'storage_unknown',diagnostic});
+  }
   function createSerialQueue() {
     let pending=Promise.resolve();
     return operation => { const result=pending.then(operation); pending=result; pending.catch(()=>{}); return result; };
@@ -114,7 +121,7 @@
     // can fail. It remains bound to this original task, session and workspace.
     if (record) {
       const receipt = references.validateReceipt(result.receipt, reference);
-      try { await record(receipt); } catch { throw Object.assign(Error('storage_unknown'), { reason:'storage_unknown' }); }
+      try { await record(receipt); } catch (error) { throw receiptFailure(error); }
     }
     verified=true;
     if(result.diagnostic&&observe)await observe(result.diagnostic);
@@ -136,7 +143,7 @@
     const result = await page('recover', { requestId, reference, recoveryRevision:job.referenceRecovery || 0 });
     if (!result?.ok || result.phase !== 'uploaded' || !result.receipt) {if(result?.diagnostic&&observe)result.diagnostic=await observe(result.diagnostic);throw Object.assign(Error('reference_upload_unknown'), { reason:'reference_upload_unknown', diagnostic:result?.diagnostic || { stage:'reference_upload', referenceIndex:reference.referenceIndex, uploadState:'receipt_unavailable' } });}
     receipt = references.validateReceipt(result.receipt, reference);
-    try { await record?.(receipt); } catch { throw Object.assign(Error('storage_unknown'), { reason:'storage_unknown' }); }
+    try { await record?.(receipt); } catch (error) { throw receiptFailure(error); }
     release();
     if(result.diagnostic&&observe)await observe(result.diagnostic);
     await guard(); return receipt;

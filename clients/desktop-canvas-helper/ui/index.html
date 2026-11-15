@@ -49,9 +49,12 @@
         <div class="actions">
           <button id="open" class="secondary" type="button">打开豆包 / 检查会话</button>
           <button id="toggle" class="secondary" type="button" disabled>开始领取</button>
+          <button id="disconnect" class="secondary" type="button" disabled>停止任务并解除连接</button>
         </div>
         <p id="open-feedback" class="action-feedback" role="status" aria-live="polite"></p>
         <p id="toggle-feedback" class="action-feedback" role="status" aria-live="polite"></p>
+        <div id="disconnect-confirm" class="confirm-panel" hidden><p>将停止当前 EXE 连接的任务并与网站解除连接，保留原会话和恢复记录。上游已受理的生成可能继续。</p><div class="actions"><button id="confirm-disconnect" type="button">确认停止并解除</button><button id="cancel-disconnect" class="secondary" type="button">取消</button></div></div>
+        <p id="disconnect-feedback" class="action-feedback" role="status" aria-live="polite"></p>
       </section>
 
       <section id="profile-pool-panel" class="profile-panel" aria-labelledby="profile-heading">
@@ -87,8 +90,10 @@
           <button id="download-update" type="button" hidden>下载更新</button>
           <button id="recheck-update" class="secondary" type="button" hidden>重新核对任务</button>
           <button id="install-update" type="button" hidden>安装更新并重启</button>
+          <button id="stop-install-update" class="secondary" type="button" hidden>停止本机全部任务并安装更新</button>
         </div>
         <p id="update-feedback" class="action-feedback" role="status" aria-live="polite"></p>
+        <div id="stop-install-confirm" class="confirm-panel" hidden><p>将停止本软件当前、旧连接及 Chrome 本地引擎关联的任务，保存原记录后安装；不会恢复旧任务。上游已受理的生成可能继续。</p><div class="actions"><button id="confirm-stop-install" type="button">确认停止并安装</button><button id="cancel-stop-install" class="secondary" type="button">取消</button></div></div>
       </section>
     </div>
 

@@ -13,6 +13,8 @@
   }
   function createClient(options) {
     const base = normalizeBase(options.baseUrl), fetcher = options.fetch || globalThis.fetch;
+    const controller = new AbortController();
+    const requestSignal = timeout => AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]);
     let token = options.token || '';
     const call = async (path, method, body, attempt, raw) => {
       const headers = { Accept: 'application/json' };
@@ -25,7 +27,7 @@
       if (attempt != null) headers['X-Canvas-Job-Attempt'] = String(attempt);
       if (body != null) headers['Content-Type'] = raw || 'application/json';
       let response;
-      try { response = await fetcher(base + path, { method, headers, body: body == null ? undefined : raw ? body : JSON.stringify(body), credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(raw ? 180000 : 30000) }); }
+      try { response = await fetcher(base + path, { method, headers, body: body == null ? undefined : raw ? body : JSON.stringify(body), credentials: 'omit', redirect: 'error', signal: requestSignal(raw ? 180000 : 30000) }); }
       catch { throw error('transport_timeout'); }
       let value; try { value = await response.json(); } catch { throw error('protocol_unavailable'); }
       if (!response.ok || value.code !== 0) {
@@ -40,7 +42,7 @@
       const maximum = ref?.kind === 'image' ? 20 * 1024 * 1024 : ref?.kind === 'video' ? 100 * 1024 * 1024 : 0;
       if (!maximum || !Number.isSafeInteger(ref.size) || ref.size < 1 || ref.size > maximum || !/^[a-f0-9]{64}$/.test(ref.sha256 || '')) throw error('reference_invalid');
       let response;
-      try { response = await fetcher(base + jobPath(id) + '/references/' + encodeURIComponent(ref.assetId), { headers: { Authorization: 'Bearer ' + token, 'X-Canvas-Job-Attempt': String(attempt), ...(options.sessionId ? { 'X-Canvas-Session-ID': options.sessionId } : {}), ...(options.workerId ? { 'X-Canvas-Worker-ID': options.workerId } : {}), ...(options.referencesVersion === 1 ? { 'X-Canvas-References-Version': '1' } : {}), ...(/^\d+\.\d+\.\d+$/.test(options.version || '') ? { 'X-Canvas-Client-Version': options.version } : {}) }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(180000) }); }
+      try { response = await fetcher(base + jobPath(id) + '/references/' + encodeURIComponent(ref.assetId), { headers: { Authorization: 'Bearer ' + token, 'X-Canvas-Job-Attempt': String(attempt), ...(options.sessionId ? { 'X-Canvas-Session-ID': options.sessionId } : {}), ...(options.workerId ? { 'X-Canvas-Worker-ID': options.workerId } : {}), ...(options.referencesVersion === 1 ? { 'X-Canvas-References-Version': '1' } : {}), ...(/^\d+\.\d+\.\d+$/.test(options.version || '') ? { 'X-Canvas-Client-Version': options.version } : {}) }, credentials: 'omit', redirect: 'error', signal: requestSignal(180000) }); }
       catch { throw error('transport_timeout'); }
       if (!response.ok || Number(response.headers.get('content-length') || ref.size) !== ref.size || response.headers.get('content-type')?.split(';')[0] !== ref.mime || !response.body) throw error('reference_invalid');
       const reader = response.body.getReader(), bytes=new Uint8Array(ref.size); let size = 0;
@@ -53,6 +55,7 @@
       return bytes;
     };
     return {
+      abort: () => controller.abort(),
       async pair(details) { const value = await call('/api/canvas-video/pair', 'POST', details); if (!value?.token || !value.deviceId) throw error('protocol_unavailable'); token = value.token; return value; },
       claim: () => call('/api/canvas-video/claim', 'POST'),
       claimNext: request => call('/api/canvas-video/claim-next', 'POST', request),

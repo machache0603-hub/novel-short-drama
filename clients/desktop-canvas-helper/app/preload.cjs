@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('canvasHelper', Object.freeze({
   checkForUpdates: () => ipcRenderer.invoke('canvas-helper:update-check'),
   downloadUpdate: () => ipcRenderer.invoke('canvas-helper:update-download'),
   installUpdate: () => ipcRenderer.invoke('canvas-helper:update-install'),
+  stopAndInstallUpdate: () => ipcRenderer.invoke('canvas-helper:update-stop-install'),
+  disconnectConnection: () => ipcRenderer.invoke('canvas-helper:disconnect', true),
   recheckUpdateTasks: () => ipcRenderer.invoke('canvas-helper:update-recheck'),
   onState: callback => {
     const listener = (_, value) => callback(value);
