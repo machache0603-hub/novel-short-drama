@@ -1,5 +1,19 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-15：DB3／DB4 阶段 0 数值耗时测量（后端，已发布）
+
+按用户「允许先发布阶段 0，采样后继续优化」的明确确认，于 2026-11-15 20:16:47（UTC+8）发布至 `releases/20261115-canvas-speedup-observability`，前版 `releases/20261115-helper-reference-cache-017-notice-ui`。实现提交 `e9a1b33512625839d2db1f2093256f898f27fb46`。只替换冻结的阶段 0 后端，并启用经 nginx 语法检查的固定接口名数值耗时日志；没有发布工作区中的阶段 2 代码、网站或客户端。API PID 2982404，原生托管 2957298／0.1.41 保持；API ready。用户端 index SHA256 `7a76812c1d906fbf09cfd2fbacc97dcaf1133209ded8593d54f861fbef991341`、后台、EXE 0.1.17、桥接 0.1.10 原包和签名更新源保持原字节。
+
+全部构建与测试在本机完成。本机 Linux 全量 vet/build/静态编译通过，2019 项通过／20 条件跳过／0 失败，专项 race 197 通过／1 条件跳过、无数据竞争；Windows 全量 2010 通过／22 条件跳过／1 个既有 mailsettings 权限位失败。核心 112、helper 15、桥接 7，共 134 项通过。桥接旧 VM 夹具漏注入 AbortController 的两项失败在原 HEAD 同名复现，补齐测试运行环境后原断言通过；未放宽保护。首轮 Linux 缺离线依赖而未进入测试，按 go.mod/go.sum 的现有版本补齐后通过，原日志保留；无新增依赖。
+
+Linux 静态后端 19,226,786 字节，SHA256 `7f34e896af753fe64f4faaed344739b797a158ef0a94a2dfd8c954a3f61d07c1`。冻结发布包 8,492,459 字节，SHA256 `97dbad3720dd2d59afcb200c072418b2500408a1db4ae71445d5d9968e1f1456`。发布守卫共 14 项通过。只关闭新提交入口并等待原任务自然排空，切换核验 58.85 秒，准入及排空共 344.86 秒；未暂停、停止、恢复、重提任务或发起真实生成／素材上传。1744 份元数据逐份备份读回，671 份原任务与检查点、13 份图片／账务保护、113 份节点命名空间成员、2294 份旧静态及客户端下载保持；31 份公网文件与本地摘要一致，四项图片入口的 loopback／公网未认证检查均为 401。准入门闸已恢复，无配置变量、依赖或迁移新增。
+
+固定数值 nginx 配置 `/etc/nginx/conf.d/00-canvas-worker-performance.conf` SHA256 `97819f5b1f4038a8c60d14d41c046dcd2f8763dd6c022e1bc2eb07cba65fdb6e`；站点配置仅增加独立 access_log，SHA256 `87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`。日志 `/var/log/nginx/dreamfactory-canvas-timing.log` 只记录 timestamp、固定 operation、request_time、status、bytes，原访问日志保持。先隔离语法核验，再受控 reload；不记录路径、查询串或凭据。
+
+阶段 0 发布后的正常客户端首批样本：GET job 351 份，中位 1055ms／P95 5144ms；claim-next 114 份，中位 13547.5ms／P95 15533ms；465 份均 200。最大账号文件 61,662,870 字节；3.28MB 账号读约 36～66ms 却等全站锁数秒，符合实施账号锁的原授权条件。尚无 events／permit／reference 样本，不以推算代替实测。完整数值见 `docs/canvas-protocol-speedup-plan.md` 与本机 `%TEMP%/novel-canvas-speedup-20261115/`。
+
+长期备份 `/var/backups/dreamfactory/20261115-canvas-speedup-observability/` 保存原配置、业务元数据 tar 与逐份读回、原任务／账务／命名空间保护、冻结发布输入和守卫脚本；全部 31 份冻结输入已再次读回核验。归档脚本仅供追溯，不直接当新发布执行。旧 release 保留；异常只前滚兼容后端，或按已有规则回退静态，不恢复业务备份覆盖上线后的记录，也不裸切更旧后端。
+
 ## 2026-11-15：视频错误卡片阅读与控件布局（仅用户端静态，已发布）
 
 2026-11-15 18:00:30（UTC+8）已发布到 `releases/20261115-helper-reference-cache-017-notice-ui`，继承实际前版 `releases/20261115-helper-reference-cache-017`；实现提交 `8523f31d8fd9c9deb19d5b6e9affdb032b1a5898`。视频审核失败的标题、详情和重试操作共用一行，正文显示两行完整摘要；长原因进入视口内的详情弹窗，避免正文被压成半行的滚动条。失败/暂停时的历史数量入口移至标题旁，保留原视频播放区；原节点重试、上传、生成、检查点、费用与模型逻辑保持。图片既有官方帮助链接保持。
