@@ -70,6 +70,7 @@ func preparedCanvasVideoContent(params VideoParamsDTO, req contract.RequestDTO) 
 
 // commitCanvasNodeVideo 仅核对执行连接和占用并持久化原任务，不读取素材字节。
 func (s *service) commitCanvasNodeVideo(ctx context.Context, workflowID string, node NodeDTO, params VideoParamsDTO, refs []domain.CanvasVideoReference, prompt string, run RunDTO) (string, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return "", err
@@ -84,9 +85,9 @@ func (s *service) commitCanvasNodeVideo(ctx context.Context, workflowID string, 
 	if err := s.otherVideoRunConflict(ctx, workflowID, node.ID, "canvas"); err != nil {
 		return "", err
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return "", err
 	}

@@ -12,6 +12,15 @@ import (
 var canvasWorkerID = regexp.MustCompile(`^[A-Za-z0-9_-]{16,80}$`)
 var canvasRecoveryJobID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
+type canvasClaimSessionKey struct{}
+
+// HTTP 回执直接使用同一鉴权、同一账号锁内的会话快照，不再另外全量读取一次。
+func (s *service) ClaimCanvasVideoNextWithSession(ctx context.Context, token string, req domain.CanvasVideoClaim) (domain.CanvasVideoClaimResult, error) {
+	var session domain.CanvasVideoSession
+	job, err := s.ClaimCanvasVideoNext(context.WithValue(ctx, canvasClaimSessionKey{}, &session), token, req)
+	return domain.CanvasVideoClaimResult{Job: job, Session: session}, err
+}
+
 func canvasSessionIndex(state domain.CanvasVideoState, device, session string) int {
 	return slices.IndexFunc(state.Sessions, func(s domain.CanvasVideoSession) bool { return s.ID == session && s.DeviceID == device })
 }
@@ -49,8 +58,9 @@ func canvasReclaimable(j domain.CanvasVideoJob) bool {
 }
 
 func (s *service) CanvasVideoSessionStatus(ctx context.Context, token, session string) (domain.CanvasVideoSession, error) {
-	s.lockCanvasTimed(ctx)
-	defer s.canvasMu.Unlock()
+	canvasMu := s.canvasTokenMutex(ctx, token)
+	s.lockCanvasTimed(ctx, canvasMu)
+	defer canvasMu.Unlock()
 	_, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
 		return domain.CanvasVideoSession{}, err
@@ -67,6 +77,7 @@ func (s *service) CanvasVideoSessionStatus(ctx context.Context, token, session s
 func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req domain.CanvasVideoClaim) (*domain.CanvasVideoWork, error) {
 	ctx, finishTiming := s.traceCanvasRequest(ctx, "claim_next")
 	defer finishTiming()
+	canvasMu := s.canvasTokenMutex(ctx, token)
 	if !canvasWorkerID.MatchString(req.RequestID) || !canvasWorkerID.MatchString(req.WorkerID) || !canvasWorkerID.MatchString(req.SessionID) || len(req.Active) > 2 || len(req.RecoverJobIDs) > 100 || slices.ContainsFunc(req.RecoverJobIDs, func(id string) bool { return !canvasRecoveryJobID.MatchString(id) }) {
 		return nil, canvasError("工作器领取身份无效")
 	}
@@ -74,11 +85,13 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 	if worker.SessionID != req.SessionID || worker.WorkerID != req.WorkerID {
 		return nil, ErrUnauthorized
 	}
-	if err := s.reconcileCanvasDevice(ctx, token); err != nil {
-		return nil, err
+	var reconcileErr error
+	ctx, reconcileErr = s.reconcileCanvasDevice(ctx, token)
+	if reconcileErr != nil {
+		return nil, reconcileErr
 	}
-	s.lockCanvasTimed(ctx)
-	defer s.canvasMu.Unlock()
+	s.lockCanvasTimed(ctx, canvasMu)
+	defer canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
 		return nil, err
@@ -86,8 +99,10 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 	if !canvasConnectionAccepts(state, device) {
 		return nil, canvasError("该连接已暂停领取，请在辅助程序显式开始领取")
 	}
+	metadataChanged := false
 	for i := range state.Devices {
 		if state.Devices[i].ID == device {
+			old := state.Devices[i]
 			if state.Devices[i].SchedulerVersion < 1 {
 				state.Devices[i].SchedulerVersion = 1
 			}
@@ -96,6 +111,7 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 			if version := domain.CanvasClient(ctx).Version; validCanvasClientVersion(version) {
 				state.Devices[i].Version = version
 			}
+			metadataChanged = old.Version != state.Devices[i].Version || old.ReferencesVersion != state.Devices[i].ReferencesVersion || old.RetryVersion != state.Devices[i].RetryVersion || old.SchedulerVersion != state.Devices[i].SchedulerVersion
 		}
 	}
 	index := canvasSessionIndex(state, device, req.SessionID)
@@ -106,9 +122,13 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 		}
 		state.Sessions = append(state.Sessions, domain.CanvasVideoSession{ID: req.SessionID, DeviceID: device})
 		index = len(state.Sessions) - 1
+		metadataChanged = true
 	}
 	if state.Sessions[index].Cleaning || state.Sessions[index].Closed {
 		return nil, canvasError("该本地配置已进入清理，不能继续领取")
+	}
+	if response, ok := ctx.Value(canvasClaimSessionKey{}).(*domain.CanvasVideoSession); ok {
+		defer func() { *response = state.Sessions[index] }()
 	}
 	now := time.Now()
 	inflight, reserved := 0, 0
@@ -125,8 +145,12 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 			}
 			if !canvasTerminal(*j) {
 				j.LeaseUntil = now.Add(2 * time.Minute)
+				metadataChanged = true
 			}
-			return canvasWork(*j), s.saveCanvasState(ctx, owner, state)
+			if metadataChanged {
+				return canvasWork(*j), s.saveCanvasState(ctx, owner, state)
+			}
+			return canvasWork(*j), nil
 		}
 		if canvasTerminal(*j) {
 			continue
@@ -196,5 +220,8 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 		}
 		return canvasWork(*j), nil
 	}
-	return nil, s.saveCanvasState(ctx, owner, state)
+	if metadataChanged {
+		return nil, s.saveCanvasState(ctx, owner, state)
+	}
+	return nil, nil
 }

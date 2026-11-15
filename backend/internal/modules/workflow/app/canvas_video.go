@@ -35,6 +35,7 @@ func canvasJobIndex(state domain.CanvasVideoState, id, device string) int {
 }
 
 func (s *service) CanvasVideoDevices(ctx context.Context) ([]domain.CanvasVideoDevice, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return nil, err
@@ -42,9 +43,9 @@ func (s *service) CanvasVideoDevices(ctx context.Context) ([]domain.CanvasVideoD
 	if s.canvasVideos == nil {
 		return []domain.CanvasVideoDevice{}, nil
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +59,7 @@ func (s *service) CanvasVideoDevices(ctx context.Context) ([]domain.CanvasVideoD
 	return devices, nil
 }
 func (s *service) CanvasVideoPairing(ctx context.Context) (domain.BrowserVideoPairing, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return domain.BrowserVideoPairing{}, err
@@ -65,9 +67,9 @@ func (s *service) CanvasVideoPairing(ctx context.Context) (domain.BrowserVideoPa
 	if ctxutil.IsReadOnly(ctx) || s.canvasVideos == nil {
 		return domain.BrowserVideoPairing{}, ErrUnauthorized
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return domain.BrowserVideoPairing{}, err
 	}
@@ -88,9 +90,10 @@ func (s *service) PairCanvasVideo(ctx context.Context, code, name, runtime, vers
 	if name == "" || len([]rune(name)) > 40 || !slices.Contains([]string{"electron", "chrome"}, runtime) || !validCanvasClientVersion(version) {
 		return nil, canvasError("连接名称、运行方式或客户端版本无效")
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, owner)
+	canvasMu := s.canvasMutexForOwner(ctx, owner)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -114,17 +117,16 @@ func (s *service) PairCanvasVideo(ctx context.Context, code, name, runtime, vers
 func (s *service) canvasAuth(ctx context.Context, token string) (int64, string, domain.CanvasVideoState, error) {
 	owner, device, state, err := s.canvasAuthState(ctx, token)
 	if err == nil {
-		for i := range state.Devices {
-			if state.Devices[i].ID == device {
-				state.Devices[i].LastSeen = time.Now()
-			}
-		}
+		s.touchCanvasDevice(owner, device, &state)
 	}
 	return owner, device, state, err
 }
 
 // 纯鉴权保留原心跳时间，配置池可低频持久化在线状态。
 func (s *service) canvasAuthState(ctx context.Context, token string) (int64, string, domain.CanvasVideoState, error) {
+	if owner, device, state, ok := s.cachedCanvasAuth(ctx, token); ok {
+		return owner, device, state, nil
+	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 4 || parts[0] != "cv" || s.canvasVideos == nil {
 		return 0, "", domain.CanvasVideoState{}, ErrUnauthorized
@@ -133,7 +135,7 @@ func (s *service) canvasAuthState(ctx context.Context, token string) (int64, str
 	if err != nil || owner <= 0 {
 		return 0, "", domain.CanvasVideoState{}, ErrUnauthorized
 	}
-	state, err := s.canvasVideos.Load(ctx, owner)
+	state, err := s.loadCanvasState(ctx, owner)
 	if err != nil {
 		return 0, "", state, err
 	}
@@ -170,6 +172,7 @@ func (s *service) canvasVideoModels(ctx context.Context) ([]VideoModelDTO, error
 	return out, nil
 }
 func (s *service) canvasActive(ctx context.Context, wf string, nodeIDs ...string) (bool, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	if s.canvasVideos == nil {
 		return false, nil
 	}
@@ -186,9 +189,9 @@ func (s *service) canvasActive(ctx context.Context, wf string, nodeIDs ...string
 			return j.WorkflowID == wf && canvasPending(j) && slices.Contains(nodeIDs, j.NodeID)
 		}), nil
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return false, err
 	}
@@ -352,6 +355,7 @@ func canvasRun(j domain.CanvasVideoJob) RunDTO {
 	return r
 }
 func (s *service) canvasVideoRun(ctx context.Context, wf, id string) (RunDTO, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return RunDTO{}, err
@@ -359,9 +363,9 @@ func (s *service) canvasVideoRun(ctx context.Context, wf, id string) (RunDTO, er
 	if s.canvasVideos == nil {
 		return RunDTO{}, ErrRunNotFound
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return RunDTO{}, err
 	}
@@ -372,6 +376,7 @@ func (s *service) canvasVideoRun(ctx context.Context, wf, id string) (RunDTO, er
 	return canvasRun(state.Jobs[i]), nil
 }
 func (s *service) projectCanvasRun(ctx context.Context, wf string, detail *WorkflowDetail, f workflowFile) error {
+	canvasMu := s.canvasUserMutex(ctx)
 	if s.canvasVideos == nil {
 		return nil
 	}
@@ -379,9 +384,9 @@ func (s *service) projectCanvasRun(ctx context.Context, wf string, detail *Workf
 	if err != nil {
 		return err
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return err
 	}

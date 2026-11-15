@@ -17,6 +17,13 @@ func canvasFixture(t *testing.T, runtime string) (*service, context.Context, str
 	t.Helper()
 	s := newTestService(t)
 	s.canvasVideos = repository.NewCanvasVideoStore(t.TempDir(), nil)
+	t.Cleanup(func() {
+		s.imageDeliveryLifecycle.Lock()
+		s.imageDeliveryClosing = true
+		s.imageDeliveryCancel()
+		s.imageDeliveryLifecycle.Unlock()
+		s.imageDeliveryWG.Wait()
+	})
 	ctx := testWorkflowContext()
 	p, err := s.CanvasVideoPairing(ctx)
 	if err != nil {

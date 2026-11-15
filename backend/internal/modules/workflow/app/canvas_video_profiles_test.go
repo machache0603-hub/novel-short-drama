@@ -22,10 +22,10 @@ func TestCanvasProfilesLegacyUnknownIntentStaysOnOriginalStorage(t *testing.T) {
 	original := canvasNext(t, s, token, &legacy)
 	checkpoint := canvasGrantSubmit(t, s, token, legacy, original)
 	u, _ := workflowUser(owner)
-	s.canvasMu.Lock()
+	s.canvasAccount(1).mu.Lock()
 	state, err := s.canvasVideos.Load(owner, u.ID)
 	if err != nil {
-		s.canvasMu.Unlock()
+		s.canvasAccount(1).mu.Unlock()
 		t.Fatal(err)
 	}
 	state.Sessions = nil
@@ -36,7 +36,7 @@ func TestCanvasProfilesLegacyUnknownIntentStaysOnOriginalStorage(t *testing.T) {
 		}
 	}
 	err = s.canvasVideos.Save(owner, u.ID, state)
-	s.canvasMu.Unlock()
+	s.canvasAccount(1).mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,11 +163,11 @@ func TestCanvasProfilesCleanupRequiresConfirmedTerminalReceipts(t *testing.T) {
 	b := canvasNext(t, s, token, &req, a.ID)
 	canvasGrantSubmit(t, s, token, req, a)
 	canvasGrantSubmit(t, s, token, req, b)
-	s.canvasMu.Lock()
+	s.canvasAccount(1).mu.Lock()
 	u, _ := workflowUser(owner)
 	state, err := s.canvasVideos.Load(owner, u.ID)
 	if err != nil {
-		s.canvasMu.Unlock()
+		s.canvasAccount(1).mu.Unlock()
 		t.Fatal(err)
 	}
 	for i := range state.Jobs {
@@ -178,7 +178,7 @@ func TestCanvasProfilesCleanupRequiresConfirmedTerminalReceipts(t *testing.T) {
 		}
 	}
 	err = s.saveCanvasState(owner, u.ID, state)
-	s.canvasMu.Unlock()
+	s.canvasAccount(1).mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -300,12 +300,13 @@ func canvasUsageRecord(ctx context.Context, owner int64, j domain.CanvasVideoJob
 
 // 仅管理员详情调用。旧任务只投影已有快照，不补造事件、不保存、不触发任务恢复。
 func (s *service) attachCanvasUsage(ctx context.Context, r *domain.UsageRecord) error {
+	canvasMu := &s.canvasAccount(r.UserID).mu
 	if s.canvasVideos == nil || r.Canvas != nil || r.ExecutionMode != "canvas_protocol_personal" || r.UserID <= 0 || r.ID != canvasUsageID(r.UserID, r.RunID) {
 		return nil
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, r.UserID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, r.UserID)
 	if err != nil {
 		return err
 	}

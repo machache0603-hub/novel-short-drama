@@ -89,7 +89,7 @@ func (s *service) canvasControlAuth(ctx context.Context, token string) (int64, s
 	if err != nil || owner <= 0 {
 		return 0, "", domain.CanvasVideoState{}, ErrUnauthorized
 	}
-	state, err := s.canvasVideos.Load(ctx, owner)
+	state, err := s.loadCanvasState(ctx, owner)
 	if err != nil {
 		return 0, "", state, err
 	}
@@ -102,38 +102,37 @@ func (s *service) canvasControlAuth(ctx context.Context, token string) (int64, s
 }
 
 func (s *service) CanvasVideoConnection(ctx context.Context, token string) (domain.CanvasConnectionStatus, error) {
-	s.lockCanvasTimed(ctx)
-	defer s.canvasMu.Unlock()
+	canvasMu := s.canvasTokenMutex(ctx, token)
+	s.lockCanvasTimed(ctx, canvasMu)
+	defer canvasMu.Unlock()
 	owner, device, state, err := s.canvasControlAuth(ctx, token)
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
 	}
-	// Status polling is also a device heartbeat; it never advances task state.
-	for i, d := range state.Devices {
-		if d.ID == device && canvasConnectionState(d) != "revoked" && time.Since(d.LastSeen) > 20*time.Second {
-			state.Devices[i].LastSeen = time.Now()
-			if err = s.canvasVideos.Save(ctx, owner, state); err != nil {
-				return domain.CanvasConnectionStatus{}, err
-			}
+	for _, d := range state.Devices {
+		if d.ID == device && canvasConnectionState(d) != "revoked" {
+			s.touchCanvasDevice(owner, device, &state)
+			break
 		}
 	}
 	return canvasConnectionSnapshot(state, device), nil
 }
 
 func (s *service) StartCanvasVideoConnection(ctx context.Context, token string) (domain.CanvasConnectionStatus, error) {
+	canvasMu := s.canvasTokenMutex(ctx, token)
 	if ctxutil.IsReadOnly(ctx) {
 		return domain.CanvasConnectionStatus{}, ErrUnauthorized
 	}
-	s.lockCanvasTimed(ctx)
+	s.lockCanvasTimed(ctx, canvasMu)
 	owner, device, _, err := s.canvasControlAuth(ctx, token)
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
 	}
 	unlock := s.lockCanvasConnection(owner, device)
 	defer unlock()
-	s.lockCanvasTimed(ctx)
-	defer s.canvasMu.Unlock()
+	s.lockCanvasTimed(ctx, canvasMu)
+	defer canvasMu.Unlock()
 	_, _, state, err := s.canvasControlAuth(ctx, token)
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
@@ -157,12 +156,13 @@ func (s *service) StartCanvasVideoConnection(ctx context.Context, token string) 
 }
 
 func (s *service) StopCanvasVideoConnection(ctx context.Context, token string) (domain.CanvasConnectionStatus, error) {
+	canvasMu := s.canvasTokenMutex(ctx, token)
 	if ctxutil.IsReadOnly(ctx) {
 		return domain.CanvasConnectionStatus{}, ErrUnauthorized
 	}
-	s.lockCanvasTimed(ctx)
+	s.lockCanvasTimed(ctx, canvasMu)
 	owner, device, _, err := s.canvasControlAuth(ctx, token)
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
 	}
@@ -170,12 +170,13 @@ func (s *service) StopCanvasVideoConnection(ctx context.Context, token string) (
 }
 
 func (s *service) DisconnectCanvasVideoConnection(ctx context.Context, token string) (domain.CanvasConnectionStatus, error) {
+	canvasMu := s.canvasTokenMutex(ctx, token)
 	if ctxutil.IsReadOnly(ctx) {
 		return domain.CanvasConnectionStatus{}, ErrUnauthorized
 	}
-	s.lockCanvasTimed(ctx)
+	s.lockCanvasTimed(ctx, canvasMu)
 	owner, device, _, err := s.canvasControlAuth(ctx, token)
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
 	}
@@ -198,6 +199,7 @@ func canvasDisconnectError(value domain.CanvasConnectionStatus) error {
 }
 
 func (s *service) DisconnectCanvasVideo(ctx context.Context, device string, stopTasks bool) (domain.CanvasConnectionStatus, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
@@ -210,9 +212,9 @@ func (s *service) DisconnectCanvasVideo(ctx context.Context, device string, stop
 	}
 	unlock := s.lockCanvasConnection(u.ID, device)
 	defer unlock()
-	s.lockCanvasTimed(ctx)
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	s.lockCanvasTimed(ctx, canvasMu)
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
 	}
@@ -237,23 +239,24 @@ func (s *service) DisconnectCanvasVideo(ctx context.Context, device string, stop
 // then follows the established workflow->canvas lock order. A crash can leave a
 // stopped unpublished task, never a newly permitted generation; retry finishes it.
 func (s *service) stopCanvasConnection(ctx context.Context, owner int64, device string, revoke bool) (domain.CanvasConnectionStatus, error) {
+	canvasMu := &s.canvasAccount(owner).mu
 	ctx = ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: owner})
 	unlockControl := s.lockCanvasConnection(owner, device)
 	defer unlockControl()
-	s.lockCanvasTimed(ctx)
-	state, err := s.canvasVideos.Load(ctx, owner)
+	s.lockCanvasTimed(ctx, canvasMu)
+	state, err := s.loadCanvasState(ctx, owner)
 	if err != nil {
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 		return domain.CanvasConnectionStatus{}, err
 	}
 	index := slices.IndexFunc(state.Devices, func(d domain.CanvasVideoDevice) bool { return d.ID == device })
 	if index < 0 {
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 		return domain.CanvasConnectionStatus{}, ErrNotFound
 	}
 	if canvasConnectionState(state.Devices[index]) == "revoked" {
 		value := canvasConnectionSnapshot(state, device)
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 		return value, nil
 	}
 	state.Devices[index].State = "paused"
@@ -269,14 +272,14 @@ func (s *service) stopCanvasConnection(ctx context.Context, owner int64, device 
 		}
 	}
 	err = s.saveCanvasState(ctx, owner, state)
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
 	}
 	for workflowID := range workflows {
 		unlock := s.lockWorkflow(ctx, workflowID)
-		s.lockCanvasTimed(ctx)
-		latest, loadErr := s.canvasVideos.Load(ctx, owner)
+		s.lockCanvasTimed(ctx, canvasMu)
+		latest, loadErr := s.loadCanvasState(ctx, owner)
 		if loadErr == nil {
 			for i := range latest.Jobs {
 				j := &latest.Jobs[i]
@@ -290,15 +293,15 @@ func (s *service) stopCanvasConnection(ctx context.Context, owner int64, device 
 				loadErr = saveErr
 			}
 		}
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 		unlock()
 		if loadErr != nil {
 			return domain.CanvasConnectionStatus{}, loadErr
 		}
 	}
-	s.lockCanvasTimed(ctx)
-	defer s.canvasMu.Unlock()
-	state, err = s.canvasVideos.Load(ctx, owner)
+	s.lockCanvasTimed(ctx, canvasMu)
+	defer canvasMu.Unlock()
+	state, err = s.loadCanvasState(ctx, owner)
 	if err != nil {
 		return domain.CanvasConnectionStatus{}, err
 	}

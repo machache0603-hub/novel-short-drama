@@ -45,11 +45,11 @@ func TestCanvasRequestTimingSlowRequestAlwaysRecorded(t *testing.T) {
 	var output bytes.Buffer
 	s := &service{logger: slog.New(slog.NewJSONHandler(&output, nil))}
 	ctx, finish := s.traceCanvasRequest(context.Background(), "events")
-	s.canvasMu.Lock()
+	s.canvasAccount(1).mu.Lock()
 	done := make(chan struct{})
-	go func() { s.lockCanvasTimed(ctx); s.canvasMu.Unlock(); close(done) }()
+	go func() { s.lockCanvasTimed(ctx, &s.canvasAccount(1).mu); s.canvasAccount(1).mu.Unlock(); close(done) }()
 	time.Sleep(210 * time.Millisecond)
-	s.canvasMu.Unlock()
+	s.canvasAccount(1).mu.Unlock()
 	<-done
 	finish()
 	if output.Len() == 0 || domain.CanvasTiming(ctx).CanvasWaitNS.Load() <= 0 {

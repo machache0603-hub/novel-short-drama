@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"backend/internal/modules/workflow/domain"
@@ -19,9 +21,47 @@ import (
 // CanvasVideoStore uses its own table/directory and the application canvas mutex.
 // Like existing workflow execution this is a single-backend-instance registry.
 type CanvasVideoStore struct {
-	status connectorStatusCache
-	root   string
-	pool   *pgxpool.Pool
+	knownOwners sync.Map
+	versions    sync.Map
+	status      connectorStatusCache
+	root        string
+	pool        *pgxpool.Pool
+}
+
+// OwnerExists 只探测账号是否存在；已知账号不再进行 I/O。不读取任务正文。
+func (s *CanvasVideoStore) OwnerExists(ctx context.Context, owner int64) (bool, error) {
+	if _, ok := s.knownOwners.Load(owner); ok {
+		return true, nil
+	}
+	if s.pool != nil {
+		var exists bool
+		err := s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM workflow_canvas_video WHERE user_id=$1)", owner).Scan(&exists)
+		if err == nil && exists {
+			s.knownOwners.Store(owner, true)
+		}
+		return exists, err
+	}
+	info, err := os.Stat(filepath.Join(s.root, fmt.Sprintf("%d.json", owner)))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	exists := info.Mode().IsRegular()
+	if exists {
+		s.knownOwners.Store(owner, true)
+	}
+	return exists, nil
+}
+
+// Version 仅作本次请求的乐观复核，不持久化，不替代外层任务互斥锁。
+func (s *CanvasVideoStore) Version(owner int64) uint64 {
+	value, ok := s.versions.Load(owner)
+	if !ok {
+		return 0
+	}
+	return value.(*atomic.Uint64).Load()
 }
 
 func NewCanvasVideoStore(root string, pool *pgxpool.Pool) *CanvasVideoStore {
@@ -91,6 +131,9 @@ func (s *CanvasVideoStore) Load(ctx context.Context, owner int64) (domain.Canvas
 		return domain.CanvasVideoState{}, err
 	}
 	err = json.Unmarshal(data, &state)
+	if err == nil {
+		s.knownOwners.Store(owner, true)
+	}
 	return state, err
 }
 func (s *CanvasVideoStore) Save(ctx context.Context, owner int64, state domain.CanvasVideoState) (saveErr error) {
@@ -98,6 +141,9 @@ func (s *CanvasVideoStore) Save(ctx context.Context, owner int64, state domain.C
 	defer func() { domain.RecordCanvasStateTiming(ctx, true, started, size, len(state.Jobs)) }()
 	defer func() {
 		if saveErr == nil {
+			s.knownOwners.Store(owner, true)
+			value, _ := s.versions.LoadOrStore(owner, &atomic.Uint64{})
+			value.(*atomic.Uint64).Add(1)
 			s.refreshStatus(owner, state)
 		}
 	}()

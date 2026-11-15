@@ -91,10 +91,10 @@ func TestNodeVideoAssetPreparationDoesNotHoldConnectorLocks(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("未进入素材准备")
 			}
-			if !s.canvasMu.TryLock() {
+			if !s.canvasAccount(1).mu.TryLock() {
 				t.Fatal("素材读取期间持有画布协议全局锁")
 			}
-			s.canvasMu.Unlock()
+			s.canvasAccount(1).mu.Unlock()
 			if !s.browserMu.TryLock() {
 				t.Fatal("素材读取期间持有原生全局锁")
 			}

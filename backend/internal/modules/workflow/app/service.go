@@ -123,8 +123,9 @@ type service struct {
 	nodeVideoPrepareSlots     chan struct{}
 	nodeImagePrepareSlots     chan struct{}
 	imageRecoveryReady        atomic.Bool // 启动恢复已登记全部持久图片任务后才可判定孤立任务
-	canvasMu                  sync.Mutex
+	canvasAccounts            sync.Map
 	canvasTimingSequence      atomic.Uint64
+	canvasUsageSync           canvasUsageSynchronizer
 	canvasVideos              *repository.CanvasVideoStore
 	batchWorkers              sync.Map
 	batchUser                 func(context.Context, int64) (ctxutil.User, error)

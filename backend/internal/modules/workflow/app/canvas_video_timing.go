@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"backend/internal/modules/workflow/domain"
@@ -35,9 +36,9 @@ func (s *service) traceCanvasRequest(ctx context.Context, operation string) (con
 	}
 }
 
-func (s *service) lockCanvasTimed(ctx context.Context) {
+func (s *service) lockCanvasTimed(ctx context.Context, mu *sync.Mutex) {
 	started := time.Now()
-	s.canvasMu.Lock()
+	mu.Lock()
 	if timing := domain.CanvasTiming(ctx); timing != nil {
 		timing.CanvasWaitNS.Add(int64(time.Since(started)))
 	}

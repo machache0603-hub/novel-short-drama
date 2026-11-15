@@ -195,6 +195,7 @@ func TestCanvasRetryUnavailableStatesAndRetention(t *testing.T) {
 				state.Sessions = nil
 			case "offline":
 				state.Devices[0].LastSeen = time.Now().Add(-time.Hour)
+				s.canvasAccount(1).heartbeats[canvasDeviceKey{u.ID, state.Devices[0].ID}] = canvasHeartbeat{seen: state.Devices[0].LastSeen, durable: state.Devices[0].LastSeen}
 			case "old-client":
 				state.Devices[0].RetryVersion = 0
 			case "unknown-code":

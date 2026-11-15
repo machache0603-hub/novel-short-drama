@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"sort"
 
 	"backend/internal/modules/workflow/execution"
 	workflowhttp "backend/internal/modules/workflow/http"
@@ -183,6 +184,14 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 	svc.videoLinks = newVideoAssetLinks(assets)
 	if pool != nil {
 		svc.withTx = database.NewTxManager(pool).WithTx
+	}
+	owners := make([]int64, 0, len(canvasStates))
+	for owner := range canvasStates {
+		owners = append(owners, owner)
+	}
+	sort.Slice(owners, func(a, b int) bool { return owners[a] < owners[b] })
+	for _, owner := range owners {
+		svc.enqueueCanvasUsage(owner, canvasStates[owner])
 	}
 	return &Module{svc: svc, h: workflowhttp.NewHandler(svc), example: &repository.ExampleStore{Path: filepath.Join(fsRepo.Root(), "example-canvas.json"), Pool: pool}}, nil
 }

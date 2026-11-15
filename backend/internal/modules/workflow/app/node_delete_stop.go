@@ -9,6 +9,7 @@ import (
 // 未提交的取消，已提交的结束本站等待，费用沿用原停止规则。
 // 批次任务由 stopDeletedBatchItems 处理；图片任务继续出图并存入资产库，不在此停止。
 func (s *service) deletedRunTargets(ctx context.Context, wf string, deleted []string, kept []NodeDTO) []string {
+	canvasMu := s.canvasUserMutex(ctx)
 	if len(deleted) == 0 {
 		return nil
 	}
@@ -51,8 +52,8 @@ func (s *service) deletedRunTargets(ctx context.Context, wf string, deleted []st
 	}
 	s.mu.Unlock()
 	if s.canvasVideos != nil {
-		s.canvasMu.Lock()
-		state, loadErr := s.canvasVideos.Load(ctx, u.ID)
+		canvasMu.Lock()
+		state, loadErr := s.loadCanvasState(ctx, u.ID)
 		if loadErr == nil {
 			for _, j := range state.Jobs {
 				if j.WorkflowID == wf && gone[j.NodeID] && !canvasTerminal(j) {
@@ -60,7 +61,7 @@ func (s *service) deletedRunTargets(ctx context.Context, wf string, deleted []st
 				}
 			}
 		}
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 	}
 	if s.browserVideos == nil {
 		return targets

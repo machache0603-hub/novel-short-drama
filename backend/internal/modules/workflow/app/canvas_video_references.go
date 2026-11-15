@@ -149,9 +149,10 @@ func canvasReferences(req contract.RequestDTO) ([]domain.CanvasVideoReference, e
 func (s *service) CanvasVideoReference(ctx context.Context, token, id, assetID string) (domain.CanvasVideoReference, []byte, error) {
 	ctx, finishTiming := s.traceCanvasRequest(ctx, "reference")
 	defer finishTiming()
-	s.lockCanvasTimed(ctx)
+	canvasMu := s.canvasTokenMutex(ctx, token)
+	s.lockCanvasTimed(ctx, canvasMu)
 	owner, device, state, err := s.canvasAuth(ctx, token)
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if err != nil {
 		return domain.CanvasVideoReference{}, nil, err
 	}
@@ -178,7 +179,7 @@ func (s *service) CanvasVideoReference(ctx context.Context, token, id, assetID s
 		return domain.CanvasVideoReference{}, nil, canvasError("参考素材内容已变更，请结束原任务后重新发送")
 	}
 	// Revocation, stop, or attempt changes during storage I/O must not release bytes.
-	s.lockCanvasTimed(ctx)
+	s.lockCanvasTimed(ctx, canvasMu)
 	_, currentDevice, latest, err := s.canvasAuth(ctx, token)
 	if err == nil {
 		i = canvasJobIndex(latest, id, currentDevice)
@@ -186,7 +187,7 @@ func (s *service) CanvasVideoReference(ctx context.Context, token, id, assetID s
 			err = ErrRunNotFound
 		}
 	}
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if err != nil {
 		return domain.CanvasVideoReference{}, nil, err
 	}

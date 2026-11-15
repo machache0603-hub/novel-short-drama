@@ -95,8 +95,8 @@ func TestNodeVideoStatusFourChannelsOnlyReadsRequestedTasks(t *testing.T) {
 			var unlock func()
 			var active func() (bool, error)
 			if s.canvasVideos != nil {
-				s.canvasMu.Lock()
-				unlock = s.canvasMu.Unlock
+				s.canvasAccount(1).mu.Lock()
+				unlock = s.canvasAccount(1).mu.Unlock
 				active = func() (bool, error) { return s.canvasActive(ctx, wf, "83") }
 			} else {
 				s.browserMu.Lock()

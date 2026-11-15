@@ -24,6 +24,19 @@ func enableUsage(t *testing.T, s *service) {
 		t.Fatal(err)
 	}
 	s.usage = store
+	registerUsageCleanup(t, s)
+}
+func registerUsageCleanup(t *testing.T, s *service) {
+	t.Helper()
+	t.Cleanup(func() {
+		s.imageDeliveryLifecycle.Lock()
+		s.imageDeliveryClosing = true
+		if s.imageDeliveryCancel != nil {
+			s.imageDeliveryCancel()
+		}
+		s.imageDeliveryLifecycle.Unlock()
+		s.imageDeliveryWG.Wait()
+	})
 }
 func usageList(t *testing.T, s *service) []domain.UsageRecord {
 	t.Helper()

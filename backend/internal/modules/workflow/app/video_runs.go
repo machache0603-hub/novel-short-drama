@@ -150,6 +150,7 @@ type storedVideoRunRepository interface {
 }
 
 func (s *service) VideoRuns(ctx context.Context, workflowID string) ([]RunDTO, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return nil, err
@@ -261,8 +262,8 @@ func (s *service) VideoRuns(ctx context.Context, workflowID string) ([]RunDTO, e
 		add(run.snapshot(), run.videoNodeID)
 	}
 	if s.canvasVideos != nil {
-		s.canvasMu.Lock()
-		state, e := s.canvasVideos.Load(ctx, u.ID)
+		canvasMu.Lock()
+		state, e := s.loadCanvasState(ctx, u.ID)
 		if e == nil {
 			for _, j := range state.Jobs {
 				if j.WorkflowID == workflowID && (canvasPending(j) || j.Run.VideoNodeID != "" || rank(j.ID) > 0) {
@@ -270,7 +271,7 @@ func (s *service) VideoRuns(ctx context.Context, workflowID string) ([]RunDTO, e
 				}
 			}
 		}
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 		if e != nil {
 			return nil, e
 		}

@@ -121,6 +121,7 @@ func holdCanvasReviewSession(state *domain.CanvasVideoState, job domain.CanvasVi
 }
 
 func (s *service) CanvasVideoRetryStatus(ctx context.Context, workflowID, id string) (domain.CanvasVideoRetryStatus, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil || s.canvasVideos == nil {
 		return domain.CanvasVideoRetryStatus{}, ErrUnauthorized
@@ -129,9 +130,9 @@ func (s *service) CanvasVideoRetryStatus(ctx context.Context, workflowID, id str
 	if err != nil {
 		return domain.CanvasVideoRetryStatus{}, err
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return domain.CanvasVideoRetryStatus{}, err
 	}
@@ -151,6 +152,7 @@ func (s *service) CanvasVideoRetryStatus(ctx context.Context, workflowID, id str
 // One explicit action produces one new run. Deduplication is a child lookup;
 // no field of the original terminal job/checkpoint is changed, even on replay.
 func (s *service) RetryCanvasVideo(ctx context.Context, workflowID, id string) (string, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	u, err := workflowUser(ctx)
 	if err != nil || ctxutil.IsReadOnly(ctx) || s.canvasVideos == nil {
 		return "", ErrUnauthorized
@@ -161,10 +163,10 @@ func (s *service) RetryCanvasVideo(ctx context.Context, workflowID, id string) (
 	if err != nil {
 		return "", err
 	}
-	s.canvasMu.Lock()
-	initial, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	initial, err := s.loadCanvasState(ctx, u.ID)
 	si := canvasJobIndex(initial, id, "")
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if err != nil {
 		return "", err
 	}
@@ -177,9 +179,9 @@ func (s *service) RetryCanvasVideo(ctx context.Context, workflowID, id string) (
 	if err = s.otherVideoRunConflict(ctx, workflowID, initial.Jobs[si].NodeID, "canvas"); err != nil {
 		return "", err
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
+	state, err := s.loadCanvasState(ctx, u.ID)
 	if err != nil {
 		return "", err
 	}

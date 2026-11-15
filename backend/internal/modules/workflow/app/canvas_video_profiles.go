@@ -10,8 +10,9 @@ import (
 
 // 这里只登记本地浏览器配置及任务归属，不接收 Cookie 或指纹内容。
 func (s *service) CanvasVideoProfiles(ctx context.Context, token string) (domain.CanvasVideoProfilePool, error) {
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
+	canvasMu := s.canvasTokenMutex(ctx, token)
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuthState(ctx, token)
 	if err != nil {
 		return domain.CanvasVideoProfilePool{}, err
@@ -26,11 +27,12 @@ func (s *service) CanvasVideoProfiles(ctx context.Context, token string) (domain
 			changed = true
 		}
 	}
+	s.touchCanvasDevice(owner, device, &state)
 	for i, d := range state.Devices {
 		if d.ID == device {
 			result.Sequence = d.ProfileSequence
-			if time.Since(d.LastSeen) > 20*time.Second || d.SchedulerVersion < 2 || d.RetryVersion != domain.CanvasClient(ctx).RetryVersion || validCanvasClientVersion(domain.CanvasClient(ctx).Version) && d.Version != domain.CanvasClient(ctx).Version {
-				state.Devices[i].LastSeen = time.Now()
+			if d.SchedulerVersion < 2 || d.RetryVersion != domain.CanvasClient(ctx).RetryVersion || validCanvasClientVersion(domain.CanvasClient(ctx).Version) && d.Version != domain.CanvasClient(ctx).Version {
+				s.touchCanvasDevice(owner, device, &state)
 				state.Devices[i].SchedulerVersion = 2
 				if version := domain.CanvasClient(ctx).Version; validCanvasClientVersion(version) {
 					state.Devices[i].Version = version
@@ -55,14 +57,17 @@ func (s *service) CanvasVideoProfiles(ctx context.Context, token string) (domain
 }
 
 func (s *service) AcquireCanvasVideoProfile(ctx context.Context, token string, req domain.CanvasVideoProfileRequest) (*domain.CanvasVideoSession, error) {
+	canvasMu := s.canvasTokenMutex(ctx, token)
 	if !canvasWorkerID.MatchString(req.RequestID) || req.Sequence == 0 || req.Capacity < 1 || req.Capacity > 16 {
 		return nil, canvasError("本地配置申请无效")
 	}
-	if err := s.reconcileCanvasDevice(ctx, token); err != nil {
-		return nil, err
+	var reconcileErr error
+	ctx, reconcileErr = s.reconcileCanvasDevice(ctx, token)
+	if reconcileErr != nil {
+		return nil, reconcileErr
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
 		return nil, err
@@ -123,11 +128,12 @@ func (s *service) AcquireCanvasVideoProfile(ctx context.Context, token string, r
 }
 
 func (s *service) CleanupCanvasVideoProfile(ctx context.Context, token, id string, confirm bool) (map[string]any, error) {
+	canvasMu := s.canvasTokenMutex(ctx, token)
 	if !canvasWorkerID.MatchString(id) {
 		return nil, canvasError("本地配置身份无效")
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
+	canvasMu.Lock()
+	defer canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
 		return nil, err

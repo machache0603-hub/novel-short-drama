@@ -30,6 +30,7 @@ func (s *service) checkCanvasBatchDevice(ctx context.Context, ref string) error 
 
 // 调用方持有工作流锁。每项先记录运行编号，再创建本站任务，重启只核对原编号。
 func (s *service) advanceCanvasVideoBatch(ctx context.Context, f workflowFile) (bool, error) {
+	canvasMu := s.canvasUserMutex(ctx)
 	r := f.VideoBatch
 	before := *copyBatch(r)
 	if stopOrphanedBatchItems(f) {
@@ -53,8 +54,8 @@ func (s *service) advanceCanvasVideoBatch(ctx context.Context, f workflowFile) (
 		if item.RunID == "" || batchItemTerminal(item.Status) {
 			continue
 		}
-		s.canvasMu.Lock()
-		state, loadErr := s.canvasVideos.Load(ctx, u.ID)
+		canvasMu.Lock()
+		state, loadErr := s.loadCanvasState(ctx, u.ID)
 		index := canvasJobIndex(state, item.RunID, "")
 		if loadErr == nil && index >= 0 {
 			j := state.Jobs[index]
@@ -74,7 +75,7 @@ func (s *service) advanceCanvasVideoBatch(ctx context.Context, f workflowFile) (
 		} else if loadErr == nil {
 			item.Status, item.Message = "review", "原任务记录待核对，不会自动重新生成"
 		}
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 		if loadErr != nil {
 			return true, loadErr
 		}
@@ -102,9 +103,9 @@ func (s *service) advanceCanvasVideoBatch(ctx context.Context, f workflowFile) (
 				break
 			}
 			device, _ := canvasModel(node.Model)
-			s.canvasMu.Lock()
-			connectionState, stateErr := s.canvasVideos.Load(ctx, u.ID)
-			s.canvasMu.Unlock()
+			canvasMu.Lock()
+			connectionState, stateErr := s.loadCanvasState(ctx, u.ID)
+			canvasMu.Unlock()
 			if stateErr != nil {
 				return true, stateErr
 			}
@@ -162,11 +163,12 @@ func (s *service) advanceCanvasVideoBatch(ctx context.Context, f workflowFile) (
 }
 
 func (s *service) controlCanvasVideoBatch(ctx context.Context, f workflowFile, req domain.VideoBatchAction, user ctxutil.User) (*domain.VideoBatchDTO, error) {
+	canvasMu := &s.canvasAccount(user.ID).mu
 	r := f.VideoBatch
-	s.canvasMu.Lock()
-	state, loadErr := s.canvasVideos.Load(ctx, user.ID)
+	canvasMu.Lock()
+	state, loadErr := s.loadCanvasState(ctx, user.ID)
 	if loadErr != nil {
-		s.canvasMu.Unlock()
+		canvasMu.Unlock()
 		return nil, loadErr
 	}
 	for i := range r.Batch.Items {
@@ -174,7 +176,7 @@ func (s *service) controlCanvasVideoBatch(ctx context.Context, f workflowFile, r
 			r.Batch.Items[i].Submitted = state.Jobs[index].WriteGrants["exec_intent"]
 		}
 	}
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	switch req.Action {
 	case "pause":
 		if r.Batch.Status == "running" {
@@ -212,8 +214,8 @@ func (s *service) controlCanvasVideoBatch(ctx context.Context, f workflowFile, r
 	if err := s.storeDefinition(ctx, f); err != nil {
 		return nil, err
 	}
-	s.canvasMu.Lock()
-	state, loadErr = s.canvasVideos.Load(ctx, user.ID)
+	canvasMu.Lock()
+	state, loadErr = s.loadCanvasState(ctx, user.ID)
 	if loadErr == nil {
 		for i := range state.Jobs {
 			j := &state.Jobs[i]
@@ -232,9 +234,9 @@ func (s *service) controlCanvasVideoBatch(ctx context.Context, f workflowFile, r
 				j.Paused = true
 			}
 		}
-		loadErr = s.canvasVideos.Save(ctx, user.ID, state)
+		loadErr = s.writeCanvasState(ctx, user.ID, state)
 	}
-	s.canvasMu.Unlock()
+	canvasMu.Unlock()
 	if loadErr != nil {
 		return nil, loadErr
 	}

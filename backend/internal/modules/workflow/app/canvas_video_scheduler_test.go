@@ -139,12 +139,12 @@ func TestCanvasSchedulerLeaseTakeoverFencesLateOriginalWorker(t *testing.T) {
 	if err != nil || job != nil && job.ID == original.ID {
 		t.Fatal(job, err)
 	}
-	s.canvasMu.Lock()
+	s.canvasAccount(1).mu.Lock()
 	u, _ := workflowUser(owner)
 	state, _ := s.canvasVideos.Load(owner, u.ID)
 	state.Jobs[canvasJobIndex(state, original.ID, "")].LeaseUntil = time.Now().Add(-time.Minute)
 	err = s.canvasVideos.Save(owner, u.ID, state)
-	s.canvasMu.Unlock()
+	s.canvasAccount(1).mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}

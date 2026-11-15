@@ -19,12 +19,24 @@ import (
 
 func canvasUsageRead(t *testing.T, s *service, ctx context.Context, id string) domain.UsageRecord {
 	t.Helper()
+	waitCanvasUsage(t, s)
 	u, _ := workflowUser(ctx)
 	r, err := s.usage.Get(ctx, canvasUsageID(u.ID, id))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r
+}
+
+func waitCanvasUsage(t *testing.T, s *service) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { s.imageDeliveryWG.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+		t.Fatal("用量补写未完成")
+	}
 }
 
 func TestCanvasUsageBothRuntimesLifecycleAndProgressDedup(t *testing.T) {
@@ -220,7 +232,9 @@ func TestCanvasUsageSyncFailureAndRestartKeepOriginalEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	registerUsageCleanup(t, s)
 	_, id := canvasWorkflow(t, s, ctx, device)
+	waitCanvasUsage(t, s)
 	if err = os.Rename(root, root+"-saved"); err != nil {
 		t.Fatal(err)
 	}

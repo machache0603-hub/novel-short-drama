@@ -33,6 +33,10 @@ type canvasVideoScheduler interface {
 	CanvasVideoSessionStatus(context.Context, string, string) (domain.CanvasVideoSession, error)
 }
 
+type canvasVideoSchedulerWithSession interface {
+	ClaimCanvasVideoNextWithSession(context.Context, string, domain.CanvasVideoClaim) (domain.CanvasVideoClaimResult, error)
+}
+
 type canvasVideoProfiles interface {
 	CanvasVideoProfiles(context.Context, string) (domain.CanvasVideoProfilePool, error)
 	AcquireCanvasVideoProfile(context.Context, string, domain.CanvasVideoProfileRequest) (*domain.CanvasVideoSession, error)
@@ -179,6 +183,11 @@ func (h *Handler) RegisterCanvasVideoWorkerRoutes(mux *http.ServeMux) {
 		worker("POST /api/canvas-video/claim-next", func(w http.ResponseWriter, r *http.Request) {
 			var req domain.CanvasVideoClaim
 			if !decodeBrowser(w, r, &req) {
+				return
+			}
+			if combined, ok := h.svc.(canvasVideoSchedulerWithSession); ok {
+				value, err := combined.ClaimCanvasVideoNextWithSession(r.Context(), browserToken(r), req)
+				browserResponse(w, value, err)
 				return
 			}
 			value, err := scheduler.ClaimCanvasVideoNext(r.Context(), browserToken(r), req)
