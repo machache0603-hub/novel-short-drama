@@ -50,6 +50,14 @@ function sameAcceptedReceipt(job, local, remote) {
   return ['workspaceId','itemId','requestId'].every(key => typeof local[key] === 'string' && local[key] && local[key] === remote[key]) && ['canvas_id','canvas_sub_id'].every(key => typeof local.taskIds?.[key] === 'string' && local.taskIds[key] && local.taskIds[key] === remote.taskIds?.[key]);
 }
 
+// 复用记录只在较短时间内有效；豆包对象地址的保留期未公开，过期后回退为正常上传。
+const REUSE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+function receiptFields(value) {
+  const out = {};
+  for (const key of ['uri','vid','width','height','format','codec','duration']) if (value[key] !== undefined) out[key] = value[key];
+  return out;
+}
+
 class Store {
   constructor(root, safeStorage) { this.root = root; this.safeStorage = safeStorage; }
   async config() {
@@ -97,10 +105,36 @@ class Store {
     if (!['mp4', 'webm'].includes(format)) throw Error('invalid_media_format');
     return taskFile(path.join(this.root, 'media'), job, '.' + format);
   }
+  // 同一豆包会话（本执行配置）内已上传且登记成功的内容，按 SHA256 记录豆包回执，供同会话后续任务跳过上传。
+  // 只存豆包返回的对象地址与尺寸等公开回执，不存 Cookie、令牌或签名地址；跨会话不可见。
+  reusableUploadFile(reference) {
+    if (!/^[a-f0-9]{64}$/.test(reference?.sha256 || '') || !['image','video'].includes(reference.kind)) throw Error('invalid_reference_identity');
+    return path.join(this.root, 'upload-reuse', reference.sha256 + '-' + reference.kind + '.json');
+  }
+  async reusableUpload(job, reference, maxAgeMs = REUSE_MAX_AGE_MS, now = Date.now()) {
+    let record;
+    try { record = await readJson(this.reusableUploadFile(reference)); } catch { return; }
+    if (!record || record.schemaVersion !== 1 || record.sessionId !== (job.sessionId || '') || record.sha256 !== reference.sha256 || record.kind !== reference.kind || record.mime !== reference.mime || record.size !== reference.size) return;
+    if (!Number.isSafeInteger(record.registeredAt) || now - record.registeredAt > maxAgeMs || record.registeredAt > now + 60000) return;
+    try { return references.validateReceipt({ ...record.receipt, assetId:reference.assetId, sha256:reference.sha256, referenceIndex:reference.referenceIndex }, reference); } catch { return; }
+  }
+  async recordReusableUploads(job, checkpoint, now = Date.now()) {
+    const refs = job.references || [];
+    for (const [index, receipt] of (checkpoint?.references || []).entries()) {
+      const reference = refs[index];
+      if (!reference || receipt?.phase !== 'registered' || receipt.assetId !== reference.assetId || receipt.sha256 !== reference.sha256) continue;
+      let value;
+      try { value = references.validateReceipt({ ...receipt, referenceIndex:index, phase:undefined, resourceId:undefined }, { ...reference, referenceIndex:index }); } catch { continue; }
+      const file = this.reusableUploadFile(reference), old = await readJson(file).catch(() => null);
+      if (old?.schemaVersion === 1 && old.sessionId === (job.sessionId || '') && JSON.stringify(old.receipt) === JSON.stringify(receiptFields(value))) continue;
+      await writeJson(file, { schemaVersion:1, sessionId:job.sessionId || '', sha256:reference.sha256, kind:reference.kind, mime:reference.mime, size:reference.size, registeredAt:now, receipt:receiptFields(value) });
+    }
+  }
+  forgetReusableUpload(reference) { return fs.rm(this.reusableUploadFile(reference), { force:true }); }
   async clearMedia(job) {
     for (const extension of ['mp4','webm']) await fs.rm(this.mediaFile(job, extension), { force:true });
     for (let referenceIndex=0;referenceIndex<11;referenceIndex++) await fs.rm(this.referenceFile(job,{referenceIndex}),{force:true});
   }
 }
 
-module.exports = { writeJson, readJson, validateBaseUrl, taskFile, pendingJobs, ensureReplaceable, sameAcceptedReceipt, Store };
+module.exports = { REUSE_MAX_AGE_MS, writeJson, readJson, validateBaseUrl, taskFile, pendingJobs, ensureReplaceable, sameAcceptedReceipt, Store };

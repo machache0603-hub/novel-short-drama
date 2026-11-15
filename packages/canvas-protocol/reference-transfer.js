@@ -79,7 +79,7 @@
     return new TextDecoder().decode(out);
   }
   // Only bounded file chunks cross MAIN; website credentials stay in this worker.
-  async function uploadReference({ worker, job, reference, requestId, page, authorize, dispatched, record, observe, signal, pool=resources, guard = async () => {} }) {
+  async function uploadReference({ worker, job, reference, requestId, page, authorize, dispatched, record, observe, signal, cache, reuse, pool=resources, guard = async () => {} }) {
     const timing={assetId:reference.assetId,sha256:reference.sha256,referenceIndex:reference.referenceIndex,bytes:reference.size};
     let releaseBytes,releaseUpload,bytes,started=false,verified=false;
     const checked = async (action, input = {}) => {
@@ -88,10 +88,33 @@
       return result;
     };
     try {
+    // 同一豆包会话已上传并登记过同一内容：只按原流程持久意图并取得许可，不再下载或上传字节。
+    // 复用记录读取或校验失败时只回退为正常上传，不影响任务。
+    let receipt;
+    if (reuse) {
+      try {
+        const reused = await reuse(reference);
+        if (reused) receipt = references.validateReceipt({ ...reused, assetId:reference.assetId, sha256:reference.sha256, referenceIndex:reference.referenceIndex, phase:undefined, resourceId:undefined }, reference);
+      } catch { receipt = undefined; }
+    }
+    if (receipt) {
+      await guard();
+      const reserve=waitingSignal=>pool.takeUpload(uploadKey(job,requestId),waitingSignal&&signal?AbortSignal.any([waitingSignal,signal]):waitingSignal||signal);
+      releaseUpload=await authorize(reserve);
+      if(typeof releaseUpload!=='function')releaseUpload=await reserve();
+      // 复用不调用豆包上传，立即归还上传槽，不留未知上传句柄。
+      releaseUpload?.();releaseUpload=undefined;
+      started=true;dispatched?.();
+      if (record) { try { await record(receipt); } catch (error) { throw receiptFailure(error); } }
+      verified=true;timing.reused=true;
+      await guard();
+      return receipt;
+    }
     await guard(); await checked('ready', { kind: reference.kind });
     releaseBytes=await pool.takeBytes(reference.size,signal);await guard();
     let began=clock();
-    try{bytes=await worker.reference(job.id, job.attempt, reference);}finally{timing.downloadMs=elapsed(began);}
+    // 本机内容缓存按 SHA256 命中即读取本地副本，未命中时下载一次并写入；两者都已核对大小与 SHA256。
+    try{bytes=cache?await cache.read(reference,downloadSignal=>worker.reference(job.id, job.attempt, reference, downloadSignal),{signal}):await worker.reference(job.id, job.attempt, reference);}finally{timing.downloadMs=elapsed(began);}
     began=clock();
     await guard(); await checked('begin', { recoveryRevision:job.referenceRecovery || 0 });
     for (let offset = 0; offset < bytes.length; offset += CHUNK) {
@@ -131,7 +154,7 @@
       bytes=undefined;releaseBytes?.();
       // 未知上传保留槽和原句柄；继续时复用同一槽，不追加上传。
       if(!started||verified)releaseUpload?.();
-      if(observe&&Object.keys(timing).length>4)await observe({stage:'reference_upload',referenceTimings:[timing]});
+      if(observe&&!timing.reused&&Object.keys(timing).length>4)await observe({stage:'reference_upload',referenceTimings:[timing]});
     }
   }
   async function recoverReference({ job, reference, requestId, page, read, record, observe, signal, pool=resources, guard = async () => {} }) {

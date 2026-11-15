@@ -366,3 +366,21 @@ test('MAIN page transport has a fixed endpoint allowlist and no site credential'
   await call('cancel', identity);
   await assert.rejects(call('request', { ...identity, path: '/creativity/canvas_workspace/doc/get', body: {} }), /session_unavailable/);
 });
+
+test('同会话复用回执走完整流程：仍持久意图和许可，在新工作区重新登记后提交，不调用上传',{timeout:3000},async()=>{
+  const h=harness();h.job.params.mode='omni';h.job.references=[reference(0),reference(1)];h.job.prompt='{{ref:1}} {{ref:2}}';
+  const {uploadReference,createResources,createSerialQueue}=require('./reference-transfer.js');
+  const grants=[],recorded=[];let pageCalls=0,downloads=0;
+  await h.run({}, {parallelReferences:true,serialize:createSerialQueue(),authorizeWrite:async(cp,stage)=>{grants.push(stage||cp.stage);return true;},
+    uploadReference:(ref,key,authorize,dispatched)=>uploadReference({worker:{reference:async()=>{downloads++;}},job:h.job,reference:ref,requestId:key,authorize,dispatched,pool:createResources(),
+      page:async()=>{pageCalls++;return{ok:false,reason:'reference_upload_unavailable'};},
+      reuse:async value=>({uri:'tos-cn-i-fixture/reused-'+value.assetId,width:640,height:360,format:'png'}),record:async value=>{recorded.push(value);}})});
+  assert.equal(pageCalls,0);assert.equal(downloads,0);assert.equal(recorded.length,2);
+  assert.deepEqual(grants.filter(value=>/^(reference|register):/.test(value)),['reference:asset-0','reference:asset-1','register:asset-0','register:asset-1']);
+  const registrations=h.calls.filter(call=>call.path==='/alice/resource/register').map(call=>call.body.resource_list[0]);
+  assert.deepEqual(registrations.map(value=>value.uri),['tos-cn-i-fixture/reused-asset-0','tos-cn-i-fixture/reused-asset-1']);
+  assert.ok(registrations.every(value=>value.meta.image_meta.data.identifier.startsWith('mojian-canvas:'+h.job.id+':')),'登记标识属于新任务');
+  assert.ok(h.cp.references.every(value=>value.phase==='registered'&&value.resourceId));
+  const operation=h.calls.find(call=>call.path.endsWith('tool/exec')).body.req.execute_request.operation;
+  assert.deepEqual(operation.attachments.map(value=>value.image.uri),['tos-cn-i-fixture/reused-asset-0','tos-cn-i-fixture/reused-asset-1']);
+});

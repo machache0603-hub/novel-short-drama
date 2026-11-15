@@ -8,7 +8,7 @@ const progress = shared('progress.js');
 const scheduler = shared('scheduler.js');
 const { sameAcceptedReceipt } = require('./storage.cjs');
 const { downloadMedia, saveMedia } = require('./media.cjs');
-const { persistenceFailure, persistChecked } = require('./persistence-errors.cjs');
+const { persistenceFailure, persistChecked, retryTransport } = require('./persistence-errors.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown','retry_unavailable']);
 function safeReason(error) { const reason = error?.reason || error?.code || error?.message; return reasons.has(reason) ? reason : 'worker_error'; }
@@ -31,7 +31,7 @@ function attentionMessage(reason) {
   return messages[reason] || '原任务已保留，请在网页画布核对或继续。不会自动重新生成。';
 }
 
-async function executeTask({ job, active, api, sessionId, registry, store, heldTargets, createAccount, publish, transferGate }) {
+async function executeTask({ job, active, api, sessionId, registry, store, heldTargets, createAccount, publish, transferGate, referenceCache }) {
   const abortNetwork = () => api.abort?.();
   active.controller.signal.addEventListener('abort', abortNetwork, { once:true });
   if (active.controller.signal.aborted) abortNetwork();
@@ -57,8 +57,17 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     await persistChecked('checkpoint_save', () => store.saveCheckpoint(job, checkpoint));
     const diagnostic=safeDiagnostic({...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
     if (failure) await persistChecked('diagnostic_save', () => store.saveFailure(job, {...failure,...(diagnostic?{diagnostic}:{})}));
-    await persistChecked('event_report', () => api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? {reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) }));
+    await persistChecked('event_report', () => retryTransport(() => api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? {reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) }), { signal:active.controller.signal }));
     pendingUploadDiagnostic=undefined;
+    // 已登记成功的参考素材记入本会话复用表；写入失败只影响以后复用，不影响原任务。
+    if (checkpoint.references?.some(reference => reference?.phase === 'registered')) await store.recordReusableUploads?.(job, checkpoint).catch(() => {});
+  };
+  const reusedUploads = new Map();
+  const reuseUpload = async reference => {
+    if (referenceCache?.settings?.reuseUploads !== true) return;
+    const receipt = await store.reusableUpload?.(job, reference);
+    if (receipt) reusedUploads.set(reference.sha256, reference);
+    return receipt;
   };
   const observeUpload = value => serialize(async () => {
     let diagnostic;
@@ -139,7 +148,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       }
     };
     const result = await protocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
-      uploadReference: (reference, requestId, authorize, dispatched) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, dispatched, guard, signal:active.controller.signal,
+      uploadReference: (reference, requestId, authorize, dispatched) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, dispatched, guard, signal:active.controller.signal, cache:referenceCache, reuse:reuseUpload,
         record:receipt=>serialize(()=>persistChecked('receipt_save',()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt))),observe:observeUpload }),
       recoverReference: (reference, requestId, _cp, recoverySignal) => referenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard, signal:recoverySignal?AbortSignal.any([recoverySignal,active.controller.signal]):active.controller.signal,
         read:()=>serialize(()=>store.referenceReceipt(job,checkpoint,reference)),record:receipt=>serialize(()=>persistChecked('receipt_save',()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt))),observe:observeUpload }),
@@ -159,6 +168,8 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       let reason = safeReason(error);
       const diagnostic = safeDiagnostic({...error?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,error?.diagnostic?.referenceTimings)});
       let phase = ['attention','review','failed'].includes(error?.phase) ? error.phase : ['submission_unknown','create_unknown','node_unknown','identity_mismatch','reference_upload_unknown','reference_register_unknown'].includes(reason) ? 'review' : reason === 'generation_failed' ? 'failed' : 'attention';
+      // 复用的豆包地址登记失败时作废该记录，之后同内容改为正常上传。
+      if (reason === 'reference_register_unknown') for (const reference of reusedUploads.values()) await store.forgetReusableUpload?.(reference).catch(() => {});
       try { await store.saveFailure(job, { phase, reason, diagnostic }); }
       catch { reason = 'storage_unknown'; phase = 'attention'; }
       if (checkpointReadable && checkpoint.schemaVersion === 1) {

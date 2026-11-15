@@ -3,11 +3,11 @@ const ids = ['base-url','name','code','pair','badge','message','task','error','t
 const elements = Object.fromEntries([...ids,'disconnect','disconnect-confirm','confirm-disconnect','cancel-disconnect','disconnect-feedback','stop-install-update','stop-install-confirm','confirm-stop-install','cancel-stop-install'].map(id => [id, document.getElementById(id)]));
 const { validateCapacity, actionError, createActions } = window.CanvasHelperFeedback;
 let current = {}, capacityDirty = false, toastTimer, copyTimer, activeUpdateButton;
-const feedbackIds = { pair:'pair-status', toggle:'toggle-feedback', open:'open-feedback', original:'original-feedback', capacity:'profile-feedback', copy:'copy-feedback', update:'update-feedback',disconnect:'disconnect-feedback' };
+const feedbackIds = { cache:'cache-feedback', pair:'pair-status', toggle:'toggle-feedback', open:'open-feedback', original:'original-feedback', capacity:'profile-feedback', copy:'copy-feedback', update:'update-feedback',disconnect:'disconnect-feedback' };
 const actions = createActions({ changed: syncControls, slow: key => feedback(key, '仍在处理，请稍候；本次操作尚未结束。', 'pending') });
 function text(id, value) { if (elements[id]) elements[id].textContent = value; }
 function feedback(key, message, tone = 'success', announce = false) {
-  const node = elements[feedbackIds[key]];
+  const node = elements[feedbackIds[key]] || document.getElementById(feedbackIds[key]);
   if (node) { node.textContent = message; node.dataset.tone = tone; node.hidden = !message; }
   if(tone==='pending'&&elements['action-toast']){clearTimeout(toastTimer);elements['action-toast'].hidden=true;}
   if (announce && elements['action-toast']) {
@@ -44,6 +44,8 @@ function syncControls() {
   button('stop-install-update',updateLock,actions.busy('update')&&activeUpdateButton==='stop-install-update'?'正在停止并核验…':'停止本机全部任务并安装更新',actions.busy('update')&&activeUpdateButton==='stop-install-update');
   button('confirm-stop-install',updateLock,'确认停止并安装',actions.busy('update')&&activeUpdateButton==='stop-install-update');
   elements['cancel-stop-install'].disabled=updateLock;
+  const cacheBusy = actions.busy('cache'), cache = current.referenceCache;
+  for (const id of ['cache-enabled','cache-reuse','cache-limit','cache-limit-apply','cache-choose','cache-default','cache-clear']) { const node = document.getElementById(id); if (node) node.disabled = cacheBusy || !cache || (!cache.enabled && !['cache-enabled','cache-reuse'].includes(id)); }
 }
 function render(state) {
   current = state;
@@ -72,8 +74,38 @@ function render(state) {
   elements['profile-pool-panel'].hidden = state.automaticProfiles === false;
   elements['retained-connections'].hidden = !(state.retainedConnectionCount > 0||state.recoveryConnectionCount>0);
   text('retained-connections', [state.retainedConnectionCount>0?`${state.retainedConnectionCount} 份旧连接待核对`:'',state.recoveryConnectionCount>0?`${state.recoveryConnectionCount} 份恢复档案（不参与执行）`:''].filter(Boolean).join('；')+(state.retainedConnectionCount>0||state.recoveryConnectionCount>0?'。已确认结束的旧登记会自动清理，未知记录保留，不向新连接重新提交。':''));
+  renderReferenceCache(state.referenceCache);
   renderUpdate(state.update || {});
 }
+function formatBytes(value) {
+  const bytes = Number(value) || 0;
+  return bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + ' GB' : (bytes / 1024 ** 2).toFixed(1) + ' MB';
+}
+function renderReferenceCache(cache) {
+  const panel = document.getElementById('reference-cache-panel');
+  if (!panel) return;
+  panel.hidden = !cache;
+  if (!cache) return;
+  document.getElementById('cache-enabled').checked = cache.enabled === true;
+  document.getElementById('cache-reuse').checked = cache.reuseUploads === true;
+  text2('cache-directory', cache.directory + (cache.directory === cache.defaultDirectory ? '（默认）' : ''));
+  text2('cache-usage', cache.enabled ? `${formatBytes(cache.usedBytes)} / ${formatBytes(cache.maxBytes)} · ${cache.files || 0} 个文件` : '已关闭');
+  const limit = document.getElementById('cache-limit');
+  if (!limit.matches(':focus')) limit.value = String(Math.round(cache.maxBytes / 1024 ** 3));
+  syncControls();
+}
+function text2(id, value) { const node = document.getElementById(id); if (node) node.textContent = value; }
+function cacheAction(id, pending, operation, success) {
+  document.getElementById(id).addEventListener(id.startsWith('cache-enabled') || id === 'cache-reuse' ? 'change' : 'click', () => run('cache', pending, operation, state => {
+    renderReferenceCache(state); feedback('cache', success(state), 'success', true);
+  }, '缓存设置未能保存，原设置保持不变。', () => renderReferenceCache(current.referenceCache)));
+}
+cacheAction('cache-enabled', '正在保存缓存设置…', () => window.canvasHelper.setReferenceCacheEnabled(document.getElementById('cache-enabled').checked), state => state.enabled ? '已启用本机参考图缓存。' : '已关闭缓存，之后每次都从网站下载；已有缓存文件保留。');
+cacheAction('cache-reuse', '正在保存复用设置…', () => window.canvasHelper.setReferenceReuse(document.getElementById('cache-reuse').checked), state => state.reuseUploads ? '已开启同会话复用（实验）。' : '已关闭同会话复用，之后每次正常上传。');
+cacheAction('cache-limit-apply', '正在保存容量上限…', () => window.canvasHelper.setReferenceCacheLimit(Number(document.getElementById('cache-limit').value)), state => `容量上限已设为 ${formatBytes(state.maxBytes)}。`);
+cacheAction('cache-choose', '正在选择缓存位置…', () => window.canvasHelper.chooseReferenceCacheDirectory(), state => `缓存位置：${state.directory}。原位置的旧文件不会自动删除。`);
+cacheAction('cache-default', '正在恢复默认位置…', () => window.canvasHelper.resetReferenceCacheDirectory(), state => `已恢复默认缓存位置：${state.directory}。`);
+cacheAction('cache-clear', '正在清空缓存…', () => window.canvasHelper.clearReferenceCache(), () => '已清空缓存（正在使用的文件除外）。');
 function renderCapacityDraft() {
   const result = validateCapacity(elements['profile-capacity'].value);
   text('profile-draft-status', capacityDirty ? result.ok ? '有未应用的修改，点击“应用”后生效。' : result.message : '');

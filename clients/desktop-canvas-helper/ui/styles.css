@@ -28,11 +28,12 @@ h2 { font-size: 15px; font-weight: 650; line-height: 1.45; }
 .summary-item > span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; }
 .summary-item > strong { display: block; color: #e1e7ef; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.4; overflow-wrap: anywhere; }
 
-.workspace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "connection execution" "connection profiles" "chrome updates"; gap: 14px; align-items: stretch; }
+.workspace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "connection execution" "connection profiles" "cache chrome" "cache updates"; gap: 14px; align-items: stretch; }
 section { min-width: 0; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .connection-panel { grid-area: connection; }
 .execution-panel { grid-area: execution; }
 .profile-panel { grid-area: profiles; }
+.cache-panel { grid-area: cache; }
 .chrome-panel { grid-area: chrome; }
 .update-section { grid-area: updates; }
 .panel-description { font-size: 12px; line-height: 1.6; margin: 8px 0 14px; }
@@ -100,7 +101,7 @@ footer { margin-top: 16px; font-size: 11px; line-height: 1.65; }
 @media (max-width: 760px) {
   main { padding: 22px 20px 18px; }
   h1 { font-size: 24px; }
-  .workspace-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "connection" "execution" "profiles" "chrome" "updates"; }
+  .workspace-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "connection" "execution" "profiles" "cache" "chrome" "updates"; }
   section { padding: 18px; }
   .summary-item { padding: 10px 13px; }
   .summary-item > strong { font-size: 16px; }
@@ -125,3 +126,8 @@ footer { margin-top: 16px; font-size: 11px; line-height: 1.65; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+.check-row { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 8px 0; }
+.check-row input { width: auto; min-height: 0; margin: 0; }
+.cache-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 4px 0 12px; font-size: 12px; }
+.cache-facts dt { color: var(--muted); }
+.cache-facts dd { margin: 0; color: #e5eaf1; overflow-wrap: anywhere; }

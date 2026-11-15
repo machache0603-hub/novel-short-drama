@@ -1,5 +1,6 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, session, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, session, safeStorage, shell, dialog } = require('electron');
+const { createReferenceCache } = require('./reference-cache.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
@@ -26,7 +27,7 @@ const transferGate = scheduler.createGate(1);
 const VERSION = require('../package.json').version;
 const automaticProfiles = !process.argv.includes('--single-session');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-let ui, account, store, registry, runner, profilePool, chromeBroker, history, dataDirectory, config = {}, quitting = false, settingsInFlight = false;
+let ui, account, store, registry, runner, profilePool, chromeBroker, history, dataDirectory, referenceCache, config = {}, quitting = false, settingsInFlight = false, cacheSettingsInFlight = false;
 const heldTargets = new Map();
 const retainedPools = new Set();
 let updater, claimInFlight = false, pairInFlight = false, updatesPaused = false, maintenanceRunning=false, checkingConnection=false;
@@ -116,15 +117,30 @@ async function openAccount(show = false) {
   return account;
 }
 
+let cacheViewRefreshing = false, cacheViewDirty = false;
+async function refreshReferenceCacheView() {
+  if (!referenceCache) return;
+  cacheViewDirty = true;
+  if (cacheViewRefreshing) return;
+  cacheViewRefreshing = true;
+  try {
+    do {
+      cacheViewDirty = false;
+      const value = await referenceCache.state();
+      if (!cacheViewDirty) { view.referenceCache = value; publish({}); }
+    } while (cacheViewDirty);
+  } catch {} finally { cacheViewRefreshing = false; }
+}
+
 async function run(job, active) {
-  return require('./executor.cjs').executeTask({ job, active, api:client(), sessionId:config.scheduler?.sessionId, registry, store, heldTargets, createAccount, publish, transferGate });
+  return require('./executor.cjs').executeTask({ job, active, api:client(), sessionId:config.scheduler?.sessionId, registry, store, heldTargets, createAccount, publish, transferGate, referenceCache });
 }
 
 function makePool(connection,root,enabled,onState){
   return new ProfilePool({root,connection,safeStorage,scheduler,
     control,startFence,
     client:value=>createClient({baseUrl:value.baseUrl,token:value.token,fetch:globalThis.fetch,version:connection.runtime==='chrome'?connection.clientVersion||VERSION:VERSION,referencesVersion:1,retryVersion:1,sessionId:value.scheduler?.sessionId,workerId:value.scheduler?.workerId}),
-    run:input=>require('./executor.cjs').executeTask({...input,publish,transferGate}),
+    run:input=>require('./executor.cjs').executeTask({...input,publish,transferGate,referenceCache}),
     pages:profiles=>connection.runtime==='chrome'?createChromeProfilePages({app,profiles}):createElectronProfilePages({app,BrowserWindow,session,profiles}),
     enabled:()=>enabled()&&!updatesPaused&&!pairInFlight&&!quitting,onState,
   });
@@ -173,6 +189,10 @@ async function start() {
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   await app.whenReady();
   app.on('second-instance', () => { if (ui) { ui.show(); ui.focus(); } });
+  // 参考图缓存目录不在更新备份范围内（只备份任务记录），默认放在本机数据目录，可在界面改到其他磁盘。
+  referenceCache = createReferenceCache({ settingsFile: path.join(directory, 'reference-cache-settings.json'), defaultDirectory: path.join(directory, 'reference-cache-v1'), onChange: () => refreshReferenceCacheView() });
+  await referenceCache.load();
+  refreshReferenceCacheView();
   store = new Store(path.join(app.getPath('userData'), 'executor-v1'), safeStorage);
   history = new ConnectionHistory(path.join(directory,'retained-connections-v1'),safeStorage);
   config = await store.config();
@@ -232,6 +252,27 @@ async function start() {
   ui.webContents.on('will-navigate', event => event.preventDefault());
   ui.on('closed', () => { ui = null; if (!quitting) app.quit(); });
   ipcMain.handle('canvas-helper:state', event => { assertLocal(event); return view; });
+  const cacheSetting = async (event, operation) => {
+    assertLocal(event);
+    if (cacheSettingsInFlight) throw Error('reference_cache_busy');
+    cacheSettingsInFlight = true;
+    try { const value = await operation(); view.referenceCache = value; publish({}); return value; }
+    finally { cacheSettingsInFlight = false; }
+  };
+  ipcMain.handle('canvas-helper:reference-cache-enabled', (event, enabled) => cacheSetting(event, () => referenceCache.configure({ enabled: enabled === true })));
+  ipcMain.handle('canvas-helper:reference-cache-reuse', (event, enabled) => cacheSetting(event, () => referenceCache.configure({ reuseUploads: enabled === true })));
+  ipcMain.handle('canvas-helper:reference-cache-limit', (event, gigabytes) => cacheSetting(event, () => {
+    if (!Number.isSafeInteger(gigabytes) || gigabytes < 1 || gigabytes > 200) throw Error('invalid_reference_cache_limit');
+    return referenceCache.configure({ maxBytes: gigabytes * 1024 * 1024 * 1024 });
+  }));
+  ipcMain.handle('canvas-helper:reference-cache-clear', event => cacheSetting(event, () => referenceCache.clear()));
+  ipcMain.handle('canvas-helper:reference-cache-default', event => cacheSetting(event, () => referenceCache.configure({ directory: '' })));
+  ipcMain.handle('canvas-helper:reference-cache-choose', event => cacheSetting(event, async () => {
+    // 目录只能由用户在系统对话框里选择，网页内容不能传入任意路径。
+    const picked = await dialog.showOpenDialog(ui, { title: '选择参考图缓存位置', properties: ['openDirectory', 'createDirectory'] });
+    if (picked.canceled || !picked.filePaths?.[0]) return referenceCache.state();
+    return referenceCache.configure({ directory: path.join(picked.filePaths[0], 'MojianReferenceCache') });
+  }));
   ipcMain.handle('canvas-helper:pair', async (event, input) => {
     assertLocal(event); if (pairInFlight) return pairingFailure(Error('pairing_in_flight'));
     pairInFlight = true;

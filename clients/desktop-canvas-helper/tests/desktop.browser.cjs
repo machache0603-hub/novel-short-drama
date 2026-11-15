@@ -11,6 +11,7 @@ const { isDeepStrictEqual } = require('node:util');
 const root = path.resolve(__dirname, '../../..');
 const sourceArgIndex=process.argv.indexOf('--source-root'),sourceRoot=sourceArgIndex>=0?path.resolve(process.argv[sourceArgIndex+1]):root;
 const fullReferences=process.argv.includes('--all-references'),baseline=sourceRoot!==root;
+const cacheOnly=process.argv.includes('--reference-cache-only');
 const concurrency=require(path.join(root,'packages/canvas-protocol/tests/reference-concurrency-report.cjs'));
 const protocol = require(path.join(root, 'packages/canvas-protocol/core.js'));
 const { _electron } = require(require.resolve('playwright', { paths: [path.join(root, 'services/doubao-host')] }));
@@ -35,7 +36,9 @@ async function main() {
     const chunks = []; for await (const chunk of request) chunks.push(chunk);
     const bytes = Buffer.concat(chunks); let body; try { body = JSON.parse(bytes); } catch {}
     let result = null;
-    if (request.url.endsWith('/pair')) { assert.equal(body.runtime, 'electron'); result = { token: 'cv.electron-fixture', deviceId: 'electron-device' }; }
+    // 0.1.16 起开始/停止领取先向网站核对连接状态；隔离夹具始终返回本连接为 active。
+    if (request.url.includes('/api/canvas-video/connection')) result = { deviceId:'electron-device', state:'active', pendingJobs:[], unsettledJobCount:0, canForget:false };
+    else if (request.url.endsWith('/pair')) { assert.equal(body.runtime, 'electron'); result = { token: 'cv.electron-fixture', deviceId: 'electron-device' }; }
     else {
       assert.equal(request.headers.authorization, 'Bearer cv.electron-fixture');
       if (request.url.endsWith('/claim-next') || job?.references?.length && (request.url.endsWith('/result') || request.method === 'GET' && request.url.includes('/jobs/') && !request.url.includes('/references/'))) {
@@ -130,6 +133,34 @@ async function main() {
     await window.locator('#pair').click();
     await window.waitForFunction(() => document.getElementById('badge').textContent === '正在领取');
     const waitPhase = async wanted => { const start = Date.now(); while (!wanted.includes(job.phase)) { if (Date.now() - start > 45000) throw Error('Reference fixture timeout: ' + job.phase + ' ' + JSON.stringify(events.at(-1))); await new Promise(resolve => setTimeout(resolve, 100)); } };
+    if(cacheOnly){
+      const errors=[];window.on('pageerror',error=>errors.push(error.name));window.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+      assert.match(window.url(),/^file:/);assert.equal(await window.title(),'画布协议辅助程序');
+      assert.equal(await window.locator('h1').textContent(),'画布协议辅助程序');
+      assert.equal(await window.locator('vite-error-overlay, nextjs-portal').count(),0);
+      await application.evaluate(()=>Object.assign(globalThis.__canvasFixture,{node:null,referenceJob:true}));
+      job={id:'cv_electron_cache_usage',attempt:1,title:'隔离缓存用量刷新',model:'seedance-2.0-fast',prompt:'video {{ref 1}} image {{ref 2}}',params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},references:referenceFixtures.map(value=>structuredClone(value.reference)),phase:'preparing'};
+      await waitPhase(['done','attention','review','failed']);assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
+      // No cache-setting click or refresh IPC: the actual executor download must update the existing panel.
+      await window.waitForFunction(count=>document.getElementById('cache-usage').textContent.includes(`· ${count} 个文件`),referenceFixtures.length,{timeout:8000});
+      const usage=await window.locator('#cache-usage').textContent();
+      const cached=await window.evaluate(()=>window.canvasHelper.state());
+      assert.equal(cached.referenceCache.usedBytes,referenceFixtures.reduce((sum,value)=>sum+value.bytes.length,0));
+      const rows=(await fs.readdir(path.join(directory,'data/reference-cache-v1'),{recursive:true})).filter(name=>name.endsWith('.bin'));
+      assert.equal(rows.length,referenceFixtures.length);assert.equal(referenceReads.length,referenceFixtures.length);
+      assert.ok(job.checkpoint.references.every(value=>value.phase==='registered'));
+      const counters=await application.evaluate(()=>({uploads:globalThis.__canvasFixture.nativeUploads.length,submits:globalThis.__canvasFixture.submits}));
+      assert.deepEqual(counters,{uploads:referenceFixtures.length,submits:1});
+      await window.setViewportSize({width:1040,height:850});await window.locator('#reference-cache-panel').scrollIntoViewIfNeeded();
+      const desktopScreenshot=path.join(directory,'cache-usage-automatic-1040.png');await window.locator('#reference-cache-panel').screenshot({path:desktopScreenshot});
+      await window.locator('#cache-clear').click();await window.waitForFunction(()=>/0\.0 MB .* 0 个文件/.test(document.getElementById('cache-usage').textContent));
+      const cleared=(await fs.readdir(path.join(directory,'data/reference-cache-v1'),{recursive:true})).filter(name=>name.endsWith('.bin'));assert.equal(cleared.length,0);
+      await window.setViewportSize({width:440,height:900});await window.locator('#reference-cache-panel').scrollIntoViewIfNeeded();
+      assert.equal(await window.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+      const narrowScreenshot=path.join(directory,'cache-usage-cleared-440.png');await window.locator('#reference-cache-panel').screenshot({path:narrowScreenshot});
+      assert.deepEqual(errors,[]);
+      console.log(JSON.stringify({passed:true,cacheOnly:true,usage,checks:['actual executor cache writes update the panel without settings clicks','clear updates usage and removes cache files','registered original references and one fixture submission','page identity, nonblank, no overlay or console errors','1040 desktop and 440 narrow screenshots'],screenshots:[desktopScreenshot,narrowScreenshot],realUpload:false,realGeneration:false,productionBusinessRequests:0,directory}));return;
+    }
     if(fullReferences){
       job={id:'cv_electron_all_references',attempt:1,title:'隔离 10 图加 1 视频',model:'seedance-2.0-fast',prompt:referenceFixtures.map((_,i)=>'{{ref:'+(i+1)+'}}').join(' '),params:{mode:'omni',durationSec:15,aspectRatio:'16:9'},references:referenceFixtures.map(value=>structuredClone(value.reference)),phase:'preparing'};
       await waitPhase(['done','attention','review','failed']);assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
@@ -217,7 +248,9 @@ async function main() {
     await window.locator('#toggle').click();job.phase='preparing';job.referenceRecovery=1;
     await window.locator('#toggle').click();await waitPhase(['done','review','attention','failed']);assert.equal(job.checkpoint.workspaceId,originalWorkspace);
     assert.equal(job.phase,'done',JSON.stringify(events.at(-1)));
-    assert.equal(referenceReads.length-readsBefore,2,'original bytes are not downloaded or uploaded twice');
+    // 同内容参考图已由前面的任务下载并写入本机缓存时，本任务不再从网站下载；单独运行本段时缓存为空，各下载一次。
+    assert.equal(referenceReads.length-readsBefore,focusedRecovery?2:0,'original bytes are not downloaded twice; cached content is not downloaded again');
+    if(!focusedRecovery)assert.equal((await fs.readdir(path.join(directory,'data/reference-cache-v1'),{recursive:true})).filter(name=>name.endsWith('.bin')).length,2,'both references are kept in the local content cache');
     const continued=await application.evaluate(()=>({resumes:globalThis.__canvasFixture.resumes,uploads:globalThis.__canvasFixture.nativeUploads.length,submits:globalThis.__canvasFixture.submits}));
     assert.deepEqual(continued,{resumes:2,uploads:beforeRecovery.uploads+2,submits:beforeRecovery.submits+1});
     const uploadAudit=JSON.parse(await fs.readFile(path.join(directory,'data/executor-v1/upload-diagnostics/'+job.id+'-1.json'),'utf8'));assert.equal(uploadAudit.diagnostic.uploadFirst.code,4000);assert.equal(uploadAudit.diagnostic.uploadState,'upload_completed');assert.ok(uploadAudit.diagnostic.uploadHistory.some(item=>item.state==='resume_started'));assert.ok(!JSON.stringify(uploadAudit).includes('private fixture'));

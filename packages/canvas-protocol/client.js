@@ -15,6 +15,8 @@
     const base = normalizeBase(options.baseUrl), fetcher = options.fetch || globalThis.fetch;
     const controller = new AbortController();
     const requestSignal = timeout => AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]);
+    const referenceIdleMs = Number.isSafeInteger(options.referenceIdleMs) && options.referenceIdleMs > 0 ? options.referenceIdleMs : 60000;
+    const referenceTotalMs = Number.isSafeInteger(options.referenceTotalMs) && options.referenceTotalMs > 0 ? options.referenceTotalMs : 900000;
     let token = options.token || '';
     const call = async (path, method, body, attempt, raw) => {
       const headers = { Accept: 'application/json' };
@@ -38,21 +40,42 @@
       return value.data;
     };
     const jobPath = id => '/api/canvas-video/jobs/' + encodeURIComponent(id);
-    const reference = async (id, attempt, ref) => {
+    const reference = async (id, attempt, ref, downloadSignal = controller.signal) => {
       const maximum = ref?.kind === 'image' ? 20 * 1024 * 1024 : ref?.kind === 'video' ? 100 * 1024 * 1024 : 0;
       if (!maximum || !Number.isSafeInteger(ref.size) || ref.size < 1 || ref.size > maximum || !/^[a-f0-9]{64}$/.test(ref.sha256 || '')) throw error('reference_invalid');
+      // 大文件按“是否仍在收到数据”判断超时：连续 idle 毫秒无新数据才中止，另有总时长上限防止无限挂起。
+      const idle = new AbortController(); let idleTimer;
+      const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => idle.abort(), referenceIdleMs); };
+      // EXE 内容缓存可传入共享下载的独立 signal；旧调用仍由本任务的 abort() 取消。
+      const signal = AbortSignal.any([downloadSignal, idle.signal, AbortSignal.timeout(referenceTotalMs)]);
       let response;
-      try { response = await fetcher(base + jobPath(id) + '/references/' + encodeURIComponent(ref.assetId), { headers: { Authorization: 'Bearer ' + token, 'X-Canvas-Job-Attempt': String(attempt), ...(options.sessionId ? { 'X-Canvas-Session-ID': options.sessionId } : {}), ...(options.workerId ? { 'X-Canvas-Worker-ID': options.workerId } : {}), ...(options.referencesVersion === 1 ? { 'X-Canvas-References-Version': '1' } : {}), ...(/^\d+\.\d+\.\d+$/.test(options.version || '') ? { 'X-Canvas-Client-Version': options.version } : {}) }, credentials: 'omit', redirect: 'error', signal: requestSignal(180000) }); }
-      catch { throw error('transport_timeout'); }
-      if (!response.ok || Number(response.headers.get('content-length') || ref.size) !== ref.size || response.headers.get('content-type')?.split(';')[0] !== ref.mime || !response.body) throw error('reference_invalid');
-      const reader = response.body.getReader(), bytes=new Uint8Array(ref.size); let size = 0;
+      touch();
       try {
-        for (;;) { const { done, value } = await reader.read(); if (done) break; if (size+value.length > ref.size) { await reader.cancel(); throw error('reference_invalid'); } bytes.set(value,size);size+=value.length; }
-      } finally { reader.releaseLock(); }
-      if (size !== ref.size) throw error('reference_invalid');
-      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
-      if (hash !== ref.sha256) throw error('reference_invalid');
-      return bytes;
+        try { response = await fetcher(base + jobPath(id) + '/references/' + encodeURIComponent(ref.assetId), { headers: { Authorization: 'Bearer ' + token, 'X-Canvas-Job-Attempt': String(attempt), ...(options.sessionId ? { 'X-Canvas-Session-ID': options.sessionId } : {}), ...(options.workerId ? { 'X-Canvas-Worker-ID': options.workerId } : {}), ...(options.referencesVersion === 1 ? { 'X-Canvas-References-Version': '1' } : {}), ...(/^\d+\.\d+\.\d+$/.test(options.version || '') ? { 'X-Canvas-Client-Version': options.version } : {}) }, credentials: 'omit', redirect: 'error', signal }); }
+        catch { throw error('transport_timeout'); }
+        touch();
+        if (!response.ok || Number(response.headers.get('content-length') || ref.size) !== ref.size || response.headers.get('content-type')?.split(';')[0] !== ref.mime || !response.body) throw error('reference_invalid');
+        const reader = response.body.getReader(), bytes=new Uint8Array(ref.size); let size = 0;
+        // 中止时主动结束读取，避免底层连接不响应信号时一直挂起。
+        let cancellation;
+        const stop = () => cancellation ||= reader.cancel().catch(() => {});
+        signal.addEventListener('abort', stop, { once: true });
+        if (signal.aborted) stop();
+        try {
+          for (;;) {
+            if (signal.aborted) throw error('transport_timeout');
+            let chunk;
+            try { chunk = await reader.read(); } catch { throw error('transport_timeout'); }
+            if (signal.aborted) throw error('transport_timeout');
+            const { done, value } = chunk; if (done) break; touch();
+            if (size+value.length > ref.size) { await stop(); throw error('reference_invalid'); } bytes.set(value,size);size+=value.length;
+          }
+        } finally { signal.removeEventListener('abort', stop); try { await cancellation; } finally { reader.releaseLock(); } }
+        if (size !== ref.size) throw error('reference_invalid');
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+        if (hash !== ref.sha256) throw error('reference_invalid');
+        return bytes;
+      } finally { clearTimeout(idleTimer); }
     };
     return {
       abort: () => controller.abort(),
