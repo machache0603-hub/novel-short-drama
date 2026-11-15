@@ -159,7 +159,7 @@ async function start() {
     try{chromeBroker=await createChromeBroker({root:path.join(directory,'chrome-broker-v1'),safeStorage,makePool,onState:summary=>publish({chromePools:summary}),version:VERSION,paused:()=>updatesPaused||pairInFlight||quitting});view.chromeConnectionCode=chromeBroker.connectionCode;}
     catch{view.chromeBrokerUnavailable=true;}
   }
-  ui = new BrowserWindow({ width: 760, height: 850, minWidth: 440, minHeight: 620, show: !process.argv.includes('--smoke'), title: '画布协议辅助程序', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
+  ui = new BrowserWindow({ width: 1040, height: 850, minWidth: 440, minHeight: 620, show: !process.argv.includes('--smoke'), title: '画布协议辅助程序', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
   ui.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   ui.webContents.on('will-navigate', event => event.preventDefault());
   ui.on('closed', () => { ui = null; if (!quitting) app.quit(); });
