@@ -53,15 +53,19 @@ type CanvasUsage struct {
 	LoggedPercent     *float64               `json:"loggedPercent,omitempty"`
 }
 
-// Percent is the last confirmed browser generation percentage, or 100 after
-// result publication. Unknown preparation/transfer percentages stay absent.
+// Percent is an explicit time estimate when estimate metadata is present,
+// otherwise the last browser percentage, or 100 after result publication.
+// Unknown preparation/transfer percentages stay absent.
 // Paused/failed/cancelled records omit it entirely.
 type UsageProgress struct {
-	Phase     string          `json:"phase"`
-	Label     string          `json:"label"`
-	Percent   *float64        `json:"percent,omitempty"`
-	Queue     *QueueStatusDTO `json:"queue,omitempty"`
-	UpdatedAt string          `json:"updatedAt"`
+	GenerationStartedAt string          `json:"generationStartedAt,omitempty"`
+	GenerationElapsedMs *int64          `json:"generationElapsedMs,omitempty"`
+	GenerationAverageMs int64           `json:"generationAverageMs,omitempty"`
+	Phase               string          `json:"phase"`
+	Label               string          `json:"label"`
+	Percent             *float64        `json:"percent,omitempty"`
+	Queue               *QueueStatusDTO `json:"queue,omitempty"`
+	UpdatedAt           string          `json:"updatedAt"`
 }
 
 type BrowserUsage struct {

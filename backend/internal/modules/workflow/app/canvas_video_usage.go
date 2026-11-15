@@ -215,7 +215,10 @@ func canvasUsageRecord(ctx context.Context, owner int64, j domain.CanvasVideoJob
 		label += "：" + r.Error
 	}
 	progress := &domain.UsageProgress{Phase: "canvas_" + phase, Label: label, UpdatedAt: stamp}
-	if phase == "generating" && j.Reason == "" && canvasHasReceipt(j.Checkpoint) && j.GenerationPercent != nil && !math.IsNaN(*j.GenerationPercent) && !math.IsInf(*j.GenerationPercent, 0) && *j.GenerationPercent >= 0 && *j.GenerationPercent <= 100 {
+	if estimate := canvasEstimatedProgress(j, now); estimate != nil {
+		progress.Percent = &estimate.Progress
+		progress.GenerationStartedAt, progress.GenerationElapsedMs, progress.GenerationAverageMs = estimate.GenerationStartedAt, estimate.GenerationElapsedMs, estimate.GenerationAverageMs
+	} else if phase == "generating" && j.Reason == "" && canvasHasReceipt(j.Checkpoint) && j.GenerationPercent != nil && !math.IsNaN(*j.GenerationPercent) && !math.IsInf(*j.GenerationPercent, 0) && *j.GenerationPercent >= 0 && *j.GenerationPercent <= 100 {
 		value := *j.GenerationPercent
 		progress.Percent = &value
 	}
@@ -268,7 +271,11 @@ func canvasUsageRecord(ctx context.Context, owner int64, j domain.CanvasVideoJob
 	if progress.Percent != nil && phase == "generating" && (u.LoggedPercent == nil || math.Floor(*progress.Percent/10) > math.Floor(*u.LoggedPercent/10)) {
 		value := *progress.Percent
 		u.LoggedPercent = &value
-		add(fmt.Sprintf("原页面生成进度 %.1f%%", value))
+		if progress.GenerationStartedAt != "" {
+			add(fmt.Sprintf("生成进度时间估算 %.0f%%", value))
+		} else {
+			add(fmt.Sprintf("原页面生成进度 %.1f%%", value))
+		}
 	}
 	if partial {
 		r.Historical = true
@@ -300,6 +307,7 @@ func canvasUsageRecord(ctx context.Context, owner int64, j domain.CanvasVideoJob
 
 // 仅管理员详情调用。旧任务只投影已有快照，不补造事件、不保存、不触发任务恢复。
 func (s *service) attachCanvasUsage(ctx context.Context, r *domain.UsageRecord) error {
+	projectCanvasUsageEstimate(r, time.Now())
 	canvasMu := &s.canvasAccount(r.UserID).mu
 	if s.canvasVideos == nil || r.Canvas != nil || r.ExecutionMode != "canvas_protocol_personal" || r.UserID <= 0 || r.ID != canvasUsageID(r.UserID, r.RunID) {
 		return nil

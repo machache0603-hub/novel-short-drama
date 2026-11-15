@@ -89,7 +89,7 @@ export interface NodeRun {
   videoFailureCode?: string
   videoRetryRunId?: string
   queue?: import('../../../api/workflow').ApiQueueStatus
-  videoProgress?: { phase: string; progress: number; kind: string; label?: string }
+  videoProgress?: { phase: string; progress: number; kind: string; label?: string; generationStartedAt?: string; generationElapsedMs?: number; generationAverageMs?: number }
   canvasFailure?: { stage?: string; httpStatus?: number; businessCode?: number; assetStatus?: number; taskCode?: number; assetCode?: number }
   generationId?: string
   inputSnapshot?: { prompt: string; model: string }
@@ -134,6 +134,7 @@ export interface NodeView {
   videoProgressLabel?: string
   videoProgressKind?: import('./videoGenerationProgress').VideoProgressKind
   videoProgressCompact?: boolean
+  generationEstimate?: import('../../../hooks/useGenerationEstimate').GenerationEstimate
   videoPaused?: boolean
   videoResumeRunId?: string
   videoStopLabel?: string

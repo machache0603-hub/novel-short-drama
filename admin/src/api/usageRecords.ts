@@ -44,7 +44,7 @@ export interface UsageRecord {
 	imageDelivery?: { state: string; reason?: string; sha256?: string; failures: number; canRetry: boolean; canRefund: boolean }
   events?: { time: string; level: string; message: string }[]
   executionMode?: string
-  progress?: { phase: string; label: string; percent?: number; updatedAt: string; queue?: { position: number; total: number } }
+  progress?: { phase: string; label: string; percent?: number; updatedAt: string; queue?: { position: number; total: number }; generationStartedAt?: string; generationElapsedMs?: number; generationAverageMs?: number }
   browser?: { connectionName: string; lastSeen?: string; canvasSaved: boolean; submissionStarted: boolean; referenceCount: number; referenceTimings?: ReferenceTiming[] }
   canvas?: CanvasUsage
 }

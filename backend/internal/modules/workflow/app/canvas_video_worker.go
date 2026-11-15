@@ -359,6 +359,11 @@ func (s *service) UpdateCanvasVideo(ctx context.Context, token, id string, event
 			j.Reason = "generation_failed"
 		}
 	}
+	// Legacy already-accepted jobs keep their original progress behavior.
+	if j.GenerationStartedAt == nil && j.Submission != "accepted" && cp != nil && cp.Submission == "accepted" && slices.Contains([]string{"accepted", "generating", "downloading"}, event.Phase) {
+		started := time.Now().UTC()
+		j.GenerationStartedAt = &started
+	}
 	j.Phase = event.Phase
 	j.Revision++
 	if cp != nil {

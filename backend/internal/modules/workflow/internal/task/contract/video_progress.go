@@ -5,10 +5,13 @@ import "context"
 // Kind distinguishes stage milestones, browser-reported generation percentages,
 // uploaded-file counts, and indeterminate phases. Percentages alone never complete a task.
 type VideoProgressDTO struct {
-	Label    string  `json:"label,omitempty"`
-	Phase    string  `json:"phase"`
-	Progress float64 `json:"progress"`
-	Kind     string  `json:"kind"`
+	GenerationStartedAt string  `json:"generationStartedAt,omitempty"`
+	GenerationElapsedMs *int64  `json:"generationElapsedMs,omitempty"`
+	GenerationAverageMs int64   `json:"generationAverageMs,omitempty"`
+	Label               string  `json:"label,omitempty"`
+	Phase               string  `json:"phase"`
+	Progress            float64 `json:"progress"`
+	Kind                string  `json:"kind"`
 }
 
 type videoProgressKey struct{}

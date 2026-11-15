@@ -5,10 +5,12 @@ import { useOfficialImageHelp } from '../../../utils/imageErrors'
 import styles from '../styles/taskCardFeedback.module.css'
 import TaskCardNoticeDetails from './TaskCardNoticeDetails'
 import { useTaskCardNoticeDetails } from '../logic/useTaskCardNoticeDetails'
+import { useGenerationEstimate } from '../../../hooks/useGenerationEstimate'
 
 interface Props extends TaskCardMessage { priority?: 1 | 2; actionLabel?: string; actionDisabled?: boolean; onAction?: () => void; secondaryActionLabel?: string; onSecondaryAction?: () => void }
-export default function TaskCardNotice({ label, message, subject, details, helpUrl, helpLabel, tone = 'status', progress, progressKind, compactProgress, queue, full, priority = 1, actionLabel, actionDisabled, onAction, secondaryActionLabel, onSecondaryAction }: Props) {
-  const description = useTaskProgressDescription(progressKind, progress, compactProgress)
+export default function TaskCardNotice({ label, message, subject, details, helpUrl, helpLabel, tone = 'status', progress: reportedProgress, progressKind, compactProgress, generationEstimate, queue, full, priority = 1, actionLabel, actionDisabled, onAction, secondaryActionLabel, onSecondaryAction }: Props) {
+  const progress = useGenerationEstimate(generationEstimate, reportedProgress)
+  const description = useTaskProgressDescription(progressKind, progress, compactProgress, !!generationEstimate)
   const officialUrl = useOfficialImageHelp(helpUrl)
   const noticeDetails = useTaskCardNoticeDetails(label, message, tone, details, !!officialUrl)
   return <div className={styles.notice} data-tone={tone} data-full={full || undefined} data-details={noticeDetails ? true : undefined} data-priority={priority} role={tone === 'error' ? 'alert' : 'status'} aria-label={message ? `${label}：${subject ? subject + '，' : ''}${message}` : label} title={noticeDetails ? undefined : message || description.title || label}>

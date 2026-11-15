@@ -1,4 +1,5 @@
 import type { UsageRecord } from '../../../../api/usageRecords'
+import { useGenerationEstimate } from '../../../../hooks/useGenerationEstimate.ts'
 
 export const usageKinds = [
   { value: '', label: '全部类型' }, { value: 'text', label: '文本生成' },
@@ -71,11 +72,14 @@ export function usageCost(record: UsageRecord) {
 
 export function useUsageProgress(record: UsageRecord, checkedAt: number) {
   const value = record.progress?.percent
-  const percent = ['paused', 'failed', 'cancelled', 'rejected', 'interrupted'].includes(record.status) || typeof value !== 'number' || !Number.isFinite(value) ? undefined : Math.max(0, Math.min(100, value))
+  const reported = ['paused', 'failed', 'cancelled', 'rejected', 'interrupted'].includes(record.status) || typeof value !== 'number' || !Number.isFinite(value) ? undefined : Math.max(0, Math.min(100, value))
+  const progress = record.progress
+  const estimated = record.executionMode === 'canvas_protocol_personal' && record.status === 'running' && progress?.phase === 'canvas_generating' && !!progress.generationStartedAt && progress.generationElapsedMs != null && !!progress.generationAverageMs
+  const percent = useGenerationEstimate(estimated ? { key: progress.generationStartedAt!, elapsedMs: progress.generationElapsedMs!, averageMs: progress.generationAverageMs! } : undefined, reported)
   const browser = record.browser
   const elapsed = browser?.lastSeen ? checkedAt - Date.parse(browser.lastSeen) : NaN
   return {
-    label: record.progress?.label || statusLabel(record.status), percent,
+    label: record.progress?.label || statusLabel(record.status), percent, estimated,
     queue: record.progress?.queue ? `${record.progress.queue.position} / ${record.progress.queue.total}` : '',
     updatedAt: usageTime(record.progress?.updatedAt),
     connection: browser ? Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 90000 ? '浏览器在线' : '浏览器离线或未更新' : '',

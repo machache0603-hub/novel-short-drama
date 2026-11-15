@@ -266,6 +266,10 @@ func canvasProgress(phase, reason string) *contract.VideoProgressDTO {
 // Upload progress counts acknowledged original-file uploads. Preparation and
 // upload intents never count as completed files or as generation percentages.
 func canvasJobProgress(j domain.CanvasVideoJob) *contract.VideoProgressDTO {
+	return canvasJobProgressAt(j, time.Now())
+}
+
+func canvasJobProgressAt(j domain.CanvasVideoJob, now time.Time) *contract.VideoProgressDTO {
 	progress := canvasProgress(j.Phase, j.Reason)
 	if j.RetrySource != nil && (j.Phase == "queued" || j.Phase == "preparing") && j.Reason == "" {
 		progress.Label = "核对原任务"
@@ -296,6 +300,9 @@ func canvasJobProgress(j domain.CanvasVideoJob) *contract.VideoProgressDTO {
 		if d.UploadState == "receipt_unavailable" {
 			progress.Label += "。原记录已保留；无法恢复时请结束本站等待后重新发送"
 		}
+	}
+	if estimate := canvasEstimatedProgress(j, now); estimate != nil {
+		return estimate
 	}
 	if j.Phase == "generating" && j.Reason == "" && j.GenerationPercent != nil && *j.GenerationPercent >= 0 && *j.GenerationPercent <= 100 && canvasHasReceipt(j.Checkpoint) {
 		progress.Kind = "browser"

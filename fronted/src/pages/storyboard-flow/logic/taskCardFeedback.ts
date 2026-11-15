@@ -13,6 +13,7 @@ export interface TaskCardMessage {
   progress?: number
   progressKind?: 'browser' | 'indeterminate' | 'upload'
   compactProgress?: boolean
+  generationEstimate?: import('../../../hooks/useGenerationEstimate').GenerationEstimate
   queue?: string
   full?: boolean
 }
@@ -67,7 +68,7 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
     const compactProgress = node.videoProgressCompact
     return /^第 \d+\/\d+ 张参考图/.test(label)
       ? { label: '准备参考素材', message: label, progress: node.videoProgress, progressKind, full }
-      : { label, progress: node.videoProgress, progressKind, compactProgress, full }
+      : { label, progress: node.videoProgress, progressKind, compactProgress, generationEstimate: node.generationEstimate, full }
   }
   if (node.imageProgress != null) return { label: node.imageProgressCompact ? '新图生成中' : '图片生成中', progress: node.imageProgress, full }
   if (node.statusCls === 'stRunning' || node.statusCls === 'stQueued') return { label: node.statusCls === 'stQueued' ? '排队中' : '处理中', full }
@@ -75,7 +76,8 @@ export function taskCardStatus(node: NodeView): TaskCardMessage | undefined {
   if (node.mediaNotice === '已停止本地等待' || node.statusText === '已停止等待') return { label: '已停止等待' }
 }
 
-export function useTaskProgressDescription(progressKind: TaskCardMessage['progressKind'], progress?: number, compact = false) {
+export function useTaskProgressDescription(progressKind: TaskCardMessage['progressKind'], progress?: number, compact = false, estimated = false) {
+  if (estimated) return { label: '视频生成进度（时间估算）', title: '与生成页面采用相同的时间估算公式，不代表真实渲染进度；成片保存后才完成任务' }
   if (progressKind === 'upload') return { label: '上传素材进度', title: '按已完成上传的素材数量更新' }
   if (compact && progressKind === 'indeterminate') return { label: '视频生成进度', title: '视频完成并保存后结束任务' }
   if (progressKind === 'browser') return { label: '生成进度', title: '同步生成页面显示的百分比；成片下载并保存后才完成任务' }

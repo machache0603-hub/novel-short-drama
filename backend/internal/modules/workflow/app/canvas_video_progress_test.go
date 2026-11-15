@@ -55,6 +55,15 @@ func TestCanvasVideoNativeGenerationProgressPinsReceiptAndNeverCompletes(t *test
 	s, ctx, token, device := canvasFixture(t, "chrome")
 	wf, id := canvasWorkflow(t, s, ctx, device)
 	cp := canvasAccepted(t, s, ctx, token, id)
+	// Emulate an accepted task persisted before the estimate field existed.
+	legacy, err := s.canvasVideos.Load(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Jobs[0].GenerationStartedAt = nil
+	if err := s.canvasVideos.Save(ctx, 1, legacy); err != nil {
+		t.Fatal(err)
+	}
 	worker := domain.WithCanvasAttempt(ctx, 1)
 	cp.Phase = "generating"
 	if err := s.UpdateCanvasVideo(worker, token, id, domain.CanvasVideoEvent{Phase: "generating", Checkpoint: cp}); err != nil {

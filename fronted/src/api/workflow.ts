@@ -160,7 +160,7 @@ export interface ApiNodeRun {
 	videoFailureCode?: string
 	videoRetryRunId?: string
   queue?: ApiQueueStatus
-  videoProgress?: { phase: string; progress: number; kind: string; label?: string }
+  videoProgress?: { phase: string; progress: number; kind: string; label?: string; generationStartedAt?: string; generationElapsedMs?: number; generationAverageMs?: number }
   generationId?: string
   inputSnapshot?: { prompt: string; model: string }
   usage?: Usage

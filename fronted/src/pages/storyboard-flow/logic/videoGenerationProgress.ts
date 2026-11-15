@@ -1,5 +1,6 @@
 import type { NodeRun, RunStatus } from './types'
 import { canvasVideoPaused } from './videoExecutionAdapters'
+import { validGenerationEstimate, type GenerationEstimate } from '../../../../../packages/canvas-protocol/generation-estimate.ts'
 
 const stages: Record<string, string> = {
   queued: '等待执行', preparing: '准备参考素材', provider_queue: '等待处理',
@@ -19,7 +20,7 @@ const stages: Record<string, string> = {
 }
 
 export type VideoProgressKind = 'stage' | 'browser' | 'indeterminate' | 'upload'
-export interface VideoProgressView { value?: number; label: string; kind?: VideoProgressKind; compact?: boolean }
+export interface VideoProgressView { value?: number; label: string; kind?: VideoProgressKind; compact?: boolean; generationEstimate?: GenerationEstimate }
 
 const canvasActivePhases = new Set(['canvas_queued', 'canvas_preparing', 'canvas_submitting', 'canvas_accepted', 'canvas_generating', 'canvas_downloading', 'canvas_saving'])
 
@@ -31,7 +32,8 @@ export function videoGenerationProgress(state: NodeRun | undefined, runStatus: R
   const progress = state.videoProgress
   if (progress && canvasActivePhases.has(progress.phase)) {
     if (progress.phase === 'canvas_generating' && progress.kind === 'browser' && Number.isFinite(progress.progress) && progress.progress >= 0 && progress.progress <= 100) {
-      return { value: progress.progress, label: '视频生成中', kind: 'browser', compact: true }
+      const estimate = { key: progress.generationStartedAt ?? '', elapsedMs: progress.generationElapsedMs ?? -1, averageMs: progress.generationAverageMs ?? 0 }
+      return { value: progress.progress, label: '视频生成中', kind: 'browser', compact: true, ...(validGenerationEstimate(estimate) ? { generationEstimate: estimate } : {}) }
     }
     if (['canvas_queued', 'canvas_preparing'].includes(progress.phase) && progress.kind === 'upload') {
       const count = /^上传素材 (\d+)\/(\d+)$/.exec(progress.label ?? '')

@@ -31,6 +31,21 @@ const { buildNodeViews } = logic('nodeViews')
 const { taskCardStatus } = logic('taskCardFeedback')
 const { videoTaskPaused, videoGenerationProgress, videoPauseReason } = logic('videoGenerationProgress')
 
+test('canvas estimated progress stays local to the card and legacy jobs keep their original display', () => {
+  const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
+  const state={status:'running',videoProgress:{phase:'canvas_generating',kind:'browser',progress:43,generationStartedAt:'original-start',generationElapsedMs:30000,generationAverageMs:120000}}
+  const view=videoGenerationProgress(state,'running')
+  assert.deepEqual(view.generationEstimate,{key:'original-start',elapsedMs:30000,averageMs:120000})
+  const html=renderToString(React.createElement(Notice,{label:view.label,progress:view.value,progressKind:view.kind,compactProgress:true,generationEstimate:view.generationEstimate}))
+  assert.match(html,/43(?:<!-- -->)?%/)
+  assert.match(html,/时间估算/)
+  assert.doesNotMatch(html,/100%/)
+  const legacy=videoGenerationProgress({status:'running',videoProgress:{phase:'canvas_generating',kind:'browser',progress:37.5}},'running')
+  assert.equal(legacy.value,37.5)
+  assert.equal(legacy.generationEstimate,undefined)
+  assert.equal(videoGenerationProgress({...state,status:'failed'},'running'),undefined)
+})
+
 test('compact canvas feedback shows one progress label and keeps upload completion distinct from task completion',()=>{
   const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
   const node={role:'video',mediaItems:[],statusCls:'stRunning',videoProgressKind:'upload',videoProgress:100,videoProgressLabel:'上传素材 3/3',videoProgressCompact:true}

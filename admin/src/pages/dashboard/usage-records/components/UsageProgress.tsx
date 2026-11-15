@@ -12,7 +12,7 @@ export default function UsageProgress({ record, checkedAt, expanded = false }: P
     {view.queue && <small>排队位置 {view.queue}</small>}
     {record.browser && <small>{view.connection} · {record.browser.submissionStarted ? '已记录提交意图' : '尚未提交生成'}</small>}
     {expanded && <>
-      {view.percent !== undefined && <small>{record.executionMode === 'canvas_protocol_personal' ? '原页面显示进度，不代表服务端渲染比例' : '阶段进度，非视频渲染百分比'}</small>}
+      {view.percent !== undefined && <small>{view.estimated ? '与原页面同公式的时间估算，不代表真实渲染进度；成片保存后才完成' : record.executionMode === 'canvas_protocol_personal' ? '原页面显示进度，不代表服务端渲染比例' : '阶段进度，非视频渲染百分比'}</small>}
       <small>状态更新于 {view.updatedAt}</small>
       {record.browser && <dl className={styles.facts}>
         <div><dt>账号连接</dt><dd>{record.browser.connectionName || '原连接已移除'}</dd></div>

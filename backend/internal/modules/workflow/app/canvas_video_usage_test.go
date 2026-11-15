@@ -50,6 +50,15 @@ func TestCanvasUsageBothRuntimesLifecycleAndProgressDedup(t *testing.T) {
 				t.Fatal(queued)
 			}
 			cp := canvasAccepted(t, s, ctx, token, id)
+			// Preserve coverage of records accepted before estimated progress existed.
+			legacy, err := s.canvasVideos.Load(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacy.Jobs[0].GenerationStartedAt = nil
+			if err := s.canvasVideos.Save(ctx, 1, legacy); err != nil {
+				t.Fatal(err)
+			}
 			r := canvasUsageRead(t, s, ctx, id)
 			if r.StartedAt == "" || r.Canvas.Runtime != runtime || r.Canvas.ConnectionID != device || r.Canvas.TaskIDs != cp.TaskIDs || r.Canvas.Submission != "accepted" || r.Usage != nil || r.WalletTracked {
 				t.Fatal(r)

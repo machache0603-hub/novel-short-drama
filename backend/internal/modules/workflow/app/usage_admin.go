@@ -52,6 +52,9 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 			response.Error(w, err)
 			return
 		}
+		for index := range out.List {
+			projectCanvasUsageEstimate(&out.List[index], time.Now())
+		}
 		response.OK(w, out)
 	})
 	mux.HandleFunc("GET /api/admin/usage-records/{id}", func(w http.ResponseWriter, r *http.Request) {
