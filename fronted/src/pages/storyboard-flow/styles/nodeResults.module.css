@@ -23,6 +23,9 @@
 .trigger svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .trigger:hover{background:#000b}.trigger:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .trigger[aria-expanded='true']{opacity:1;pointer-events:auto}.trigger[aria-expanded='true'] svg{transform:rotate(180deg)}
+[data-node-id]:has([data-task-card-feedback] [data-tone='error'],[data-task-card-feedback] [data-tone='paused'])>.trigger{top:-24px;right:0;border:1px solid var(--line);background:var(--surface);color:var(--ink-2)}
+[data-node-id]:has([data-task-card-feedback] [data-tone='error'],[data-task-card-feedback] [data-tone='paused'])>.trigger:hover{background:var(--surface-2);color:var(--ink)}
+[data-node-id]:has(>.trigger):has([data-task-card-feedback] [data-tone='error'],[data-task-card-feedback] [data-tone='paused'])>[data-node-label]{padding-inline-end:48px}
 [data-node-id]:hover .trigger,[data-node-id]:focus-visible .trigger,[data-node-id]:has(:focus-visible) .trigger,.trigger:focus-visible{opacity:1;pointer-events:auto}
 @media(hover:none){.trigger{opacity:1;pointer-events:auto}}
 @media(prefers-reduced-motion:reduce){.trigger{transition:none}}

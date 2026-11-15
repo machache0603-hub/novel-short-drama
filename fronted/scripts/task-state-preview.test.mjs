@@ -49,6 +49,25 @@ test('compact canvas feedback shows one progress label and keeps upload completi
   assert.match(existing,/<small>生成进度<\/small>/)
 })
 
+test('error and pause notices expose the complete reason in details instead of a clipped scroll box',()=>{
+  const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
+  for(const tone of ['error','paused']){
+    const message='请检查提示词和参考素材；可选择原节点重试或重新生成，原会话可用性需先核对。'
+    const html=renderToString(React.createElement(Notice,{label:'审核不通过',message,tone,actionLabel:'选择重试方式'}))
+    assert.match(html,/data-details="true"/)
+    assert.match(html,/data-summary="true"/)
+    assert.doesNotMatch(html,/data-scroll=|title="请检查/)
+    assert.ok(html.includes(message))
+    assert.match(html,/查看详情/)
+    assert.match(html,/选择重试方式/)
+  }
+  const progress=renderToString(React.createElement(Notice,{label:'视频生成中',progressKind:'indeterminate',tone:'status'}))
+  assert.doesNotMatch(progress,/查看详情|data-summary/)
+  const upload=renderToString(React.createElement(Notice,{label:'已暂停',message:'等待回执',tone:'paused',details:{title:'参考素材上传详情',lines:['第1份原文件','HTTP 503']}}))
+  assert.match(upload,/查看详情/)
+  assert.match(upload,/等待回执/)
+})
+
 test('background browser pauses hide progress and retain the server recovery instructions', () => {
   for (const reason of ['execution_window', 'window_minimized', 'editor_not_ready', 'controls_not_ready']) {
     const label = '请在扩展打开执行窗口后继续检查，原任务已保留'

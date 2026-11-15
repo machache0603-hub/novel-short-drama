@@ -32,8 +32,13 @@
 .notice[data-full=true]:has(.help) .body { font-size: 10px; line-height: 1.4; }
 .notice[data-full=true] .help { font-size: 9px; line-height: 1.4; }
 .notice[data-full=true] .heading > span { font-size: 22px; }
-.notice[data-tone=error] { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
+.notice[data-tone=error] { padding: 8px 10px; gap: 4px; border-color: color-mix(in srgb, var(--red) 18%, var(--line)); border-inline-start: 2px solid color-mix(in srgb, var(--red) 65%, var(--line)); background: color-mix(in srgb, var(--surface) 98%, transparent); box-shadow: 0 4px 14px #0002; }
 .notice[data-tone=error] .heading { color: var(--red); }
+.notice[data-tone=error] .heading strong { font-weight: 600; }
+.notice[data-tone=error] .failureIcon { width: 14px; height: 14px; }
+.notice[data-tone=error] .body { color: var(--ink-2); }
+.notice[data-tone=error] .actions > button { border-color: color-mix(in srgb, var(--red) 26%, var(--line)); background: color-mix(in srgb, var(--red) 7%, var(--surface)); font-weight: 500; }
+.notice[data-tone=error] .actions > button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--red) 48%, var(--line)); background: color-mix(in srgb, var(--red) 12%, var(--surface)); }
 .notice[data-tone=paused] .heading strong::before { content: 'Ⅱ'; margin-right: 5px; color: var(--ink-3); }
 .notice[data-tone=paused] button { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .notice[data-tone=done] { left: auto; padding: 4px 7px; gap: 0; color: var(--ink-2); }
@@ -41,8 +46,9 @@
 .actions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
 .subject { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 10px; line-height: 1.4; }
 .body[data-summary=true] { flex: none; overflow: hidden; }
-.body[data-summary=true] > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.4; }
-.notice[data-details=true] .heading button { padding: 1px 4px; font-size: 10px; white-space: nowrap; }
+.body[data-summary=true] > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.5; }
+.notice[data-details=true] .heading button { padding: 1px 3px; border-color: transparent; background: transparent; color: var(--ink-2); font-size: 9px; white-space: nowrap; }
+.notice[data-details=true] .heading button:hover { color: var(--ink); background: var(--surface-2); }
 .notice[data-details=true][data-full=true] { padding: 10px 12px; gap: 4px; }
 .notice[data-details=true]:not([data-full=true]) .subject { display: none; }
 .notice[data-details=true]:not([data-full=true]) .body > p { -webkit-line-clamp: 1; }
@@ -57,5 +63,14 @@
 [data-node-id]:has(:focus-visible) .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; }
 .slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) { padding: 6px 8px; gap: 3px; }
 .slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) button { padding: 3px 6px; font-size: 10px; }
+/* A video card is 236x132.75 world pixels: share the first row with its single
+   retry action so two complete summary lines fit above the playback controls. */
+.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 6px; padding: 6px 8px; }
+.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .heading { grid-column: 1; grid-row: 1; gap: 3px; }
+.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .heading .failureIcon { width: 12px; height: 12px; }
+.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .actions { grid-column: 2; grid-row: 1; }
+.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .actions button { padding: 3px 6px; font-size: 10px; white-space: nowrap; }
+.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .body { grid-column: 1 / -1; grid-row: 2; }
+.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .body > p { -webkit-line-clamp: 2; }
 @media (hover: none) { .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .slot[data-video-playback=true] .notice[data-tone=done] { transition: none; } }
