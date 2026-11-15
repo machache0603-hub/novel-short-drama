@@ -256,24 +256,16 @@ func (s *service) observeImageSubmission(ctx context.Context, r *domain.ImageSub
 	if err := s.imageSubmissions.Save(writeCtx, *r); err != nil {
 		return err
 	}
-	unlock := s.lockWorkflow(writeCtx, r.Delivery.WorkflowID)
-	defer unlock()
-	f, err := s.loadDefinition(writeCtx, r.Delivery.WorkflowID)
-	if err != nil {
-		return err
-	}
-	for i := range f.Workflow.Nodes {
-		n := &f.Workflow.Nodes[i]
-		if n.ID != r.Delivery.NodeID || n.ImageGeneration == nil || n.ImageGeneration.ID != r.Delivery.ID {
-			continue
-		}
-		n.ImageGeneration.Usage = r.Delivery.Usage
+	usage := *r.Delivery.Usage
+	_, err := s.updateImageJob(writeCtx, r.Delivery.WorkflowID, r.Delivery.NodeID, r.Delivery.ID, func(n *NodeDTO) bool {
+		copyUsage := usage
+		n.ImageGeneration.Usage = &copyUsage
 		if info.Status == "running" || info.Status == "in_progress" {
 			advanceImagePhase(n.ImageGeneration, "generating")
 		}
-		return s.storeDefinition(writeCtx, f)
-	}
-	return nil
+		return true
+	})
+	return err
 }
 
 func (s *service) finishImageSubmissionFailure(ctx context.Context, r *domain.ImageSubmission, trace *usageTrace) bool {
@@ -286,25 +278,14 @@ func (s *service) finishImageSubmissionFailure(ctx context.Context, r *domain.Im
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	unlock := s.lockWorkflow(writeCtx, r.Delivery.WorkflowID)
-	defer unlock()
-	f, err := s.loadDefinition(writeCtx, r.Delivery.WorkflowID)
-	if err != nil {
-		return false
-	}
-	for i := range f.Workflow.Nodes {
-		n := &f.Workflow.Nodes[i]
-		if n.ID != r.Delivery.NodeID || n.ImageGeneration == nil || n.ImageGeneration.ID != r.Delivery.ID {
-			continue
-		}
+	if _, err := s.updateImageJob(writeCtx, r.Delivery.WorkflowID, r.Delivery.NodeID, r.Delivery.ID, func(n *NodeDTO) bool {
 		n.ImageGeneration.Status, n.ImageGeneration.Phase = "failed", "failed"
 		n.ImageGeneration.Paused, n.ImageGeneration.CanPause = false, false
 		n.ImageGeneration.Error = r.TerminalError
 		n.ImageGeneration.Usage = r.Delivery.Usage
-		if err = s.storeDefinition(writeCtx, f); err != nil {
-			return false
-		}
-		break
+		return true
+	}); err != nil {
+		return false
 	}
 	trace.finish("failed", errors.New(r.TerminalError), r.Delivery.Usage, s.billing != nil)
 	return s.imageSubmissions.Delete(writeCtx, r.Delivery.ID) == nil

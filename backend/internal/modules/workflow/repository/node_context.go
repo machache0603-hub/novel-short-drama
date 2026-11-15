@@ -352,7 +352,7 @@ func nodeSubmissionIdentity(old, next domain.NodeSubmissionRecord) error {
 	if old.DispatchIntent && !next.DispatchIntent {
 		return domain.ErrNodeSubmissionConflict
 	}
-	if old.SubmissionID != next.SubmissionID || old.NodeID != next.NodeID || old.PayloadHash != next.PayloadHash || old.RunID != "" && old.RunID != next.RunID {
+	if old.Kind != next.Kind || old.SubmissionID != next.SubmissionID || old.NodeID != next.NodeID || old.PayloadHash != next.PayloadHash || old.RunID != "" && old.RunID != next.RunID {
 		return domain.ErrNodeSubmissionConflict
 	}
 	if old.Phase == "accepted" && next.Phase != "accepted" || old.Phase == "failed" && next.Phase != "failed" {

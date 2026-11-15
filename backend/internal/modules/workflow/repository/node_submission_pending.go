@@ -21,13 +21,17 @@ type pendingNodeIndex struct {
 }
 
 func (r *fsRepository) PendingNodeSubmission(ctx context.Context, wf, nodeID string) (domain.NodeSubmissionRecord, error) {
+	return r.pendingSubmission(ctx, wf, nodeID, ".node-submissions", r.nodeKey(ctx, wf), "submission:")
+}
+
+// 视频与图片各用独立目录和缓存键；同一扫描逻辑不重新解释另一类记录。
+func (r *fsRepository) pendingSubmission(ctx context.Context, wf, nodeID, namespace, key, lockPrefix string) (domain.NodeSubmissionRecord, error) {
 	if err := r.nodeAccess(ctx, wf); err != nil {
 		return domain.NodeSubmissionRecord{}, err
 	}
-	key := r.nodeKey(ctx, wf)
-	unlock := r.nodeLocks.Lock(nodeLockKey("submission:" + key))
+	unlock := r.nodeLocks.Lock(nodeLockKey(lockPrefix + r.nodeKey(ctx, wf)))
 	defer unlock()
-	dir := filepath.Dir(r.nodeRecordPath(ctx, wf, ".node-submissions", "index"))
+	dir := filepath.Dir(r.nodeRecordPath(ctx, wf, namespace, "index"))
 	stamp, err := os.Stat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return domain.NodeSubmissionRecord{}, domain.ErrNodeSubmissionNotFound

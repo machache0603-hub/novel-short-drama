@@ -273,19 +273,9 @@ func (s *service) publishImageDelivery(ctx context.Context, r domain.ImageDelive
 	}
 	updateCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	unlock := s.lockWorkflow(updateCtx, r.WorkflowID)
-	defer unlock()
-	f, err := s.loadDefinition(updateCtx, r.WorkflowID)
-	if err != nil {
-		return err
-	}
-	for i := range f.Workflow.Nodes {
-		n := &f.Workflow.Nodes[i]
-		if n.ID != r.NodeID {
-			continue
-		}
+	_, err := s.updateImageNode(updateCtx, r.WorkflowID, r.NodeID, func(n *NodeDTO) (bool, error) {
 		if n.Role != roleImage {
-			return nil // A repurposed node must not receive the old image result.
+			return false, nil // A repurposed node must not receive the old image result.
 		}
 		currentJob := n.ImageGeneration != nil && n.ImageGeneration.ID == r.ID
 		if !currentJob {
@@ -293,27 +283,35 @@ func (s *service) publishImageDelivery(ctx context.Context, r domain.ImageDelive
 			// Keep that result in the asset library; only an existing valid image
 			// selection can receive it as an additional, non-current history item.
 			if n.ImageCurrentID == "" || normalizeImageNodes([]NodeDTO{*n}) != nil {
-				return nil
+				return false, nil
 			}
 		}
-		if !slices.ContainsFunc(n.ImageHistory, func(v ImageVersionDTO) bool { return v.ID == r.ID }) {
+		known := slices.ContainsFunc(n.ImageHistory, func(v ImageVersionDTO) bool { return v.ID == r.ID })
+		if !known {
 			version := r.Version
 			version.Attachment = *r.Attachment
 			n.ImageHistory = append(n.ImageHistory, version)
 		}
 		if currentJob {
 			n.ImageGeneration = &ImageGenerationDTO{ID: r.ID, Model: n.ImageGeneration.Model, Status: "succeeded", Usage: r.Usage, Phase: "completed", Progress: 100, ProgressKind: "stage", ResultAssetID: r.Attachment.AssetID}
-			n.ImageCurrentID = r.ID
-			n.Attachments = []AttachmentDTO{*r.Attachment}
+			// 用户在生成期间改选其他版本时只追加历史，不覆盖新的选择。
+			if r.ExpectedCurrentID == nil || *r.ExpectedCurrentID == n.ImageCurrentID || n.ImageCurrentID == r.ID {
+				n.ImageCurrentID = r.ID
+				n.Attachments = []AttachmentDTO{*r.Attachment}
+			}
+		} else if known {
+			return false, nil
 		}
 		validated := []NodeDTO{*n}
 		if err := normalizeImageNodes(validated); err != nil {
-			return err
+			return false, err
 		}
-		f.Workflow.Nodes[i] = validated[0]
-		f.Workflow.UpdatedAt = nowStr()
-		return s.storeDefinition(updateCtx, f)
+		*n = validated[0]
+		return true, nil
+	})
+	if errors.Is(err, ErrNodeNotFound) {
+		// A removed node does not discard the downloaded asset from the library.
+		return nil
 	}
-	// A removed node does not discard the downloaded asset from the library.
-	return nil
+	return err
 }

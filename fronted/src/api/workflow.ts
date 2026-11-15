@@ -505,6 +505,66 @@ export function classifyPresetKinds(items: ApiPresetKindCandidate[]) {
   return assistWorkflow({ mode: 'classify-preset-kind', prompt: JSON.stringify(items) })
 }
 
+// 普通单图片的独立提交：只携带当前图片块及其直接参考来源；生成状态、历史与费用由服务端决定。
+export interface ApiImageSubmissionRequest {
+  submissionId: string
+  node: ApiWfNode
+  baseRevision?: string
+  inputs?: { node: ApiWfNode; baseRevision?: string }[]
+  edges?: ApiWfEdge[]
+}
+// accepted 只表示本站已受理并固定原 img_ 任务；pending／unknown 不能当作明确失败。
+export interface ApiImageSubmission {
+  submissionId: string
+  status: 'accepted' | 'pending' | 'failed' | 'unknown'
+  generationId?: string
+  nodeRevision?: string
+  revisions?: Record<string, string>
+  message?: string
+}
+export interface ApiImageState { nodeId: string; missing?: boolean; taskRevision?: string; imageCurrentId?: string; imageGeneration?: ApiImageGeneration }
+export interface ApiImageResult { nodeId: string; taskRevision?: string; imageCurrentId?: string; attachments?: ApiWfAttachment[]; imageGeneration?: ApiImageGeneration; version?: ApiImageVersion }
+function imageSubmissionPath(workflowId: string, nodeId: string) {
+  return `/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/image-submissions`
+}
+export function submitNodeImage(workflowId: string, nodeId: string, body: ApiImageSubmissionRequest, signal?: AbortSignal) {
+  return request<ApiImageSubmission>(imageSubmissionPath(workflowId, nodeId), { method: 'POST', body: JSON.stringify(body), signal })
+}
+export function getNodeImageSubmission(workflowId: string, nodeId: string, submissionId: string, signal?: AbortSignal) {
+  return request<ApiImageSubmission>(`${imageSubmissionPath(workflowId, nodeId)}/${encodeURIComponent(submissionId)}`, { cache: 'no-store', signal })
+}
+export function fetchImageResult(workflowId: string, nodeId: string, generationId: string, signal?: AbortSignal) {
+  return request<ApiImageResult>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/image-result?generationId=${encodeURIComponent(generationId)}`, { cache: 'no-store', signal })
+}
+// 只查询明确的图片块：去重后每批最多 256 个、完整编码 URL 不超过 6000 字节，最多四路；空集合不请求、不回退整图。
+export function fetchImageStates(workflowId: string, nodeIds: readonly string[], signal?: AbortSignal): Promise<ApiImageState[]> {
+  if (!nodeIds.length) return Promise.resolve([])
+  const timeout = AbortSignal.timeout(10000)
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const prefix = `/api/workflows/${encodeURIComponent(workflowId)}/image-generations?nodes=`
+  const paths: string[] = []
+  let chunk: string[] = [], length = prefix.length
+  for (const nodeId of new Set(nodeIds)) {
+    const encoded = encodeURIComponent(nodeId)
+    if (prefix.length + encoded.length > 6000) return Promise.reject(new Error('任务查询范围无效，请重新打开画布。'))
+    if (chunk.length && (chunk.length === 256 || length + 3 + encoded.length > 6000)) {
+      paths.push(prefix + chunk.join('%2C')); chunk = []; length = prefix.length
+    }
+    length += (chunk.length ? 3 : 0) + encoded.length; chunk.push(encoded)
+  }
+  if (chunk.length) paths.push(prefix + chunk.join('%2C'))
+  const results: ApiImageState[][] = new Array(paths.length)
+  let next = 0, failed = false
+  return Promise.all(Array.from({ length: Math.min(4, paths.length) }, async () => {
+    while (!failed && next < paths.length) {
+      requestSignal.throwIfAborted()
+      const index = next++
+      try { results[index] = await request<ApiImageState[]>(paths[index], { cache: 'no-store', signal: requestSignal }) }
+      catch (error) { failed = true; throw error }
+    }
+  })).then(() => results.flat())
+}
+
 export function getImageGeneration(workflowId: string, nodeId: string) { return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/image-generation`) }
 export function controlImageGeneration(workflowId: string, nodeId: string, generationId: string, action: 'pause' | 'resume') {
   return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/image-generation/${action}`, { method: 'POST', body: JSON.stringify({ generationId }) })

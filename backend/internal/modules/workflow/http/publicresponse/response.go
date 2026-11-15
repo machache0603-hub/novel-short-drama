@@ -50,19 +50,24 @@ func run(value domain.RunDTO) domain.RunDTO {
 	return value
 }
 
-func node(value domain.NodeDTO) domain.NodeDTO {
-	if value.ImageGeneration != nil {
-		generation := *value.ImageGeneration
-		generation.ErrorCode = publicerr.ImageCode(generation.Error, 0)
-		if generation.Error != "" {
-			generation.Error = publicerr.ImagePublicMessage(generation.Error, generation.ErrorCode)
-		}
-		generation.NoticeCode = publicerr.ImageCode(generation.Notice, 0)
-		if generation.Notice != "" {
-			generation.Notice = publicerr.ImageMessage(generation.NoticeCode)
-		}
-		value.ImageGeneration = &generation
+func imageGeneration(value *domain.ImageGenerationDTO) *domain.ImageGenerationDTO {
+	if value == nil {
+		return nil
 	}
+	generation := *value
+	generation.ErrorCode = publicerr.ImageCode(generation.Error, 0)
+	if generation.Error != "" {
+		generation.Error = publicerr.ImagePublicMessage(generation.Error, generation.ErrorCode)
+	}
+	generation.NoticeCode = publicerr.ImageCode(generation.Notice, 0)
+	if generation.Notice != "" {
+		generation.Notice = publicerr.ImageMessage(generation.NoticeCode)
+	}
+	return &generation
+}
+
+func node(value domain.NodeDTO) domain.NodeDTO {
+	value.ImageGeneration = imageGeneration(value.ImageGeneration)
 	value.ResultHistory = slices.Clone(value.ResultHistory)
 	for i := range value.ResultHistory {
 		value.ResultHistory[i].State = state(value.ResultHistory[i].State)
@@ -143,6 +148,15 @@ func OK(w http.ResponseWriter, data any) {
 			out[i] = run(out[i])
 		}
 		data = out
+	case []domain.NodeImageStateDTO:
+		out := slices.Clone(value)
+		for i := range out {
+			out[i].ImageGeneration = imageGeneration(out[i].ImageGeneration)
+		}
+		data = out
+	case domain.NodeImageResultDTO:
+		value.ImageGeneration = imageGeneration(value.ImageGeneration)
+		data = value
 	case domain.ModelDTO:
 		data = textModel(value)
 	case []domain.ModelDTO:

@@ -263,6 +263,11 @@ func (r *fsRepository) LoadTaskOverview(ctx context.Context, wf string) (domain.
 }
 
 func (r *fsRepository) CommitNodeDrafts(ctx context.Context, wf string, patches []domain.NodeDraftPatch, edges []domain.EdgeDTO, target string) (domain.NodeTaskContext, error) {
+	return r.commitNodeDrafts(ctx, wf, patches, edges, target, (*nodeGraphIndex).context)
+}
+
+// 写入与视频相同；仅返回值按调用方任务类型投影输入闭包。
+func (r *fsRepository) commitNodeDrafts(ctx context.Context, wf string, patches []domain.NodeDraftPatch, edges []domain.EdgeDTO, target string, view func(*nodeGraphIndex, string) (domain.NodeTaskContext, error)) (domain.NodeTaskContext, error) {
 	unlock := r.writeLocks.Lock(r.ownerID(ctx))
 	defer unlock()
 	release := r.nodeLocks.Lock(nodeLockKey(r.nodeKey(ctx, wf)))
@@ -281,12 +286,12 @@ func (r *fsRepository) CommitNodeDrafts(ctx context.Context, wf string, patches 
 		return domain.NodeTaskContext{}, err
 	}
 	if sameNodeDrafts(idx, patches, edges, target) {
-		return idx.context(target)
+		return view(idx, target)
 	}
 	if err := r.commitDraftTransaction(ctx, wf, idx, patches, edges, target); err != nil {
 		return domain.NodeTaskContext{}, err
 	}
-	return idx.context(target)
+	return view(idx, target)
 }
 
 func (r *fsRepository) commitDraftTransaction(ctx context.Context, wf string, idx *nodeGraphIndex, patches []domain.NodeDraftPatch, edges []domain.EdgeDTO, target string, serverResult ...bool) error {

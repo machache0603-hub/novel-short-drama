@@ -119,6 +119,10 @@ func replacementEdges(idx *nodeGraphIndex, tx nodeDraftTransaction) []domain.Edg
 }
 
 func (r *pgRepository) CommitNodeDrafts(ctx context.Context, wf string, patches []domain.NodeDraftPatch, edges []domain.EdgeDTO, target string) (domain.NodeTaskContext, error) {
+	return r.commitNodeDrafts(ctx, wf, patches, edges, target, (*nodeGraphIndex).context)
+}
+
+func (r *pgRepository) commitNodeDrafts(ctx context.Context, wf string, patches []domain.NodeDraftPatch, edges []domain.EdgeDTO, target string, view func(*nodeGraphIndex, string) (domain.NodeTaskContext, error)) (domain.NodeTaskContext, error) {
 	unlock := r.writeLocks.Lock(r.ownerID(ctx))
 	defer unlock()
 	release := r.nodeLocks.Lock(nodeLockKey(r.nodeKey(ctx, wf)))
@@ -137,12 +141,12 @@ func (r *pgRepository) CommitNodeDrafts(ctx context.Context, wf string, patches 
 		return domain.NodeTaskContext{}, err
 	}
 	if sameNodeDrafts(idx, patches, edges, target) {
-		return idx.context(target)
+		return view(idx, target)
 	}
 	if err := r.commitDraftTransaction(ctx, wf, idx, patches, edges, target); err != nil {
 		return domain.NodeTaskContext{}, err
 	}
-	return idx.context(target)
+	return view(idx, target)
 }
 
 func (r *pgRepository) commitDraftTransaction(ctx context.Context, wf string, idx *nodeGraphIndex, patches []domain.NodeDraftPatch, edges []domain.EdgeDTO, target string, serverResult ...bool) error {

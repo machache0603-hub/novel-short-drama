@@ -51,7 +51,7 @@
     "stopped": { "label": "任务已停止", "message": "本站已停止处理或等待本次任务。若生成请求已经发出，最终结果及费用仍以核对记录为准。", "tone": "status" },
     "unknown": { "label": "生成遇到异常", "message": "本次生成遇到暂未识别的异常，请联系本站客服并提供本站任务编号。重新提交前，请先确认原任务状态。", "doc": "errors" }
   },
-  "apiCodes": { "20009": "session", "60001": "node_changed", "60012": "node_changed", "60004": "duplicate", "60022": "model_unavailable", "60023": "image_state_invalid", "60027": "model_unavailable", "140002": "balance", "140013": "billing_review" },
+  "apiCodes": { "20009": "session", "60001": "node_changed", "60012": "node_changed", "60004": "duplicate", "60050": "node_changed", "60052": "result_unknown", "60053": "node_changed", "60054": "result_unknown", "60055": "duplicate", "60056": "submission_unknown", "60022": "model_unavailable", "60023": "image_state_invalid", "60027": "model_unavailable", "140002": "balance", "140013": "billing_review" },
   "rules": [
     { "code": "image_state_invalid", "pattern": "图片块必须只有一张当前图片，历史记录及当前版本必须有效" },
     { "code": "balance", "pattern": "^可用余额不足，请充值" },

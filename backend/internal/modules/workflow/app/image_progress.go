@@ -31,25 +31,15 @@ func imagePhaseProgress(phase string) (int, bool) {
 func (s *service) updateImageNotice(ctx context.Context, workflowID, nodeID, jobID, code string) {
 	updateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	unlock := s.lockWorkflow(updateCtx, workflowID)
-	defer unlock()
-	f, err := s.loadDefinition(updateCtx, workflowID)
-	if err != nil {
-		return
-	}
-	for i := range f.Workflow.Nodes {
-		n := &f.Workflow.Nodes[i]
+	message := publicerr.ImageMessage(code)
+	_, _ = s.updateImageJob(updateCtx, workflowID, nodeID, jobID, func(n *NodeDTO) bool {
 		g := n.ImageGeneration
-		if n.ID != nodeID || g == nil || g.ID != jobID || g.Status != "running" {
-			continue
+		if g.Status != "running" || g.Notice == message {
+			return false
 		}
-		message := publicerr.ImageMessage(code)
-		if g.Notice != message {
-			g.Notice = message
-			_ = s.storeDefinition(updateCtx, f)
-		}
-		return
-	}
+		g.Notice = message
+		return true
+	})
 }
 
 func advanceImagePhase(state *ImageGenerationDTO, phase string) bool {
@@ -79,22 +69,10 @@ func imageDeliveryPhase(phase string) bool {
 func (s *service) updateImagePhase(ctx context.Context, workflowID, nodeID, jobID, phase string) {
 	updateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	unlock := s.lockWorkflow(updateCtx, workflowID)
-	defer unlock()
-	f, err := s.loadDefinition(updateCtx, workflowID)
-	if err != nil {
-		return
-	}
-	for i := range f.Workflow.Nodes {
-		n := &f.Workflow.Nodes[i]
-		if n.ID == nodeID && n.ImageGeneration != nil && n.ImageGeneration.ID == jobID {
-			if advanceImagePhase(n.ImageGeneration, phase) {
-				// Presentation updates must not abort or resubmit a paid request.
-				_ = s.storeDefinition(updateCtx, f)
-			}
-			return
-		}
-	}
+	// Presentation updates must not abort or resubmit a paid request.
+	_, _ = s.updateImageJob(updateCtx, workflowID, nodeID, jobID, func(n *NodeDTO) bool {
+		return advanceImagePhase(n.ImageGeneration, phase)
+	})
 }
 
 type imageProgressKey struct{}

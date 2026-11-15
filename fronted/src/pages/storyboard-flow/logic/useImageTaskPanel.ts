@@ -4,7 +4,8 @@ import { useVideoComposer } from './useVideoComposer'
 import { composerReferenceSources } from './composerReferenceSources'
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { assetPreviewUrl } from '../../../api/asset'
-import { listImageModels, generateNodeImage, type ApiImageModel, type ApiImageQuality } from '../../../api/workflow'
+import { listImageModels, type ApiImageModel, type ApiImageQuality } from '../../../api/workflow'
+import { VideoSubmissionPendingError } from './videoSubmissionJournal'
 import type { FlowController } from './useStoryboardFlow'
 import type { FlowNode, NodeAttachment } from './types'
 import { currentImage, imageVersions, imageReferenceError } from './imageTask'
@@ -32,6 +33,7 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   const [models, setModels] = useState<ApiImageModel[]>(() => flow.userId ? cachedImageModels.get(flow.userId) ?? [] : [])
   const [requestPending, setGenerating] = useState(false)
   const [controlBusy, setControlBusy] = useState<'pause' | 'resume' | null>(null)
+  const [pendingNotice, setPendingNotice] = useState('')
   const changingGeneration = useRef(false)
   const generationPending = useRef(false)
   const pollingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -106,31 +108,36 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
       if (alive.current && version === pollVersion.current) { setControlBusy(null); void pollGeneration(version) }
     }
   }
+  // 独立提交只保存当前图片块与直接参考来源，不先整图保存；丢失回执只按原编号核对。
   async function generate() {
     if (parameters.parameterError || referenceSizeError || disabled || generationPending.current || !composer.value.trim() || composer.pastingImages || !selectedModel?.ready) return
-    pollVersion.current++; generationPending.current = true; setGenerating(true); setError(''); clearTimeout(pollingTimer.current)
+    pollVersion.current++; generationPending.current = true; setGenerating(true); setError(''); setPendingNotice(''); clearTimeout(pollingTimer.current)
+    const workflowId = flow.wfId
     try {
       flow.updateImageConfig(node.id, { ...imageQualityPatch(selectedModel, node.image), prompt: composer.value }, selectedModel)
       flow.prepareImageGeneration(node.id, composer.value)
-      if (!await flow.saveImageDraft()) throw new Error('保存失败，未提交生成')
-      await generateNodeImage(flow.wfId, node.id)
+      const generationId = await flow.submitImage(node.id)
+      if (!alive.current) return
+      // 受理后立即显示原任务排队状态；后续进度只来自服务端只读投影。
+      if (node.imageGeneration?.id !== generationId) flow.setImageGenerationState(workflowId, node.id, { id: generationId, model: node.model, status: 'running', phase: 'queued', progress: 0, progressKind: 'stage' })
       flow.watchGeneratedImage(node.id)
-      if (alive.current) await pollGeneration()
+      await pollGeneration()
     } catch (cause) {
       if (!alive.current) return
-      const code = imageErrorFromCause(cause)
-      const message = imagePublicMessage(cause instanceof Error ? cause.message : undefined,code)
-      setError(message)
-      const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && code !== 'duplicate'
-      if (rejected || cause instanceof Error && cause.message === '保存失败，未提交生成') {
+      if (cause instanceof VideoSubmissionPendingError) {
+        // 未知结果不是失败：保留原编号，再次点击发送只核对原提交，不会重复生成。
         setGenerating(false); generationPending.current = false
-        flow.setImageGenerationState(flow.wfId, node.id, { id: `request-${Date.now()}`, model: node.model, status: 'failed', error: message, errorCode: code })
-      } else {
-        // A lost response is not proof of failure. Reconcile the original node
-        // instead of manufacturing a failed generation and inviting resubmit.
+        setPendingNotice(cause.message)
         flow.watchGeneratedImage(node.id)
-        void pollGeneration()
+        return
       }
+      const code = imageErrorFromCause(cause)
+      const message = imagePublicMessage(cause instanceof Error ? cause.message : undefined, code)
+      setError(message)
+      const duplicate = cause instanceof ApiError && code === 'duplicate'
+      setGenerating(false); generationPending.current = false
+      if (duplicate) { flow.watchGeneratedImage(node.id); void pollGeneration(); return }
+      flow.setImageGenerationState(workflowId, node.id, { id: `request-${Date.now()}`, model: node.model, status: 'failed', error: message, errorCode: code })
     }
   }
   const modelOptions = imageModelOptions(models, node.model, modelStatus, modelNotice, disabled)
@@ -182,6 +189,7 @@ export function useImageTaskPanel(flow: FlowController, node: FlowNode) {
   function pickAsset() { flow.openAssetPickerFor(node.id, 'img', undefined, true) }
   const feedbackError = parameters.parameterError || referenceSizeError || error || composer.error
   const feedback: TaskCardMessage | undefined = controlBusy ? { label: controlBusy === 'pause' ? '正在暂停任务' : '正在继续任务' }
+    : pendingNotice && !requestPending && node.imageGeneration?.status !== 'running' ? { label: '提交待核对', message: pendingNotice, tone: 'paused' }
     : busy || composer.pastingImages ? { label: '正在上传素材' }
     : parameters.parameterError || referenceSizeError ? { label: '请调整图片参考或参数', message: parameters.parameterError || referenceSizeError, tone: 'error' }
     : feedbackError ? imageMessageFeedback(feedbackError, node.model)

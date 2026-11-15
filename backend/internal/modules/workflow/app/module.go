@@ -304,6 +304,8 @@ func (m *Module) SetBilling(b Billing) {
 	m.svc.billing = b
 	deliveryPriority := m.svc.resumeImageDeliveries()
 	m.svc.resumeImageSubmissions(deliveryPriority)
+	// 持久下载与上游提交已重新登记；此后才把“无 worker 且无持久记录”视为中断证据。
+	m.svc.imageRecoveryReady.Store(true)
 	m.svc.resumeBrowserPool()
 	m.svc.resumeVideoBatches()
 }

@@ -122,7 +122,7 @@ func (r *pgRepository) StoreDefinition(ctx context.Context, f workflowFile) erro
 	}
 	tag, err := database.QuerierFrom(ctx, r.pool).Exec(ctx,
 		`INSERT INTO workflows (user_id, wf_id, name, data) VALUES ($1, $2, $3, $4)
-			 ON CONFLICT (user_id, wf_id) DO UPDATE SET name = $3, data = $4 || jsonb_build_object('nodeSubmissions', COALESCE(NULLIF(workflows.data->'nodeSubmissions','null'::jsonb),'{}'::jsonb),'independentRuns',COALESCE(NULLIF(workflows.data->'independentRuns','null'::jsonb),'{}'::jsonb)), updated_at = now()
+			 ON CONFLICT (user_id, wf_id) DO UPDATE SET name = $3, data = $4 || jsonb_build_object('nodeSubmissions', COALESCE(NULLIF(workflows.data->'nodeSubmissions','null'::jsonb),'{}'::jsonb),'independentRuns',COALESCE(NULLIF(workflows.data->'independentRuns','null'::jsonb),'{}'::jsonb),'nodeImageSubmissions',COALESCE(NULLIF(workflows.data->'nodeImageSubmissions','null'::jsonb),'{}'::jsonb)), updated_at = now()
 			 WHERE COALESCE(workflows.data->>'trashedAt', '') = '' AND $5::bigint IS NOT NULL AND COALESCE((workflows.data->>'nodeDraftSequence')::bigint,0)=$5`,
 		r.ownerID(ctx), f.Workflow.ID, f.Workflow.Name, data, expectedSequence)
 	if err != nil {

@@ -14,6 +14,32 @@
 - **回滚**：设备 `paused/revoked` 或新权威数据落盘后禁止退回忽略该状态/命名空间的旧后端，包括脚本内部失败回退。保留兼容后端前滚，或从当前兼容 release 克隆仅回退静态和可变 feed/alias；保留 `MojianCanvasHelper-Setup-0.1.16.exe` 不可变 URL。不得还原业务备份、删除未知记录或自动恢复/重提任务。签名私钥仅在本机，不进入服务器备份。
 - 限制与保留失败：未做生产上传/真实出片，不能宣称上游 SDK 4000 或审核失败已解决；旧诊断不能补造。上传中 SSH 连接关闭按完整前缀 SHA 续传，另一次小包解压 SSH 超时后从同一已验证包重试，未开始切换。Linux 首轮 SHA 清单 CRLF 被纠正，原测试 bin 摘要未变；界面夹具初始化问题保留记录，未放宽产品断言。源码主工作区另一个 Claude 的图片开发和用户 `docs/canvas-redesign-prompts.md` 原字节保持，未纳入本次提交或发布。
 
+## 2026-11-15：普通单图片独立提交，第二阶段（本地实现与验证完成，未发布）
+
+普通单图片（图片面板“生成图片/再次生成”，前端唯一直接生图入口）改走独立提交：只保存当前图片块与直接参考来源，不先整图保存、读取或检查；按节点只读查询状态，完成后只读取原 `img_` 的一条结果增量合并。进度、提示、费用回执、可暂停标记、暂停/继续、终态、审核失败与结果发布全部改为按 `ownerId + workflowId + nodeId + 原 img_ + 节点类型` 的单节点原子增量写入；旧 `generate-image` 保留原整图受理契约，后台执行与新入口共用。文字规划自动生图、批次与下游编排未改为独立链路，不算本阶段完成。接口、两层幂等、恢复与存储见 `docs/node-task-submission.md`，性能对照见 `docs/workflow-performance.md`。
+
+### 本地验证
+
+所有构建与测试在本机完成，生产服务器未参与。开工基线为工作区快照（未读取 git 历史，按用户既有规则由 Codex 负责提交），快照与逐文件 SHA256 位于 `Temp/novel-image-independent-20261115/baseline` 与 `baseline-sha256.txt`；冻结源码包 `final-src.tar.gz`（SHA256 `eba5719d31a9005c6209d0785c0274ea6da78508fd9c459d607e3381a8a3d3aa`，与当前 backend 逐文件一致）与最终源清单 `final-source-manifest.sha256`。
+
+- 本地 Linux（QEMU TCG 隔离 Alpine，Go 1.26.4，GOMAXPROCS=2，真实本机 PostgreSQL 17.6 经 10.0.2.2）：基线 vet/build 通过，全量 2004 通过／3 条件跳过／0 失败；冻结源 vet/build 通过，全量 2021 通过／5 跳过（3 项与基线相同的条件跳过 + 2 项需显式开启的性能夹具）／1 失败：`TestRouteUpstreamDistinctPricesAreFreshAndReadOnly:124` 既有 TryLock 时序断言，测试与实现文件均与基线逐字节一致，同一 Linux 环境各 200 轮复测基线与当前均为 199 通过／1 失败，非本次新增。专项 race（workflow app/repository/http，Image|Node 相关）357 通过／2 条件跳过／0 失败，DATA RACE 0。`go mod verify` all modules verified，go.mod/go.sum 未改；CGO0 静态构建 通过，readelf 无 INTERP，SHA256 `65eaa5a9f896f68b5160663c6beaf1a7cab6074228e87fb9d98a545b62743bf1`（19161250 字节）。
+- Windows 本机全量（含真实 PG）：基线 1994 通过／5 跳过／2 失败（`mailsettings` 文件权限位既有失败；`TestConnectorStatusConcurrentSaveAndReadNeverSharesMutableObjects` 为 Windows 重命名并发抖动，复测基线 10 次失败 4 次、当前 10 次失败 1 次，文件未修改，Linux 通过）；当前 2013 通过／7 跳过（两项性能夹具需显式开启）／1 失败（同一 mailsettings 既有失败）。
+- 新增后端用例：服务层 11 组（无关坏节点/环路不阻止、相关输入无效拒绝、采用版本 B 与同名不同图、编号幂等与 8 路并发重放、跨节点/跨用户/与视频同编号隔离、新旧入口互斥、回执写入失败仍 accepted、崩溃窗口核对、准备期间改输入或删除后撤销恢复不派发、与视频共享受理键、状态 GET 只读与中断证据、迟到结果保留新草稿与选择、排队后参考字节变化拒绝）；真实 HTTP Handler+Service+FS 契约 2 组；用真实前端构造函数生成请求的跨语言契约 1 组；FS 与真实 PG 仓库契约各 1 组；真实 PG 服务链路 1 组。既有图片暂停/继续、上游提交恢复、下载断点与发布、计费、动态 referenceLimits、文字规划自动生图与视频用例全部保持通过。
+- 用户端：lint/build 通过；专项 92 项通过（新增独立图片 10 项）；完整工作流 330 项与基线同为 310 通过／20 既有失败，失败名称逐项一致。
+- 隔离浏览器（实际构建字节 + loopback 夹具，真实生成 0）：6 组通过——视频运行中发送图片且全程无整图保存/读取/旧接口、状态只查本块、完成后增量合并；两块独立并发；连接重置时浏览器重放仍同一编号与单任务；网关错误丢失回执只按原编号核对、仅一次 POST；刷新恢复只核对不重发；明确未受理显示原因并以新编号重试、440 浅色窄屏不溢出；控制台/页面错误 0，截图已查看（`Temp/novel-image-independent-20261115/ui`）。既有 image-selection-repair、canvas-save、video-node-actions 浏览器回归通过；canvas-retry 在基线构建同样于第 110 行超时（夹具仍按第一阶段前的 `/run` 计数重新生成），为既有过期夹具，未修改。
+- 最终用户端 55 份产物逐文件 SHA256 见 `logs/dist-sha256.txt`（index.html `56ddd9a852aed55a9e40ec12f13a90ff4c74a1d8d4b2aa923ae4224d2abf2f41`）；Linux API 二进制（CGO0 linux/amd64）SHA256 `65eaa5a9f896f68b5160663c6beaf1a7cab6074228e87fb9d98a545b62743bf1`（19161250 字节），位于本机 VM 产物，Codex 发布前应按交接重新本地构建或取回并逐 SHA 核对。
+
+首次失败与修正（均保留在本记录，未放宽断言）：服务层首轮 4 组失败分别为夹具使用非图片字节被体积探测拒绝、崩溃窗口用例的 img_ 编号拼写、测试服务未配置私有检查点存储、后台任务晚于临时目录清理，均为测试夹具问题，修正夹具后连续 3 次通过；HTTP 及 PG 用例首轮即通过。浏览器首轮发现一项产品问题：受理确认后保存基线按数组引用比较仍判为脏，导致每次提交后再整图 PUT；已新增“仅本次确认节点有差异时采用当前图为基线”并补单测，复测零整图保存。其余浏览器首轮失败为夹具问题（整图接口正则误匹配 `/workflows/task-defaults`、素材清单按 GET 查询参数读取、Chrome 对连接重置自动重放同一请求、刷新场景未在回执未到时刷新、未受理文案按本站公开提示显示），均修正夹具后通过。Linux 首次打包的排除规则误删 `internal/server` 导致 vet 失败，已改为锚定排除并重跑；一次 SSH 清理命令匹配到自身会话被中止，已分步重做。
+
+### 发布要求（交由 Codex 执行）
+
+- 只发布后端与用户端；管理后台、EXE、桥接、原生扩展与下载包不变，不重打 ZIP。无依赖、环境变量、配置或 SQL 迁移。
+- 准入门闸必须新增覆盖 `POST /api/workflows/{id}/nodes/{nodeId}/image-submissions`（与 `generate-image`、`video-submissions`、`/run` 等同时暂缓新提交），保留 GET 核对、状态与结果读取。
+- 排空/活动检查除原有图片运行、`image-submissions`／`image-deliveries` 私有记录外，还须覆盖新命名空间中 pending/unknown 的图片受理记录（文件模式 `.node-image-submissions/{workflowId}/`；PG 为 `workflows.data->'nodeImageSubmissions'`）；未知不视为空闲。
+- 备份与逐份读回必须包含 `.node-drafts`、`.node-submissions`、`.node-runs` 和新增的 `.node-image-submissions` 全部成员（含隐藏与非 JSON 临时文件）、图片私有提交/下载检查点、下载断点缓存与账务。
+- 回滚边界：新图片受理记录出现后，旧后端（b2a734b）不识别该命名空间，PG 整图保存还会丢弃 `nodeImageSubmissions` 键；原图片任务本身仍在节点与既有私有检查点中可继续，但浏览器未决编号将无法核对。优先向前修复；如需回滚，保留新后端仅回退用户端静态（旧页面走旧 `generate-image` 与整图保存，新后端兼容），不得用业务备份覆盖上线后的任务。
+- 不在生产发起真实生成、上传测试素材，不主动恢复/重提旧任务；原暂停任务保持暂停。
+
 ## 2026-11-15：仅 EXE 界面与按钮反馈（0.1.15，已发布）
 
 用户要求仅更新软件。本轮仅改辅助程序本机 HTML/CSS、renderer 反馈、主窗口初始宽度及版本；新增容量校验/异步锁单测与逐按钮隔离浏览器测试。配置数保持1～16整数，输入草稿和已生效数量分开；各按钮显示实际处理中/成功/失败，不因慢操作或心跳重复调用。没有会话和剪贴板失败有明确说明。更新安全屏障、配对保留、配置存储和生成代码不变。详细行为见docs/doubao-canvas-protocol.md及客户端README。

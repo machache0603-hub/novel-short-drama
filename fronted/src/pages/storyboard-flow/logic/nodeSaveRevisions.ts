@@ -69,7 +69,8 @@ export function mergeCanvasSavedBaseline(current: CanvasSaveSnapshot | null, per
   return { ...persisted, nodes, edges }
 }
 
-export function acknowledgeVideoInput(saved: CanvasSaveSnapshot | null, input: IndependentVideoInput, receipt: ApiVideoSubmission): CanvasSaveSnapshot | null {
+// 图片独立提交共用同一确认逻辑：只确认本次实际保存的节点和当前任务的入边。
+export function acknowledgeVideoInput(saved: CanvasSaveSnapshot | null, input: Pick<IndependentVideoInput, 'node' | 'nodes' | 'edges' | 'expanded'>, receipt: Pick<ApiVideoSubmission, 'revisions' | 'nodeRevision'>): CanvasSaveSnapshot | null {
   if (!saved || !input.node) return saved
   const revisions = { ...receipt.revisions, ...(receipt.nodeRevision ? { [input.node.id]: receipt.nodeRevision } : {}) }
   const before = new Map(saved.nodes.map(node => [node.id, node]))
@@ -81,4 +82,19 @@ export function acknowledgeVideoInput(saved: CanvasSaveSnapshot | null, input: I
   // 只确认本次明确保存入边的节点，结果来源节点不会清空其原有输入。
   const edges = [...saved.edges.filter(edge => !edgeOwners.has(edge.to) || edge.kind === 'version'), ...input.edges.filter(edge => edgeOwners.has(edge.to))]
   return { ...saved, nodes, edges }
+}
+
+// 独立提交确认后，若与保存基线的差异只来自本次已被服务器确认、且请求发出后未再修改的节点和目标入边，
+// 直接采用当前图为基线，避免为一次单任务提交再整图保存。只做引用比较，不序列化节点。
+export function cleanAfterAcknowledge(saved: CanvasSaveSnapshot | null, current: { nodes: FlowNode[]; edges: FlowEdge[]; groups: CanvasSaveSnapshot['groups'] }, sent: readonly FlowNode[], target: string, sentEdges: readonly FlowEdge[]): boolean {
+  if (!saved || saved.groups !== current.groups || saved.nodes.length !== current.nodes.length) return false
+  const sentById = new Map(sent.map(node => [node.id, node])), savedById = new Map(saved.nodes.map(node => [node.id, node]))
+  for (const node of current.nodes) {
+    const original = sentById.get(node.id)
+    if (original ? node !== original : savedById.get(node.id) !== node) return false
+  }
+  const targetEdges = current.edges.filter(edge => edge.to === target && edge.kind !== 'version')
+  if (targetEdges.length !== sentEdges.length || targetEdges.some((edge, i) => edge !== sentEdges[i])) return false
+  const savedEdges = new Set(saved.edges), others = current.edges.filter(edge => edge.to !== target || edge.kind === 'version')
+  return others.every(edge => savedEdges.has(edge)) && saved.edges.filter(edge => edge.to !== target || edge.kind === 'version').length === others.length
 }

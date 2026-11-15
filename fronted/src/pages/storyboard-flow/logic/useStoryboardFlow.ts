@@ -21,14 +21,16 @@ import { disconnectReferenceSource } from './disconnectReference'
 import { IMAGE_ACTION_PROMPTS, IMAGE_ACTIONS, IMAGE_PRESETS } from './imageNodeActions'
 import { resultAdoption, selectedResultState } from './nodeResultSelection'
 import type { NodeResult } from './nodeResults'
-import { controlImageGeneration as controlImageGenerationRequest, getImageGeneration } from '../../../api/workflow'
+import { controlImageGeneration as controlImageGenerationRequest, fetchImageResult, fetchImageStates, getNodeImageSubmission, submitNodeImage, type ApiImageSubmission, type ApiWfNode } from '../../../api/workflow'
+import { createImageStateReader } from './imageStateReader'
+import { independentImageInput, imageSubmissionRequest, type IndependentImageInput } from './independentImageInput'
 import { createImageGenerationRequestGate } from './imageGenerationControl'
 import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import { useWorkflowVideoRuns } from './useWorkflowVideoRuns'
 import { createVideoInputIndex, independentVideoInput, checkIndependentVideo, videoSubmissionRequest, type IndependentVideoInput } from './independentVideoInput'
-import { createVideoSubmissionJournal, definiteVideoSubmissionRejection, VideoSubmissionPendingError } from './videoSubmissionJournal'
-import { acknowledgeVideoInput, applySavedNodeRevisions, mergeCanvasSavedBaseline, mergeSavedNodeRevisions, queuedSaveNodeVersions, savedNodeVersions } from './nodeSaveRevisions'
+import { createImageSubmissionJournal, createVideoSubmissionJournal, definiteVideoSubmissionRejection, VideoSubmissionPendingError } from './videoSubmissionJournal'
+import { acknowledgeVideoInput, applySavedNodeRevisions, cleanAfterAcknowledge, mergeCanvasSavedBaseline, mergeSavedNodeRevisions, queuedSaveNodeVersions, savedNodeVersions } from './nodeSaveRevisions'
 import { detailRunStates, mergeVideoResults, singleVideoLastRun, videoRunSnapshots, videoRunStates } from './videoRunViews'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
 import { createCanvasSaveSession, sameCanvasSaveSnapshot, type CanvasSaveSnapshot } from './canvasSaveSession'
@@ -858,7 +860,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }
     lastSavedRef.current = { name: wf.name, nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? workflowGraph.readGraph().groups }
     videoRuns.reconcile(videoRunSnapshots(detail))
-    if (!preview && !isAdminView()) void recoverVideoSubmissions(wf.id)
+    if (!preview && !isAdminView()) { void recoverVideoSubmissions(wf.id); void recoverImageSubmissions(wf.id) }
     for (const node of wf.nodes) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id)
     rememberCanvas(wf.id, userId)
   }
@@ -3047,22 +3049,37 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const imageWatchers = useRef(new Map<string, { timer?: ReturnType<typeof setTimeout> }>())
   const imageRequestGate = useRef(createImageGenerationRequestGate())
   useEffect(() => { const watchers = imageWatchers.current; return () => { for (const watcher of watchers.values()) clearTimeout(watcher.timer); watchers.clear() } }, [])
-  async function readImageGeneration(workflowId: string, nodeId: string, remoteNode = false) {
+  const imageStates = useRef(createImageStateReader(fetchImageStates))
+  useEffect(() => { const reader = imageStates.current; return () => reader.cancel() }, [])
+  // 只读状态投影：合并查询所跟踪的图片块；完成时仅按原 img_ 读取新增的一条历史，不读取整张画布。
+  async function readImageGeneration(workflowId: string, nodeId: string, remoteNode = false): Promise<ApiWfNode | undefined> {
     const sequence = openingRef.current
     const active = () => viewportRef.current.workflowId === workflowId && openingRef.current === sequence
       && (remoteNode || workflowGraph.readGraph().nodes.some(node => node.id === nodeId && node.role === 'image'))
-    // 新建/复制节点会立即打开编辑器，自动保存可能尚未发出或仍在等待响应。
+    // 新建/复制节点会立即打开编辑器，自动保存或独立提交可能尚未确认。
     // 仅查询服务器已确认保存的节点；undefined 让现有轮询稍后再检查。
     // remoteNode 仅用于工作流详情已确认存在、但当前页尚未载入的外部任务。
     if (!active() || (!remoteNode && !lastSavedRef.current?.nodes.some(node => node.id === nodeId && node.role === 'image'))) return undefined
     const key = `${workflowId}:${nodeId}`
     const revision = imageRequestGate.current.read(key)
     if (revision == null) return undefined
+    const current = () => active() && imageRequestGate.current.current(key, revision)
     try {
-      const result = await getImageGeneration(workflowId, nodeId)
-      return active() && imageRequestGate.current.current(key, revision) ? result : undefined
+      const state = await imageStates.current.read(workflowId, nodeId)
+      if (!current()) return undefined
+      if (!state || state.missing) throw new ApiError(60012, 404, '任务节点不存在')
+      const result: ApiWfNode = { id: nodeId, title: '', icon: '', io: true, x: 0, y: 0, model: '', instructions: '', instr: '', input: '', reads: [], writes: [], role: 'image',
+        imageGeneration: state.imageGeneration, imageCurrentId: state.imageCurrentId, taskRevision: state.taskRevision }
+      const generation = state.imageGeneration
+      const local = workflowGraph.readGraph().nodes.find(node => node.id === nodeId)
+      if (generation?.status === 'succeeded' && !(local?.imageHistory ?? []).some(version => version.id === generation.id)) {
+        const detail = await fetchImageResult(workflowId, nodeId, generation.id, AbortSignal.timeout(10000))
+        if (!current()) return undefined
+        Object.assign(result, { imageHistory: detail.version ? [detail.version] : [], imageCurrentId: detail.imageCurrentId, attachments: detail.attachments, taskRevision: detail.taskRevision, imageGeneration: detail.imageGeneration ?? generation })
+      }
+      return result
     } catch (error) {
-      if (!active() || !imageRequestGate.current.current(key, revision)) return undefined
+      if (!current()) return undefined
       throw error
     }
   }
@@ -3133,12 +3150,23 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     graphRef.current = { ...graphRef.current, nodes: next }
     workflowGraph.syncNodes(next)
   }
+  const imageAcceptedRevisions = useRef(new Map<string, string>())
   function applyGeneratedImage(workflowId: string, result: import('../../../api/workflow').ApiWfNode) {
     if (viewportRef.current.workflowId !== workflowId) return
     const current = graphRef.current.nodes.find(item => item.id === result.id)
     if (!current) return
     const patch = generatedImagePatch(current, result)
-    if (patch) commitNodeFields(result.id, patch, false)
+    if (!patch) return
+    // 服务端只在原任务上追加结果；本块草稿自受理后未变时，结果即是服务器版本，
+    // 继承其内容版本并视为已保存，不再为一张结果触发整图保存。
+    const key = `${workflowId}:${result.id}`
+    const accepted = imageAcceptedRevisions.current.get(key)
+    const unchanged = !!result.taskRevision && !!accepted && current.taskRevision === accepted
+    const clean = lastSavedRef.current?.nodes === graphRef.current.nodes
+    commitNodeFields(result.id, unchanged ? { ...patch, taskRevision: result.taskRevision } : patch, false)
+    if (!unchanged) return
+    imageAcceptedRevisions.current.delete(key)
+    if (clean && lastSavedRef.current) lastSavedRef.current = { ...lastSavedRef.current, nodes: graphRef.current.nodes }
   }
   function updateImageConfig(id: string, patch: Partial<NonNullable<FlowNode['image']>>, selectedModel?: ApiImageModel) {
     const node = graphRef.current.nodes.find(item => item.id === id)
@@ -3880,6 +3908,92 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     throw new VideoSubmissionPendingError(receipt.message || undefined)
   }
 
+  function imageSubmissionJournal() {
+    if (!userId) throw new Error('请登录后再提交图片任务。')
+    try { return createImageSubmissionJournal(userId, window.sessionStorage) }
+    catch { throw new VideoSubmissionPendingError('浏览器无法保存提交编号，任务尚未发送。请检查浏览器存储后重试。') }
+  }
+
+  // 本站受理编号只用于去重与核对；accepted 后按原 img_ 跟踪执行、费用与结果。
+  function acceptImageSubmission(workflowId: string, nodeId: string, submissionId: string, receipt: ApiImageSubmission, input?: IndependentImageInput) {
+    if (receipt.submissionId !== submissionId) throw new VideoSubmissionPendingError('提交回执编号不匹配，已保留原提交等待核对。')
+    const versions: Record<string, string> = { ...receipt.revisions, ...(receipt.nodeRevision ? { [nodeId]: receipt.nodeRevision } : {}) }
+    if ((receipt.status === 'accepted' || receipt.status === 'failed') && input?.node && viewportRef.current.workflowId === workflowId) {
+      const sent = [input.node, ...input.sources]
+      const graph = workflowGraph.readGraph()
+      const clean = cleanAfterAcknowledge(lastSavedRef.current, { nodes: graphRef.current.nodes, edges: graphRef.current.edges, groups: graph.groups }, sent, nodeId, input.edges)
+      const next = mergeSavedNodeRevisions(graphRef.current.nodes, sent, applySavedNodeRevisions(sent, versions))
+      if (next !== graphRef.current.nodes) { graphRef.current = { ...graphRef.current, nodes: next }; workflowGraph.syncNodes(next) }
+      lastSavedRef.current = acknowledgeVideoInput(lastSavedRef.current, { node: input.node, nodes: sent, edges: input.edges, expanded: new Set([nodeId]) }, receipt)
+      if (clean && lastSavedRef.current) lastSavedRef.current = { ...lastSavedRef.current, nodes: graphRef.current.nodes, edges: graphRef.current.edges }
+    }
+    if (receipt.status === 'accepted' && receipt.generationId) {
+      try { imageSubmissionJournal().clear(workflowId, nodeId, submissionId) } catch { /* 原任务继续按 img_ 跟踪。 */ }
+      if (versions[nodeId]) imageAcceptedRevisions.current.set(`${workflowId}:${nodeId}`, versions[nodeId])
+      return receipt.generationId
+    }
+    if (receipt.status === 'failed') {
+      imageSubmissionJournal().clear(workflowId, nodeId, submissionId)
+      throw new Error(receipt.message || '此任务未受理，请检查设置后重新发送。')
+    }
+    throw new VideoSubmissionPendingError(receipt.message || undefined)
+  }
+
+  // 普通单图片独立提交：只保存当前块与直接参考来源草稿，不整图保存、不读取或检查整张画布。
+  // 丢失回执只按原编号核对，绝不自动换新编号再次发送。
+  async function submitIndependentImage(nodeId: string): Promise<string> {
+    const workflowId = viewportRef.current.workflowId
+    if (!loaded || !workflowId || isAdminView() || statePreview) throw new Error('当前画布暂不能提交图片任务。')
+    const journal = imageSubmissionJournal(), previous = journal.read(workflowId, nodeId)
+    if (previous) {
+      try {
+        const receipt = await getNodeImageSubmission(workflowId, nodeId, previous.submissionId, AbortSignal.timeout(10000))
+        return acceptImageSubmission(workflowId, nodeId, previous.submissionId, receipt)
+      } catch (error) {
+        if (journal.read(workflowId, nodeId)) throw new VideoSubmissionPendingError(error instanceof VideoSubmissionPendingError ? error.message : undefined)
+        throw error
+      }
+    }
+    const scope = independentImageInput(nodeId, graphRef.current.nodes, graphRef.current.edges)
+    flushTaskDrafts(new Set([nodeId, ...scope.sources.map(source => source.id)]))
+    const input = independentImageInput(nodeId, graphRef.current.nodes, graphRef.current.edges)
+    if (!input.node) throw new Error('要生成的图片任务已被删除或类型已变化，请重新选择。')
+    const submissionId = crypto.randomUUID(), body = imageSubmissionRequest(submissionId, input)
+    journal.begin(workflowId, nodeId, submissionId)
+    try {
+      const receipt = await submitNodeImage(workflowId, nodeId, body, AbortSignal.timeout(30000))
+      return acceptImageSubmission(workflowId, nodeId, submissionId, receipt, input)
+    } catch (error) {
+      if (error instanceof ApiError && definiteVideoSubmissionRejection(error.code, error.status)) {
+        journal.clear(workflowId, nodeId, submissionId)
+        throw error
+      }
+      if (!journal.read(workflowId, nodeId)) throw error
+      try {
+        const receipt = await getNodeImageSubmission(workflowId, nodeId, submissionId, AbortSignal.timeout(10000))
+        return acceptImageSubmission(workflowId, nodeId, submissionId, receipt, input)
+      } catch (reviewError) {
+        if (!journal.read(workflowId, nodeId)) throw reviewError
+        throw new VideoSubmissionPendingError(reviewError instanceof VideoSubmissionPendingError ? reviewError.message : undefined)
+      }
+    }
+  }
+
+  // 刷新后只读核对本账号、本画布的未决图片编号；受理即跟踪原任务，不重新发送。
+  async function recoverImageSubmissions(workflowId: string) {
+    if (!userId || viewportRef.current.workflowId !== workflowId) return
+    let records: ReturnType<ReturnType<typeof createImageSubmissionJournal>['list']>
+    try { records = imageSubmissionJournal().list(workflowId) } catch { return }
+    for (let offset = 0; offset < records.length; offset += 4) {
+      if (viewportRef.current.workflowId !== workflowId) return
+      await Promise.allSettled(records.slice(offset, offset + 4).map(async record => {
+        const receipt = await getNodeImageSubmission(workflowId, record.nodeId, record.submissionId, AbortSignal.timeout(10000))
+        if (viewportRef.current.workflowId !== workflowId) return
+        if (acceptImageSubmission(workflowId, record.nodeId, record.submissionId, receipt)) watchGeneratedImage(record.nodeId)
+      }))
+    }
+  }
+
   async function recoverVideoSubmissions(workflowId: string) {
     if (!userId || !videoRuns.isCurrent(workflowId)) return
     let records: ReturnType<ReturnType<typeof createVideoSubmissionJournal>['list']>
@@ -4570,6 +4684,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     setImageGenerationState,
     watchGeneratedImage,
     readImageGeneration,
+    submitImage: submitIndependentImage,
     controlImageGeneration,
     imageTaskLocked,
     saveImageDraft: () => doSave(),

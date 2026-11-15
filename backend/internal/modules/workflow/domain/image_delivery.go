@@ -30,6 +30,9 @@ type ImageDelivery struct {
 	InvalidReason    string              `json:"invalidReason,omitempty"`
 	ReviewRequired   bool                `json:"reviewRequired,omitempty"`
 	Resolution       string              `json:"resolution,omitempty"`
+	// ExpectedCurrentID 记录受理时图片块的当前选择；仅当用户期间未改选时新成品才成为当前图。
+	// 旧记录缺省为 nil，保持原先“原任务成功即选中”的行为。
+	ExpectedCurrentID *string `json:"expectedCurrentId,omitempty"`
 }
 
 // Legacy records remain unchanged and dormant until an administrator acts.

@@ -4,12 +4,15 @@ import (
 	"backend/internal/modules/workflow/domain"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -29,6 +32,33 @@ func NewImageDeliveryStore(ctx context.Context, root string, pool *pgxpool.Pool)
 		return s, err
 	}
 	return s, os.MkdirAll(root, 0700)
+}
+
+// Get 只读取一条成品取回记录，用于按原任务编号核对状态；不加载其他记录。
+func (s *ImageDeliveryStore) Get(ctx context.Context, id string) (domain.ImageDelivery, error) {
+	if !imageDeliveryID.MatchString(id) {
+		return domain.ImageDelivery{}, fmt.Errorf("invalid image delivery id")
+	}
+	var data []byte
+	var err error
+	if s.pool != nil {
+		err = s.pool.QueryRow(ctx, `SELECT data FROM workflow_image_deliveries WHERE id=$1`, id).Scan(&data)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = os.ErrNotExist
+		}
+	} else {
+		s.mu.Lock()
+		data, err = os.ReadFile(filepath.Join(s.root, id+".json"))
+		s.mu.Unlock()
+	}
+	if err != nil {
+		return domain.ImageDelivery{}, err
+	}
+	var r domain.ImageDelivery
+	if err = json.Unmarshal(data, &r); err == nil && r.ID != id {
+		err = fmt.Errorf("image delivery identity mismatch")
+	}
+	return r, err
 }
 
 func (s *ImageDeliveryStore) Save(ctx context.Context, r domain.ImageDelivery) error {

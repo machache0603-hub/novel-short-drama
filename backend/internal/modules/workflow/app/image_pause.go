@@ -88,20 +88,14 @@ func (c *imageJobControl) resume() bool {
 // Called only after an exact request checkpoint is durable. Before this point
 // a queued/synchronous request cannot safely be resumed after process restart.
 func (s *service) markImagePausable(ctx context.Context, r domain.ImageSubmission) {
-	unlock := s.lockWorkflow(ctx, r.Delivery.WorkflowID)
-	defer unlock()
-	f, err := s.loadDefinition(ctx, r.Delivery.WorkflowID)
-	if err != nil {
-		return
-	}
-	for i := range f.Workflow.Nodes {
-		g := f.Workflow.Nodes[i].ImageGeneration
-		if f.Workflow.Nodes[i].ID == r.Delivery.NodeID && g != nil && g.ID == r.Delivery.ID && g.Status == "running" && !imageDeliveryPhase(g.Phase) && !g.CanPause {
-			g.CanPause = true
-			_ = s.storeDefinition(ctx, f)
-			return
+	_, _ = s.updateImageJob(ctx, r.Delivery.WorkflowID, r.Delivery.NodeID, r.Delivery.ID, func(n *NodeDTO) bool {
+		g := n.ImageGeneration
+		if g.Status != "running" || imageDeliveryPhase(g.Phase) || g.CanPause {
+			return false
 		}
-	}
+		g.CanPause = true
+		return true
+	})
 }
 
 func imagePauseError(message string) error {
@@ -123,22 +117,13 @@ func (s *service) controlImageGeneration(ctx context.Context, id, nodeID, genera
 	}
 	// Authenticate the node before allocating a controller for an untrusted ID.
 	unlock := s.lockWorkflow(ctx, id)
-	f, err := s.loadDefinition(ctx, id)
-	valid := false
-	if err == nil {
-		for _, n := range f.Workflow.Nodes {
-			if n.ID == nodeID && n.Role == roleImage && n.ImageGeneration != nil && generationID != "" && n.ImageGeneration.ID == generationID {
-				valid = true
-				break
-			}
-		}
-	}
+	n, err := s.loadImageNode(ctx, id, nodeID)
 	unlock()
+	if errors.Is(err, ErrNodeNotFound) || err == nil && (n.Role != roleImage || n.ImageGeneration == nil || generationID == "" || n.ImageGeneration.ID != generationID) {
+		return NodeDTO{}, imagePauseError("图片任务已变更，请刷新后操作")
+	}
 	if err != nil {
 		return NodeDTO{}, err
-	}
-	if !valid {
-		return NodeDTO{}, imagePauseError("图片任务已变更，请刷新后操作")
 	}
 	c := s.imageControl(generationID)
 	c.operations.Lock()
@@ -147,28 +132,19 @@ func (s *service) controlImageGeneration(ctx context.Context, id, nodeID, genera
 	// Do not hold the workflow lock while waiting for a cancelled worker: a late
 	// task ID or success receipt must still be allowed to finish its durable write.
 	unlock = s.lockWorkflow(ctx, id)
-	f, err = s.loadDefinition(ctx, id)
+	n, err = s.loadImageNode(ctx, id, nodeID)
+	if errors.Is(err, ErrNodeNotFound) || err == nil && (n.Role != roleImage || n.ImageGeneration == nil || n.ImageGeneration.ID != generationID) {
+		unlock()
+		return NodeDTO{}, imagePauseError("图片任务已变更，请刷新后操作")
+	}
 	if err != nil {
 		unlock()
 		return NodeDTO{}, err
 	}
-	index := -1
-	for i, n := range f.Workflow.Nodes {
-		if n.ID == nodeID && n.Role == roleImage && n.ImageGeneration != nil && n.ImageGeneration.ID == generationID {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
-		unlock()
-		return NodeDTO{}, imagePauseError("图片任务已变更，请刷新后操作")
-	}
-	n := &f.Workflow.Nodes[index]
 	g := n.ImageGeneration
 	if g.Status != "running" || imageDeliveryPhase(g.Phase) {
-		result := *n
 		unlock()
-		return result, nil // Success wins a concurrent pause.
+		return n, nil // Success wins a concurrent pause.
 	}
 	if s.imageSubmissions == nil {
 		unlock()
@@ -180,20 +156,29 @@ func (s *service) controlImageGeneration(ctx context.Context, id, nodeID, genera
 		return NodeDTO{}, imagePauseError("此图片任务尚未保存可恢复的请求，暂不能暂停或继续")
 	}
 	if pause && r.Delivery.Usage != nil && r.Delivery.Usage.Settled {
-		result := *n
 		unlock()
-		return result, nil // Keep downloading a charged result.
+		return n, nil // Keep downloading a charged result.
 	}
 	if !pause && !g.Paused {
-		result := *n
 		unlock()
-		return result, nil // Repeated resume never adds a worker.
+		return n, nil // Repeated resume never adds a worker.
 	}
 	if pause {
-		g.Paused, g.CanPause = true, true
-		if err = s.storeDefinition(ctx, f); err != nil {
+		updated, err := s.updateImageNodeLocked(ctx, id, nodeID, func(n *NodeDTO) (bool, error) {
+			g := n.ImageGeneration
+			if n.Role != roleImage || g == nil || g.ID != generationID || g.Status != "running" || imageDeliveryPhase(g.Phase) {
+				return false, nil
+			}
+			g.Paused, g.CanPause = true, true
+			return true, nil
+		})
+		if err != nil {
 			unlock()
 			return NodeDTO{}, err
+		}
+		if updated.ImageGeneration == nil || updated.ImageGeneration.ID != generationID || !updated.ImageGeneration.Paused {
+			unlock()
+			return updated, nil
 		}
 		idle := c.pause()
 		unlock()
@@ -225,28 +210,19 @@ func (s *service) controlImageGeneration(ctx context.Context, id, nodeID, genera
 		return NodeDTO{}, ctx.Err()
 	}
 	unlock = s.lockWorkflow(ctx, id)
-	f, err = s.loadDefinition(ctx, id)
+	n, err = s.loadImageNode(ctx, id, nodeID)
+	if errors.Is(err, ErrNodeNotFound) || err == nil && (n.ImageGeneration == nil || n.ImageGeneration.ID != generationID) {
+		unlock()
+		return NodeDTO{}, imagePauseError("图片任务已变更，请刷新后操作")
+	}
 	if err != nil {
 		unlock()
 		return NodeDTO{}, err
 	}
-	index = -1
-	for i, n := range f.Workflow.Nodes {
-		if n.ID == nodeID && n.ImageGeneration != nil && n.ImageGeneration.ID == generationID {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
-		unlock()
-		return NodeDTO{}, imagePauseError("图片任务已变更，请刷新后操作")
-	}
-	n = &f.Workflow.Nodes[index]
 	g = n.ImageGeneration
 	if g.Status != "running" || imageDeliveryPhase(g.Phase) || !g.Paused {
-		result := *n
 		unlock()
-		return result, nil
+		return n, nil
 	}
 	// Fetch after draining so a late upstream task ID/receipt is never discarded.
 	// Resuming keeps the original request and only conflicts with this node.
@@ -264,21 +240,31 @@ func (s *service) controlImageGeneration(ctx context.Context, id, nodeID, genera
 		unlock()
 		return NodeDTO{}, err
 	}
-	g.Paused, g.CanPause = false, true
-	if err = s.storeDefinition(ctx, f); err != nil {
+	updated, err := s.updateImageNodeLocked(ctx, id, nodeID, func(n *NodeDTO) (bool, error) {
+		g := n.ImageGeneration
+		if n.Role != roleImage || g == nil || g.ID != generationID || g.Status != "running" || !g.Paused {
+			return false, nil
+		}
+		g.Paused, g.CanPause = false, true
+		return true, nil
+	})
+	if err != nil {
 		unlock()
 		return NodeDTO{}, err
+	}
+	if updated.ImageGeneration == nil || updated.ImageGeneration.ID != generationID || updated.ImageGeneration.Paused {
+		unlock()
+		return updated, nil
 	}
 	if !c.resume() {
 		unlock()
 		return NodeDTO{}, imagePauseError("图片任务正在暂停，请稍后继续")
 	}
 	s.imageJobs.Store(imageJobKey{userID: u.ID, workflowID: id, nodeID: nodeID}, generationID)
-	result := *n
 	unlock()
 	trace := s.imageControlEvent(ctx, r, "继续原图片任务，沿用原请求和幂等键，不新建任务")
 	s.launchImageSubmission(ctx, r, trace)
-	return result, nil
+	return updated, nil
 }
 
 func (s *service) imageControlEvent(ctx context.Context, r domain.ImageSubmission, message string) *usageTrace {
@@ -299,18 +285,19 @@ func (s *service) restoreImagePause(ctx context.Context, r domain.ImageSubmissio
 	ctx = ctxutil.WithCurrentUser(ctx, ctxutil.User{ID: r.Delivery.OwnerID})
 	unlock := s.lockWorkflow(ctx, r.Delivery.WorkflowID)
 	defer unlock()
-	f, err := s.loadDefinition(ctx, r.Delivery.WorkflowID)
+	n, err := s.loadImageNode(ctx, r.Delivery.WorkflowID, r.Delivery.NodeID)
+	if errors.Is(err, ErrNodeNotFound) {
+		return false, errImageSubmissionCanvasChanged
+	}
 	if err != nil {
 		return false, err
 	}
-	for _, n := range f.Workflow.Nodes {
-		if n.ID == r.Delivery.NodeID && n.ImageGeneration != nil && n.ImageGeneration.ID == r.Delivery.ID && n.ImageGeneration.Status == "running" {
-			if n.ImageGeneration.Paused {
-				s.imageControl(r.Delivery.ID).pause()
-				return true, nil
-			}
-			return false, nil
+	if n.ImageGeneration != nil && n.ImageGeneration.ID == r.Delivery.ID && n.ImageGeneration.Status == "running" {
+		if n.ImageGeneration.Paused {
+			s.imageControl(r.Delivery.ID).pause()
+			return true, nil
 		}
+		return false, nil
 	}
 	return false, errImageSubmissionCanvasChanged
 }

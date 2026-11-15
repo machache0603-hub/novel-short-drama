@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"backend/internal/modules/workflow/domain"
@@ -120,6 +121,8 @@ type Service interface {
 type service struct {
 	nodeSubmissionActive      sync.Map
 	nodeVideoPrepareSlots     chan struct{}
+	nodeImagePrepareSlots     chan struct{}
+	imageRecoveryReady        atomic.Bool // 启动恢复已登记全部持久图片任务后才可判定孤立任务
 	canvasMu                  sync.Mutex
 	canvasVideos              *repository.CanvasVideoStore
 	batchWorkers              sync.Map
@@ -221,9 +224,10 @@ func newService(repo Repository, models *modelRegistry, videoModels *videoModelR
 	deliveryCtx, deliveryCancel := context.WithCancel(context.Background())
 	return &service{
 		imageDeliveryCtx: deliveryCtx, imageDeliveryCancel: deliveryCancel, imageDownloadSlots: make(chan struct{}, 4),
-		withTx: func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) },
-		slots:  newExecutionSlots(RunLimitsDTO{}),
-		repo:   repo, models: models, videoModels: videoModels, templates: templates, resolve: resolve,
+		nodeImagePrepareSlots: make(chan struct{}, 2),
+		withTx:                func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) },
+		slots:                 newExecutionSlots(RunLimitsDTO{}),
+		repo:                  repo, models: models, videoModels: videoModels, templates: templates, resolve: resolve,
 		assets: assets, assetSink: assetSink, chars: chars,
 		logger: logger, runs: map[string]*liveRun{},
 	}
@@ -397,7 +401,7 @@ func (s *service) getWorkflow(ctx context.Context, id string, includeNodeRevisio
 	}
 	s.mu.Unlock()
 	for i := range detail.Workflow.Nodes {
-		detail.Workflow.Nodes[i] = s.projectImageQueue(detail.Workflow.Nodes[i])
+		detail.Workflow.Nodes[i] = s.projectImageNode(ctx, u.ID, id, detail.Workflow.Nodes[i])
 	}
 	if err := s.projectBrowserRun(ctx, id, &detail, f); err != nil {
 		return WorkflowDetail{}, err

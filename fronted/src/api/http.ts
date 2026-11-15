@@ -53,7 +53,7 @@ export async function request<T>(input: string, init?: RequestInit): Promise<T> 
     throw new Error(`服务器响应异常(HTTP ${res.status})`)
   }
   if (body.code !== 0) {
-    const imagePath = /\/nodes\/[^/]+\/image-generation(?:\/(?:pause|resume))?$/.test(input.split('?')[0])
+    const imagePath = /\/nodes\/[^/]+\/(?:image-generation(?:\/(?:pause|resume))?|image-submissions)$/.test(input.split('?')[0])
     const code = imagePath ? imageErrorCode(body.message, (body.data as { errorCode?: unknown } | undefined)?.errorCode, body.code) : undefined
     throw new ApiError(body.code, res.status, code ? imageErrorMessage(code) : apiErrorMessage(body.code, body.message || '本站请求暂时无法完成，请稍后重试。'), code)
   }

@@ -12,8 +12,8 @@ export function definiteVideoSubmissionRejection(code: number, status: number) {
 }
 
 // 只保存待核对编号，不保存提示词、素材内容或认证信息；不同用户、画布和节点隔离。
-export function createVideoSubmissionJournal(userId: number, storage: StorageLike) {
-  const userPrefix = `${PREFIX}${userId}:`
+export function createVideoSubmissionJournal(userId: number, storage: StorageLike, namespace = PREFIX) {
+  const userPrefix = `${namespace}${userId}:`
   const prefix = (workflowId: string) => `${userPrefix}${encodeURIComponent(workflowId)}:`
   const key = (workflowId: string, nodeId: string) => `${prefix(workflowId)}${encodeURIComponent(nodeId)}`
   function read(workflowId: string, nodeId: string): PendingVideoSubmission | undefined {
@@ -54,4 +54,10 @@ export function createVideoSubmissionJournal(userId: number, storage: StorageLik
       if (read(workflowId, nodeId)?.submissionId === submissionId) storage.removeItem(key(workflowId, nodeId))
     },
   }
+}
+
+// 图片受理编号与视频分开保存：同一节点 ID 或相同编号在两类任务间互不命中。
+const IMAGE_PREFIX = 'mojian-image-submission-v1:'
+export function createImageSubmissionJournal(userId: number, storage: StorageLike) {
+  return createVideoSubmissionJournal(userId, storage, IMAGE_PREFIX)
 }

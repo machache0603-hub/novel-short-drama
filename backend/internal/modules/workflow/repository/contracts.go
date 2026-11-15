@@ -11,7 +11,9 @@ import (
 // WorkflowFile is the persisted aggregate for a workflow definition, memory pool,
 // current run and retained run history.
 type WorkflowFile struct {
-	NodeSubmissions      map[string]domain.NodeSubmissionRecord `json:"nodeSubmissions,omitempty"`
+	NodeSubmissions map[string]domain.NodeSubmissionRecord `json:"nodeSubmissions,omitempty"`
+	// 图片独立受理记录；PG 整图保存同样保留该命名空间，文件模式存放在 .node-image-submissions。
+	NodeImageSubmissions map[string]domain.NodeSubmissionRecord `json:"nodeImageSubmissions,omitempty"`
 	IndependentRuns      map[string]domain.RunDTO               `json:"independentRuns,omitempty"`
 	NodeDraftSequence    uint64                                 `json:"nodeDraftSequence,omitempty"`
 	ExpectedNodeVersions map[string]string                      `json:"-"`

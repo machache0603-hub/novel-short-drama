@@ -1,5 +1,7 @@
 package app
 
+import "context"
+
 // Independent image jobs share execution capacity, not the whole canvas reservation.
 // A node queued/running in the immutable workflow execution cannot be sent twice.
 func (s *service) workflowNodeRunActive(owner int64, workflowID, nodeID, exceptRun string) bool {
@@ -30,7 +32,8 @@ func (s *service) imageJobsConflictWithRun(owner int64, workflowID string, nodes
 	byID := make(map[string]NodeDTO, len(nodes))
 	for _, node := range nodes {
 		byID[node.ID] = node
-		if _, skipped := retained[node.ID]; !skipped && node.ImageGeneration != nil && node.ImageGeneration.Status == "running" {
+		// 有持久证据的中断任务不再占用画布；它在下一次显式提交时落盘清理。
+		if _, skipped := retained[node.ID]; !skipped && node.ImageGeneration != nil && node.ImageGeneration.Status == "running" && !s.imageJobOrphaned(context.Background(), owner, workflowID, node.ID, node.ImageGeneration) {
 			return true
 		}
 	}

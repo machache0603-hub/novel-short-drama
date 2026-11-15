@@ -1,0 +1,259 @@
+{
+  "request": {
+    "submissionId": "contract_submission_000001",
+    "node": {
+      "id": "contract_target",
+      "title": "契约图片",
+      "icon": "",
+      "io": true,
+      "x": 120,
+      "y": 80,
+      "role": "image",
+      "model": "managed-image:p:gpt-image-2",
+      "instructions": "",
+      "instr": "",
+      "input": "",
+      "reads": [],
+      "writes": [],
+      "inputs": [
+        {
+          "id": "in",
+          "name": "输入 1",
+          "side": "left"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "out",
+          "name": "输出 1",
+          "side": "right"
+        }
+      ],
+      "image": {
+        "prompt": "参考 {{图片:contract_source:同名.png}} 生成",
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "quality": "high",
+        "references": [
+          {
+            "assetId": "contract-own-ref",
+            "name": "手选.png",
+            "kind": "img",
+            "mime": "image/png",
+            "size": 68
+          }
+        ]
+      },
+      "imageCategory": "scene"
+    },
+    "baseRevision": "server_revision_contract_target",
+    "inputs": [
+      {
+        "node": {
+          "id": "contract_source",
+          "title": "contract_source",
+          "icon": "",
+          "io": true,
+          "x": 120,
+          "y": 80,
+          "role": "image",
+          "model": "managed-image:p:gpt-image-2",
+          "instructions": "",
+          "instr": "",
+          "input": "",
+          "reads": [],
+          "writes": [],
+          "attachments": [
+            {
+              "assetId": "contract-source-b",
+              "name": "同名.png",
+              "kind": "img",
+              "mime": "image/png",
+              "size": 68
+            }
+          ],
+          "inputs": [
+            {
+              "id": "in",
+              "name": "输入 1",
+              "side": "left"
+            }
+          ],
+          "outputs": [
+            {
+              "id": "out",
+              "name": "输出 1",
+              "side": "right"
+            }
+          ],
+          "imageCurrentId": "sv2",
+          "imageHistory": [
+            {
+              "id": "sv1",
+              "source": "upload",
+              "createdAt": "2026-11-15T00:00:00Z",
+              "attachment": {
+                "assetId": "contract-source-a",
+                "name": "同名.png",
+                "kind": "img",
+                "mime": "image/png",
+                "size": 68
+              }
+            },
+            {
+              "id": "sv2",
+              "source": "asset",
+              "createdAt": "2026-11-15T00:00:01Z",
+              "attachment": {
+                "assetId": "contract-source-b",
+                "name": "同名.png",
+                "kind": "img",
+                "mime": "image/png",
+                "size": 68
+              }
+            }
+          ]
+        },
+        "baseRevision": "server_revision_contract_source"
+      }
+    ],
+    "edges": [
+      {
+        "from": "contract_source",
+        "to": "contract_target",
+        "fromPort": "out",
+        "toPort": "in",
+        "fromSide": "right",
+        "toSide": "left"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": "contract_target",
+      "title": "契约图片",
+      "icon": "",
+      "io": true,
+      "x": 120,
+      "y": 80,
+      "role": "image",
+      "model": "managed-image:p:gpt-image-2",
+      "instructions": "",
+      "instr": "",
+      "input": "",
+      "reads": [],
+      "writes": [],
+      "inputs": [
+        {
+          "id": "in",
+          "name": "输入 1",
+          "side": "left"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "out",
+          "name": "输出 1",
+          "side": "right"
+        }
+      ],
+      "taskRevision": "server_revision_contract_target",
+      "image": {
+        "prompt": "参考 {{图片:contract_source:同名.png}} 生成",
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "quality": "high",
+        "references": [
+          {
+            "assetId": "contract-own-ref",
+            "name": "手选.png",
+            "kind": "img",
+            "mime": "image/png",
+            "size": 68
+          }
+        ]
+      },
+      "imageGeneration": {
+        "id": "img_forged",
+        "status": "succeeded"
+      },
+      "imageCategory": "scene"
+    },
+    {
+      "id": "contract_source",
+      "title": "contract_source",
+      "icon": "",
+      "io": true,
+      "x": 120,
+      "y": 80,
+      "role": "image",
+      "model": "managed-image:p:gpt-image-2",
+      "instructions": "",
+      "instr": "",
+      "input": "",
+      "reads": [],
+      "writes": [],
+      "inputs": [
+        {
+          "id": "in",
+          "name": "输入 1",
+          "side": "left"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "out",
+          "name": "输出 1",
+          "side": "right"
+        }
+      ],
+      "taskRevision": "server_revision_contract_source",
+      "imageCurrentId": "sv2",
+      "attachments": [
+        {
+          "assetId": "contract-source-b",
+          "name": "同名.png",
+          "kind": "img",
+          "mime": "image/png",
+          "size": 68
+        }
+      ],
+      "imageHistory": [
+        {
+          "id": "sv1",
+          "source": "upload",
+          "createdAt": "2026-11-15T00:00:00Z",
+          "attachment": {
+            "assetId": "contract-source-a",
+            "name": "同名.png",
+            "kind": "img",
+            "mime": "image/png",
+            "size": 68
+          }
+        },
+        {
+          "id": "sv2",
+          "source": "asset",
+          "createdAt": "2026-11-15T00:00:01Z",
+          "attachment": {
+            "assetId": "contract-source-b",
+            "name": "同名.png",
+            "kind": "img",
+            "mime": "image/png",
+            "size": 68
+          }
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "contract_source",
+      "to": "contract_target",
+      "fromPort": "out",
+      "toPort": "in",
+      "fromSide": "right",
+      "toSide": "left"
+    }
+  ]
+}

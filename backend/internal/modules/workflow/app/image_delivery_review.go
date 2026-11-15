@@ -204,21 +204,9 @@ func (s *service) reviewImageDelivery(ctx context.Context, usageID, action strin
 }
 
 func (s *service) failReviewedImage(ctx context.Context, r domain.ImageDelivery) error {
-	unlock := s.lockWorkflow(ctx, r.WorkflowID)
-	defer unlock()
-	f, err := s.loadDefinition(ctx, r.WorkflowID)
-	if errors.Is(err, ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for i := range f.Workflow.Nodes {
-		n := &f.Workflow.Nodes[i]
-		if n.ID == r.NodeID && n.ImageGeneration != nil && n.ImageGeneration.ID == r.ID {
-			n.ImageGeneration = &ImageGenerationDTO{ID: r.ID, Model: n.ImageGeneration.Model, Status: "failed", Usage: r.Usage, Error: "生成图片获取失败，请联系客服核对原任务", ErrorCode: "download_failed"}
-			return s.storeDefinition(ctx, f)
-		}
-	}
-	return nil
+	_, err := s.updateImageJob(ctx, r.WorkflowID, r.NodeID, r.ID, func(n *NodeDTO) bool {
+		n.ImageGeneration = &ImageGenerationDTO{ID: r.ID, Model: n.ImageGeneration.Model, Status: "failed", Usage: r.Usage, Error: "生成图片获取失败，请联系客服核对原任务", ErrorCode: "download_failed"}
+		return true
+	})
+	return err
 }
