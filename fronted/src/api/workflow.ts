@@ -288,6 +288,10 @@ export interface ApiVideoSubmission {
   revisions?: Record<string, string>
   message?: string
 }
+export interface ApiVideoSubmissionResolution {
+  closed: boolean
+  submission: ApiVideoSubmission
+}
 function videoSubmissionPath(workflowId: string, nodeId: string) {
   return `/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/video-submissions`
 }
@@ -296,6 +300,9 @@ export function submitNodeVideo(workflowId: string, nodeId: string, body: ApiVid
 }
 export function getNodeVideoSubmission(workflowId: string, nodeId: string, submissionId: string, signal?: AbortSignal) {
   return request<ApiVideoSubmission>(`${videoSubmissionPath(workflowId, nodeId)}/${encodeURIComponent(submissionId)}`, { cache: 'no-store', signal })
+}
+export function resolveNodeVideoSubmission(workflowId: string, nodeId: string, submissionId: string, signal?: AbortSignal) {
+  return request<ApiVideoSubmissionResolution>(`${videoSubmissionPath(workflowId, nodeId)}/${encodeURIComponent(submissionId)}/resolve`, { method: 'POST', cache: 'no-store', signal })
 }
 export function fetchVideoNodeResult(workflowId: string, nodeId: string, runId: string, signal?: AbortSignal) {
   return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/video-result?runId=${encodeURIComponent(runId)}`, { cache: 'no-store', signal })

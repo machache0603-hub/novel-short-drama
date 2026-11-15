@@ -30,6 +30,7 @@ import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import { useWorkflowVideoRuns } from './useWorkflowVideoRuns'
 import { createVideoInputIndex, independentVideoInput, checkIndependentVideo, videoSubmissionRequest, type IndependentVideoInput } from './independentVideoInput'
 import { createImageSubmissionJournal, createVideoSubmissionJournal, definiteVideoSubmissionRejection, VideoSubmissionPendingError } from './videoSubmissionJournal'
+import { resolvePreviousVideoSubmission, VIDEO_SUBMISSION_REVIEW_MESSAGE } from './videoSubmissionResolution'
 import { acknowledgeVideoInput, applySavedNodeRevisions, cleanAfterAcknowledge, mergeCanvasSavedBaseline, mergeSavedNodeRevisions, queuedSaveNodeVersions, savedNodeVersions } from './nodeSaveRevisions'
 import { detailRunStates, mergeVideoResults, singleVideoLastRun, videoRunSnapshots, videoRunStates } from './videoRunViews'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
@@ -73,7 +74,7 @@ import { useCanvasPanAnimation } from './useCanvasPanAnimation'
 import { useCanvasPainting } from './useCanvasPainting'
 import { useStableEvent } from './useStableEvent'
 import type { EdgeActionEvent } from './useEdgeLine'
-import { buildNodeViews, assembleAutomaticInput, assembleEffectiveInput } from './nodeViews'
+import { buildNodeViews, assembleAutomaticInput, assembleEffectiveInput, withVideoSubmissionFeedback } from './nodeViews'
 import { createCanvasSearchSource } from './canvasSearchSource'
 import { loadCanvasSearchIndex } from './canvasSearchDetails'
 import { canEditConnectedText, hasTextUpstream, editableInputPatch, hasVideoInputOverride, inputPatch, standaloneInput } from './taskInput'
@@ -137,6 +138,7 @@ import {
   retryBrowserVideo,
   saveWorkflow,
   submitNodeVideo,
+  resolveNodeVideoSubmission,
   stopRun,
   updateModel as apiUpdateModel,
   updateVideoModel as apiUpdateVideoModel,
@@ -3905,7 +3907,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       videoSubmissionJournal().clear(workflowId, nodeId, submissionId)
       throw new Error(receipt.message || '此任务未受理，请检查设置后重新发送。')
     }
-    throw new VideoSubmissionPendingError(receipt.message || undefined)
+    throw new VideoSubmissionPendingError(receipt.message || VIDEO_SUBMISSION_REVIEW_MESSAGE)
   }
 
   function imageSubmissionJournal() {
@@ -4012,7 +4014,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
           let unresolved = true
           try { unresolved = !!videoSubmissionJournal().read(workflowId, record.nodeId) } catch { /* 本机记录异常继续保留核对状态。 */ }
           videoRuns.report(record.nodeId, unresolved
-            ? { label: '提交待核对', message: error instanceof VideoSubmissionPendingError ? error.message : '原提交尚未确认。再次点击发送只查询原提交，不会重复生成。', tone: 'paused' }
+            ? { label: '提交待核对', message: error instanceof VideoSubmissionPendingError ? error.message : VIDEO_SUBMISSION_REVIEW_MESSAGE, tone: 'paused' }
             : { label: '提交失败', message: errMsg(error, '此任务未受理，请检查设置后重新发送。'), tone: 'error' })
         }
       }))
@@ -4026,12 +4028,17 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const journal = videoSubmissionJournal(), previous = journal.read(workflowId, nodeId)
     if (previous) {
       try {
-        const receipt = await getNodeVideoSubmission(workflowId, nodeId, previous.submissionId, AbortSignal.timeout(10000))
+        const outcome = await resolvePreviousVideoSubmission({ submissionId: previous.submissionId, current,
+          read: () => getNodeVideoSubmission(workflowId, nodeId, previous.submissionId, AbortSignal.timeout(10000)),
+          resolve: () => resolveNodeVideoSubmission(workflowId, nodeId, previous.submissionId, AbortSignal.timeout(10000)),
+          clear: () => journal.clear(workflowId, nodeId, previous.submissionId),
+          hasPending: () => !!journal.read(workflowId, nodeId) })
         if (!current()) return
-        return acceptVideoSubmission(workflowId, nodeId, previous.submissionId, receipt)
+        if (outcome.kind === 'stale') return
+        if (outcome.kind === 'receipt') return acceptVideoSubmission(workflowId, nodeId, previous.submissionId, outcome.submission)
       } catch (error) {
         if (!current()) return
-        if (journal.read(workflowId, nodeId)) throw new VideoSubmissionPendingError(error instanceof VideoSubmissionPendingError ? error.message : undefined)
+        if (journal.read(workflowId, nodeId)) throw new VideoSubmissionPendingError(error instanceof VideoSubmissionPendingError ? error.message : VIDEO_SUBMISSION_REVIEW_MESSAGE)
         throw error
       }
     }
@@ -4083,7 +4090,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       } catch (reviewError) {
         if (!current()) return
         if (!journal.read(workflowId, nodeId)) throw reviewError
-        throw new VideoSubmissionPendingError(reviewError instanceof VideoSubmissionPendingError ? reviewError.message : undefined)
+        throw new VideoSubmissionPendingError(reviewError instanceof VideoSubmissionPendingError ? reviewError.message : VIDEO_SUBMISSION_REVIEW_MESSAGE)
       }
     }
   }
@@ -4303,7 +4310,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   // Confirmed canvas review failures offer an explicit choice, never auto-retry.
   function rerunOnlyNode(id: string) {
-    if (!id || !graphRef.current.nodes.some(node => node.id === id)) return
+    const candidate = graphRef.current.nodes.find(node => node.id === id)
+    if (!id || !candidate) return
+    if (candidate.role === 'video' && !candidate.mediaDisplayOnly) {
+      let pending = true
+      try { pending = !!videoSubmissionJournal().read(viewportRef.current.workflowId, id) } catch { /* 交给独立入口显示本机记录保护，不能改用旧审核任务操作。 */ }
+      if (pending) { void startRunFlow(id, 'single'); return }
+    }
     const owned = videoRuns.get(id)
     const sourceRunId = owned?.id ?? activeRunRef.current.runId
     if (!isAdminView() && !statePreview && isCanvasVideoRun(sourceRunId) && isCanvasReviewFailure(owned?.states[id] ?? runStates[id])) {
@@ -4483,7 +4496,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
   const scopedVideoHint = runActivityReason(nodes, { status: legacyRunStatus, states: workflowRunStates })
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns: videoRuns.runs, videoSubmitting: videoRuns.submitting, exclusiveRunStatus: legacyRunStatus, videoActivityHint: scopedVideoHint, referenceUploadingNodeId: referenceUploading ? referenceUploadNodeId : '', selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns.runs, videoRuns.submitting, legacyRunStatus, scopedVideoHint, referenceUploading, referenceUploadNodeId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
-  const liveNodeViews = useMemo(() => baseNodeViews.map(node => ({...node,submissionFeedback: videoRuns.feedback.get(node.id) ?? (runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined),resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined})), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId,videoRuns.feedback])
+  const liveNodeViews = useMemo(() => baseNodeViews.map(node => withVideoSubmissionFeedback({...node,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined}, videoRuns.feedback.get(node.id) ?? (runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined))), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId,videoRuns.feedback])
   const nodeViews = useMemo(() => {
     if(statePreview)return taskStatePreviewViews(liveNodeViews)
     return batchNodeViews(liveNodeViews,batch.batch,batch.locked)

@@ -28,6 +28,15 @@ type NodeVideoSubmissionDTO struct {
 	Message      string            `json:"message,omitempty"`
 }
 
+// NodeVideoSubmissionResolutionDTO 只在缺失编号已被持久封存时允许清除浏览器的原编号。
+type NodeVideoSubmissionResolutionDTO struct {
+	Closed     bool                   `json:"closed"`
+	Submission NodeVideoSubmissionDTO `json:"submission"`
+}
+
+// 此标记只用于从未建立受理记录的编号，不表示取消过任何真实任务。
+const NodeVideoSubmissionClosedMissingCode = "missing_submission_closed"
+
 var (
 	ErrInvalidNodeSubmission = errs.InvalidParam(60053, "任务提交内容无效，请检查当前任务及其输入")
 	ErrNodeSubmissionReuse   = errs.Conflict(60054, "此提交编号已用于其他内容，请先核对原任务")

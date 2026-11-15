@@ -90,6 +90,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workflows/{id}/video-runs", h.videoRuns)
 	mux.HandleFunc("POST /api/workflows/{id}/nodes/{nodeId}/video-submissions", h.submitNodeVideo)
 	mux.HandleFunc("GET /api/workflows/{id}/nodes/{nodeId}/video-submissions/{submissionId}", h.nodeVideoSubmission)
+	mux.HandleFunc("POST /api/workflows/{id}/nodes/{nodeId}/video-submissions/{submissionId}/resolve", h.resolveNodeVideoSubmission)
 	mux.HandleFunc("GET /api/workflows/{id}/nodes/{nodeId}/video-result", h.nodeVideoResult)
 	mux.HandleFunc("GET /api/workflows/{id}/runs/{runId}/events", h.runEvents)
 	mux.HandleFunc("GET /api/workflows", h.list)

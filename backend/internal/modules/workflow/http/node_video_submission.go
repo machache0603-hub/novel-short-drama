@@ -17,6 +17,24 @@ type nodeVideoSubmissionService interface {
 	NodeVideoResult(context.Context, string, string, string) (domain.NodeDTO, error)
 }
 
+type nodeVideoSubmissionResolver interface {
+	ResolveNodeVideoSubmission(context.Context, string, string, string) (domain.NodeVideoSubmissionResolutionDTO, error)
+}
+
+func (h *Handler) resolveNodeVideoSubmission(w http.ResponseWriter, r *http.Request) {
+	svc, ok := h.svc.(nodeVideoSubmissionResolver)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	dto, err := svc.ResolveNodeVideoSubmission(r.Context(), r.PathValue("id"), r.PathValue("nodeId"), r.PathValue("submissionId"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto)
+}
+
 // 当前任务和必要上游的草稿设独立上限，不沿用整图 16MiB 请求体。
 const nodeVideoSubmissionBodyLimit = 4 << 20
 

@@ -7,14 +7,15 @@ import test from 'node:test'
 import ts from 'typescript'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), require = createRequire(import.meta.url), cache = new Map(), calls = []
+class ApiError extends Error { constructor(code, status, message = 'fixture request failed') { super(message); this.code = code; this.status = status } }
 let requestReply = () => Promise.resolve({})
 function load(file) {
   if (file.endsWith('.json')) return { __esModule: true, default: JSON.parse(readFileSync(file, 'utf8')) }
   if (cache.has(file)) return cache.get(file)
   const exports = {}; cache.set(file, exports)
   const js = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  new Function('exports', 'require', js)(exports, name => name === './http' && file === resolve(root, 'src/api/workflow.ts')
-    ? { request: (path, options) => { calls.push({ path, options }); return requestReply(path, options) } }
+  new Function('exports', 'require', js)(exports, name => name === './http' && file === resolve(root, 'src/api/workflow.ts') || name.endsWith('/api/http')
+    ? { ApiError, request: (path, options) => { calls.push({ path, options }); return requestReply(path, options) } }
     : name.endsWith('/api/asset') ? { assetRawUrl: id => '/asset/' + id, assetPreviewUrl: id => '/asset/' + id + '/preview' }
     : name.startsWith('.') ? load([resolve(dirname(file), name), resolve(dirname(file), name) + '.ts'].find(existsSync)) : require(name))
   return exports
@@ -22,6 +23,7 @@ function load(file) {
 const input = load(resolve(root, 'src/pages/storyboard-flow/logic/independentVideoInput.ts'))
 const revisions = load(resolve(root, 'src/pages/storyboard-flow/logic/nodeSaveRevisions.ts'))
 const { createVideoSubmissionJournal, definiteVideoSubmissionRejection, VideoSubmissionPendingError } = load(resolve(root, 'src/pages/storyboard-flow/logic/videoSubmissionJournal.ts'))
+const resolution = load(resolve(root, 'src/pages/storyboard-flow/logic/videoSubmissionResolution.ts'))
 const node = (id, extra = {}) => ({ id, title: id, x: 0, y: 0, icon: '', io: false, role: 'video', model: 'managed:test', input: '生成一个视频', instr: '', instructions: '', reads: [], writes: [], taskRevision: 'base_' + id, ...extra })
 const model = { ref: 'managed:test', name: '模型', ready: true, protocol: 'seedance-video-tasks' }
 const state = output => ({ status: 'done', output, tokens: 0, durationMs: 0 })
@@ -178,6 +180,112 @@ test('unknown and reused submissions retain journal; another original submission
   assert.equal(definiteVideoSubmissionRejection(10001, 403), true)
 })
 
+function previousSubmissionFixture(overrides = {}) {
+  const journal = createVideoSubmissionJournal(1, storage()), seen = { reads: 0, resolves: 0, clears: 0 }
+  const record = journal.begin('wf', '82', 'missing_original_submission')
+  const options = { submissionId: record.submissionId, current: () => true,
+    read: async () => { seen.reads++; throw new ApiError(60051, 404) },
+    resolve: async () => { seen.resolves++; return { closed: true, submission: { submissionId: record.submissionId, status: 'failed' } } },
+    clear: () => { seen.clears++; journal.clear('wf', '82', record.submissionId) },
+    hasPending: () => !!journal.read('wf', '82'), ...overrides }
+  return { options, seen, journal, record }
+}
+
+test('only a precise missing-record ApiError may resolve and a same-ID sealed failed receipt permits the explicit next action', async () => {
+  const fixture = previousSubmissionFixture()
+  const outcome = await resolution.resolvePreviousVideoSubmission(fixture.options)
+  assert.deepEqual(outcome, { kind: 'closed' })
+  assert.deepEqual(fixture.seen, { reads: 1, resolves: 1, clears: 1 })
+  assert.equal(fixture.journal.read('wf', '82'), undefined)
+  let newPosts = 0
+  if (outcome.kind === 'closed') newPosts++
+  assert.equal(newPosts, 1)
+  for (const error of [new ApiError(60012, 404), new ApiError(60051, 401), new ApiError(60051, 403), new ApiError(60051, 500), new ApiError(60051, 503), new Error('offline'), { code: 60051, status: 404 }]) {
+    const other = previousSubmissionFixture({ read: async () => { throw error } })
+    await assert.rejects(resolution.resolvePreviousVideoSubmission(other.options))
+    assert.equal(other.seen.resolves, 0); assert.equal(other.seen.clears, 0)
+    assert.ok(other.journal.read('wf', '82'))
+  }
+})
+
+test('existing accepted, pending, unknown and ordinary failed receipts are checked without closing or sending again', async () => {
+  for (const status of ['accepted', 'pending', 'unknown', 'failed']) {
+    const fixture = previousSubmissionFixture()
+    const submission = { submissionId: fixture.record.submissionId, status, ...(status === 'accepted' ? { runId: 'cv_original' } : {}) }
+    fixture.options.resolve = async () => { fixture.seen.resolves++; return { closed: false, submission } }
+    const outcome = await resolution.resolvePreviousVideoSubmission(fixture.options)
+    assert.deepEqual(outcome, { kind: 'receipt', submission })
+    let newPosts = 0, watches = 0
+    if (outcome.kind === 'closed') newPosts++
+    if (outcome.kind === 'receipt' && outcome.submission.status === 'accepted') watches++
+    assert.equal(newPosts, 0); assert.equal(watches, status === 'accepted' ? 1 : 0)
+    assert.equal(fixture.seen.clears, 0); assert.ok(fixture.journal.read('wf', '82'))
+  }
+  const direct = previousSubmissionFixture()
+  direct.options.read = async () => ({ submissionId: direct.record.submissionId, status: 'accepted', runId: 'cv_existing' })
+  assert.equal((await resolution.resolvePreviousVideoSubmission(direct.options)).submission.runId, 'cv_existing')
+  assert.equal(direct.seen.resolves, 0)
+})
+
+test('navigation changes before resolve or while resolve waits never clear local protection or continue the action', async () => {
+  let current = true
+  const beforeResolve = previousSubmissionFixture({ current: () => current, read: async () => { current = false; throw new ApiError(60051, 404) } })
+  assert.deepEqual(await resolution.resolvePreviousVideoSubmission(beforeResolve.options), { kind: 'stale' })
+  assert.equal(beforeResolve.seen.resolves, 0); assert.equal(beforeResolve.seen.clears, 0)
+  current = true
+  const duringResolve = previousSubmissionFixture({ current: () => current })
+  duringResolve.options.resolve = async () => { current = false; return { closed: true, submission: { submissionId: duringResolve.record.submissionId, status: 'failed' } } }
+  assert.deepEqual(await resolution.resolvePreviousVideoSubmission(duringResolve.options), { kind: 'stale' })
+  assert.equal(duringResolve.seen.clears, 0); assert.ok(duringResolve.journal.read('wf', '82'))
+})
+
+test('unmatched or invalid closure receipts, resolve errors and failed journal cleanup all retain the original guard', async () => {
+  for (const submission of [
+    { submissionId: 'other_original_submission', status: 'failed' },
+    { submissionId: 'missing_original_submission', status: 'accepted', runId: 'cv_original' },
+    { submissionId: 'missing_original_submission', status: 'failed', runId: 'cv_original' },
+    { submissionId: 'missing_original_submission', status: 'pending' },
+  ]) {
+    const fixture = previousSubmissionFixture({ resolve: async () => ({ closed: true, submission }) })
+    await assert.rejects(resolution.resolvePreviousVideoSubmission(fixture.options), VideoSubmissionPendingError)
+    assert.ok(fixture.journal.read('wf', '82'))
+  }
+  for (const overrides of [
+    { resolve: async () => { throw new ApiError(60055, 409) } },
+    { resolve: async () => { throw new Error('offline') } },
+    { clear: () => { throw new Error('quota') } },
+    { clear: () => {} },
+  ]) {
+    const fixture = previousSubmissionFixture(overrides)
+    await assert.rejects(resolution.resolvePreviousVideoSubmission(fixture.options))
+    assert.ok(fixture.journal.read('wf', '82'))
+  }
+  const changed = previousSubmissionFixture()
+  changed.options.resolve = async () => {
+    changed.journal.clear('wf', '82', changed.record.submissionId)
+    changed.journal.begin('wf', '82', 'another_pending_submission')
+    return { closed: true, submission: { submissionId: changed.record.submissionId, status: 'failed' } }
+  }
+  await assert.rejects(resolution.resolvePreviousVideoSubmission(changed.options), VideoSubmissionPendingError)
+  assert.equal(changed.journal.read('wf', '82').submissionId, 'another_pending_submission')
+})
+
+test('new pending submission feedback suppresses every old review, stop and resume action while ordinary review remains intact', () => {
+  const { withVideoSubmissionFeedback } = load(resolve(root, 'src/pages/storyboard-flow/logic/nodeViews.ts'))
+  const { taskCardStatus } = load(resolve(root, 'src/pages/storyboard-flow/logic/taskCardFeedback.ts'))
+  const previous = { role: 'video', mediaItems: [], videoReviewRejected: true, videoRetryRunId: 'cv_old_rejected',
+    videoPaused: true, videoStopLabel: '结束本站等待', videoResumeRunId: 'cv_old_rejected', videoSubmitting: false }
+  const feedback = { label: '提交待核对', message: resolution.VIDEO_SUBMISSION_REVIEW_MESSAGE, tone: 'paused' }
+  for (const next of [withVideoSubmissionFeedback(previous, feedback), withVideoSubmissionFeedback({ ...previous, videoSubmitting: true }, { label: '正在提交' })]) {
+    assert.equal(next.videoReviewRejected, false); assert.equal(next.videoRetryRunId, undefined)
+    assert.equal(next.videoPaused, false); assert.equal(next.videoStopLabel, undefined); assert.equal(next.videoResumeRunId, undefined)
+  }
+  assert.equal(taskCardStatus(withVideoSubmissionFeedback(previous, feedback)), feedback)
+  assert.equal(withVideoSubmissionFeedback(previous).videoReviewRejected, true)
+  assert.equal(withVideoSubmissionFeedback(previous).videoRetryRunId, 'cv_old_rejected')
+  assert.equal(withVideoSubmissionFeedback({ ...previous, role: 'image' }, feedback).videoPaused, true)
+})
+
 test('late save advances the base revision of later local edits but cannot revert a newer receipt', () => {
   const before = node('82'), sent = [before], after = [{ ...before, taskRevision: 'revision_saved' }]
   const edited = [{ ...before, input: '请求期间的新正文' }]
@@ -242,6 +350,11 @@ test('node API encodes identities, sends only scoped data and keeps lookup and r
   assert.match(read.path, /video-submissions\/request%2F123$/)
   assert.equal(read.options.method, undefined); assert.equal(result.options.method, undefined)
   assert.match(result.path, /video-result\?runId=cv%2Fa$/)
+  await api.resolveNodeVideoSubmission('wf/a', '82 b', 'request/123', signal)
+  const closure = calls.at(-1)
+  assert.equal(closure.path, '/api/workflows/wf%2Fa/nodes/82%20b/video-submissions/request%2F123/resolve')
+  assert.equal(closure.options.method, 'POST'); assert.equal(closure.options.body, undefined)
+  assert.equal(closure.options.cache, 'no-store'); assert.equal(closure.options.signal, signal)
 })
 
 test('active node reads split more than 256 identities, preserve original deduplication order and merge out-of-order replies', async () => {
@@ -316,4 +429,9 @@ test('ordinary single-video entry, refresh and completion do not call full workf
   assert.doesNotMatch(complete, /getWorkflow\(/); assert.match(complete, /fetchVideoNodeResult\(/)
   const refresh = source.slice(source.indexOf("    if (intent.mode === 'single' && candidate?.role === 'video'"), source.indexOf('    flushEditorDrafts()', source.indexOf('  async function refreshRunCheck(')))
   assert.doesNotMatch(refresh, /getWorkflow\(|checkWorkflow\(/)
+  const recover = source.slice(source.indexOf('  async function recoverVideoSubmissions('), source.indexOf('  async function submitIndependentVideo('))
+  assert.doesNotMatch(recover, /resolvePreviousVideoSubmission\(|resolveNodeVideoSubmission\(|submitNodeVideo\(/)
+  assert.ok(submit.indexOf('resolvePreviousVideoSubmission(') < submit.indexOf('if (retryRunId)'))
+  const resend = source.slice(source.indexOf('  function rerunOnlyNode('), source.indexOf('  function onNodeResumeClick('))
+  assert.ok(resend.indexOf('videoSubmissionJournal().read(') < resend.indexOf('canvasRetryChoice.open('))
 })

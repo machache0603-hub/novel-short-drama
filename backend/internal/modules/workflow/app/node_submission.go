@@ -65,6 +65,9 @@ func (s *service) SubmitNodeVideo(ctx context.Context, workflowID, nodeID string
 	unlock := s.lockWorkflow(ctx, workflowID)
 	if old, e := repo.LoadNodeSubmission(ctx, workflowID, req.SubmissionID); e == nil {
 		unlock()
+		if old.NodeID == nodeID && closedMissingNodeVideoSubmission(old) {
+			return nodeSubmissionDTO(old), nil
+		}
 		if old.NodeID != nodeID || old.PayloadHash != hash {
 			return domain.NodeVideoSubmissionDTO{}, domain.ErrNodeSubmissionReuse
 		}

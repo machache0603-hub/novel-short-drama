@@ -16,6 +16,14 @@ import { currentImage } from './imageTask'
 import { videoGenerationProgress, videoPauseReason, videoTaskPaused } from './videoGenerationProgress'
 import { canvasVideoPaused, isCanvasVideoRun } from './videoExecutionAdapters'
 import type { VideoRunView } from './videoRunsState'
+import type { TaskCardMessage } from './taskCardFeedback'
+
+// 当前提交的核对提示不能继承旧运行的停止、恢复或审核重试动作。
+export function withVideoSubmissionFeedback(node: NodeView, submissionFeedback?: TaskCardMessage): NodeView {
+  const pending = node.role === 'video' && (node.videoSubmitting || submissionFeedback?.label === '提交待核对')
+  return { ...node, submissionFeedback, ...(pending ? { videoPaused: false, videoReviewRejected: false,
+    videoRetryRunId: undefined, videoStopLabel: undefined, videoResumeRunId: undefined } : {}) }
+}
 
 function compactPreview(text: string, max = 180): string {
   // 只清理有限长度的头部,避免画布每次渲染都扫描数万字的完整提示词。

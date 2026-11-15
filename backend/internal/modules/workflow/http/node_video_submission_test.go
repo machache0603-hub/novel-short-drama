@@ -14,6 +14,7 @@ type nodeSubmissionRouteStub struct {
 	Service
 	workflowID, nodeID, submissionID, runID string
 	calls                                   int
+	resolves                                int
 	denied                                  bool
 }
 
@@ -32,6 +33,38 @@ func (s *nodeSubmissionRouteStub) NodeVideoSubmission(_ context.Context, workflo
 func (s *nodeSubmissionRouteStub) NodeVideoResult(_ context.Context, workflowID, nodeID, runID string) (domain.NodeDTO, error) {
 	s.workflowID, s.nodeID, s.runID = workflowID, nodeID, runID
 	return domain.NodeDTO{ID: nodeID, ResultHistory: []domain.NodeResultDTO{{ID: "result", State: domain.NodeRunDTO{Status: "failed", Error: "private upstream response https://private.example"}}}}, nil
+}
+
+func (s *nodeSubmissionRouteStub) ResolveNodeVideoSubmission(_ context.Context, workflowID, nodeID, submissionID string) (domain.NodeVideoSubmissionResolutionDTO, error) {
+	s.workflowID, s.nodeID, s.submissionID = workflowID, nodeID, submissionID
+	s.resolves++
+	if s.denied {
+		return domain.NodeVideoSubmissionResolutionDTO{}, domain.ErrNotFound
+	}
+	return domain.NodeVideoSubmissionResolutionDTO{Closed: true, Submission: domain.NodeVideoSubmissionDTO{SubmissionID: submissionID, Status: "failed"}}, nil
+}
+
+func TestNodeSubmissionResolveRouteUsesExplicitPostAndOriginalIdentity(t *testing.T) {
+	s := &nodeSubmissionRouteStub{}
+	mux := http.NewServeMux()
+	NewHandler(s).RegisterRoutes(mux)
+	path := "/api/workflows/wf_own/nodes/video/video-submissions/request_1234567890/resolve"
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	if w.Code != http.StatusMethodNotAllowed || s.resolves != 0 || s.calls != 0 {
+		t.Fatal("读取请求封存了提交编号", w.Code, s)
+	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+	if w.Code != 200 || s.resolves != 1 || s.calls != 0 || s.workflowID != "wf_own" || s.nodeID != "video" || s.submissionID != "request_1234567890" || !strings.Contains(w.Body.String(), `"closed":true`) || !strings.Contains(w.Body.String(), `"status":"failed"`) {
+		t.Fatal("显式封存未绑定原编号或调用生成", w.Code, w.Body.String(), s)
+	}
+	s.denied = true
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+	if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), `"closed":true`) {
+		t.Fatal("权限错误包含封存成功回执", w.Code, w.Body.String())
+	}
 }
 
 func TestNodeSubmissionRoutesBindOriginalIdentityAndSanitizeResult(t *testing.T) {
