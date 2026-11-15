@@ -1,8 +1,8 @@
 # 豆包画布协议双客户端
 
-## 客户端减少重复查询与上报（阶段 1，本地完成，尚未获准发布）
+## 客户端减少重复查询与上报（阶段 1，已发布）
 
-目标版本为 **EXE 0.1.18／画布协议 Chrome 桥接 0.1.11**，两个宿主共用 `worker-runtime.js`；后端沿用已发布的阶段 3，不改网站、后台或 DB1／DB2。本地实现、双客户端隔离夹具及正式包构建已完成，尚未获得本阶段生产发布许可；线上下载仍为 EXE 0.1.17／桥接 0.1.10，不代表用户已经升级。正式包最终验收、摘要及发布状态以部署文档后续回执为准。
+版本为 **EXE 0.1.18／画布协议 Chrome 桥接 0.1.11**，两个宿主共用 `worker-runtime.js`；后端沿用已发布的阶段 3，不改网站、后台或 DB1／DB2。按用户单独确认，于 2026-11-15 22:34:03（UTC+8）发布客户端下载及签名更新源，实现提交 `dc5985218ebfd0b285ed2bd9782db5d641a1e52f`。用户本机仍须手动更新，发布下载不等于已升级；旧客户端继续可用，原桥接 0.1.10 原字节保留在版本化 URL。正式包摘要、发布核验与长期备份见部署文档。
 
 - **任务内状态复用**：同一任务同时查询共用一个真实请求；准备／上传窗口 2 秒，生成轮询窗口 5 秒。后台检查与前台 guard 共用缓存和在途请求，避免重复查询。已知暂停每 1 秒只读核对，许可已取得但派发前读到暂停也必须等待；已知停止、终态、归属不符或查询失败立即封闭本地 guard。另有 20 秒保活兜底，原两分钟租约保持。2／5 秒是查询窗口，不是含慢网络响应的绝对停止总时限。
 - **本机写入与网络队列分开**：本机原检查点、回执和诊断仍串行保存，之后才上报；相同且已确认的内容跳过重复保存与请求。网络最多一份不可变事件在途，后续累计检查点合并为最新待发项。每个写意图仍等待服务器确认包含其原身份及字段的累计检查点后，才能申请原一次许可；不能只凭“更新的序号”放行。任一保存／上报未知仍封闭队列，保留第一处失败来源；关闭时停止未派发项并等待真实在途请求收束，迟到事件不复活停止任务。
@@ -28,7 +28,7 @@
 
 运行时与预算专项 19 项通过；本轮相关 35 个 CJS 文件合跑 **254 项中 253 通过、1 失败**。唯一失败为 `archived pools in both runtimes can be inventoried without revoked credentials and retain unknown claim protection`，期望 `preserved_tasks`、实际 `state_unknown`；同一 `update-sources` 用例在原基线与当前均为 10 通过／1 失败，不计作通过、不放宽断言，本轮也不宣称解决了全部旧连接更新核对问题。源、报告和失败日志在 `%TEMP%/novel-canvas-speedup-20261115/stage1-runtime-validation-summary.json`、`stage1-update-sources-comparison.json`、`stage1-worker-runtime-budget-comparison.json` 和 `stage1-browser-comparison-final.json`。
 
-正式包全部在本机 C 盘冻结源码镜像构建：便携 ZIP 118 项 CRC 及 43 份打包源文件匹配通过，0.1.11／0.1.10 两版桥接 CRC、manifest 版本及原包摘要已核对，签名 feed 的 Ed25519 与安装器版本／摘要绑定通过。D 盘首轮 NSIS 返回 `Can't open output file`，原 `stage1-package.log` 保留；C 盘成功结果见 `stage1-package-cdrive.log` 与 `stage1-package-verification-base.json`。安装器实际 Windows Authenticode 为 **NotSigned**，Ed25519 更新清单签名不等于系统代码签名。正式发布只拟更新 EXE 与桥接下载及既有审计，旧 0.1.10 桥接原字节须版本化保留；未经发布确认不切线上文件。
+正式包全部在本机 C 盘冻结源码镜像构建：便携 ZIP 118 项 CRC 及 43 份打包源文件匹配通过，0.1.11／0.1.10 两版桥接 CRC、manifest 版本及原包摘要已核对，签名 feed 的 Ed25519 与安装器版本／摘要绑定通过。D 盘首轮 NSIS 返回 `Can't open output file`，原 `stage1-package.log` 保留；最终中文注释版重跑 19 项专项、重出正式包并再次验收，日志为 `stage1-package-cdrive-final.log` 和 `publish-stage1/package-verification.json`。安装器实际 Windows Authenticode 为 **NotSigned**，Ed25519 更新清单签名不等于系统代码签名。正式发布只更新 7 条客户端下载 URL 和既有审计；2391 个其他 release 成员与三个服务运行身份保持。外部网络完整核对 4 份小文件，大包核对 HEAD 与首尾 Range；另在服务器本机经过域名证书校验的 HTTPS 路由完整核对全部 7 份响应字节，不把它冒充外部全包下载。长期静态备份与冻结输入位于 `/var/backups/dreamfactory/20261115-canvas-speedup-clients-018`，不是业务数据备份。
 
 ## 提速测量（阶段 0，后端已发布）
 

@@ -1,6 +1,6 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-15：DB3／DB4 阶段 1 客户端减请求（本地完成，待确认发布）
+## 2026-11-15：DB3／DB4 阶段 1 客户端减请求（已发布）
 
 客户端版本 EXE 0.1.18、Chrome 桥接 0.1.11，共用 `worker-runtime.js` 合并任务查询、跳过相同检查点并合并排队中的累积上报；意图仍须本机落盘且得到服务器确认后才申请单次许可。准备／上传状态复用 2 秒、生成复用 5 秒、已知暂停每秒核对，活动任务另有 20 秒保活；网络响应耗时不包含在这些间隔内。新宿主不再打开观察页、不再发送 generationPercent；阶段 3 的服务端时间估算继续显示，旧客户端仍可用。清理、恢复和安装保护继续走原始新鲜查询，不复用任务缓存。
 
@@ -21,7 +21,13 @@
 
 安装器 114,540,362 字节，SHA256 `6a41922ca676210ed5681d1f68adb888de001680cf4e5c4cfaa14f7d1281bf89`；便携包 158,593,260 字节，SHA256 `e7d1b8f2db2cdd9bd5648079deb87a0d8c58c97f8e421b770159fd69ea19e985`；签名源 SHA256 `c5c207e1f8dc8e4a310c1e8f088bf75460d47f8c28e157eeb65bca37cbebffc7`。桥接 0.1.11 为 169,123 字节，SHA256 `caac8e993bcbc63ec30717a502fc0e1b5af13ab2e322dce1d846c829bacc083e`；原 0.1.10 为 158,136 字节，SHA256 `13b95845686b458193c4e74cfc721225969f76e891f0d4f96f0bd8a3e4b2567a`，保留原字节，不能重打后覆写。最终按 AGENTS 将新增注释改为中文，已证明剔除整行注释后的产品代码完全相同，重跑 19 项专项并重出正式包；上述摘要均指最后一版，原夹具摘要与前版包证据另存，不混称逐字节相同。
 
-本机证据统一位于 `%TEMP%/novel-canvas-speedup-20261115/`：`stage1-runtime-validation-summary.json`、`stage1-worker-runtime-budget-comparison.json`、`stage1-browser-comparison-final.json`、`stage1-browser-source-final.json`、`publish-stage1/package-verification.json` 及 `package-ui/`。静态发布工具 12 项隔离守卫通过，只允许 7 条客户端 URL 与 release 审计变更；保留同字节兼容后端、网页、服务 PID、nginx、配置及原版本 URL，不读写业务数据。尚未取得阶段 1 发布确认；准备输入不等于已切换线上下载。
+本机证据统一位于 `%TEMP%/novel-canvas-speedup-20261115/`：`stage1-runtime-validation-summary.json`、`stage1-worker-runtime-budget-comparison.json`、`stage1-browser-comparison-final.json`、`stage1-browser-source-final.json`、`publish-stage1/package-verification.json` 及 `package-ui/`。静态发布工具 12 项隔离守卫通过，只允许 7 条客户端 URL 与 release 审计变更；保留同字节兼容后端、网页、服务 PID、nginx、配置及原版本 URL，不读写业务数据。
+
+按用户「允许发布客户端和更新源」的单独确认，于 2026-11-15 22:34:03（UTC+8，14:34:03.711766 UTC）发布到 `releases/20261115-canvas-speedup-clients-018`，继承实际前版 `releases/20261115-canvas-generation-estimate`。实现提交 `dc5985218ebfd0b285ed2bd9782db5d641a1e52f`；冻结 payload SHA256 `c8b51df87f323e550e60b7236521f86da6c0dc56ae00ec5fa525561c72800a51`。API 2984876、原生托管 2957298／0.1.41、nginx 2957516 的 PID／启动代际／重启计数、实际运行二进制与配置保持；后端仍为 `8c50de75f0c04c17e6efd9f4a0f300cf83ecba157be39916fc4f66d611bd579c`，没有发布后端、网站或后台。2391 个非白名单 release 成员全树摘要保持；只改 7 条客户端下载 URL 及根审计，4 条旧可变别名已硬链接备份并逐份读回，0.1.10 桥接原字节及旧版安装器版本 URL 保留。没有改门闸、重启服务、读写业务数据、暂停／停止／恢复／重提任务或发起生产生成与素材上传；原任务可以继续运行。
+
+外部真实公网 DNS／TLS 路径核验 7 条 URL：签名 feed 与三个桥接 URL 共 4 份完整字节 SHA 一致、feed 再次用产品公钥验签；两个安装器路径及便携 ZIP 的 HEAD、首尾各 64KiB Range、Content-Range／总长和局部字节全部一致。另通过服务器本机 TCP 127.0.0.1、域名 SNI／Host 与系统 CA 证书验证的 HTTPS 路由完整核验全部 7 份响应大小／SHA／类型，4 项本地传输守卫通过；不将此项冒充外部全包下载。发布器 verify 再次确认完整 release 与原运行身份保持，API ready。公网完整业务链路没有发起任何生成。
+
+静态备份 `/var/backups/dreamfactory/20261115-canvas-speedup-clients-018` 保存原 4 条别名及 preflight／release 回执；`release-inputs/` 的 15 份冻结输入（安装包、便携包、两版桥接、签名源、公钥验证器、payload、发布／核验工具及安全证据归档等）已复制并逐份读回。证据 tar 内另含 79 份源码／日志／报告／已屏蔽本机连接信息的截图，未包含私钥或浏览器配置目录；`release-verification/` 另存并读回 7 份外部核验、操作日志与最终回执。这是静态备份，**不是新增全业务备份**；业务保护仍依赖前序阶段 2／3 的原备份。本机正式回执为 `stage1-publish-prepare.log`、`stage1-publish-activate.log`、`stage1-publish-verify.log`、`stage1-final-release-summary.json`、`loopback-TLS-byte-verification.json` 与 `stage1-external-http-verification.json`。本次 Linux 测试 VM 与本机临时 HTTP 服务已正常关闭，未停止用户原程序，所有导出的测试证据保留。回滚工具只从回滚当刻兼容后端克隆并恢复原 4 条下载别名，保留所有版本 URL；不直接切旧 release、不裸退后端、不恢复业务数据。用户仍须手动更新 EXE／桥接，原未决任务不能自动继续或重提。
 
 ## 2026-11-15：DB3／DB4 阶段 3 同公式生成进度（后端、用户端与后台，已发布）
 
