@@ -131,6 +131,7 @@
     const cp = options.checkpoint || job.checkpoint || {};
     const now = options.now || Date.now, randomId = options.randomId || (() => crypto.randomUUID());
     const guard = options.guard || (async () => {}), sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    const guardLocal = options.guardLocal || guard;
     const notify = options.onPhase || (async () => {});
     if (cp.schemaVersion != null && cp.schemaVersion !== 1 || cp.jobId && cp.jobId !== job.id || cp.attempt != null && cp.attempt !== job.attempt) fail('checkpoint_invalid');
     if (cp.deadlineAt != null && (!Number.isSafeInteger(cp.deadlineAt) || cp.deadlineAt <= 0)) fail('checkpoint_invalid');
@@ -149,15 +150,15 @@
       }
     }
     const serialize=options.serialize|| (operation=>operation());
-    const save = (phase, stage = cp.stage, failure, change) => serialize(async () => {
+    const save = (phase, stage = cp.stage, failure, change, confirm = false) => serialize(async () => {
       change?.();
       cp.phase = phase; cp.stage = stage;
-      try { await persist(JSON.parse(JSON.stringify(cp)), failure); } catch (error) { fail('storage_unknown', 'attention', error?.diagnostic); }
+      try { await persist(JSON.parse(JSON.stringify(cp)), failure, { confirm: confirm || !!failure }); } catch (error) { fail('storage_unknown', 'attention', error?.diagnostic); }
       await notify(phase);
     });
-    const checked = async (path, body) => {
-      await guard();
-      try { const result = await request(path, body); await guard(); return result; }
+    const checked = async (path, body, permitted = false) => {
+      await (permitted ? guardLocal : guard)();
+      try { const result = await request(path, body); await (permitted ? guardLocal : guard)(); return result; }
       catch (error) {
         const stage = path === BASE + 'doc/create' ? 'workspace_create' : path === BASE + 'doc/actions' ? 'node_create' : path === BASE + 'tool/exec' ? 'generation_submit' : path === '/alice/resource/register' ? 'reference_register' : cp.submission === 'accepted' ? 'generation_poll' : 'workspace_read';
         if (error && typeof error === 'object') error.diagnostic = safeDiagnostic({ ...safeDiagnostic(error.diagnostic), stage });
@@ -168,10 +169,10 @@
       if (now() >= cp.deadlineAt) fail('transport_timeout');
       if (typeof options.authorizeWrite !== 'function') fail('protocol_unavailable');
       if (options.beforeWrite) await options.beforeWrite();
-      await guard(); await save(phase, stage); await guard();
+      await guard(); await save(phase, stage, undefined, undefined, true);
       try {
         if (await options.authorizeWrite(JSON.parse(JSON.stringify(cp))) !== true) fail(stage === 'exec_intent' ? 'submission_unknown' : stage === 'create_intent' ? 'create_unknown' : 'node_unknown', 'review');
-        return await checked(path, body);
+        return await checked(path, body, true);
       }
       catch (error) {
         if (error?.reason === 'stopped' || error?.code === 'stopped') throw error;
@@ -246,8 +247,8 @@
                 if(cp.references.length!==index)fail('checkpoint_invalid');
                 receipt={assetId:ref.assetId,sha256:ref.sha256,referenceIndex:index,phase:'intent'};
                 cp.references.push(receipt);
-              });
-              await guard();
+              },true);
+              await guardLocal();
               if(await options.authorizeWrite(JSON.parse(JSON.stringify(cp)),'reference:'+ref.assetId)!==true)fail('reference_upload_unknown','review');
               authorized=true;return release;
             }catch(error){release?.();throw error;}
@@ -267,10 +268,10 @@
         try{referenceTools.validateReceipt(receipt,ref);}catch{fail('checkpoint_invalid');}
         if(receipt.phase!=='uploaded')return;
         await guard();if(now()>=cp.deadlineAt)fail('transport_timeout');
-        await save('preparing',cp.stage,undefined,()=>{receipt.phase='register_intent';});await guard();
+        await save('preparing',cp.stage,undefined,()=>{receipt.phase='register_intent';},true);
         if(await options.authorizeWrite(JSON.parse(JSON.stringify(cp)),'register:'+ref.assetId)!==true)fail('reference_register_unknown','review');
         try{
-          const registered=await checked('/alice/resource/register',referenceTools.buildRegistration(ref,receipt,job));
+          const registered=await checked('/alice/resource/register',referenceTools.buildRegistration(ref,receipt,job),true);
           const uri=ref.kind==='image'?receipt.uri:'vod://doubao_user_video/'+receipt.vid;
           const resourceId=registered?.[uri]?.resource_id;
           if(!id(resourceId))fail('reference_register_unknown','review');

@@ -79,7 +79,7 @@
     return new TextDecoder().decode(out);
   }
   // Only bounded file chunks cross MAIN; website credentials stay in this worker.
-  async function uploadReference({ worker, job, reference, requestId, page, authorize, dispatched, record, observe, signal, cache, reuse, pool=resources, guard = async () => {} }) {
+  async function uploadReference({ worker, job, reference, requestId, page, authorize, dispatched, record, observe, signal, cache, reuse, pool=resources, guard = async () => {}, guardLocal=guard }) {
     const timing={assetId:reference.assetId,sha256:reference.sha256,referenceIndex:reference.referenceIndex,bytes:reference.size};
     let releaseBytes,releaseUpload,bytes,started=false,verified=false;
     const checked = async (action, input = {}) => {
@@ -129,7 +129,7 @@
     releaseUpload=await authorize(reserve);
     // 旧核心不接受资源预留回调时，仍在许可后、派发前取得本机上传槽。
     if(typeof releaseUpload!=='function')releaseUpload=await reserve();
-    await guard();began=clock();started=true;
+    await guardLocal();began=clock();started=true;
     let result;
     try{
       if(dispatched){

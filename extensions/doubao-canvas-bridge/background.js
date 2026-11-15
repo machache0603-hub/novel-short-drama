@@ -1,5 +1,5 @@
 'use strict';
-importScripts('shared/upload-diagnostics.js', 'shared/references.js', 'shared/core.js', 'shared/client.js', 'shared/reference-transfer.js', 'shared/progress.js', 'shared/scheduler.js');
+importScripts('shared/upload-diagnostics.js', 'shared/references.js', 'shared/core.js', 'shared/client.js', 'shared/reference-transfer.js', 'shared/worker-runtime.js', 'shared/scheduler.js');
 importScripts('local-engine.js');
 const VERSION = chrome.runtime.getManifest().version;
 const reasons = new Set(['session_unavailable','protocol_unavailable','transport_timeout','create_unknown','node_unknown','submission_unknown','identity_mismatch','generation_failed','download_failed','storage_unknown','checkpoint_invalid','worker_error','quota_exhausted','model_access','reference_invalid','reference_upload_unavailable','reference_upload_unknown','reference_register_unknown','retry_unavailable']);
@@ -147,25 +147,21 @@ async function run(job, connection, active) {
   };
   const metricsTimer = setInterval(() => { void saveRequestMetrics(); }, 20000);
   let checkpoint = job.checkpoint || {};
-  let tab, progressObserver, checkpointReadable = true, externallyPaused = false, latestState;
-  const guard = async () => {
-    active.controller.signal.throwIfAborted();
-    let latest = await worker.getJob(job.id, job.attempt);
-    while (latest?.paused && !['stopped','done','failed'].includes(latest.phase)) {
-      await delay(1000); active.controller.signal.throwIfAborted();
-      latest = await worker.getJob(job.id, job.attempt);
-    }
-    latestState = latest;
-    externallyPaused = ['attention','review'].includes(latest?.phase);
-    if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
-  };
+  let tab, checkpointReadable = true, externallyPaused = false, latestState;
+  const jobState=CanvasWorkerRuntime.createJobState({job,getJob:()=>worker.getJob(job.id,job.attempt),signal:active.controller.signal,
+    onValue:latest=>{latestState=latest;externallyPaused=['attention','review'].includes(latest?.phase);},
+    onStopped:()=>active.controller.abort(Object.assign(Error('stopped'),{reason:'stopped'})),});
+  const guard=()=>jobState.guard(),guardLocal=()=>jobState.local();
   let pendingUploadDiagnostic,lastUploadDiagnostic;
   const serialize=CanvasReferenceTransfer.createSerialQueue();
-  const persist = async (value, failure) => {
-    checkpoint = structuredClone(value);
-    const diagnostic=safeDiagnostic({...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:CanvasProtocolReferences.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
-    await chrome.storage.local.set({ [checkpointKey(job)]: checkpoint, ...(failure ? { [diagnosticKey(job)]: CanvasProtocol.safeFailure(job, {...failure,...(diagnostic?{diagnostic}:{})}) } : {}) });
-    await worker.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure?{reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) });
+  const persistence=CanvasWorkerRuntime.createPersistence({
+    writeLocal:async(event,failure)=>chrome.storage.local.set({[checkpointKey(job)]:event.checkpoint,...(failure?{[diagnosticKey(job)]:CanvasProtocol.safeFailure(job,{...failure,...(event.diagnostic?{diagnostic:event.diagnostic}:{})})}:{})}),
+    report:event=>worker.event(job.id,job.attempt,event),
+  });
+  const persist = async (value, failure, options={}) => {
+    checkpoint = structuredClone(value);jobState.phase(checkpoint.phase);
+    const diagnostic=safeDiagnostic({...(!failure?lastUploadDiagnostic:{}),...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:CanvasProtocolReferences.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
+    await persistence.persist({phase:checkpoint.phase||'preparing',checkpoint,...(failure?{reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{})},{confirm:!!failure||options.confirm===true,failure});
     pendingUploadDiagnostic=undefined;
   };
   const observeUpload = value => serialize(async () => {
@@ -182,6 +178,7 @@ async function run(job, connection, active) {
     return diagnostic;
   });
   const transferResult = async mediaUrl => {
+    await persistence.flush();
     await ensureOffscreen();
     await status({ message: '正在下载、校验并保存成片' });
     const transferred = await chrome.runtime.sendMessage({ target: 'canvas-transfer', type: 'transfer', clientVersion: VERSION, sessionId: connection.scheduler.sessionId, workerId: connection.scheduler.workerId, baseUrl: connection.baseUrl, deviceId: connection.deviceId, token: connection.token, job: { id: job.id, attempt: job.attempt }, mediaUrl }).catch(() => null);
@@ -206,43 +203,6 @@ async function run(job, connection, active) {
     }
     await status({ message: '正在检查网页会话与原任务', taskTitle: job.title || '视频任务', mediaOrigin: '' });
     tab = await taskTab(job); await waitForTab(tab.id); await page(tab.id, job, 'init'); await page(tab.id, job, 'ready');
-    const progressKey = 'progressTab:' + job.id + ':' + job.attempt;
-    const ownsProgress = (current, cp) => {
-      try { const url = new URL(current.url); return url.origin === 'https://www.doubao.com' && url.pathname === '/chat/' + cp.conversationId && url.searchParams.get('mojian_canvas_progress') === job.id + '.' + job.attempt; }
-      catch { return false; }
-    };
-    const progressPage = async (id, command, cp) => {
-      const current = await chrome.tabs.get(id);
-      if (command === 'probe' ? !ownsTaskTab(current, job) : !ownsProgress(current, cp)) return { state: 'unavailable' };
-      const results = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'MAIN', func: CanvasProtocolProgress.pageProgress, args: [command, { id: job.id, attempt: job.attempt, checkpoint: cp, retrySource: job.retrySource }] });
-      return results.length === 1 && results[0].frameId === 0 ? results[0].result : { state: 'unavailable' };
-    };
-    progressObserver = CanvasProtocolProgress.createObserver({
-      probe: () => progressPage(tab.id, 'probe'),
-      open: async cp => {
-        const saved = (await chrome.storage.local.get(progressKey))[progressKey];
-        let current = saved ? await chrome.tabs.get(saved).catch(() => null) : null;
-        if (!current || !ownsProgress(current, cp)) {
-          current = await chrome.tabs.create({ url: 'https://www.doubao.com/chat/' + cp.conversationId + '?mojian_canvas_progress=' + encodeURIComponent(job.id + '.' + job.attempt), active: false });
-          try { await chrome.storage.local.set({ [progressKey]: current.id }); }
-          catch { if (ownsProgress(await chrome.tabs.get(current.id), cp)) await chrome.tabs.remove(current.id); throw Error('progress_unavailable'); }
-        }
-        try { await waitForTab(current.id); }
-        catch (error) {
-          const actual = await chrome.tabs.get(current.id).catch(() => null);
-          if (actual && ownsProgress(actual, cp)) await chrome.tabs.remove(current.id);
-          if ((await chrome.storage.local.get(progressKey))[progressKey] === current.id) await chrome.storage.local.remove(progressKey);
-          throw error;
-        }
-        return { id: current.id, checkpoint: cp };
-      },
-      read: (source, cp) => progressPage(source.id, 'read', cp),
-      close: async source => {
-        const current = await chrome.tabs.get(source.id).catch(() => null);
-        if (current && ownsProgress(current, source.checkpoint)) await chrome.tabs.remove(source.id);
-        if ((await chrome.storage.local.get(progressKey))[progressKey] === source.id) await chrome.storage.local.remove(progressKey);
-      },
-    });
     const referencePage = async (action, input) => {
       const current = await chrome.tabs.get(tab.id);
       if (!ownsTaskTab(current, job)) throw Error('session_unavailable');
@@ -259,19 +219,18 @@ async function run(job, connection, active) {
           if (permission.allowed === true && (stage || value.stage) === 'exec_intent') { await registry.submitted(job); await status({}); }
           return permission.allowed === true;
         }
-        await guard();
+        await jobState.get(true); await guard();
       }
     };
-    const result = await CanvasProtocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => page(tab.id, job, 'request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => page(tab.id, job, 'ready'), authorizeWrite,
-      uploadReference: (reference, requestId, authorize, dispatched) => CanvasReferenceTransfer.uploadReference({ worker, job, reference, requestId, page: referencePage, authorize, dispatched, guard, signal:active.controller.signal,
+    const result = await CanvasProtocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => page(tab.id, job, 'request', { path: requestPath, body }), persist, guard, guardLocal, sleep: delay, beforeWrite: () => page(tab.id, job, 'ready'), authorizeWrite,
+      uploadReference: (reference, requestId, authorize, dispatched) => CanvasReferenceTransfer.uploadReference({ worker, job, reference, requestId, page: referencePage, authorize, dispatched, guard, guardLocal, signal:active.controller.signal,
         record:receipt=>serialize(()=>recordReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
       recoverReference: (reference, requestId, _cp, recoverySignal) => CanvasReferenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard, signal:recoverySignal?AbortSignal.any([recoverySignal,active.controller.signal]):active.controller.signal,
         read:()=>serialize(()=>readReceipt(job,checkpoint,reference)),record:receipt=>serialize(()=>recordReceipt(job,checkpoint,reference,receipt)),observe:observeUpload }),
-      observeProgress: cp => progressObserver.sample(cp),
-      onGenerationProgress: (generationPercent, cp) => serialize(()=>worker.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent })),
       onPhase: phase => status({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'豆包已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }) });
     await guard(); await transferResult(result.mediaUrl);
   } catch (error) {
+    await persistence.close();
     if (error?.reason === 'stopped' || error?.message === 'stopped') await status({ message: externallyPaused ? '原任务需要在网页画布中核对或继续。' : '已结束本站等待；远端已提交生成可能继续。', taskTitle: '', mediaOrigin: '' });
     else {
       let reason = error?.reason === 'media_permission' ? 'download_failed' : safeReason(error);
@@ -285,7 +244,8 @@ async function run(job, connection, active) {
     }
   } finally {
     clearInterval(metricsTimer);
-    await progressObserver?.dispose();
+    await persistence.close();
+    await jobState.close();
     clearInterval(keepAlive);
     if (tab) await page(tab.id, job, 'cancel').catch(() => {});
     const latest = await worker.getJob(job.id, job.attempt).catch(() => null);

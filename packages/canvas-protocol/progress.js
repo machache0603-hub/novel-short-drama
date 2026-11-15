@@ -5,6 +5,8 @@
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
 
+  // 保留旧夹具与旧接入的读取兼容；新 EXE 和桥接使用服务端估算，不再创建观察页。
+
   // Self-contained MAIN-world reader. It never submits, retries, changes a
   // draft, or creates a canvas. Only the exact original native overlay counts.
   function pageProgress(command, input) {

@@ -4,7 +4,7 @@ const shared = require('./shared.cjs');
 const protocol = shared('core.js');
 const references = shared('references.js');
 const referenceTransfer = shared('reference-transfer.js');
-const progress = shared('progress.js');
+const workerRuntime = shared('worker-runtime.js');
 const scheduler = shared('scheduler.js');
 const { sameAcceptedReceipt } = require('./storage.cjs');
 const { downloadMedia, saveMedia } = require('./media.cjs');
@@ -45,27 +45,24 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
   if (active.controller.signal.aborted) abortNetwork();
   publish({ message: '正在检查网页会话与原任务', taskTitle: job.title || '视频任务' });
   let checkpoint = job.checkpoint || {};
-  let target, progressObserver, completed = false, externallyPaused = false, checkpointReadable = true, latestState;
-  const guard = async () => {
-    active.controller.signal.throwIfAborted();
-    let latest = await api.getJob(job.id, job.attempt);
-    while (latest?.paused && !['stopped','done','failed'].includes(latest.phase)) {
-      await delay(1000); active.controller.signal.throwIfAborted();
-      latest = await api.getJob(job.id, job.attempt);
-    }
-    latestState = latest;
-    externallyPaused = ['attention','review'].includes(latest?.phase);
-    if (!latest || latest.id !== job.id || latest.attempt !== job.attempt || ['stopped','done','failed','attention','review'].includes(latest.phase) || latest.stopRequested) throw Object.assign(Error('stopped'), { reason: 'stopped' });
-  };
+  let target, completed = false, externallyPaused = false, checkpointReadable = true, latestState;
+  const jobState = workerRuntime.createJobState({ job, getJob:()=>api.getJob(job.id,job.attempt), signal:active.controller.signal,
+    onValue:latest=>{latestState=latest;externallyPaused=['attention','review'].includes(latest?.phase);},
+    onStopped:()=>active.controller.abort(Object.assign(Error('stopped'),{reason:'stopped'})), });
+  const guard = () => jobState.guard(), guardLocal = () => jobState.local();
   let pendingUploadDiagnostic,lastUploadDiagnostic;
   const serialize=referenceTransfer.createSerialQueue();
-  const persist = async (value, failure) => {
-    checkpoint = structuredClone(value);
-    active.checkpoint = checkpoint;
-    await persistChecked('checkpoint_save', () => store.saveCheckpoint(job, checkpoint));
-    const diagnostic=safeDiagnostic({...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
-    if (failure) await persistChecked('diagnostic_save', () => store.saveFailure(job, {...failure,...(diagnostic?{diagnostic}:{})}));
-    await persistChecked('event_report', () => retryTransport(() => api.event(job.id, job.attempt, { phase: checkpoint.phase || 'preparing', checkpoint, ...(failure ? {reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{}) }), { signal:active.controller.signal }));
+  const persistence = workerRuntime.createPersistence({
+    writeLocal:async(event,failure)=>{
+      await persistChecked('checkpoint_save',()=>store.saveCheckpoint(job,event.checkpoint));
+      if(failure)await persistChecked('diagnostic_save',()=>store.saveFailure(job,{...failure,...(event.diagnostic?{diagnostic:event.diagnostic}:{})}));
+    },
+    report:event=>persistChecked('event_report',()=>retryTransport(()=>api.event(job.id,job.attempt,event),{signal:active.controller.signal})),
+  });
+  const persist = async (value, failure, options = {}) => {
+    checkpoint = structuredClone(value);active.checkpoint=checkpoint;jobState.phase(checkpoint.phase);
+    const diagnostic=safeDiagnostic({...(!failure?lastUploadDiagnostic:{}),...pendingUploadDiagnostic,...failure?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,failure?.diagnostic?.referenceTimings)});
+    await persistence.persist({phase:checkpoint.phase||'preparing',checkpoint,...(failure?{reason:failure.reason}:{}),...(diagnostic?{diagnostic}:{})},{confirm:!!failure||options.confirm===true,failure});
     pendingUploadDiagnostic=undefined;
     // 已登记成功的参考素材记入本会话复用表；写入失败只影响以后复用，不影响原任务。
     if (checkpoint.references?.some(reference => reference?.phase === 'registered')) await store.recordReusableUploads?.(job, checkpoint).catch(() => {});
@@ -96,6 +93,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
   const uploadMedia = async media => {
     await saveMedia(store.mediaFile(job, media.extension), media.bytes);
     await guard();
+    await persistence.flush();
     publish({ message: '成片已校验，正在保存到画布' });
     try { await api.upload(job.id, job.attempt, media.bytes, media.mime); }
     catch (error) { if ((await api.getJob(job.id, job.attempt).catch(() => null))?.phase !== 'done') throw error; }
@@ -130,16 +128,6 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
     };
     await call('init', {});
     await call('ready', {});
-    const readProgress = (window, command, cp) => {
-      if (!window || window.isDestroyed()) return Promise.resolve({ state: 'unavailable' });
-      return window.webContents.executeJavaScript(`(${progress.pageProgress.toString()})(${JSON.stringify(command)},${JSON.stringify({ id: job.id, attempt: job.attempt, checkpoint: cp, retrySource: job.retrySource })})`);
-    };
-    progressObserver = progress.createObserver({
-      probe: () => readProgress(target, 'probe'),
-      open: cp => createAccount(false, 'https://www.doubao.com/chat/' + cp.conversationId, 15000),
-      read: (window, cp) => readProgress(window, 'read', cp),
-      close: async window => { if (!window.isDestroyed()) await window.close(); },
-    });
     const referencePage = async (action, input) => {
       if (target.isDestroyed()) throw Object.assign(Error('session_unavailable'), { reason: 'session_unavailable' });
       return target.webContents.executeJavaScript(`(${references.installUploadDiagnostics.toString()})(true);(${references.pageReference.toString()})(${JSON.stringify(action)},${JSON.stringify({ id: job.id, attempt: job.attempt, ...input })})`);
@@ -152,16 +140,14 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
           if (permission.allowed === true && (stage || value.stage) === 'exec_intent') { await registry.submitted(job); publish({}); }
           return permission.allowed === true;
         }
-        await guard();
+        await jobState.get(true); await guard();
       }
     };
-    const result = await protocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
-      uploadReference: (reference, requestId, authorize, dispatched) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, dispatched, guard, signal:active.controller.signal, cache:referenceCache, reuse:reuseUpload,
+    const result = await protocol.runJob({ job, checkpoint, parallelReferences:true, serialize, request: (requestPath, body) => call('request', { path: requestPath, body }), persist, guard, guardLocal, sleep: delay, beforeWrite: () => call('ready', {}), authorizeWrite,
+      uploadReference: (reference, requestId, authorize, dispatched) => referenceTransfer.uploadReference({ worker: api, job, reference, requestId, page: referencePage, authorize, dispatched, guard, guardLocal, signal:active.controller.signal, cache:referenceCache, reuse:reuseUpload,
         record:receipt=>serialize(()=>persistChecked('receipt_save',()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt))),observe:observeUpload }),
       recoverReference: (reference, requestId, _cp, recoverySignal) => referenceTransfer.recoverReference({ job, reference, requestId, page:referencePage, guard, signal:recoverySignal?AbortSignal.any([recoverySignal,active.controller.signal]):active.controller.signal,
         read:()=>serialize(()=>store.referenceReceipt(job,checkpoint,reference)),record:receipt=>serialize(()=>persistChecked('receipt_save',()=>store.saveReferenceReceipt(job,checkpoint,reference,receipt))),observe:observeUpload }),
-      observeProgress: cp => progressObserver.sample(cp),
-      onGenerationProgress: (generationPercent, cp) => serialize(()=>api.event(job.id, job.attempt, { phase: 'generating', checkpoint: cp, generationPercent })),
       onPhase: phase => { publish({ message: ({preparing:'准备豆包工作区',submitting:'正在提交',accepted:'已受理',generating:'豆包正在生成',downloading:'正在接收成片',review:'提交结果待核对',attention:'需要处理'}[phase] || '正在核对任务') }); }
     });
     await guard();
@@ -172,6 +158,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       await uploadMedia(media);
     });
   } catch (error) {
+    await persistence.close();
     if (error?.reason !== 'stopped' && !active.controller.signal.aborted) {
       let reason = safeReason(error);
       const diagnostic = safeDiagnostic({...error?.diagnostic,referenceTimings:references.mergeReferenceTimings(lastUploadDiagnostic?.referenceTimings,error?.diagnostic?.referenceTimings)});
@@ -192,7 +179,8 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
   } finally {
     clearInterval(metricsTimer);
     active.controller.signal.removeEventListener('abort', abortNetwork);
-    await progressObserver?.dispose();
+    await persistence.close();
+    await jobState.close();
     if (target && !target.isDestroyed()) {
       await target.webContents.executeJavaScript(`(${protocol.pageRequest.toString()})('cancel',${JSON.stringify({ id: job.id, attempt: job.attempt })})`).catch(() => {});
       if (completed) await Promise.resolve(target.close()).catch(()=>{});
