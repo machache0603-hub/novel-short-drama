@@ -7,6 +7,17 @@ const path = require('node:path');
 const { Store, validateBaseUrl, taskFile, ensureReplaceable, sameAcceptedReceipt } = require('../app/storage.cjs');
 const { downloadMedia, saveMedia } = require('../app/media.cjs');
 
+test('local request diagnostics retain only closed operation names and safe numbers', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'canvas-request-metrics-')); t.after(() => fs.rm(root, { recursive:true, force:true }));
+  const store = new Store(root), job = {id:'cv_metrics',attempt:1};
+  const value = {count:2,totalMs:12,maxMs:8,failures:0};
+  await store.saveRequestMetrics(job,{getJob:{...value,token:'private'},url:'private',events:value});
+  const saved = JSON.parse(await fs.readFile(path.join(root,'request-diagnostics/cv_metrics-1.json'),'utf8'));
+  assert.deepEqual(saved,{jobId:job.id,attempt:1,requests:{getJob:value,events:value}});
+  assert.doesNotMatch(JSON.stringify(saved),/private|url|token/);
+  assert.throws(() => store.saveRequestMetrics(job,{getJob:{...value,totalMs:-1}}));
+});
+
 test('connection is origin scoped and rejects remote cleartext and credentials', () => {
   assert.equal(validateBaseUrl('https://canvas.example'), 'https://canvas.example');
   assert.equal(validateBaseUrl('http://localhost:8080'), 'http://localhost:8080');

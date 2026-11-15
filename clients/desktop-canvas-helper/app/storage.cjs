@@ -76,6 +76,20 @@ class Store {
   checkpoint(job) { return readJson(taskFile(path.join(this.root, 'jobs'), job)); }
   saveCheckpoint(job, checkpoint) { return writeJson(taskFile(path.join(this.root, 'jobs'), job), checkpoint); }
   saveFailure(job, value) { return writeJson(taskFile(path.join(this.root, 'diagnostics'), job), protocol.safeFailure(job, value)); }
+  saveRequestMetrics(job, requests) {
+    const safe = {};
+    for (const operation of ['getJob','events','permit','reference']) {
+      if (!requests[operation]) continue;
+      const value = {};
+      for (const key of ['count','totalMs','maxMs','failures']) {
+        const number = requests[operation][key];
+        if (!Number.isSafeInteger(number) || number < 0) throw Error('invalid_request_metrics');
+        value[key] = number;
+      }
+      safe[operation] = value;
+    }
+    return writeJson(taskFile(path.join(this.root, 'request-diagnostics'), job), { jobId:job.id, attempt:job.attempt, requests:safe });
+  }
   async recordUploadDiagnostic(job, diagnostic) {
     const file=taskFile(path.join(this.root,'upload-diagnostics'),job),old=await readJson(file),next=protocol.safeDiagnostic(diagnostic);
     if(next?.stage!=='reference_upload')throw Error('local_storage_unavailable');

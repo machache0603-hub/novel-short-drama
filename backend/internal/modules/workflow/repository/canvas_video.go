@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"backend/internal/modules/workflow/domain"
 	"github.com/jackc/pgx/v5"
@@ -73,7 +74,10 @@ func (s *CanvasVideoStore) List(ctx context.Context) (map[int64]domain.CanvasVid
 	return out, nil
 }
 func (s *CanvasVideoStore) Load(ctx context.Context, owner int64) (domain.CanvasVideoState, error) {
+	started := time.Now()
+	var state domain.CanvasVideoState
 	var data []byte
+	defer func() { domain.RecordCanvasStateTiming(ctx, false, started, len(data), len(state.Jobs)) }()
 	var err error
 	if s.pool != nil {
 		err = s.pool.QueryRow(ctx, "SELECT payload FROM workflow_canvas_video WHERE user_id=$1", owner).Scan(&data)
@@ -86,17 +90,19 @@ func (s *CanvasVideoStore) Load(ctx context.Context, owner int64) (domain.Canvas
 	if err != nil {
 		return domain.CanvasVideoState{}, err
 	}
-	var state domain.CanvasVideoState
 	err = json.Unmarshal(data, &state)
 	return state, err
 }
 func (s *CanvasVideoStore) Save(ctx context.Context, owner int64, state domain.CanvasVideoState) (saveErr error) {
+	started, size := time.Now(), 0
+	defer func() { domain.RecordCanvasStateTiming(ctx, true, started, size, len(state.Jobs)) }()
 	defer func() {
 		if saveErr == nil {
 			s.refreshStatus(owner, state)
 		}
 	}()
 	data, err := json.Marshal(state)
+	size = len(data)
 	if err != nil {
 		return err
 	}

@@ -147,7 +147,9 @@ func canvasReferences(req contract.RequestDTO) ([]domain.CanvasVideoReference, e
 // Workers may read only a pinned asset from their own live attempt. The owner
 // context is reconstructed from the narrow token, never supplied by the worker.
 func (s *service) CanvasVideoReference(ctx context.Context, token, id, assetID string) (domain.CanvasVideoReference, []byte, error) {
-	s.canvasMu.Lock()
+	ctx, finishTiming := s.traceCanvasRequest(ctx, "reference")
+	defer finishTiming()
+	s.lockCanvasTimed(ctx)
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	s.canvasMu.Unlock()
 	if err != nil {
@@ -176,7 +178,7 @@ func (s *service) CanvasVideoReference(ctx context.Context, token, id, assetID s
 		return domain.CanvasVideoReference{}, nil, canvasError("参考素材内容已变更，请结束原任务后重新发送")
 	}
 	// Revocation, stop, or attempt changes during storage I/O must not release bytes.
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	_, currentDevice, latest, err := s.canvasAuth(ctx, token)
 	if err == nil {
 		i = canvasJobIndex(latest, id, currentDevice)
@@ -192,6 +194,8 @@ func (s *service) CanvasVideoReference(ctx context.Context, token, id, assetID s
 }
 
 func (s *service) CanvasVideoReferenceMetadata(ctx context.Context, token, id, assetID string) (domain.CanvasVideoReference, error) {
+	ctx, finishTiming := s.traceCanvasRequest(ctx, "reference_metadata")
+	defer finishTiming()
 	ref, _, err := s.CanvasVideoReference(ctx, token, id, assetID)
 	return ref, err
 }

@@ -1,5 +1,14 @@
 # 豆包画布协议双客户端
 
+## 提速测量（阶段 0，本地实现，未发布）
+
+完整范围与进度见 [提速方案](canvas-protocol-speedup-plan.md)。本阶段只增加记录，不修改查询、许可、检查点、任务状态或上游请求的执行行为。
+
+- 后端 `canvas_worker_timing` 记录固定 operation（get_job、events、permit、claim、claim_next、reference、reference_metadata），以及 canvas_wait_ms、workflow_wait_ms、read_ms、write_ms、total_ms、read_count、write_count、state_bytes、job_count。超过 200ms 必记，其他请求每 16 次采样一次。服务端时间涵盖应用处理，网络传送另看 nginx request_time。仅数字和封闭接口名，不含任务标识、提示词、凭据或 URL。
+- EXE 原执行器 `request-diagnostics/<job>-<attempt>.json`、桥接 `request-diagnostic:<job>:<attempt>` 保存 getJob／events／permit／reference 的 count、totalMs、maxMs、failures。实际网络请求才计数；每 20 秒及执行结束串行保存一次，不上传网站，也不写入 schema 1 检查点或原诊断对象。诊断保存失败不改变原任务结果。
+- 参考图读取在资产 I/O 前后分别鉴权，后一次用于阻止停止／解除连接期间释放素材字节，不能按普通的重复状态读取删除。
+- 当前线上客户端与下载包保持，阶段 0 的客户端记录需后续新版手动安装才生效。没有生产上传、生成、恢复或重提。
+
 ## 参考图本机缓存与同会话复用（2026-11-15，EXE 0.1.17，已发布）
 
 Codex 审查补修（同日，随0.1.17已发布）：共享下载由独立取消控制器管理，每个任务独立等待；停止其中一个任务不影响仍需同内容的其他任务。排队期间首位退出时，真正下载改用仍在等待的原任务接口；最后一位退出才取消共享请求，并等真实传输/落盘完成收尾后结束，保留安装更新静止屏障。旧普通下载不传共享信号，取消语义保持。缓存写入、损坏副本删除、LRU 淘汰与清空后按100ms合并通知，主进程串行读取并推送最新用量，页面自动更新，无需点击设置。

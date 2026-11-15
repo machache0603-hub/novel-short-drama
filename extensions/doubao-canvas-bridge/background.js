@@ -138,6 +138,14 @@ async function ensureOffscreen() {
 }
 async function run(job, connection, active) {
   const worker = api(connection);
+  let metricsWrite = Promise.resolve();
+  const saveRequestMetrics = () => {
+    if (!worker.requestMetrics) return metricsWrite;
+    const requests = worker.requestMetrics(job.id, job.attempt);
+    metricsWrite = metricsWrite.then(() => chrome.storage.local.set({ ['request-diagnostic:'+job.id+':'+job.attempt]: { jobId:job.id, attempt:job.attempt, requests } })).catch(() => {});
+    return metricsWrite;
+  };
+  const metricsTimer = setInterval(() => { void saveRequestMetrics(); }, 20000);
   let checkpoint = job.checkpoint || {};
   let tab, progressObserver, checkpointReadable = true, externallyPaused = false, latestState;
   const guard = async () => {
@@ -276,6 +284,7 @@ async function run(job, connection, active) {
       await status({ message: error?.reason === 'media_permission' ? '请授权本次成片域名，然后在网页画布点继续。原任务不会重新生成。' : attentionMessage(reason) });
     }
   } finally {
+    clearInterval(metricsTimer);
     await progressObserver?.dispose();
     clearInterval(keepAlive);
     if (tab) await page(tab.id, job, 'cancel').catch(() => {});
@@ -287,6 +296,7 @@ async function run(job, connection, active) {
       else if (connection.heldTask?.id === job.id && connection.heldTask.attempt === job.attempt) await closeTaskTab(job, connection.heldTask.tabId);
       await registry.release(latest);
     }
+    await saveRequestMetrics();
   }
 }
 

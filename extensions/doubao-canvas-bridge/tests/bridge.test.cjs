@@ -15,15 +15,29 @@ function harness({extensionId='fixture'}={}) {
     alarms: { create: async () => {}, onAlarm: { addListener() {} } },
     permissions: { contains: async () => true }, tabs: { create: async () => ({ id: 1 }) }
   };
-  const context = vm.createContext({ chrome, crypto: webcrypto, URL, AbortSignal, structuredClone, console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, fetch: async (url, options) => {
+  const context = vm.createContext({ chrome, crypto: webcrypto, URL, AbortController, AbortSignal, performance, structuredClone, console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, fetch: async (url, options) => {
     requests.push({ url, options });
     if (values.networkFailure) throw Error('offline');
     return { ok: true, json: async () => ({ code: 0, data: url.endsWith('/pair') ? { token: 'cv.secret', deviceId: 'fixture-device' } : url.includes('/jobs/') ? values.remoteJob || null : null }) };
   } });
   context.importScripts = (...names) => { for (const name of names) vm.runInContext(fs.readFileSync(name.startsWith('shared/')?path.join(root, 'packages/canvas-protocol', path.basename(name)):path.join(__dirname,'..',name), 'utf8'), context); };
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8'), context);
-  return { values, requests, send: (message, sender = { id: extensionId, url: chrome.runtime.getURL('popup.html') }) => new Promise(resolve => { let handled = false; for (const listener of listeners) if (listener(message, sender, value => { handled = true; resolve(value); }) === true) handled = true; if (!handled) resolve(undefined); }) };
+  return { values, requests, run: job => {
+    context.fixtureJob=job; context.fixtureConnection=structuredClone(values.connection);
+    return vm.runInContext('run(fixtureJob,fixtureConnection,{controller:new AbortController()})',context);
+  }, send: (message, sender = { id: extensionId, url: chrome.runtime.getURL('popup.html') }) => new Promise(resolve => { let handled = false; for (const listener of listeners) if (listener(message, sender, value => { handled = true; resolve(value); }) === true) handled = true; if (!handled) resolve(undefined); }) };
 }
+
+test('bridge keeps per-attempt request numbers in local diagnostics without uploading them', async () => {
+  const h=harness();
+  assert.equal((await h.send({target:'canvas-worker',type:'pair',baseUrl:'https://canvas.example',code:'fixture',name:'fixture'})).ok,true);
+  await h.run({id:'cv_metrics',attempt:1,sessionId:h.values.connection.scheduler.sessionId});
+  const saved=h.values['request-diagnostic:cv_metrics:1'];
+  assert.equal(saved.jobId,'cv_metrics'); assert.equal(saved.attempt,1);
+  assert.equal(saved.requests.getJob.count,2);
+  assert.doesNotMatch(JSON.stringify(saved),/cv\.secret|https:|token|prompt/);
+  assert.equal(h.requests.some(value=>value.url.endsWith('/events')),false);
+});
 
 test('worker rejects web and unrelated extension senders before any network access', async () => {
   const h = harness();

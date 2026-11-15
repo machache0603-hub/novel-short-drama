@@ -18,6 +18,21 @@
     const referenceIdleMs = Number.isSafeInteger(options.referenceIdleMs) && options.referenceIdleMs > 0 ? options.referenceIdleMs : 60000;
     const referenceTotalMs = Number.isSafeInteger(options.referenceTotalMs) && options.referenceTotalMs > 0 ? options.referenceTotalMs : 900000;
     let token = options.token || '';
+    // 仅本机诊断：封闭操作名与数字，不保存路径、请求体或凭据。
+    const timings = new Map();
+    const clock = () => globalThis.performance?.now() ?? Date.now();
+    const metricKey = (id, attempt) => id + ':' + attempt;
+    const measured = async (id, attempt, operation, request) => {
+      const started = clock(); let failed = false;
+      try { return await request(); } catch (error) { failed = true; throw error; }
+      finally {
+        const key = metricKey(id, attempt), metrics = timings.get(key) || {};
+        const value = metrics[operation] ||= { count: 0, totalMs: 0, maxMs: 0, failures: 0 };
+        const elapsed = Math.max(0, Math.round(clock() - started));
+        value.count++; value.totalMs += elapsed; value.maxMs = Math.max(value.maxMs, elapsed); value.failures += Number(failed);
+        timings.set(key, metrics);
+      }
+    };
     const call = async (path, method, body, attempt, raw) => {
       const headers = { Accept: 'application/json' };
       if (options.referencesVersion === 1) headers['X-Canvas-References-Version'] = '1';
@@ -85,10 +100,11 @@
       profiles: () => call('/api/canvas-video/profiles', 'GET'),
       acquireProfile: request => call('/api/canvas-video/profiles/acquire', 'POST', request),
       cleanupProfile: (id, confirm = false) => call('/api/canvas-video/profiles/' + encodeURIComponent(id) + '/cleanup', 'POST', { confirm }),
-      getJob: (id, attempt) => call(jobPath(id), 'GET', null, attempt),
-      event: (id, attempt, event) => call(jobPath(id) + '/events', 'POST', event, attempt),
-      permit: (id, attempt, stage) => call(jobPath(id) + '/permit', 'POST', { stage }, attempt),
-      reference,
+      getJob: (id, attempt) => measured(id, attempt, 'getJob', () => call(jobPath(id), 'GET', null, attempt)),
+      event: (id, attempt, event) => measured(id, attempt, 'events', () => call(jobPath(id) + '/events', 'POST', event, attempt)),
+      permit: (id, attempt, stage) => measured(id, attempt, 'permit', () => call(jobPath(id) + '/permit', 'POST', { stage }, attempt)),
+      reference: (id, attempt, ref, signal) => measured(id, attempt, 'reference', () => reference(id, attempt, ref, signal)),
+      requestMetrics: (id, attempt) => structuredClone(timings.get(metricKey(id, attempt)) || {}),
       upload: (id, attempt, bytes, mime) => call(jobPath(id) + '/result', 'POST', bytes, attempt, mime || 'video/mp4'),
     };
   }

@@ -32,10 +32,12 @@ func cloneCanvasDiagnostic(diagnostic *domain.CanvasVideoDiagnostic) *domain.Can
 	return diagnostic.Clone()
 }
 func (s *service) ClaimCanvasVideo(ctx context.Context, token string) (*domain.CanvasVideoWork, error) {
+	ctx, finishTiming := s.traceCanvasRequest(ctx, "claim")
+	defer finishTiming()
 	if err := s.reconcileCanvasDevice(ctx, token); err != nil {
 		return nil, err
 	}
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -86,7 +88,9 @@ func (s *service) ClaimCanvasVideo(ctx context.Context, token string) (*domain.C
 	return nil, s.saveCanvasState(ctx, owner, state)
 }
 func (s *service) CanvasVideoJob(ctx context.Context, token, id string) (*domain.CanvasVideoWork, error) {
-	s.canvasMu.Lock()
+	ctx, finishTiming := s.traceCanvasRequest(ctx, "get_job")
+	defer finishTiming()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -114,7 +118,7 @@ func (s *service) CanvasVideoJob(ctx context.Context, token, id string) (*domain
 	return canvasWork(state.Jobs[i]), nil
 }
 func (s *service) canvasWorkerContext(ctx context.Context, token, id string) (context.Context, string, error) {
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -192,13 +196,15 @@ func canvasHasReceipt(cp *domain.CanvasVideoCheckpoint) bool {
 	return cp != nil && cp.ConversationID != "" && cp.WorkspaceID != "" && cp.ItemID != "" && cp.RequestID != "" && cp.TaskIDs.CanvasID != "" && cp.TaskIDs.CanvasSubID != "" && cp.Submission == "accepted"
 }
 func (s *service) UpdateCanvasVideo(ctx context.Context, token, id string, event domain.CanvasVideoEvent) error {
+	ctx, finishTiming := s.traceCanvasRequest(ctx, "events")
+	defer finishTiming()
 	ctx, wf, err := s.canvasWorkerContext(ctx, token, id)
 	if err != nil {
 		return err
 	}
-	unlock := s.lockWorkflow(ctx, wf)
+	unlock := s.lockCanvasWorkflowTimed(ctx, wf)
 	defer unlock()
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -373,6 +379,8 @@ func (s *service) UpdateCanvasVideo(ctx context.Context, token, id string, event
 // intent. A lost permit response remains consumed: another caller may observe
 // the original operation, but cannot gain permission to perform it again.
 func (s *service) PermitCanvasVideo(ctx context.Context, token, id, stage string) (map[string]bool, error) {
+	ctx, finishTiming := s.traceCanvasRequest(ctx, "permit")
+	defer finishTiming()
 	referenceStage := strings.HasPrefix(stage, "reference:") || strings.HasPrefix(stage, "register:")
 	if !referenceStage && !slices.Contains([]string{"create_intent", "node_intent", "exec_intent"}, stage) {
 		return nil, canvasError("写操作许可阶段无效")
@@ -381,9 +389,9 @@ func (s *service) PermitCanvasVideo(ctx context.Context, token, id, stage string
 	if err != nil {
 		return nil, err
 	}
-	unlock := s.lockWorkflow(ctx, wf)
+	unlock := s.lockCanvasWorkflowTimed(ctx, wf)
 	defer unlock()
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -473,7 +481,7 @@ func (s *service) ResumeCanvasVideo(ctx context.Context, id string) error {
 	if ctxutil.IsReadOnly(ctx) || s.canvasVideos == nil {
 		return ErrUnauthorized
 	}
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	state, err := s.canvasVideos.Load(ctx, u.ID)
 	i := canvasJobIndex(state, id, "")
 	s.canvasMu.Unlock()
@@ -484,12 +492,12 @@ func (s *service) ResumeCanvasVideo(ctx context.Context, id string) error {
 		return ErrRunNotFound
 	}
 	wf := state.Jobs[i].WorkflowID
-	unlock := s.lockWorkflow(ctx, wf)
+	unlock := s.lockCanvasWorkflowTimed(ctx, wf)
 	defer unlock()
 	if _, err = s.loadDefinition(ctx, wf); err != nil {
 		return err
 	}
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	state, err = s.canvasVideos.Load(ctx, u.ID)
 	if err != nil {
@@ -544,9 +552,9 @@ func (s *service) CompleteCanvasVideo(ctx context.Context, token, id string, dat
 	if err != nil {
 		return err
 	}
-	unlock := s.lockWorkflow(ctx, wf)
+	unlock := s.lockCanvasWorkflowTimed(ctx, wf)
 	defer unlock()
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -600,7 +608,7 @@ func (s *service) CompleteCanvasVideo(ctx context.Context, token, id string, dat
 		// during an asset/OSS network call. The durable intent fences retries.
 		s.canvasMu.Unlock()
 		assetID, savedName, saveErr := func() (string, string, error) {
-			defer s.canvasMu.Lock()
+			defer s.lockCanvasTimed(ctx)
 			return s.assetSink.SaveAsset(ctx, "工作流产物", name, data)
 		}()
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
@@ -654,7 +662,7 @@ func (s *service) CompleteCanvasVideo(ctx context.Context, token, id string, dat
 }
 
 func (s *service) CanvasVideoUploadCheck(ctx context.Context, token, id string) error {
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	_, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -710,7 +718,7 @@ func (s *service) publishCanvasVideo(ctx context.Context, j *domain.CanvasVideoJ
 // Reconcile durable terminal records before claiming new work. This only
 // publishes known results; it never creates, submits or resumes generation.
 func (s *service) reconcileCanvasDevice(ctx context.Context, token string) error {
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	s.canvasMu.Unlock()
 	if err != nil {
@@ -722,7 +730,7 @@ func (s *service) reconcileCanvasDevice(ctx context.Context, token string) error
 			continue
 		}
 		unlock := s.lockWorkflow(ctx, candidate.WorkflowID)
-		s.canvasMu.Lock()
+		s.lockCanvasTimed(ctx)
 		latest, loadErr := s.canvasVideos.Load(ctx, owner)
 		if loadErr == nil {
 			index := canvasJobIndex(latest, candidate.ID, device)
@@ -745,7 +753,7 @@ func (s *service) reconcileCanvasDevice(ctx context.Context, token string) error
 	return nil
 }
 func (s *service) stopCanvasVideo(ctx context.Context, wf, id string) error {
-	unlock := s.lockWorkflow(ctx, wf)
+	unlock := s.lockCanvasWorkflowTimed(ctx, wf)
 	defer unlock()
 	return s.stopCanvasVideoLocked(ctx, wf, id)
 }
@@ -758,7 +766,7 @@ func (s *service) stopCanvasVideoLocked(ctx context.Context, wf, id string) erro
 	if ctxutil.IsReadOnly(ctx) || s.canvasVideos == nil {
 		return ErrUnauthorized
 	}
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	state, err := s.canvasVideos.Load(ctx, u.ID)
 	if err != nil {

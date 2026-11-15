@@ -32,6 +32,14 @@ function attentionMessage(reason) {
 }
 
 async function executeTask({ job, active, api, sessionId, registry, store, heldTargets, createAccount, publish, transferGate, referenceCache }) {
+  let metricsWrite = Promise.resolve();
+  const saveRequestMetrics = () => {
+    if (!api.requestMetrics || !store.saveRequestMetrics) return metricsWrite;
+    const value = api.requestMetrics(job.id, job.attempt);
+    metricsWrite = metricsWrite.then(() => store.saveRequestMetrics(job, value)).catch(() => {});
+    return metricsWrite;
+  };
+  const metricsTimer = setInterval(() => { void saveRequestMetrics(); }, 20000);
   const abortNetwork = () => api.abort?.();
   active.controller.signal.addEventListener('abort', abortNetwork, { once:true });
   if (active.controller.signal.aborted) abortNetwork();
@@ -182,6 +190,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       publish({ message: externallyPaused ? '原任务需要在网页画布中核对或继续。' : '已结束本站等待，远端已提交生成可能继续。', taskTitle: '' });
     }
   } finally {
+    clearInterval(metricsTimer);
     active.controller.signal.removeEventListener('abort', abortNetwork);
     await progressObserver?.dispose();
     if (target && !target.isDestroyed()) {
@@ -199,6 +208,7 @@ async function executeTask({ job, active, api, sessionId, registry, store, heldT
       await store.clearMedia(job).catch(() => {});
       await registry.release(latest).catch(() => {});
     }
+    await saveRequestMetrics();
   }
 }
 

@@ -49,7 +49,7 @@ func canvasReclaimable(j domain.CanvasVideoJob) bool {
 }
 
 func (s *service) CanvasVideoSessionStatus(ctx context.Context, token, session string) (domain.CanvasVideoSession, error) {
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	_, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
@@ -65,6 +65,8 @@ func (s *service) CanvasVideoSessionStatus(ctx context.Context, token, session s
 // 旧客户端固定原分区；多配置执行器只使用已持久登记的独立会话。
 // 相同 requestId 重放返回同一任务；失联任务只能在原会话租约过期后接管。
 func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req domain.CanvasVideoClaim) (*domain.CanvasVideoWork, error) {
+	ctx, finishTiming := s.traceCanvasRequest(ctx, "claim_next")
+	defer finishTiming()
 	if !canvasWorkerID.MatchString(req.RequestID) || !canvasWorkerID.MatchString(req.WorkerID) || !canvasWorkerID.MatchString(req.SessionID) || len(req.Active) > 2 || len(req.RecoverJobIDs) > 100 || slices.ContainsFunc(req.RecoverJobIDs, func(id string) bool { return !canvasRecoveryJobID.MatchString(id) }) {
 		return nil, canvasError("工作器领取身份无效")
 	}
@@ -75,7 +77,7 @@ func (s *service) ClaimCanvasVideoNext(ctx context.Context, token string, req do
 	if err := s.reconcileCanvasDevice(ctx, token); err != nil {
 		return nil, err
 	}
-	s.canvasMu.Lock()
+	s.lockCanvasTimed(ctx)
 	defer s.canvasMu.Unlock()
 	owner, device, state, err := s.canvasAuth(ctx, token)
 	if err != nil {
