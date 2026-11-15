@@ -44,6 +44,25 @@ Codex 交接核验：源清单 SHA256 `3682bdb20b9891050e98e5d4addb18916f4c7e98e
 
 
 
+## EXE 0.1.17 参考图本机缓存与同会话复用（2026-11-15，已发布）
+
+2026-11-15 16:58:59（UTC+8）已仅发布到 `releases/20261115-helper-reference-cache-017`，前版 `releases/20261115-image-node-independent`；实现提交 `e3018b04dd3ccede82024a4161cd6689206ee5f7`。全部构建/打包/签名在本机完成。只改变四条下载路径，根release-manifest追加客户端审计，2385个其他发布成员逐份保持；API2974049、托管2957298/0.1.41、Nginx的PID/启动标记/重启数、实际二进制及配置摘要保持。后端SHA仍为 `348ef1a87bde9e26588046a3cdaaed756a6a78b300ee8af11478e21116979c4e`，API ready；没有准入门闸、服务重启、业务数据读写或任务暂停/恢复/重提，原任务自然继续。网站/后台与桥接0.1.10原包保持。
+
+本轮仅重跑相关38项Node测试，全部通过；12项EXE静态发布保护夹具通过；正式0.1.17成品在独立data-dir以真实Electron执行夹具下载、自动缓存计数刷新和清空归零（1040/440、无页面错误），未真实生成或上传。ZIP117项完整CRC/逐字节、35份应用源码与7份shared源码核对一致；Ed25519 feed/安装器绑定独立核验，Windows安装器仍NotSigned。安装器114537150字节、SHA256 `0ca678957fbb9627b000fb76690f0d5362fdef863385aecb8781a9e92b1af89d`；便携包158589642字节、SHA256 `6965dd41e21acb527253db1e922697283d236cbbd713ede0e50c99caf5521cf2`；feed498字节、SHA256 `ca17e2141777acba22c5c6449ac5ed1df7d297ef8a1748595e08f017a805f686`。未重跑Go、网站全量或无关功能测试。
+
+服务器完整两包SHA、feed签名与固定URL核验通过；公网首页、独立后台域名首页、桥接ZIP与feed四份小文件完整SHA通过，固定setup/版本化EXE/ZIP首尾共六段4096字节Range（206、总大小匹配）通过，不把Range称为完整公网大包SHA。实际旧0.1.16成品以独立data-dir只GET一次固定feed，原更新器验签后显示0.1.17 available，没有下载、安装、配对或访问用户原程序。用户本机需手动更新；本轮未替用户安装。
+
+旧三条可变别名已硬链接备份并逐份读回；`/var/backups/dreamfactory/20261115-helper-reference-cache-017/` 永久保留old-downloads、preflight、14份新输入/工具读回清单及本轮证据，备份为下载静态前置，不是新增全业务备份。`tools/server-exe-static-release.py verify --stage /var/backups/dreamfactory/20261115-helper-reference-cache-017/release-inputs` 可脱离/tmp核验当前发布。若确需回滚，使用该工具rollback并指向上述stage，从回滚当刻actual current保留兼容后端和0.1.17版本化URL，只恢复旧可变别名/feed，不切历史current、不回写业务数据或重启服务。所有发布者沿用 `/var/lock/dreamfactory-release.lock`，并行current/进程代际/配置变化则停止重做。
+
+发布守卫夹具初轮未同步回滚命名、Windows长路径及归档重入目录问题已修正，使用明确归档白名单和短隔离目录后12项原断言通过，未放宽安全边界。公网首轮访问旧后台入口遇既有302，改用已配置的独立后台域名，下载和feed继续拒绝重定向。全部记录在 `%TEMP%/novel-reference-cache-release-017-20261115/`，长期副本在上述备份；没有生产真实生成、素材上传或旧任务恢复。
+
+- Codex 审查补修：修复共享下载被首位任务取消连带中止，以及缓存用量不自动刷新的两处问题；实现与限制见 `docs/doubao-canvas-protocol.md` 同名章节。每任务独立取消，最后一位退出才取消共享请求且等待真实收尾；用量变动100ms合并通知，主进程串行推送。仅相关38项Node测试和一组真实隔离Electron自动刷新/清空场景通过（1040/440，无页面错误、真实上传/生成或生产业务请求），未重跑全量；初轮新夹具回执缺身份字段的失败已修正，断言未放宽。原19文件清单保留为修复前证据，修复后19实现/测试文件及4说明文件的新校验清单、日志和截图位于 `%TEMP%/novel-reference-cache-codex-fix-20261115/`。本轮已本地打包并只发布EXE下载与签名更新源；未操作用户本机安装，继续保留线上桥接原字节。
+- 范围：仅 EXE 0.1.17 安装包、便携包与签名更新源；后端、网站、管理后台、Chrome 桥接 0.1.10、DB1/DB2 原生/托管 0.1.41 不变。无依赖、环境变量、配置项或数据库迁移。说明见 `docs/doubao-canvas-protocol.md` 同名章节。
+- Claude交接冻结：19 个变更文件及 SHA256 清单 `Temp/novel-reference-cache-20261115/changed-files.sha256`（清单 SHA256 前 16 位 `4e87da3879fd551d`）；未读取 git 历史，由 Codex 提交。
+- 打包注意：`scripts/build-canvas-clients.mjs` 与前端 prebuild 会把同一份 `packages/canvas-protocol/client.js` 打进桥接 ZIP。本轮不发布桥接，保留线上原 `doubao-canvas-bridge.zip`（0.1.10）字节，不因重新构建替换下载。
+- 发布保护沿用原规则：仅替换 EXE 下载与签名更新源，不重启 API，不读写业务数据；不在生产发起生成、上传或恢复/重提任务。用户本机需手动更新；“同会话复用”默认关闭，开启前需在隔离访客会话做一次只上传/登记不提交生成的真实验证（未授权前不做）。
+- 测试摘要：共用核心 108/108；EXE 107/108（唯一失败为改动前即存在的 `update-sources` 归档池用例）；新增真实 Electron 缓存面板测试通过；desktop 全链路补连接控制路由后一轮完整通过、三轮停在既有 1～2ms 跨进程时间比较；`--all-references` 三/四轮通过（约 1.27 秒、SDK 峰值 11）。pairing.browser 文案断言与 bridge.test 的 vm `AbortController` 缺失为既有问题，未修改。
+
 ## EXE 0.1.16 连接同步与停止后安装（2026-11-15，已发布）
 
 - 实现提交：`c635c150d2f8c3a0c0d97f0682faad1c0bdcca7c`；目标 `releases/20261115-helper-lifecycle-016`，前版 `releases/20261115-helper-ui-015`。全部编译、打包及签名在本机，服务器只接收成品。后端、用户端及 EXE 0.1.16 配套；后台、Chrome 桥接 0.1.10、原生/托管 0.1.41 和原扩展下载保持。无新依赖、配置、环境变量或迁移。
