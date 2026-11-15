@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useStableEvent } from './useStableEvent'
+import { taskDraftFlushIncludes } from './taskDraftEvents'
 
 export function usePortName(name: string, onRename: (name: string) => void) {
   const [draft, setDraft] = useState('')
@@ -17,14 +18,15 @@ export function usePortName(name: string, onRename: (name: string) => void) {
     setDirty(false)
   })
   const beforeUnload = useStableEvent((event: BeforeUnloadEvent) => { if (dirty) event.preventDefault() })
+  const flush = useStableEvent((event: Event) => { if (taskDraftFlushIncludes(event)) commit() })
   useEffect(() => {
-    document.addEventListener('flowflushdrafts', commit)
+    document.addEventListener('flowflushdrafts', flush)
     window.addEventListener('beforeunload', beforeUnload)
     return () => {
-      document.removeEventListener('flowflushdrafts', commit)
+      document.removeEventListener('flowflushdrafts', flush)
       window.removeEventListener('beforeunload', beforeUnload)
     }
-  }, [commit, beforeUnload])
+  }, [flush, beforeUnload])
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
   }

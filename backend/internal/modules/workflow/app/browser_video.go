@@ -224,190 +224,28 @@ func (s *service) startBrowserVideo(ctx context.Context, f workflowFile, node No
 	if err := s.otherVideoRunConflict(ctx, f.Workflow.ID, node.ID, "browser"); err != nil {
 		return "", err
 	}
-	u, err := workflowUser(ctx)
+	params, err := browserNodeVideoParams(node)
 	if err != nil {
 		return "", err
-	}
-	if ctxutil.IsReadOnly(ctx) || s.browserVideos == nil {
-		return "", ErrUnauthorized
-	}
-	device, model, ok := browserModel(node.Model)
-	if !ok {
-		return "", browserError("个人账号模型无效，请重新选择")
-	}
-	s.browserMu.Lock()
-	defer s.browserMu.Unlock()
-	storeOwner := u.ID
-	if device == browserPoolDevice {
-		storeOwner = 0
-	}
-	state, err := s.browserVideos.Load(ctx, storeOwner)
-	if err != nil {
-		return "", err
-	}
-	retry, retrying := ctx.Value(browserRetryKey{}).(domain.BrowserVideoJob)
-	if retrying {
-		if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
-			return d.ID == retry.DeviceID && !d.Revoked && (!retry.Pool || hostedSessionUsable(d, time.Now()) && d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model))
-		}) {
-			return "", browserError("原账号连接不可用，无法在原视频节点重试")
-		}
-	}
-	if storeOwner == 0 {
-		if state.Pool == nil || !state.Pool.Enabled || !validPoolPrice(state.Pool.Prices[model]) {
-			return "", browserError("网站账号池尚未启用或该型号未配置售价，请选择其他模型")
-		}
-		if s.billing == nil {
-			return "", browserError("网站账号池计费暂不可用")
-		}
-		if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
-			return !d.Revoked && hostedSessionUsable(d, time.Now()) && d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model)
-		}) {
-			return "", browserError("网站账号池暂未配置该型号的可用账号")
-		}
-	} else if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool { return d.ID == device && !d.Revoked }) {
-		return "", browserError("请先连接个人账号浏览器")
-	}
-	for _, j := range state.Jobs {
-		if browserJobOwner(storeOwner, j) == u.ID && j.WorkflowID == f.Workflow.ID && j.NodeID == node.ID && browserPending(j) {
-			if samePreparingBatch(ctx, j, node.ID) {
-				continue
-			}
-			return "", ErrAlreadyRun
-		}
-	}
-	jobLimit := 100
-	if storeOwner == 0 {
-		jobLimit = 1000
-	}
-	if len(state.Jobs) >= jobLimit {
-		// Never discard the only durable audit checkpoint if the usage store
-		// was temporarily unavailable during an earlier task completion.
-		if err := s.syncBrowserUsage(ctx, state); err != nil {
-			return "", browserError("使用记录正在恢复，请稍后重试")
-		}
-		state.Jobs = slices.DeleteFunc(state.Jobs, func(j domain.BrowserVideoJob) bool {
-			return browserTerminal(j) && j.Published && j.ID != retry.ID && (j.RetriedBy != "" || !browserReviewRetryable(j))
-		})
-		if len(state.Jobs) >= jobLimit {
-			return "", browserError("未完成任务过多，请先处理已有任务")
-		}
-	}
-	params := VideoParamsDTO{Mode: "omni", DurationSec: 15, Resolution: "720p", AspectRatio: "16:9"}
-	if node.Video != nil {
-		params = *node.Video
-	}
-	if params.Mode == "" {
-		params.Mode = "omni"
-	}
-	if params.DurationSec == 0 {
-		params.DurationSec = 15
-	}
-	if params.Resolution == "" {
-		params.Resolution = "720p"
-	}
-	if params.AspectRatio == "" {
-		params.AspectRatio = "16:9"
-	}
-	if params.Mode != "omni" || !slices.Contains([]int{5, 10, 15}, params.DurationSec) || params.Resolution != "720p" || !slices.Contains([]string{"16:9", "9:16", "1:1"}, params.AspectRatio) || params.Seed != nil || params.GenerateAudio != nil || params.CameraMovement != "" || params.FirstFrameAssetID != "" || params.LastFrameAssetID != "" {
-		return "", browserError("个人账号参数不受支持，请重新选择；实际可用参数仍须由网页核对")
 	}
 	node.Video = &params
-	id := nextBatchRunID(ctx, "br_")
-	states := map[string]*NodeRunDTO{}
-	for key, value := range retained {
-		v := value
-		states[key] = &v
-	}
-	states[node.ID] = &NodeRunDTO{Status: "queued"}
-	r := &liveRun{id: id, videoNodeID: node.ID, states: states, startedAt: time.Now(), status: "running"}
-	nodes := map[string]NodeDTO{}
-	for _, n := range f.Workflow.Nodes {
-		nodes[n.ID] = n
-	}
-	up := []string{}
-	for _, edge := range f.Workflow.Edges {
-		if edge.To == node.ID && edge.Kind != "version" {
-			up = append(up, edge.From)
-		}
-	}
-	req, err := s.prepareNodeRequest(ctx, node, up, nodes, r, taskRequest(node, id), contract.MetadataDTO{StartMessage: "准备个人账号视频任务"})
+	runID := nextBatchRunID(ctx, "br_")
+	input := legacyNodeVideoContext(f, node, retained)
+	run := input.liveRun(runID)
+	req, err := s.prepareNodeRequest(ctx, node, input.upstream(), input.Nodes, run, taskRequest(node, runID), contract.MetadataDTO{StartMessage: "准备个人账号视频任务"})
 	if err != nil {
 		return "", err
 	}
-	if len(req.Audios) > 0 || len(req.Videos) > 0 {
-		return "", browserError("个人账号浏览器连接目前支持文字和参考图片，请移除音频、视频附件")
-	}
-	prompt := strings.TrimSpace(contract.BuildInstruction(req.Instructions, req.Prompt, req.ReferenceText))
-	if strings.TrimSpace(req.Input) != "" {
-		if prompt != "" {
-			prompt += "\n\n"
-		}
-		prompt += req.Input
-	}
-	if strings.TrimSpace(prompt) == "" {
-		return "", browserError("请填写视频提示词")
-	}
-	refs := []domain.BrowserVideoReference{}
-	names := []string{}
-	for _, im := range req.Images {
-		refs = append(refs, domain.BrowserVideoReference{AssetID: im.AssetID, Name: im.Name, Mime: im.Mime, SHA256: im.SHA256})
-		names = append(names, im.Name)
-	}
-	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: browserVideoProgress("queued", nil), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
-	j := domain.BrowserVideoJob{ID: id, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Model: model, Prompt: prompt, Params: params, References: refs, Phase: "queued", Revision: 1, Run: r.snapshot()}
-	if intent, ok := ctx.Value(batchRunKey{}).(batchRunIntent); ok && intent.PrepareAll {
-		j.Batch = &domain.BrowserVideoBatch{ID: intent.BatchID, Order: intent.Order, Command: "prepare", SourceHash: videoBatchFingerprint(f.Workflow, node.ID, nil),
-			Layout: intent.Layout, Row: intent.Cell.Row, Col: intent.Cell.Col, Shape: intent.Shape, Refs: intent.Refs, RetryTarget: intent.RetryTarget, SubmitAll: intent.SubmitAll, RetryEach: intent.RetryEach}
-	}
-	j.PromptParts = browserPromptParts(req)
-	if j.Batch != nil && j.Batch.SubmitAll && len(j.References) == 0 && len(j.PromptParts) == 0 {
-		// 新纯文字批次也走节点原生草稿；没有图片时无需推断任何引用。
-		j.PromptParts = []domain.BrowserPromptPart{{Text: prompt}}
-	}
-	if storeOwner == 0 {
-		j.Pool, j.OwnerID, j.DeviceID = true, u.ID, ""
-		j.Billing = &domain.BrowserPoolBilling{Price: state.Pool.Prices[model]}
-	}
-	if retrying {
-		target := *retry.Target
-		j.RetryOf, j.Target, j.RetryGenerationKey = retry.ID, &target, target.GenerationKey
-		// Pool retries also stay with the same account. The scheduler may wait
-		// for that account, but must never rotate to a different canvas.
-		j.DeviceID = retry.DeviceID
-		i := browserJobIndex(state, retry.ID, "")
-		if i < 0 || state.Jobs[i].RetriedBy != "" {
-			return "", browserError("原任务状态已变化，请刷新后重试")
-		}
-		state.Jobs[i].RetriedBy = id
-	}
-	state.Jobs = append(state.Jobs, j)
-	if err := s.saveBrowserState(ctx, storeOwner, state); err != nil {
+	refs, names, prompt, err := preparedBrowserVideoContent(req)
+	if err != nil {
 		return "", err
 	}
-	if j.Pool {
-		i := len(state.Jobs) - 1
-		if err := s.reserveBrowserPoolBilling(ctx, &state.Jobs[i]); err != nil {
-			if retrying {
-				if original := browserJobIndex(state, retry.ID, ""); original >= 0 {
-					state.Jobs[original].RetriedBy = ""
-				}
-			}
-			s.failPoolBilling(&state.Jobs[i])
-			if saveErr := s.saveBrowserState(context.WithoutCancel(ctx), storeOwner, state); saveErr != nil {
-				return "", saveErr
-			}
-			if publishErr := s.publishBrowserVideo(context.WithoutCancel(ctx), &state.Jobs[i]); publishErr != nil {
-				return "", publishErr
-			}
-			if saveErr := s.saveBrowserState(context.WithoutCancel(ctx), storeOwner, state); saveErr != nil {
-				return "", saveErr
-			}
-			return "", err
-		}
-		return id, s.saveBrowserState(ctx, storeOwner, state)
+	setPreparedVideoSnapshot(run, node, params, prompt, names, browserVideoProgress("queued", nil))
+	batchHash := ""
+	if intent, ok := ctx.Value(batchRunKey{}).(batchRunIntent); ok && intent.PrepareAll {
+		batchHash = videoBatchFingerprint(f.Workflow, node.ID, nil)
 	}
-	return id, nil
+	return s.commitBrowserNodeVideo(ctx, f.Workflow.ID, node, params, refs, prompt, req, run.snapshot(), batchHash)
 }
 
 func browserJobIndex(state domain.BrowserVideoState, id, device string) int {
@@ -416,6 +254,10 @@ func browserJobIndex(state domain.BrowserVideoState, id, device string) int {
 
 func browserJobRun(j domain.BrowserVideoJob, state domain.BrowserVideoState) RunDTO {
 	r := j.Run
+	r.States = make(map[string]NodeRunDTO, len(j.Run.States))
+	for id, value := range j.Run.States {
+		r.States[id] = value
+	}
 	st := r.States[j.NodeID]
 	st.Queue = nil
 	if progress := browserVideoProgress(j.Phase, j.GenerationPercent); progress != nil {
@@ -550,6 +392,23 @@ func (s *service) browserActive(ctx context.Context, wf string, nodeIDs ...strin
 	u, err := workflowUser(ctx)
 	if err != nil {
 		return false, err
+	}
+	if len(nodeIDs) > 0 {
+		for _, owner := range []int64{u.ID, 0} {
+			view, err := s.browserVideos.LoadNodeStatus(ctx, owner, u.ID, wf, nodeIDs)
+			if err != nil {
+				return false, err
+			}
+			for _, j := range view.Jobs {
+				if samePreparingBatch(ctx, j, "") {
+					continue
+				}
+				if (!j.Pool || j.OwnerID == u.ID) && j.WorkflowID == wf && browserPending(j) && slices.Contains(nodeIDs, j.NodeID) {
+					return true, nil
+				}
+			}
+		}
+		return false, nil
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()

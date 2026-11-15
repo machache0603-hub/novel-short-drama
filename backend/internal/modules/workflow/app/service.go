@@ -118,6 +118,8 @@ type Service interface {
 }
 
 type service struct {
+	nodeSubmissionActive      sync.Map
+	nodeVideoPrepareSlots     chan struct{}
 	canvasMu                  sync.Mutex
 	canvasVideos              *repository.CanvasVideoStore
 	batchWorkers              sync.Map
@@ -331,6 +333,10 @@ func (s *service) Create(ctx context.Context, name string) (WorkflowDetail, erro
 }
 
 func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
+	return s.getWorkflow(ctx, id, false)
+}
+
+func (s *service) getWorkflow(ctx context.Context, id string, includeNodeRevisions bool) (WorkflowDetail, error) {
 	unlock := s.lockWorkflow(ctx, id)
 	defer unlock()
 	u, err := workflowUser(ctx)
@@ -361,6 +367,18 @@ func (s *service) Get(ctx context.Context, id string) (WorkflowDetail, error) {
 		}
 	}
 	detail := WorkflowDetail{Workflow: f.Workflow, LastRun: f.LastRun}
+	if includeNodeRevisions {
+		// 令牌和草稿必须来自同一权威快照；响应投影后的模型等字段不能重算令牌。
+		incoming := make(map[string][]EdgeDTO, len(f.Workflow.Nodes))
+		for _, edge := range f.Workflow.Edges {
+			incoming[edge.To] = append(incoming[edge.To], edge)
+		}
+		detail.Workflow.Nodes = slices.Clone(f.Workflow.Nodes)
+		for i := range detail.Workflow.Nodes {
+			node := &detail.Workflow.Nodes[i]
+			node.TaskRevision = domain.NodeTaskRevision(*node, incoming[node.ID]...)
+		}
+	}
 	s.projectRouteModels(&detail.Workflow)
 	// 有进行中的运行时返回其实时快照(落盘要等运行结束):
 	// 运行中刷新页面后,前端据此恢复轮询与进度展示
@@ -486,6 +504,7 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 		return ErrWorkflowPreview
 	}
 	repairOrphanedImageSelections(f.Workflow.Nodes)
+	previousNodes := f.Workflow.Nodes
 	repaired := repairIncomingImageSelections(req.Nodes, f.Workflow.Nodes)
 	if err := normalizeImageNodes(req.Nodes); err != nil {
 		return domain.ImageStateStage(err, "incoming")
@@ -496,6 +515,10 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 	}
 	preserveImageGeneration(req.Nodes, f.Workflow.Nodes)
 	historySources := append(append([]NodeDTO(nil), f.DeletedNodeHistory...), f.Workflow.Nodes...)
+	historySources, err = s.restoreIndependentResultHistory(ctx, id, req.Nodes, historySources)
+	if err != nil {
+		return err
+	}
 	if err := restoreImageSnapshots(req.Nodes, historySources); err != nil {
 		return err
 	}
@@ -526,9 +549,22 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 		f.Workflow.Groups = retainGroups(f.Workflow.Groups, req.Nodes)
 	}
 	f.Workflow.UpdatedAt = nowStr()
+	f.ExpectedNodeVersions = req.NodeVersions
 	batchStopped, runs := stopDeletedBatchItems(f.VideoBatch, req.DeletedNodeIDs, req.Nodes)
 	if err := s.storeDefinition(ctx, f); err != nil {
 		return fmt.Errorf("save workflow %s: %w", id, err)
+	}
+	// 删除后即使撤销恢复相同 ID，也不能让删除前的素材准备继续受理。
+	if u, ok := ctxutil.CurrentUser(ctx); ok {
+		present := make(map[string]bool, len(req.Nodes))
+		for _, node := range req.Nodes {
+			present[node.ID] = true
+		}
+		for _, node := range previousNodes {
+			if !present[node.ID] {
+				s.nodeSubmissionActive.Delete(nodeSubmissionKey(u.ID, id, node.ID))
+			}
+		}
 	}
 	if batchStopped || len(runs) > 0 {
 		if u, err := workflowUser(ctx); err == nil {
@@ -538,6 +574,14 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 	// 删除仍在执行的普通运行与豆包单项任务：释放工作流锁后按原停止流程结束（前端删除前已二次确认）。
 	stopBatchRuns = append(runs, s.deletedRunTargets(ctx, id, req.DeletedNodeIDs, req.Nodes)...)
 	*result = imageSelectionRepairs(req.Nodes, repaired)
+	if repo, ok := s.repo.(nodeSubmissionRepository); ok {
+		if overview, err := repo.LoadTaskOverview(ctx, id); err == nil {
+			result.Revisions = make(map[string]string, len(overview.Nodes))
+			for nodeID, node := range overview.Nodes {
+				result.Revisions[nodeID] = node.TaskRevision
+			}
+		}
+	}
 	return nil
 }
 

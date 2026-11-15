@@ -3,6 +3,7 @@ import type { ApiCanvasSaveResult } from '../../../api/workflow'
 import type { CanvasSaveSnapshot } from './canvasSaveSession'
 import type { FlowNode } from './types'
 import { missingImageSelection, repairCanvasImageSelections, savedImageSelectionNodes } from './imageSelectionRepair'
+import { applySavedNodeRevisions } from './nodeSaveRevisions'
 
 interface Persistence {
   save: (snapshot: CanvasSaveSnapshot) => Promise<ApiCanvasSaveResult | null>
@@ -14,7 +15,7 @@ interface Persistence {
 export async function saveCanvasWithImageRecovery(snapshot: CanvasSaveSnapshot, persistence: Persistence) {
   try {
     const result = await persistence.save(snapshot)
-    const nodes = savedImageSelectionNodes(snapshot.nodes, result?.imageRepairs)
+    const nodes = applySavedNodeRevisions(savedImageSelectionNodes(snapshot.nodes, result?.imageRepairs), result?.revisions)
     return nodes === snapshot.nodes ? snapshot : { ...snapshot, nodes }
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== 60023 || !persistence.current() || !snapshot.nodes.some(missingImageSelection)) throw error
@@ -25,7 +26,7 @@ export async function saveCanvasWithImageRecovery(snapshot: CanvasSaveSnapshot, 
     if (nodes === snapshot.nodes) throw error
     const repaired = { ...snapshot, nodes }
     const result = await persistence.save(repaired)
-    const saved = savedImageSelectionNodes(repaired.nodes, result?.imageRepairs)
+    const saved = applySavedNodeRevisions(savedImageSelectionNodes(repaired.nodes, result?.imageRepairs), result?.revisions)
     return saved === repaired.nodes ? repaired : { ...repaired, nodes: saved }
   }
 }

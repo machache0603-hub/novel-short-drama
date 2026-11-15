@@ -18,6 +18,6 @@ export function useWorkflowVideoRuns(options: Pick<VideoRunsOptions, 'submit' | 
   return { ...snapshot, running: [...snapshot.runs.values()].filter(run => run.status === 'running' && !videoTaskPaused(run.state, 'running')).length,
     submit: controller.submit, watch: controller.watch, reconcile: controller.reconcile,
     capture: controller.capture, wake: controller.wake, reset: controller.reset,
-    get: controller.get, isSubmitting: controller.submitting, isCurrent: controller.isCurrent, matches: controller.matches,
+    get: controller.get, report: controller.report, isSubmitting: controller.submitting, isCurrent: controller.isCurrent, matches: controller.matches,
   }
 }

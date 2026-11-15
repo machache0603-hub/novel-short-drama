@@ -8,7 +8,7 @@ import (
 // 保留当前草稿和轻量版本索引，旧版本的生成正文/参考素材快照按需读取。
 // 不把摘要当作可编辑字段，不截断当前草稿，避免自动保存覆盖用户正文。
 func (s *service) GetCanvas(ctx context.Context, id string) (WorkflowDetail, error) {
-	detail, err := s.GetPreview(ctx, id)
+	detail, err := s.getPreview(ctx, id, true)
 	if err != nil {
 		return WorkflowDetail{}, err
 	}
@@ -21,6 +21,57 @@ func (s *service) GetCanvas(ctx context.Context, id string) (WorkflowDetail, err
 			if v.Prompt != "" || v.Model != "" || v.Params != nil || len(v.References) > 0 {
 				v.SnapshotTruncated = true
 				v.Prompt, v.Model, v.Params, v.References = "", "", nil, nil
+			}
+		}
+	}
+	// 首次打开/刷新需要恢复新API的持久原运行；进度热轮询仍只读活动节点。
+	if _, ok := s.repo.(nodeVideoStatusRepository); ok {
+		positions := make(map[string]int, len(detail.Workflow.Nodes))
+		ids := []string{}
+		for i, node := range detail.Workflow.Nodes {
+			positions[node.ID] = i
+			if node.Role == roleVideo && !node.MediaDisplayOnly {
+				ids = append(ids, node.ID)
+			}
+		}
+		for first := 0; first < len(ids); first += 256 {
+			last := min(first+256, len(ids))
+			runs, err := s.NodeVideoRuns(ctx, id, ids[first:last])
+			if err != nil {
+				return WorkflowDetail{}, err
+			}
+			for _, run := range runs {
+				replaced := false
+				for i, previous := range detail.VideoRuns {
+					if previous.VideoNodeID == run.VideoNodeID {
+						detail.VideoRuns[i] = run
+						replaced = true
+						break
+					}
+				}
+				if !replaced {
+					detail.VideoRuns = append(detail.VideoRuns, run)
+				}
+				if run.Status != "done" {
+					continue
+				}
+				state, exists := run.States[run.VideoNodeID]
+				position, present := positions[run.VideoNodeID]
+				if !present || !exists || state.Status != "done" || state.OutputAssetID == "" || state.GenerationID != run.ID+":"+run.VideoNodeID {
+					continue
+				}
+				node := &detail.Workflow.Nodes[position]
+				known := false
+				for _, result := range node.ResultHistory {
+					if result.ID == state.GenerationID {
+						known = true
+						break
+					}
+				}
+				if !known {
+					// 资产及原运行已可靠保存，缺失的显示历史可只读投影，不能重提生成。
+					node.ResultHistory = append(slices.Clone(node.ResultHistory), NodeResultDTO{ID: state.GenerationID, RunID: run.ID, CreatedAt: run.StartedAt, State: state})
+				}
 			}
 		}
 	}

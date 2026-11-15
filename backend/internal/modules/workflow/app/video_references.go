@@ -174,6 +174,11 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			return fmt.Errorf("读取视频参考资料失败: %w", err)
 		}
 		item := contract.MediaInputDTO{AssetID: att.AssetID, Name: att.Name, Mime: file.Mime, Data: file.Data}
+		if snapshot, _ := ctx.Value(nodeVideoReferenceSnapshotKey{}).(bool); snapshot && !browser && !canvas {
+			item.SHA256 = fmt.Sprintf("%x", sha256.Sum256(file.Data))
+			item.Size = int64(len(file.Data))
+		}
+
 		if (browser || canvas) && item.Name == "" {
 			item.Name = file.Name
 		}
@@ -251,6 +256,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 				}
 				item.Mime, item.Name = mime, videoReferenceFilename(item.Name, mime)
 			}
+			if snapshot, _ := ctx.Value(nodeVideoReferenceSnapshotKey{}).(bool); snapshot && !browser && !canvas {
+				item.Data = nil
+			}
 			req.Images = append(req.Images, item)
 			if canvas {
 				canvasReferenceIndices[att.AssetID] = item.ReferenceIndex
@@ -271,6 +279,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 			if len(file.Data) > maxAudioBytes {
 				return fmt.Errorf("参考音频不能超过 %dMB", maxAudioBytes>>20)
 			}
+			if snapshot, _ := ctx.Value(nodeVideoReferenceSnapshotKey{}).(bool); snapshot && !browser && !canvas {
+				item.Data = nil
+			}
 			req.Audios = append(req.Audios, item)
 			if multimedia {
 				imageLabels[att.AssetID] = fmt.Sprintf("音频%d", len(req.Audios))
@@ -290,6 +301,9 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 				if err != nil {
 					return err
 				}
+			}
+			if snapshot, _ := ctx.Value(nodeVideoReferenceSnapshotKey{}).(bool); snapshot && !browser && !canvas {
+				item.Data = nil
 			}
 			req.Videos = append(req.Videos, item)
 			if canvas {

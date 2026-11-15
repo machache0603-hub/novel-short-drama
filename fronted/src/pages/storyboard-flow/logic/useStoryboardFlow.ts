@@ -26,6 +26,9 @@ import { createImageGenerationRequestGate } from './imageGenerationControl'
 import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
 import { useWorkflowVideoRuns } from './useWorkflowVideoRuns'
+import { createVideoInputIndex, independentVideoInput, checkIndependentVideo, videoSubmissionRequest, type IndependentVideoInput } from './independentVideoInput'
+import { createVideoSubmissionJournal, definiteVideoSubmissionRejection, VideoSubmissionPendingError } from './videoSubmissionJournal'
+import { acknowledgeVideoInput, applySavedNodeRevisions, mergeCanvasSavedBaseline, mergeSavedNodeRevisions, queuedSaveNodeVersions, savedNodeVersions } from './nodeSaveRevisions'
 import { detailRunStates, mergeVideoResults, singleVideoLastRun, videoRunSnapshots, videoRunStates } from './videoRunViews'
 import { useCanvasSaveFeedback } from './useCanvasSaveFeedback'
 import { createCanvasSaveSession, sameCanvasSaveSnapshot, type CanvasSaveSnapshot } from './canvasSaveSession'
@@ -120,6 +123,9 @@ import {
   deleteTemplate,
   deleteVideoModel,
   fetchRunOutputs,
+  fetchVideoNodeResult,
+  fetchVideoRuns,
+  getNodeVideoSubmission,
   getWorkflow,
   listModels,
   listTemplates,
@@ -128,11 +134,12 @@ import {
   runWorkflow,
   retryBrowserVideo,
   saveWorkflow,
+  submitNodeVideo,
   stopRun,
   updateModel as apiUpdateModel,
   updateVideoModel as apiUpdateVideoModel,
 } from '../../../api/workflow'
-import type { ApiImageModel, ApiModel, ApiTemplate, ApiVideoModel, ApiWfListItem, ApiWorkflowDetail } from '../../../api/workflow'
+import type { ApiImageModel, ApiModel, ApiTemplate, ApiVideoModel, ApiVideoSubmission, ApiWfListItem, ApiWorkflowDetail } from '../../../api/workflow'
 import { NODE_H, NODE_W, edgePath, edgePathTo, nodeCenter, type Size } from './graph'
 import { BLANK_SEED, DEFAULT_WORKFLOW_NAME, ROLE_SEEDS } from './library'
 import type { NodeSeed } from './library'
@@ -851,6 +858,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }
     lastSavedRef.current = { name: wf.name, nodes: wf.nodes, edges: wf.edges, groups: wf.groups ?? workflowGraph.readGraph().groups }
     videoRuns.reconcile(videoRunSnapshots(detail))
+    if (!preview && !isAdminView()) void recoverVideoSubmissions(wf.id)
     for (const node of wf.nodes) if (node.imageGeneration?.status === 'running') watchGeneratedImage(node.id)
     rememberCanvas(wf.id, userId)
   }
@@ -2059,6 +2067,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // 提前建立图索引:运行轮询会频繁刷新视图,避免每个节点再反复扫描全部连线和节点。
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
   const upstreamIdsByNode = useMemo(() => upstreamNodeIndex(edges), [edges])
+  const videoInputIndex = useMemo(() => createVideoInputIndex(nodes, edges), [nodes, edges])
 
   // 与后端 runNode 保持同样的上游输入组装格式,让用户看到并编辑的就是实际输入。
   function effectiveInputOf(node: FlowNode): string {
@@ -2703,24 +2712,28 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   }
 
   // 编辑器内容 → 存储文本,回写节点字段
-  const flushEditorDrafts = useStableEvent(() => {
-    document.dispatchEvent(new Event('flowflushdrafts'))
+  const flushTaskDrafts = useStableEvent((nodeIds?: ReadonlySet<string>) => {
+    document.dispatchEvent(nodeIds ? new CustomEvent('flowflushdrafts', { detail: { nodeIds: [...nodeIds] } }) : new Event('flowflushdrafts'))
     let next = graphRef.current.nodes
     for (const target of editorDirtyRef.current) {
       const el = editorFor(target)
       const node = dialogNodeFor(target)
+      if (nodeIds && (!node || !nodeIds.has(node.id))) continue
+      editorDirtyRef.current.delete(target)
       if (!el || !node) continue
       if (target === 'input' && graphRef.current.edges.some((edge) => edge.to === node.id && edge.kind !== 'version') && !canEditConnectedText(node)) continue
       const text = refHtmlToText(el)
       next = next.map((n) => n.id === node.id ? { ...n, ...(target === 'input' ? inputPatch(text) : { [target]: text }) } : n)
     }
-    editorDirtyRef.current.clear()
+    if (!nodeIds) editorDirtyRef.current.clear()
     if (next !== graphRef.current.nodes) {
       graphRef.current = { ...graphRef.current, nodes: next }
       setNodes(next)
     }
     return next
   })
+
+  const flushEditorDrafts = useStableEvent(() => flushTaskDrafts())
 
   function serializeRefEditor(target: RefTarget) {
     editorDirtyRef.current.add(target)
@@ -3713,6 +3726,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     if (session.workflowId !== wfId) return false
     const snap = { name: wfName, nodes: flushDrafts ? flushEditorDrafts() : graphRef.current.nodes, edges: graphRef.current.edges, groups: workflowGraph.readGraph().groups }
     const saved = lastSavedRef.current
+    const nodeVersions = savedNodeVersions(saved?.nodes ?? [])
     if (!saveInFlightRef.current && sameCanvasSaveSnapshot(saved, snap)) {
       savedSuccessfully(wfId)
       return true
@@ -3727,8 +3741,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       }
       if (!session.canSubmit(snap, explicit)) return false
       try {
+        const saveVersions = queuedSaveNodeVersions(nodeVersions, snap.nodes, graphRef.current.nodes, saved?.nodes ?? [], snap.edges, graphRef.current.edges)
         const persisted = await saveCanvasWithImageRecovery(snap, {
-          save: snapshot => saveWorkflow(wfId, { ...snapshot, resultEdits: resultTextEdits(snapshot.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snapshot.nodes.some(current => current.id === node.id)).map(node => node.id) }, timeout ? AbortSignal.timeout(timeout) : undefined),
+          save: snapshot => saveWorkflow(wfId, { ...snapshot, nodeVersions: saveVersions, resultEdits: resultTextEdits(snapshot.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snapshot.nodes.some(current => current.id === node.id)).map(node => node.id) }, timeout ? AbortSignal.timeout(timeout) : undefined),
           read: async () => {
             const detail = await getWorkflow(wfId, false, AbortSignal.timeout(10000))
             if (detail.workflow.id !== wfId) throw new Error('画布状态已变化')
@@ -3737,13 +3752,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
           current: () => saveSessionRef.current === session && graphRef.current.nodes === snap.nodes,
         })
         if (saveSessionRef.current !== session) return true
-        const next = mergeSavedImageSelections(graphRef.current.nodes, snap.nodes, persisted.nodes)
+        const next = mergeSavedNodeRevisions(mergeSavedImageSelections(graphRef.current.nodes, snap.nodes, persisted.nodes), snap.nodes, persisted.nodes)
         if (next !== graphRef.current.nodes) {
           graphRef.current = { ...graphRef.current, nodes: next }
           workflowGraph.syncNodes(next)
         }
         session.succeeded()
-        lastSavedRef.current = persisted
+        lastSavedRef.current = mergeCanvasSavedBaseline(lastSavedRef.current, persisted, saveVersions)
         savedSuccessfully(wfId)
         setWfList((prev) => prev.map((w) => w.id === wfId ? { ...w, name: snap.name, nodeCount: snap.nodes.length, updatedAt: new Date().toISOString() } : w))
         return true
@@ -3820,60 +3835,142 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (!videoRuns.matches(context)) return
       const saved = new Map(lastSavedRef.current?.nodes.map(node => [node.id, node.resultCurrentId]))
       const selections = new Map(workflowGraph.readGraph().nodes.filter(node => ids.has(node.id) && saved.has(node.id) && node.resultCurrentId === saved.get(node.id)).map(node => [node.id, node.resultCurrentId]))
-      void getWorkflow(workflowId, false, AbortSignal.timeout(10000)).then(detail => {
+      const requests = [...ids].flatMap(id => {
+        const original = videoRuns.get(id)
+        if (!original || original.status !== 'done') return []
+        return [fetchVideoNodeResult(workflowId, id, original.id, AbortSignal.timeout(10000)).then(node =>
+          videoRuns.matches(context) && videoRuns.get(id)?.id === original.id && node.id === id ? node : undefined)]
+      })
+      void Promise.allSettled(requests).then(results => {
         if (!videoRuns.matches(context)) return
+        const remote = results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : [])
+        if (!remote.length) return
         const graph = workflowGraph.readGraph()
-        const next = mergeVideoResults(graph.nodes, detail.workflow.nodes, ids, selections)
+        const next = mergeVideoResults(graph.nodes, remote, ids, selections)
         graphRef.current = { nodes: next, edges: graph.edges }
         workflowGraph.syncNodes(next)
-      }).catch(() => undefined)
+      })
     }, 40)
+  }
+
+  function videoSubmissionJournal() {
+    if (!userId) throw new Error('请登录后再提交视频任务。')
+    try { return createVideoSubmissionJournal(userId, window.sessionStorage) }
+    catch { throw new VideoSubmissionPendingError('浏览器无法保存提交编号，任务尚未发送。请检查浏览器存储后重试。') }
+  }
+
+  function acceptVideoSubmission(workflowId: string, nodeId: string, submissionId: string, receipt: ApiVideoSubmission, input?: IndependentVideoInput) {
+    if (receipt.submissionId !== submissionId) throw new VideoSubmissionPendingError('提交回执编号不匹配，已保留原提交等待核对。')
+    if (receipt.status === 'accepted' || receipt.status === 'failed') {
+      if (input && videoRuns.isCurrent(workflowId)) {
+        const versions = { ...receipt.revisions, ...(receipt.nodeRevision ? { [nodeId]: receipt.nodeRevision } : {}) }
+        const next = mergeSavedNodeRevisions(graphRef.current.nodes, input.nodes, applySavedNodeRevisions(input.nodes, versions))
+        if (next !== graphRef.current.nodes) { graphRef.current = { ...graphRef.current, nodes: next }; workflowGraph.syncNodes(next) }
+        lastSavedRef.current = acknowledgeVideoInput(lastSavedRef.current, input, receipt)
+      }
+    }
+    if (receipt.status === 'accepted' && receipt.runId) {
+      try { videoSubmissionJournal().clear(workflowId, nodeId, submissionId) } catch { /* 已确认的原运行继续跟踪，清理失败仍保留原编号保护后续提交。 */ }
+      return receipt.runId
+    }
+    if (receipt.status === 'failed') {
+      videoSubmissionJournal().clear(workflowId, nodeId, submissionId)
+      throw new Error(receipt.message || '此任务未受理，请检查设置后重新发送。')
+    }
+    throw new VideoSubmissionPendingError(receipt.message || undefined)
+  }
+
+  async function recoverVideoSubmissions(workflowId: string) {
+    if (!userId || !videoRuns.isCurrent(workflowId)) return
+    let records: ReturnType<ReturnType<typeof createVideoSubmissionJournal>['list']>
+    try { records = videoSubmissionJournal().list(workflowId) } catch { return }
+    for (let offset = 0; offset < records.length; offset += 4) {
+      if (!videoRuns.isCurrent(workflowId)) return
+      await Promise.allSettled(records.slice(offset, offset + 4).map(async record => {
+        const context = videoRuns.capture()
+        try {
+          const receipt = await getNodeVideoSubmission(workflowId, record.nodeId, record.submissionId, AbortSignal.timeout(10000))
+          if (!videoRuns.matches(context)) return
+          const runId = acceptVideoSubmission(workflowId, record.nodeId, record.submissionId, receipt)
+          if (runId) videoRuns.watch(record.nodeId, runId, true)
+        } catch (error) {
+          if (!videoRuns.matches(context)) return
+          let unresolved = true
+          try { unresolved = !!videoSubmissionJournal().read(workflowId, record.nodeId) } catch { /* 本机记录异常继续保留核对状态。 */ }
+          videoRuns.report(record.nodeId, unresolved
+            ? { label: '提交待核对', message: error instanceof VideoSubmissionPendingError ? error.message : '原提交尚未确认。再次点击发送只查询原提交，不会重复生成。', tone: 'paused' }
+            : { label: '提交失败', message: errMsg(error, '此任务未受理，请检查设置后重新发送。'), tone: 'error' })
+        }
+      }))
+    }
   }
 
   async function submitIndependentVideo(nodeId: string, current: () => boolean, retryRunId?: string): Promise<string | undefined> {
     const workflowId = viewportRef.current.workflowId
     if (!current() || !loaded || !workflowId || isAdminView() || statePreview) return
     if (legacyRunStatus === 'running' || runStartPendingRef.current) throw new Error('当前分支正在运行，请完成后再提交视频。')
-    const originalRetry = !!retryRunId && isCanvasVideoRun(retryRunId)
-    if (!originalRetry && referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === nodeId)) throw new Error('此任务的参考素材仍在上传，请等待完成。')
-    flushEditorDrafts()
-    const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from: nodeId, mode: 'single', retryRunId })
-    if (!originalRetry && check.issues.length) { setRunCheck(check); throw new Error('此任务仍有未完成的配置，请查看检查结果。') }
-    if (!await doSave(true, true, 30000)) throw new Error('保存未成功，此任务尚未提交，请重试。')
-    if (!current()) return
-    const ticket = videoRuns.capture()
-    const detail = await getWorkflow(workflowId, false, AbortSignal.timeout(10000))
-    if (!current()) return
-    videoRuns.reconcile(videoRunSnapshots(detail), ticket)
-    const existing = videoRuns.get(nodeId)
-    if (existing?.status === 'running') return existing.id
-    const exclusive = singleVideoLastRun(detail) ? undefined : detail.lastRun
-    const waiting = runActivityReason(detail.workflow.nodes, exclusive, new Set([nodeId]))
-    if (waiting) throw new Error(waiting)
-    const node = graphRef.current.nodes.find(item => item.id === nodeId)
-    if (!node || node.role !== 'video') return
-    rememberTaskModel(nodeId, node.model, node.video ?? {})
-    const before = existing?.id
+    const journal = videoSubmissionJournal(), previous = journal.read(workflowId, nodeId)
+    if (previous) {
+      try {
+        const receipt = await getNodeVideoSubmission(workflowId, nodeId, previous.submissionId, AbortSignal.timeout(10000))
+        if (!current()) return
+        return acceptVideoSubmission(workflowId, nodeId, previous.submissionId, receipt)
+      } catch (error) {
+        if (!current()) return
+        if (journal.read(workflowId, nodeId)) throw new VideoSubmissionPendingError(error instanceof VideoSubmissionPendingError ? error.message : undefined)
+        throw error
+      }
+    }
+    // 原节点重试只使用原任务快照；不保存新草稿或重传参考素材。
+    if (retryRunId) {
+      const before = videoRuns.get(nodeId)?.id
+      try {
+        const signal = AbortSignal.timeout(30000)
+        const receipt = await (isCanvasVideoRun(retryRunId) ? retryCanvasVideo(workflowId, retryRunId, signal) : retryBrowserVideo(workflowId, retryRunId, signal))
+        return receipt.runId
+      } catch (error) {
+        if (!current()) return
+        try {
+          const accepted = await fetchVideoRuns(workflowId, AbortSignal.timeout(10000), [nodeId])
+          if (!current()) return
+          const original = accepted.find(run => run.videoNodeId === nodeId && run.id !== before)
+          if (original) return original.id
+        } catch { /* 未知的原节点重试不自动再次派发。 */ }
+        throw new Error(errMsg(error, '原任务重试回执尚待核对'), { cause: error })
+      }
+    }
+    if (referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === nodeId)) throw new Error('此任务的参考素材仍在上传，请等待完成。')
+    let input = independentVideoInput(nodeId, videoInputIndex, runStates)
+    flushTaskDrafts(new Set(input.nodes.map(node => node.id)))
+    const graph = graphRef.current
+    input = independentVideoInput(nodeId, graph.nodes === nodes && graph.edges === edges ? videoInputIndex : createVideoInputIndex(graph.nodes, graph.edges), runStates)
+    const check = checkIndependentVideo(input, videoModels)
+    if (check.issues.length) { setRunCheck(check); throw new Error('此任务仍有未完成的配置，请查看检查结果。') }
+    if (!input.node || !current()) return
+    rememberTaskModel(nodeId, input.node.model, input.node.video ?? {})
+    const submissionId = crypto.randomUUID(), body = videoSubmissionRequest(submissionId, input)
+    journal.begin(workflowId, nodeId, submissionId)
     try {
-      const signal = AbortSignal.timeout(30000)
-      const { runId } = await (retryRunId ? originalRetry ? retryCanvasVideo(workflowId, retryRunId, signal) : retryBrowserVideo(workflowId, retryRunId, signal) : runWorkflow(workflowId, nodeId, 'single', signal))
-      return runId
+      const receipt = await submitNodeVideo(workflowId, nodeId, body, AbortSignal.timeout(30000))
+      if (!current()) return
+      return acceptVideoSubmission(workflowId, nodeId, submissionId, receipt, input)
     } catch (error) {
       if (!current()) return
-      // Recover only an original server record after an ambiguous admission.
-      // There is never an automatic second POST.
+      if (error instanceof ApiError && definiteVideoSubmissionRejection(error.code, error.status)) {
+        journal.clear(workflowId, nodeId, submissionId)
+        throw error
+      }
+      // 只核对原受理编号，查询失败或不存在仍保留未知记录，禁止第二次 POST。
+      if (!journal.read(workflowId, nodeId)) throw error
       try {
-        const token = videoRuns.capture()
-        const latest = await getWorkflow(workflowId, false, AbortSignal.timeout(10000))
+        const receipt = await getNodeVideoSubmission(workflowId, nodeId, submissionId, AbortSignal.timeout(10000))
         if (!current()) return
-        videoRuns.reconcile(videoRunSnapshots(latest), token)
-        const accepted = videoRuns.get(nodeId)
-        if (accepted && (accepted.status === 'running' || accepted.id !== before)) {
-          if (accepted.status === 'done') completedIndependentVideo(workflowId, nodeId, accepted.id)
-          return accepted.id
-        }
-      } catch { /* Keep the original public submission error. */ }
-      throw new Error(errMsg(error, '启动运行失败'), { cause: error })
+        return acceptVideoSubmission(workflowId, nodeId, submissionId, receipt, input)
+      } catch (reviewError) {
+        if (!current()) return
+        if (!journal.read(workflowId, nodeId)) throw reviewError
+        throw new VideoSubmissionPendingError(reviewError instanceof VideoSubmissionPendingError ? reviewError.message : undefined)
+      }
     }
   }
 
@@ -3960,9 +4057,6 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (!loaded || isAdminView() || statePreview || legacyRunStatus === 'running' || runStartPendingRef.current) return
       const originalRetry = !!retryRunId && isCanvasVideoRun(retryRunId)
       if (!originalRetry && referenceUploadRef.current && (!referenceUploadNodeId || referenceUploadNodeId === from)) { showToast('此任务的参考素材仍在上传'); return }
-      flushEditorDrafts()
-      const check = checkWorkflow(graphRef.current.nodes, graphRef.current.edges, runStates, models, videoModels, { from, mode, retryRunId })
-      if (!originalRetry && check.issues.length) { setRunCheck(check); return }
       setRunCheck(null)
       videoRuns.submit(from, retryRunId)
       return
@@ -4035,6 +4129,23 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     if (!runCheck || runCheck.refreshing) return
     const sequence = ++runCheckRefreshSequence.current
     const workflowId = wfId, intent = runCheck.intent
+    const candidate = graphRef.current.nodes.find(node => node.id === intent.from)
+    if (intent.mode === 'single' && candidate?.role === 'video' && !candidate.mediaDisplayOnly) {
+      flushTaskDrafts(new Set(independentVideoInput(candidate.id, videoInputIndex, runStates).nodes.map(node => node.id)))
+      setRunCheck({ ...runCheck, refreshing: true, feedback: '正在核对此任务的模型和参考素材…' })
+      try {
+        const nextVideoModels = await listVideoModels()
+        if (sequence !== runCheckRefreshSequence.current || viewportRef.current.workflowId !== workflowId) return
+        setVideoModels(nextVideoModels.list)
+        const graph = graphRef.current
+        const input = independentVideoInput(candidate.id, createVideoInputIndex(graph.nodes, graph.edges), runStates)
+        const result = checkIndependentVideo(input, nextVideoModels.list)
+        setRunCheck({ ...result, feedback: result.issues.length ? `已重新检查，仍有 ${result.issues.length} 项需要处理；请按下方提示定位任务。` : '已重新检查，所有问题已解决。' })
+      } catch (error) {
+        if (sequence === runCheckRefreshSequence.current) setRunCheck(previous => previous ? { ...previous, refreshing: false, feedback: errMsg(error, '重新检查失败，请重试') } : null)
+      }
+      return
+    }
     flushEditorDrafts()
     setRunCheck({ ...runCheck, refreshing: true, feedback: '正在获取最新图片状态和模型配置…' })
     try {

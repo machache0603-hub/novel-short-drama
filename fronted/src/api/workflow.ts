@@ -4,6 +4,7 @@ import { normalizeWorkflowDetail } from '../utils/workflowDetail'
 import type { Usage } from './wallet'
 
 export interface ApiWfNode {
+  taskRevision?: string // 服务端内容版本；布局和标题变化不使生成草稿过期。
   imagePreset?: { id: string; name: string }
   imageCategory?: 'character' | 'scene' | 'prop' | 'other'
   canvasActionFor?: string
@@ -204,9 +205,33 @@ export interface ApiWorkflowDetail {
   videoRuns?: ApiRun[]
 }
 
-export function fetchVideoRuns(id: string, signal?: AbortSignal) {
+export function fetchVideoRuns(id: string, signal?: AbortSignal, nodeIds?: readonly string[]) {
+  if (nodeIds && !nodeIds.length) return Promise.resolve<ApiRun[]>([])
   const timeout = AbortSignal.timeout(10000)
-  return request<ApiRun[]>(`/api/workflows/${encodeURIComponent(id)}/video-runs`, { cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const path = `/api/workflows/${encodeURIComponent(id)}/video-runs`
+  if (!nodeIds) return request<ApiRun[]>(path, { cache: 'no-store', signal: requestSignal })
+  const paths: string[] = [], prefix = `${path}?nodes=`
+  let chunk: string[] = [], length = prefix.length
+  for (const nodeId of new Set(nodeIds)) {
+    const encoded = encodeURIComponent(nodeId)
+    if (prefix.length + encoded.length > 6000) return Promise.reject(new Error('任务查询范围无效，请重新打开画布。'))
+    if (chunk.length && (chunk.length === 256 || length + 3 + encoded.length > 6000)) {
+      paths.push(prefix + chunk.join('%2C')); chunk = []; length = prefix.length
+    }
+    length += (chunk.length ? 3 : 0) + encoded.length; chunk.push(encoded)
+  }
+  if (chunk.length) paths.push(prefix + chunk.join('%2C'))
+  const results: ApiRun[][] = new Array(paths.length)
+  let next = 0, failed = false
+  return Promise.all(Array.from({ length: Math.min(4, paths.length) }, async () => {
+    while (!failed && next < paths.length) {
+      requestSignal.throwIfAborted()
+      const index = next++
+      try { results[index] = await request<ApiRun[]>(paths[index], { cache: 'no-store', signal: requestSignal }) }
+      catch (error) { failed = true; throw error }
+    }
+  })).then(() => results.flat())
 }
 
 export function listWorkflows() {
@@ -234,11 +259,11 @@ export function fetchNodeResult(id: string, nodeId: string, resultId: string, si
 }
 
 export interface ApiImageSelectionRepair { nodeId: string; imageCurrentId: string; imageHistory: ApiImageVersion[]; attachments: ApiWfAttachment[] }
-export interface ApiCanvasSaveResult { imageRepairs?: ApiImageSelectionRepair[] }
+export interface ApiCanvasSaveResult { imageRepairs?: ApiImageSelectionRepair[]; revisions?: Record<string, string> }
 
 export function saveWorkflow(
   id: string,
-  body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[]; groups?: ApiWfGroup[]; deletedNodeIds?: string[]; resultEdits?: { nodeId: string; resultId: string; before: string; output: string }[] },
+  body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[]; groups?: ApiWfGroup[]; nodeVersions?: Record<string, string>; deletedNodeIds?: string[]; resultEdits?: { nodeId: string; resultId: string; before: string; output: string }[] },
   signal?: AbortSignal,
 ) {
   return request<ApiCanvasSaveResult | null>(`/api/workflows/${encodeURIComponent(id)}`, {
@@ -246,6 +271,34 @@ export function saveWorkflow(
     body: JSON.stringify(body),
     signal,
   })
+}
+
+export interface ApiVideoSubmissionRequest {
+  submissionId: string
+  node: ApiWfNode
+  baseRevision?: string
+  inputs?: { node: ApiWfNode; baseRevision?: string; incoming?: ApiWfEdge[] }[]
+  edges?: ApiWfEdge[]
+}
+export interface ApiVideoSubmission {
+  submissionId: string
+  status: 'accepted' | 'pending' | 'failed' | 'unknown'
+  runId?: string
+  nodeRevision?: string
+  revisions?: Record<string, string>
+  message?: string
+}
+function videoSubmissionPath(workflowId: string, nodeId: string) {
+  return `/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/video-submissions`
+}
+export function submitNodeVideo(workflowId: string, nodeId: string, body: ApiVideoSubmissionRequest, signal?: AbortSignal) {
+  return request<ApiVideoSubmission>(videoSubmissionPath(workflowId, nodeId), { method: 'POST', body: JSON.stringify(body), signal })
+}
+export function getNodeVideoSubmission(workflowId: string, nodeId: string, submissionId: string, signal?: AbortSignal) {
+  return request<ApiVideoSubmission>(`${videoSubmissionPath(workflowId, nodeId)}/${encodeURIComponent(submissionId)}`, { cache: 'no-store', signal })
+}
+export function fetchVideoNodeResult(workflowId: string, nodeId: string, runId: string, signal?: AbortSignal) {
+  return request<ApiWfNode>(`/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/video-result?runId=${encodeURIComponent(runId)}`, { cache: 'no-store', signal })
 }
 
 // 必须指定起始任务，仅运行当前任务或当前及下游。

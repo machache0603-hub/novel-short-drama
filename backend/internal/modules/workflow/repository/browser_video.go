@@ -17,8 +17,9 @@ import (
 // Updates are serialized by the application's browser-video mutex. Production
 // runs one application instance, just like the workflow execution registry.
 type BrowserVideoStore struct {
-	root string
-	pool *pgxpool.Pool
+	status connectorStatusCache
+	root   string
+	pool   *pgxpool.Pool
 }
 
 func NewBrowserVideoStore(root string, pool *pgxpool.Pool) *BrowserVideoStore {
@@ -101,7 +102,12 @@ func (s *BrowserVideoStore) Load(ctx context.Context, owner int64) (domain.Brows
 	return state, err
 }
 
-func (s *BrowserVideoStore) Save(ctx context.Context, owner int64, state domain.BrowserVideoState) error {
+func (s *BrowserVideoStore) Save(ctx context.Context, owner int64, state domain.BrowserVideoState) (saveErr error) {
+	defer func() {
+		if saveErr == nil {
+			s.refreshStatus(owner, state)
+		}
+	}()
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err

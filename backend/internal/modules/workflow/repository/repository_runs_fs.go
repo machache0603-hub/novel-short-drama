@@ -65,6 +65,9 @@ func (r *fsRepository) StoreDefinition(ctx context.Context, f workflowFile) erro
 	} else if existing.TrashedAt != "" {
 		return ErrNotFound
 	}
+	if err := r.checkDefinitionVersions(ctx, &f); err != nil {
+		return err
+	}
 	// 兼容旧文件：先持久化全部历史，再原子替换定义；中断可安全重试。
 	runs := f.Runs
 	if f.LastRun != nil {
@@ -94,6 +97,7 @@ func (r *fsRepository) StoreDefinition(ctx context.Context, f workflowFile) erro
 	if err := writeJSONAtomic(r.path(ctx, f.Workflow.ID), f); err != nil {
 		return fmt.Errorf("store workflow definition: %w", err)
 	}
+	r.pruneNodeDrafts(ctx, f.Workflow.ID, f.NodeDraftSequence)
 	// 定义切换成功后才执行既有的十条保留策略，失败时不清理旧正文。
 	if len(runs) > 0 {
 		entries, err := os.ReadDir(r.runDir(ctx, f.Workflow.ID))
@@ -112,16 +116,25 @@ func (r *fsRepository) StoreDefinition(ctx context.Context, f workflowFile) erro
 }
 
 func (r *fsRepository) LoadRun(ctx context.Context, id, runID string) (RunDTO, error) {
-	f, err := r.LoadDefinition(ctx, id)
+	unlock := r.nodeLocks.Lock(nodeLockKey(r.nodeKey(ctx, id)))
+	idx, err := r.nodeIndex(ctx, id)
 	if err != nil {
+		unlock()
 		return RunDTO{}, err
 	}
+	if idx.file.TrashedAt != "" {
+		unlock()
+		return RunDTO{}, ErrNotFound
+	}
+	// 只保留旧内联档案的兼容读取，不复制完整定义。
+	f := idx.file
+	unlock()
 	if f.LastRun != nil && f.LastRun.ID == runID {
-		return *f.LastRun, nil
+		return cloneNodeValue(*f.LastRun)
 	}
 	for _, run := range f.Runs {
 		if run.ID == runID {
-			return run, nil
+			return cloneNodeValue(run)
 		}
 	}
 	if !safeRunID(id) || !safeRunID(runID) {

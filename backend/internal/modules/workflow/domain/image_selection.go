@@ -9,5 +9,6 @@ type ImageSelectionRepair struct {
 }
 
 type CanvasSaveResult struct {
+	Revisions    map[string]string      `json:"revisions,omitempty"`
 	ImageRepairs []ImageSelectionRepair `json:"imageRepairs,omitempty"`
 }

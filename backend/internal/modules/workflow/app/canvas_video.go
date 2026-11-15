@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/internal/task/contract"
@@ -194,6 +193,15 @@ func (s *service) canvasActive(ctx context.Context, wf string, nodeIDs ...string
 	if err != nil {
 		return false, err
 	}
+	if len(nodeIDs) > 0 {
+		jobs, err := s.canvasVideos.LoadNodeStatus(ctx, u.ID, wf, nodeIDs)
+		if err != nil {
+			return false, err
+		}
+		return slices.ContainsFunc(jobs, func(j domain.CanvasVideoJob) bool {
+			return j.WorkflowID == wf && canvasPending(j) && slices.Contains(nodeIDs, j.NodeID)
+		}), nil
+	}
 	s.canvasMu.Lock()
 	defer s.canvasMu.Unlock()
 	state, err := s.canvasVideos.Load(ctx, u.ID)
@@ -212,136 +220,27 @@ func (s *service) videoConnectorActive(ctx context.Context, wf string, nodeIDs .
 	return s.browserActive(ctx, wf, nodeIDs...)
 }
 func (s *service) startCanvasVideo(ctx context.Context, f workflowFile, node NodeDTO, retained map[string]NodeRunDTO) (string, error) {
-	u, err := workflowUser(ctx)
-	if err != nil {
-		return "", err
-	}
-	if ctxutil.IsReadOnly(ctx) || s.canvasVideos == nil {
-		return "", ErrUnauthorized
-	}
-	device, ok := canvasModel(node.Model)
-	if !ok {
-		return "", canvasError("画布协议模型引用无效")
-	}
 	if err := s.otherVideoRunConflict(ctx, f.Workflow.ID, node.ID, "canvas"); err != nil {
 		return "", err
 	}
-	s.canvasMu.Lock()
-	defer s.canvasMu.Unlock()
-	state, err := s.canvasVideos.Load(ctx, u.ID)
+	params, err := canvasNodeVideoParams(node)
 	if err != nil {
 		return "", err
-	}
-	if !slices.ContainsFunc(state.Devices, func(d domain.CanvasVideoDevice) bool {
-		return d.ID == device
-	}) {
-		return "", canvasError("请先连接 EXE 辅助程序或 Chrome 桥接扩展")
-	}
-	intent, _ := ctx.Value(batchRunKey{}).(batchRunIntent)
-	if intent.RunID != "" {
-		if i := canvasJobIndex(state, intent.RunID, ""); i >= 0 {
-			j := state.Jobs[i]
-			if j.WorkflowID != f.Workflow.ID || j.NodeID != node.ID || j.BatchID != intent.BatchID || j.DeviceID != device {
-				return "", ErrAlreadyRun
-			}
-			return j.ID, nil
-		}
-	}
-	for _, j := range state.Jobs {
-		if j.WorkflowID == f.Workflow.ID && j.NodeID == node.ID && canvasPending(j) {
-			return "", ErrAlreadyRun
-		}
-	}
-	params := VideoParamsDTO{}
-	if node.Video != nil {
-		params = *node.Video
-	}
-	if params.Mode == "" {
-		params.Mode = "text"
-	}
-	if params.DurationSec == 0 {
-		params.DurationSec = 5
-	}
-	if params.AspectRatio == "" {
-		params.AspectRatio = "16:9"
-	}
-	if !slices.Contains([]string{"text", "omni"}, params.Mode) || params.DurationSec < 1 || params.DurationSec > 15 || !slices.Contains([]string{"auto", "16:9", "9:16", "1:1", "4:3", "3:4"}, params.AspectRatio) || params.Resolution != "" || params.Seed != nil || params.GenerateAudio != nil || params.CameraMovement != "" || params.FirstFrameAssetID != "" || params.LastFrameAssetID != "" {
-		return "", canvasError("画布协议支持 1～15 秒文生视频和全能参考；不支持所选扩展参数或首尾帧模式")
-	}
-	if params.Mode == "omni" && !slices.ContainsFunc(state.Devices, func(d domain.CanvasVideoDevice) bool {
-		return d.ID == device && d.ReferencesVersion == 1
-	}) {
-		return "", canvasError("请更新并连接支持全能参考的 EXE 或 Chrome 桥接客户端，无需重新配对")
 	}
 	node.Video = &params
-	id := nextBatchRunID(ctx, "cv_")
-	states := map[string]*NodeRunDTO{}
-	for key, value := range retained {
-		v := value
-		states[key] = &v
-	}
-	states[node.ID] = &NodeRunDTO{Status: "queued"}
-	r := &liveRun{id: id, videoNodeID: node.ID, states: states, startedAt: time.Now(), status: "running"}
-	nodes := map[string]NodeDTO{}
-	for _, n := range f.Workflow.Nodes {
-		nodes[n.ID] = n
-	}
-	up := []string{}
-	for _, e := range f.Workflow.Edges {
-		if e.To == node.ID && e.Kind != "version" {
-			up = append(up, e.From)
-		}
-	}
-	req, err := s.prepareNodeRequest(ctx, node, up, nodes, r, taskRequest(node, id), contract.MetadataDTO{StartMessage: "准备豆包画布协议任务"})
+	runID := nextBatchRunID(ctx, "cv_")
+	input := legacyNodeVideoContext(f, node, retained)
+	run := input.liveRun(runID)
+	req, err := s.prepareNodeRequest(ctx, node, input.upstream(), input.Nodes, run, taskRequest(node, runID), contract.MetadataDTO{StartMessage: "准备豆包画布协议任务"})
 	if err != nil {
 		return "", err
 	}
-	refs, err := canvasReferences(req)
+	refs, prompt, err := preparedCanvasVideoContent(params, req)
 	if err != nil {
 		return "", err
 	}
-	if len(refs) > 0 && params.Mode != "omni" {
-		return "", canvasError("请将画布协议模式切换为全能参考后发送素材")
-	}
-	prompt := strings.TrimSpace(contract.BuildInstruction(req.Instructions, req.Prompt, req.ReferenceText))
-	if strings.TrimSpace(req.Input) != "" {
-		if prompt != "" {
-			prompt += "\n\n"
-		}
-		prompt += req.Input
-	}
-	if prompt == "" || len(utf16.Encode([]rune(prompt))) > 4000 {
-		return "", canvasError("画布协议提示词须为 1～4000 字符")
-	}
-	for _, match := range canvasPromptReference.FindAllStringSubmatch(prompt, -1) {
-		n, parseErr := strconv.Atoi(match[1])
-		if parseErr != nil || n < 1 || n > len(refs) {
-			return "", canvasError("提示词引用的参考素材序号无效")
-		}
-	}
-	prompt = canvasPromptReference.ReplaceAllStringFunc(prompt, func(token string) string {
-		match := canvasPromptReference.FindStringSubmatch(token)
-		index, _ := strconv.Atoi(match[1])
-		return fmt.Sprintf("{{ref %d}}", index)
-	})
-	if len(utf16.Encode([]rune(prompt))) > 4000 {
-		return "", canvasError("画布协议提示词须为 1～4000 字符")
-	}
-	names := make([]string, len(refs))
-	for i, ref := range refs {
-		names[i] = ref.Name
-	}
-	r.states[node.ID] = &NodeRunDTO{Status: "queued", VideoProgress: canvasProgress("queued", ""), InputSnapshot: &InputSnapshotDTO{Prompt: prompt, Model: node.Model}, VideoSnapshot: &VideoSnapshotDTO{Prompt: prompt, Model: node.Model, Params: params, References: names}}
-	j := domain.CanvasVideoJob{ID: id, Attempt: 1, WorkflowID: f.Workflow.ID, NodeID: node.ID, DeviceID: device, Title: node.Title, Prompt: prompt, Params: params, References: refs, Phase: "queued", Submission: "none", Revision: 1, BillingPolicy: "personal_unbilled", Run: r.snapshot()}
-	if intent, ok := ctx.Value(batchRunKey{}).(batchRunIntent); ok {
-		j.BatchID = intent.BatchID
-	}
-	// Keep bounded completed history while retaining every unfinished checkpoint.
-	if len(state.Jobs) >= 1000 {
-		return "", canvasError("画布协议任务记录已达上限，请先完成或结束旧任务")
-	}
-	state.Jobs = append(state.Jobs, j)
-	return id, s.saveCanvasState(ctx, u.ID, state)
+	setPreparedVideoSnapshot(run, node, params, prompt, canvasReferenceNames(refs), canvasProgress("queued", ""))
+	return s.commitCanvasNodeVideo(ctx, f.Workflow.ID, node, params, refs, prompt, run.snapshot())
 }
 
 var canvasReasons = map[string]string{

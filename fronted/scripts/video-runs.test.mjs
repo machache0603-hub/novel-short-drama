@@ -25,7 +25,7 @@ function fixture(context, extra = {}) {
   const starts = [], reads = [], completions = [], snapshots = [], fallback = []
   let visible = true
   const controller = createVideoRuns({
-    read: (workflowId, signal) => { const item = { ...deferred(), workflowId, signal }; reads.push(item); return item.promise },
+    read: (workflowId, signal, nodes) => { const item = { ...deferred(), workflowId, signal, nodes }; reads.push(item); return item.promise },
     readRun: (workflowId, id, signal) => { fallback.push({ workflowId, id, signal }); return Promise.resolve(run(id, id, 'done')) },
     submit: (node, current) => { const item = { ...deferred(), node, current }; starts.push(item); return item.promise },
     complete: (...args) => completions.push(args), change: value => snapshots.push(value), visible: () => visible,
@@ -35,22 +35,34 @@ function fixture(context, extra = {}) {
   return { controller, starts, reads, fallback, completions, snapshots, get view() { return snapshots.at(-1) }, hidden: value => { visible = !value } }
 }
 
-test('different nodes enqueue independently; admission saves are FIFO and one node cannot double-submit', async context => {
+test('different nodes submit concurrently; B can be accepted while A is pending and one node cannot double-submit', async context => {
   const f = fixture(context)
   assert.equal(f.controller.submit('82'), true)
   assert.equal(f.controller.submit('83'), true)
   assert.equal(f.controller.submit('82'), false)
   assert.deepEqual([...f.view.submitting], ['82', '83'])
-  await settle(); assert.deepEqual(f.starts.map(x => x.node), ['82'])
-  f.starts[0].resolve('cv_82'); await settle()
-  assert.equal(f.controller.get('82').status, 'running')
-  assert.deepEqual(f.starts.map(x => x.node), ['82', '83'])
-  assert.equal(f.view.submitting.has('82'), false)
-  assert.equal(f.view.submitting.has('83'), true)
+  await settle(); assert.deepEqual(f.starts.map(x => x.node), ['82', '83'])
   f.starts[1].resolve('cv_83'); await settle()
-  assert.deepEqual([...f.view.runs.keys()], ['82', '83'])
+  assert.equal(f.controller.get('83').status, 'running')
+  assert.deepEqual(f.starts.map(x => x.node), ['82', '83'])
+  assert.equal(f.view.submitting.has('82'), true)
+  assert.equal(f.view.submitting.has('83'), false)
+  f.starts[0].resolve('cv_82'); await settle()
+  assert.deepEqual([...f.view.runs.keys()].sort(), ['82', '83'])
   assert.equal(f.reads.length, 1)
   assert.equal(f.reads[0].signal.aborted, false, 'B must not cancel the in-flight status read for A')
+})
+
+test('unknown admission is displayed as pending review and a known original receipt clears stale feedback', async context => {
+  const { VideoSubmissionPendingError } = load(resolve(root, 'src/pages/storyboard-flow/logic/videoSubmissionJournal.ts'))
+  const f = fixture(context); f.hidden(true)
+  f.controller.submit('82'); await settle()
+  f.starts[0].reject(new VideoSubmissionPendingError()); await settle()
+  assert.equal(f.view.feedback.get('82').label, '提交待核对')
+  assert.equal(f.view.feedback.get('82').tone, 'paused')
+  f.controller.watch('82', 'original', true)
+  assert.equal(f.view.feedback.has('82'), false)
+  assert.equal(f.view.runs.get('82').id, 'original')
 })
 
 test('B completion and foreign retained states cannot overwrite A progress', context => {
@@ -83,11 +95,22 @@ test('polling is one paced request for 30 tasks and never a zero-delay loop', as
   const f = fixture(context)
   f.controller.reconcile(Array.from({ length: 30 }, (_, i) => run(String(i))))
   assert.equal(f.reads.length, 1)
+  assert.deepEqual(f.reads[0].nodes, Array.from({ length: 30 }, (_, i) => String(i)))
   f.reads[0].resolve(Array.from({ length: 30 }, (_, i) => run(String(i), `cv_${i}`, 'running', 20)))
   await settle(); assert.equal(f.reads.length, 1)
   context.mock.timers.tick(899); await settle(); assert.equal(f.reads.length, 1)
   context.mock.timers.tick(1); await settle(); assert.equal(f.reads.length, 2)
   assert.equal(f.starts.length, 0, 'restoring 30 tasks must not submit any generation')
+})
+
+test('status polling reads only active original nodes and ignores unrequested foreign state', async context => {
+  const f = fixture(context); f.hidden(true)
+  f.controller.reconcile([run('finished', 'done', 'done'), run('82'), run('83')])
+  f.hidden(false); f.controller.wake()
+  assert.deepEqual(f.reads[0].nodes, ['82', '83'])
+  f.reads[0].resolve([run('82'), run('83'), run('unrelated')]); await settle()
+  assert.equal(f.view.runs.has('unrelated'), false)
+  assert.equal(f.view.runs.get('finished').status, 'done')
 })
 
 test('transport errors retain every original ID; hidden pages resume read-only', async context => {
@@ -222,4 +245,12 @@ test('multiplex reads have a deadline and abort with their canvas; admission kee
   old.abort()
   assert.equal(read.options.signal.aborted,true);assert.equal(write.options.signal.aborted,false)
   assert.equal(JSON.parse(write.options.body).from,'83')
+})
+
+test('multiplex API encodes the requested node set, deduplicates identities and never queries an empty scope', async () => {
+  const api = load(resolve(root,'src/api/workflow.ts')), before = apiCalls.length
+  await api.fetchVideoRuns('wf', undefined, ['82', '83', '82'])
+  assert.equal(apiCalls.at(-1).path, '/api/workflows/wf/video-runs?nodes=82%2C83')
+  assert.deepEqual(await api.fetchVideoRuns('wf', undefined, []), [])
+  assert.equal(apiCalls.length, before + 1)
 })

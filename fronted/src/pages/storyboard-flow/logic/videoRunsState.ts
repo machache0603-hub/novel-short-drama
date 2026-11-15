@@ -1,5 +1,6 @@
 import type { ApiRun, ApiNodeRun } from '../../../api/workflow'
 import type { TaskCardMessage } from './taskCardFeedback'
+import { VideoSubmissionPendingError } from './videoSubmissionJournal'
 
 export interface VideoRunView { id: string; nodeId: string; status: string; state: ApiNodeRun }
 export interface VideoRunsSnapshot {
@@ -11,7 +12,7 @@ interface Ticket { workflowId: string; epoch: number; revisions: Map<string, num
 interface Pending { workflowId: string; epoch: number }
 interface Entry { run: ApiRun; fingerprint: string }
 export interface VideoRunsOptions {
-  read: (workflowId: string, signal: AbortSignal) => Promise<ApiRun[]>
+  read: (workflowId: string, signal: AbortSignal, nodeIds: readonly string[]) => Promise<ApiRun[]>
   readRun: (workflowId: string, runId: string, signal: AbortSignal) => Promise<ApiRun>
   submit: (nodeId: string, current: () => boolean, retryRunId?: string) => Promise<string | undefined>
   complete: (workflowId: string, nodeId: string, runId: string) => void
@@ -22,8 +23,7 @@ export interface VideoRunsOptions {
 const queued = (): ApiNodeRun => ({ status: 'queued', output: '', tokens: 0, durationMs: 0 })
 export const emptyVideoRuns = (): VideoRunsSnapshot => ({ runs: new Map(), submitting: new Set(), feedback: new Map() })
 
-// Submission ownership is per node. Only save + admission is serialized, so an
-// older full-canvas save cannot undo another submission's immutable input.
+// 各节点独立提交；草稿一致性由服务端版本及持久化受理编号保护。
 // Status reads are multiplexed; adding B never cancels A's tracking.
 export function createVideoRuns(options: VideoRunsOptions) {
   const entries = new Map<string, Entry>(), pending = new Map<string, Pending>()
@@ -31,7 +31,6 @@ export function createVideoRuns(options: VideoRunsOptions) {
   let workflowId = '', epoch = 0, alive = false, batch = 0, dirty = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let reading: { controller: AbortController; again: boolean } | undefined
-  let tail: Promise<void> = Promise.resolve()
   const revision = (id: string) => revisions.get(id) ?? 0
   const touch = (id: string) => revisions.set(id, revision(id) + 1)
   const current = (ticket: Pick<Ticket, 'workflowId' | 'epoch'>) => alive && workflowId === ticket.workflowId && epoch === ticket.epoch
@@ -73,7 +72,10 @@ export function createVideoRuns(options: VideoRunsOptions) {
     const ticket = capture(), attempt = { controller: new AbortController(), again: false }
     reading = attempt
     try {
-      const runs = await options.read(ticket.workflowId, attempt.controller.signal)
+      const ids = [...entries].flatMap(([id, entry]) => entry.run.status === 'running' ? [id] : [])
+      if (!ids.length) return
+      const wanted = new Set(ids)
+      const runs = (await options.read(ticket.workflowId, attempt.controller.signal, ids)).filter(run => !!run.videoNodeId && wanted.has(run.videoNodeId))
       if (!current(ticket) || attempt.controller.signal.aborted) return
       // Legacy jobs need no migration. If a completed old run has fallen out of
       // the short history projection, read its original ID, never resubmit it.
@@ -103,8 +105,9 @@ export function createVideoRuns(options: VideoRunsOptions) {
   function watch(nodeId: string, runId: string, force = false) {
     if (!alive || !workflowId || !nodeId || !runId) return
     const old = entries.get(nodeId)
-    if (old?.run.id === runId) { wake(); return }
+    if (old?.run.id === runId) { feedback.delete(nodeId); publish(); wake(); return }
     if (!force && (old?.run.status === 'running' || pending.has(nodeId))) return
+    feedback.delete(nodeId)
     apply({ id: runId, videoNodeId: nodeId, status: 'running', startedAt: '', states: { [nodeId]: queued() } })
     wake()
   }
@@ -120,7 +123,7 @@ export function createVideoRuns(options: VideoRunsOptions) {
         const id = await options.submit(nodeId, valid, retryRunId)
         if (valid() && id) { watch(nodeId, id, true); feedback.delete(nodeId) }
       } catch (error) {
-        if (valid()) feedback.set(nodeId, { label: '提交失败', message: error instanceof Error ? error.message : '启动运行失败', tone: 'error' })
+        if (valid()) feedback.set(nodeId, { label: error instanceof VideoSubmissionPendingError ? '提交待核对' : '提交失败', message: error instanceof Error ? error.message : '启动运行失败', tone: error instanceof VideoSubmissionPendingError ? 'paused' : 'error' })
       } finally {
         if (valid()) {
           pending.delete(nodeId); touch(nodeId)
@@ -129,15 +132,16 @@ export function createVideoRuns(options: VideoRunsOptions) {
         }
       }
     }
-    tail = tail.catch(() => undefined).then(work)
+    void work()
     return true
   }
   function reset(nextWorkflow = '') {
     epoch++; workflowId = nextWorkflow
     clearTimeout(timer); reading?.controller.abort(); reading = undefined
-    entries.clear(); pending.clear(); feedback.clear(); revisions.clear(); tail = Promise.resolve(); publish()
+    entries.clear(); pending.clear(); feedback.clear(); revisions.clear(); publish()
   }
   return { submit, watch, reconcile, capture, wake, reset, matches: current,
+    report: (nodeId: string, message: TaskCardMessage) => { if (alive && workflowId) { feedback.set(nodeId, message); publish() } },
     get: (id: string) => entries.get(id)?.run,
     submitting: (id?: string) => id ? pending.has(id) : pending.size > 0,
     isCurrent: (id: string) => alive && workflowId === id,

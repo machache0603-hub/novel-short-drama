@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -42,7 +44,11 @@ func previewRun(run RunDTO) RunDTO {
 }
 
 func (s *service) GetPreview(ctx context.Context, id string) (WorkflowDetail, error) {
-	detail, err := s.Get(ctx, id)
+	return s.getPreview(ctx, id, false)
+}
+
+func (s *service) getPreview(ctx context.Context, id string, includeNodeRevisions bool) (WorkflowDetail, error) {
+	detail, err := s.getWorkflow(ctx, id, includeNodeRevisions)
 	for i := range detail.Workflow.Nodes {
 		node := &detail.Workflow.Nodes[i]
 		node.ResultHistory = append([]NodeResultDTO(nil), node.ResultHistory...)
@@ -63,6 +69,15 @@ func (s *service) GetPreview(ctx context.Context, id string) (WorkflowDetail, er
 func (s *service) archivedRun(ctx context.Context, id, runID string) (RunDTO, error) {
 	if _, err := workflowUser(ctx); err != nil {
 		return RunDTO{}, err
+	}
+	if repo, ok := s.repo.(independentRunRepository); ok && strings.HasPrefix(runID, "rn_") {
+		run, err := repo.LoadIndependentRun(ctx, id, runID)
+		if err == nil {
+			return run, nil
+		}
+		if !errors.Is(err, ErrRunNotFound) && !errors.Is(err, ErrNotFound) {
+			return RunDTO{}, err
+		}
 	}
 	if repo, ok := s.repo.(definitionRepository); ok {
 		return repo.LoadRun(ctx, id, runID)
@@ -169,18 +184,46 @@ func (s *service) RunSummaries(ctx context.Context, id string) ([]RunSummaryDTO,
 	if _, err := workflowUser(ctx); err != nil {
 		return nil, err
 	}
+	var out []RunSummaryDTO
 	if repo, ok := s.repo.(interface {
 		RunSummaries(context.Context, string) ([]RunSummaryDTO, error)
 	}); ok {
-		return repo.RunSummaries(ctx, id)
+		var err error
+		out, err = repo.RunSummaries(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		runs, err := s.RunHistory(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, run := range runs {
+			out = append(out, RunSummaryDTO{ID: run.ID, Status: run.Status, StartedAt: run.StartedAt, NodeCount: len(run.States)})
+		}
 	}
-	runs, err := s.RunHistory(ctx, id)
-	if err != nil {
-		return nil, err
+	if repo, ok := s.repo.(independentRunRepository); ok {
+		runs, err := repo.ListIndependentRuns(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		seen := map[string]bool{}
+		for _, run := range out {
+			seen[run.ID] = true
+		}
+		for _, run := range runs {
+			if run.Status != "running" && !seen[run.ID] {
+				out = append(out, RunSummaryDTO{ID: run.ID, Status: run.Status, StartedAt: run.StartedAt, NodeCount: len(run.States)})
+				seen[run.ID] = true
+			}
+		}
+		slices.SortStableFunc(out, func(a, b RunSummaryDTO) int { return strings.Compare(b.StartedAt, a.StartedAt) })
+		if len(out) > maxRunHistory {
+			out = out[:maxRunHistory]
+		}
 	}
-	out := []RunSummaryDTO{}
-	for _, run := range runs {
-		out = append(out, RunSummaryDTO{ID: run.ID, Status: run.Status, StartedAt: run.StartedAt, NodeCount: len(run.States)})
+	if out == nil {
+		out = []RunSummaryDTO{}
 	}
 	return out, nil
 }

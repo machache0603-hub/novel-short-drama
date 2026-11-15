@@ -13,6 +13,7 @@ import (
 
 	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/errs"
 )
 
 // liveRun 一次运行的实时状态,轮询接口读取它;结束后快照落盘为 LastRun。
@@ -255,6 +256,16 @@ func (s *service) RunStatus(ctx context.Context, id, runID string) (RunDTO, erro
 	r, ok := s.runs[runID]
 	s.mu.Unlock()
 	if !ok || r.wfID != id || r.ownerID != u.ID {
+		if ok {
+			return RunDTO{}, ErrRunNotFound
+		}
+		if repo, has := s.repo.(independentRunRepository); has {
+			run, err := repo.LoadIndependentRun(ctx, id, runID)
+			if err != nil {
+				return RunDTO{}, err
+			}
+			return orphanedIndependentRun(run), nil
+		}
 		return RunDTO{}, ErrRunNotFound
 	}
 	return r.snapshot(), nil
@@ -275,6 +286,16 @@ func (s *service) StopRun(ctx context.Context, id, runID string) error {
 	r, ok := s.runs[runID]
 	s.mu.Unlock()
 	if !ok || r.wfID != id || r.ownerID != u.ID {
+		if repo, has := s.repo.(independentRunRepository); has {
+			run, err := repo.LoadIndependentRun(ctx, id, runID)
+			if err != nil {
+				return err
+			}
+			if run.Status != "running" {
+				return nil
+			}
+			return errs.Conflict(60065, "原任务提交结果待核对，暂时不能确认已停止，请先核对原生成结果")
+		}
 		return ErrRunNotFound
 	}
 	r.cancel()
@@ -375,6 +396,13 @@ func (s *service) runNode(ctx context.Context, n NodeDTO, upIDs []string, nodeBy
 	metadata := task.Metadata(ctx, req)
 	trace.event("info", metadata.StartMessage)
 	req, err := s.prepareNodeRequest(ctx, n, upIDs, nodeByID, r, req, metadata)
+	s.executeNodeRequest(ctx, n, r, req, err, doneCh)
+}
+
+// executeNodeRequest 执行已经固定的输入；独立入口不重新读取草稿或参考素材。
+func (s *service) executeNodeRequest(ctx context.Context, n NodeDTO, r *liveRun, req contract.RequestDTO, err error, doneCh chan<- string) {
+	trace := r.usage[n.ID]
+	task := s.taskFor(ctx, n)
 	start := time.Now()
 	var result contract.ResultDTO
 	var usage *meter.Usage

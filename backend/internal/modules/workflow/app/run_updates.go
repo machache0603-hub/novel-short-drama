@@ -41,6 +41,16 @@ func (s *service) RunUpdates(ctx context.Context, id, runID string, since uint64
 	r := s.runs[runID]
 	s.mu.Unlock()
 	if r == nil || r.wfID != id || r.ownerID != u.ID {
+		if r != nil {
+			return RunUpdateDTO{}, ErrRunNotFound
+		}
+		if repo, ok := s.repo.(independentRunRepository); ok {
+			run, err := repo.LoadIndependentRun(ctx, id, runID)
+			if err != nil {
+				return RunUpdateDTO{}, err
+			}
+			return browserRunUpdate(orphanedIndependentRun(run), since), nil
+		}
 		return RunUpdateDTO{}, ErrRunNotFound
 	}
 	r.mu.Lock()

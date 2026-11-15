@@ -18,8 +18,9 @@ import (
 // CanvasVideoStore uses its own table/directory and the application canvas mutex.
 // Like existing workflow execution this is a single-backend-instance registry.
 type CanvasVideoStore struct {
-	root string
-	pool *pgxpool.Pool
+	status connectorStatusCache
+	root   string
+	pool   *pgxpool.Pool
 }
 
 func NewCanvasVideoStore(root string, pool *pgxpool.Pool) *CanvasVideoStore {
@@ -89,7 +90,12 @@ func (s *CanvasVideoStore) Load(ctx context.Context, owner int64) (domain.Canvas
 	err = json.Unmarshal(data, &state)
 	return state, err
 }
-func (s *CanvasVideoStore) Save(ctx context.Context, owner int64, state domain.CanvasVideoState) error {
+func (s *CanvasVideoStore) Save(ctx context.Context, owner int64, state domain.CanvasVideoState) (saveErr error) {
+	defer func() {
+		if saveErr == nil {
+			s.refreshStatus(owner, state)
+		}
+	}()
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err

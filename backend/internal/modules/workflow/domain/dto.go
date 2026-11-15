@@ -5,6 +5,7 @@ import "backend/internal/pkg/meter"
 
 // NodeDTO 工作流中的一个任务节点。
 type NodeDTO struct {
+	TaskRevision  string                `json:"taskRevision,omitempty"`  // 独立任务内容版本，布局变化不推进。
 	ImageCategory string                `json:"imageCategory,omitempty"` // 用户手动分类，优先于创建来源和自动识别
 	ImagePreset   *ImagePresetOriginDTO `json:"imagePreset,omitempty"`   // 创建时的分类快照，不影响生成或任务命名
 	// AutoOutputFor 标记展示文本任务输出的右侧输入块来源；保留旧字段兼容历史连线。
@@ -192,12 +193,13 @@ type ResultTextEdit struct {
 }
 
 type SaveReq struct {
-	ResultEdits    []ResultTextEdit `json:"resultEdits,omitempty"`
-	DeletedNodeIDs []string         `json:"deletedNodeIds,omitempty"`
-	Groups         []GroupDTO       `json:"groups"`
-	Name           string           `json:"name"`
-	Nodes          []NodeDTO        `json:"nodes"`
-	Edges          []EdgeDTO        `json:"edges"`
+	NodeVersions   map[string]string `json:"nodeVersions,omitempty"`
+	ResultEdits    []ResultTextEdit  `json:"resultEdits,omitempty"`
+	DeletedNodeIDs []string          `json:"deletedNodeIds,omitempty"`
+	Groups         []GroupDTO        `json:"groups"`
+	Name           string            `json:"name"`
+	Nodes          []NodeDTO         `json:"nodes"`
+	Edges          []EdgeDTO         `json:"edges"`
 }
 
 // GroupDTO 画布分组，只控制展示，折叠不影响组内任务执行。

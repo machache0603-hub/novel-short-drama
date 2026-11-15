@@ -16,6 +16,7 @@ import (
 // fsRepository 基于本地文件系统的 JSON 存储实现;
 // 换 PostgreSQL 时只需给 service.go 里的 Repository 接口换实现。
 type fsRepository struct {
+	nodeIndexCache
 	writeLocks    keylock.Locks
 	root          string
 	legacyOwnerID int64
@@ -149,7 +150,7 @@ func (r *fsRepository) Load(ctx context.Context, id string) (workflowFile, error
 	return f, nil
 }
 
-func (r *fsRepository) loadForOwner(ctx context.Context, id string) (workflowFile, error) {
+func (r *fsRepository) loadBaseForOwner(ctx context.Context, id string) (workflowFile, error) {
 	if !safeRunID(id) {
 		return workflowFile{}, ErrNotFound
 	}

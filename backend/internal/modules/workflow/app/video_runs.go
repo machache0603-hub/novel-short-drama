@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"backend/internal/modules/workflow/domain"
 	"backend/internal/pkg/ctxutil"
+	"errors"
 )
 
 // Only explicitly single video tasks may share a canvas. Branch/text runs keep
@@ -140,18 +142,161 @@ func projectStoredVideoRuns(detail *WorkflowDetail, f workflowFile) {
 
 // One multiplexed read per canvas keeps 30 queued tasks from issuing 30 full
 // connector-store reads on every polling tick. It never resumes or submits.
+type nodeVideoOverviewRepository interface {
+	LoadTaskOverview(context.Context, string) (domain.NodeTaskOverview, error)
+}
+type storedVideoRunRepository interface {
+	ListStoredVideoRuns(context.Context, string) ([]RunDTO, error)
+}
+
 func (s *service) VideoRuns(ctx context.Context, workflowID string) ([]RunDTO, error) {
-	detail, err := s.Get(ctxutil.WithReadOnly(ctx, true), workflowID)
+	u, err := workflowUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if detail.VideoRuns == nil {
-		return []RunDTO{}, nil
+	// 生产仓库提供独立索引；旧手写测试仓库只兼容其基础接口。
+	var overview domain.NodeTaskOverview
+	if repo, ok := s.repo.(nodeVideoOverviewRepository); ok {
+		overview, err = repo.LoadTaskOverview(ctx, workflowID)
+	} else {
+		var f workflowFile
+		f, err = s.loadDefinition(ctx, workflowID)
+		overview = domain.NodeTaskOverview{WorkflowID: workflowID, Nodes: map[string]NodeDTO{}, LastRunID: f.LastRunID, RunIDs: f.RunIDs}
+		for _, n := range f.Workflow.Nodes {
+			overview.Nodes[n.ID] = n
+		}
 	}
-	for i := range detail.VideoRuns {
-		detail.VideoRuns[i] = previewRun(detail.VideoRuns[i])
+	if err != nil {
+		return nil, err
 	}
-	return detail.VideoRuns, nil
+	chosen := map[string]RunDTO{}
+	rank := func(id string) int {
+		if id == overview.LastRunID {
+			return len(overview.RunIDs) + 1
+		}
+		for i, v := range overview.RunIDs {
+			if v == id {
+				return len(overview.RunIDs) - i
+			}
+		}
+		return 0
+	}
+	add := func(run RunDTO, nodeID string) {
+		node, exists := overview.Nodes[nodeID]
+		if !exists || node.Role != roleVideo || node.MediaDisplayOnly {
+			return
+		}
+		if run.Status != "running" {
+			started, e := time.Parse(time.RFC3339Nano, run.StartedAt)
+			if e == nil {
+				for _, result := range node.ResultHistory {
+					created, e := time.Parse(time.RFC3339Nano, result.CreatedAt)
+					if e == nil && result.RunID != run.ID && created.After(started) {
+						return
+					}
+				}
+			}
+		}
+		run = scopedVideoRun(run, nodeID)
+		old, exists := chosen[nodeID]
+		if exists && old.ID != run.ID {
+			if old.Status == "running" && run.Status != "running" {
+				return
+			}
+			if old.Status == run.Status || old.Status != "running" && run.Status != "running" {
+				before, _ := time.Parse(time.RFC3339Nano, old.StartedAt)
+				after, _ := time.Parse(time.RFC3339Nano, run.StartedAt)
+				if after.Before(before) || after.Equal(before) && rank(old.ID) > rank(run.ID) {
+					return
+				}
+			}
+		}
+		chosen[nodeID] = previewRun(run)
+	}
+	if repo, ok := s.repo.(storedVideoRunRepository); ok {
+		runs, e := repo.ListStoredVideoRuns(ctx, workflowID)
+		if e != nil {
+			return nil, e
+		}
+		for _, run := range runs {
+			add(run, run.VideoNodeID)
+		}
+	} else if overview.LastRunID != "" {
+		if repo, ok := s.repo.(definitionRepository); ok {
+			run, e := repo.LoadRun(ctx, workflowID, overview.LastRunID)
+			if e != nil && !errors.Is(e, ErrRunNotFound) {
+				return nil, e
+			}
+			if e == nil {
+				add(run, run.VideoNodeID)
+			}
+		}
+	}
+	if repo, ok := s.repo.(independentRunRepository); ok {
+		runs, e := repo.ListIndependentRuns(ctx, workflowID)
+		if e != nil {
+			return nil, e
+		}
+		for _, run := range runs {
+			if run.Status == "running" {
+				s.mu.Lock()
+				live := s.runs[run.ID]
+				s.mu.Unlock()
+				if live == nil {
+					run = orphanedIndependentRun(run)
+				}
+			}
+			add(run, run.VideoNodeID)
+		}
+	}
+	s.mu.Lock()
+	live := []*liveRun{}
+	for _, run := range s.runs {
+		if run.ownerID == u.ID && run.wfID == workflowID && run.videoNodeID != "" {
+			live = append(live, run)
+		}
+	}
+	s.mu.Unlock()
+	for _, run := range live {
+		add(run.snapshot(), run.videoNodeID)
+	}
+	if s.canvasVideos != nil {
+		s.canvasMu.Lock()
+		state, e := s.canvasVideos.Load(ctx, u.ID)
+		if e == nil {
+			for _, j := range state.Jobs {
+				if j.WorkflowID == workflowID && (canvasPending(j) || j.Run.VideoNodeID != "" || rank(j.ID) > 0) {
+					add(canvasRun(j), j.NodeID)
+				}
+			}
+		}
+		s.canvasMu.Unlock()
+		if e != nil {
+			return nil, e
+		}
+	}
+	if s.browserVideos != nil {
+		s.browserMu.Lock()
+		for _, owner := range []int64{u.ID, 0} {
+			state, e := s.browserVideos.Load(ctx, owner)
+			if e != nil {
+				s.browserMu.Unlock()
+				return nil, e
+			}
+			for _, j := range state.Jobs {
+				if browserJobOwner(owner, j) == u.ID && j.WorkflowID == workflowID && (browserPending(j) || j.Run.VideoNodeID != "" || rank(j.ID) > 0) {
+					add(browserJobRun(j, state), j.NodeID)
+				}
+			}
+		}
+		s.browserMu.Unlock()
+	}
+	out := make([]RunDTO, 0, len(chosen))
+	for _, run := range chosen {
+		out = append(out, run)
+	}
+	slices.SortFunc(out, func(a, b RunDTO) int { return strings.Compare(a.VideoNodeID, b.VideoNodeID) })
+	return out, nil
 }
 
 // Connector adapters call this before taking their own store mutex so lock
@@ -168,6 +313,27 @@ func (s *service) otherVideoRunConflict(ctx context.Context, workflowID, nodeID,
 	if s.liveRunConflict(u.ID, workflowID, nodeID) {
 		return ErrAlreadyRun
 	}
+	var persisted []RunDTO
+	if repo, ok := s.repo.(nodeVideoStatusRepository); ok {
+		scope, err := repo.LoadNodeVideoStatus(ctx, workflowID, []string{nodeID})
+		if err != nil {
+			return err
+		}
+		persisted = scope.Runs
+	} else if repo, ok := s.repo.(independentRunRepository); ok {
+		// 仅兼容旧手写测试仓库；生产节点仓库必须走限定读取。
+		var err error
+		persisted, err = repo.ListIndependentRuns(ctx, workflowID)
+		if err != nil {
+			return err
+		}
+	}
+	for _, run := range persisted {
+		if run.Status == "running" && (run.VideoNodeID == "" || run.VideoNodeID == nodeID) {
+			return ErrAlreadyRun
+		}
+	}
+
 	if channel != "canvas" {
 		if active, err := s.canvasActive(ctx, workflowID, nodeID); err != nil {
 			return err
