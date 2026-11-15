@@ -22,6 +22,7 @@ export interface ApiWfNode {
   outputs?: ApiWfPort[] | null
   id: string
   title: string
+  titleSource?: 'auto' | 'user'
   icon: string
   io: boolean
   x: number
@@ -261,9 +262,18 @@ export function fetchNodeResult(id: string, nodeId: string, resultId: string, si
 export interface ApiImageSelectionRepair { nodeId: string; imageCurrentId: string; imageHistory: ApiImageVersion[]; attachments: ApiWfAttachment[] }
 export interface ApiCanvasSaveResult { imageRepairs?: ApiImageSelectionRepair[]; revisions?: Record<string, string> }
 
+export interface ApiImageMerge {
+  sourceNodeId: string
+  targetNodeId: string
+  sourceCurrentId: string
+  targetCurrentId: string
+  sourceTitle: string
+  targetTitle: string
+  versions: { sourceVersionId: string; targetVersionId: string }[]
+}
 export function saveWorkflow(
   id: string,
-  body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[]; groups?: ApiWfGroup[]; nodeVersions?: Record<string, string>; deletedNodeIds?: string[]; resultEdits?: { nodeId: string; resultId: string; before: string; output: string }[] },
+  body: { name: string; nodes: ApiWfNode[]; edges: ApiWfEdge[]; groups?: ApiWfGroup[]; nodeVersions?: Record<string, string>; deletedNodeIds?: string[]; imageMerges?: ApiImageMerge[]; resultEdits?: { nodeId: string; resultId: string; before: string; output: string }[] },
   signal?: AbortSignal,
 ) {
   return request<ApiCanvasSaveResult | null>(`/api/workflows/${encodeURIComponent(id)}`, {

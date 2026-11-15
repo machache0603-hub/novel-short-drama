@@ -82,8 +82,20 @@ function normalizeToken(token: string): string {
 // 旧图片记号的文件名可能来自历史版本；只允许单图节点按同类节点 ID 回查。
 // 普通任务的多图附件仍精确匹配完整记号，不能退回该节点的第一张图。
 export function referenceMetaResolver(atts: AttachRefMeta[]) {
-  const byName = new Map(atts.filter(meta => !meta.token).map(meta => [meta.name, meta]))
-  const byToken = new Map(atts.filter(meta => meta.token).map(meta => [normalizeToken(meta.token!), meta]))
+  const byName = new Map<string, AttachRefMeta>(), ambiguous = new Set<string>()
+  for (const meta of atts) if (!meta.token) {
+    if (byName.has(meta.name)) ambiguous.add(meta.name)
+    else byName.set(meta.name, meta)
+  }
+  // 老的名称记号无法区分同名素材，保留无缩略图提示，禁止随意认成其中一张。
+  for (const name of ambiguous) byName.delete(name)
+  const byToken = new Map<string, AttachRefMeta>(), ambiguousTokens = new Set<string>()
+  for (const meta of atts) if (meta.token) {
+    const token = normalizeToken(meta.token), previous = byToken.get(token)
+    if (previous && (previous.kind !== meta.kind || previous.thumb !== meta.thumb)) ambiguousTokens.add(token)
+    else byToken.set(token, meta)
+  }
+  for (const token of ambiguousTokens) byToken.delete(token)
   const byNode = new Map<string, AttachRefMeta>()
   for (const meta of atts) {
     const kind = meta.token?.match(/^\{\{(图片|任务)[:：]/)?.[1]

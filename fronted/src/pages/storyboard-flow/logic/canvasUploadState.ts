@@ -125,7 +125,7 @@ export function createCanvasUploads(options: ControllerOptions) {
       const assets = await Promise.race([options.upload(options.dir, batch.files, batch.files.map(file => file.name), 'rename', controller.signal), cancelled])
       if (!current(batch) || batch.attempt !== attempt || controller.signal.aborted) return
       if (!Array.isArray(assets) || assets.length !== batch.files.length || assets.some(asset => !asset?.id || !['img', 'video', 'audio'].includes(asset.kind))) throw new Error('服务器未返回完整素材，请先查看资产库后重新上传')
-      batch.assets = assets
+      batch.assets = assets.map((asset, index) => ({ ...asset, name: batch.files[index].name || asset.name }))
       releaseAttempt(batch, attempt)
       if (batch.dragging.size) {
         batch.previews = batch.previews.map(preview => ({ ...preview, status: 'ready', error: '' }))

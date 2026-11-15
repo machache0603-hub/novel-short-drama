@@ -38,7 +38,14 @@ export async function directReferencePage(command, payload) {
     const nativeScope = payload.nativeDraft ? await globalThis.__mojianNativeVideoV1.node(payload) : null
     if (nativeScope && !['prepare', 'commit', 'register'].includes(command)) throw new Error('uncertain')
     for (const [k, item] of state.records) if (item.expiresAt && item.expiresAt < Date.now()) state.records.delete(k)
-    const name = `mojian-${payload.job.id}-${payload.index + 1}.${payload.meta.mime === 'image/jpeg' ? 'jpg' : payload.meta.mime === 'image/webp' ? 'webp' : 'png'}`
+    const extension = payload.meta.mime === 'image/jpeg' ? 'jpg' : payload.meta.mime === 'image/webp' ? 'webp' : 'png'
+    const reference = payload.job.references?.[payload.index]
+    if (reference?.sha256 && reference.sha256 !== payload.meta.sha256) throw new Error('uncertain')
+    const originalName = typeof reference?.name === 'string' ? reference.name.trim() : ''
+    // 新快照使用用户任务名；旧协议缺少名称时仍兼容技术名。名称不参与图片身份核验。
+    const suffix = `.${extension}`
+    const stem = originalName.replace(/[\x00-\x1f\x7f/\\]/g, '_').replace(/\.(?:png|jpe?g|webp)$/i, '').slice(0, 255 - suffix.length).replace(/[\uD800-\uDBFF]$/, '')
+    const name = stem ? stem + suffix : `mojian-${payload.job.id}-${payload.index + 1}${suffix}`
     const encoder = new TextEncoder()
     const hex = data => [...new Uint8Array(data)].map(b => b.toString(16).padStart(2, '0')).join('')
     const sha = async text => hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
@@ -62,7 +69,7 @@ export async function directReferencePage(command, payload) {
       const token = uploader.stsToken
       if (!token.AccessKeyId || !token.SecretAccessKey || !token.SessionToken) throw new Error('direct_reference_auth')
       const params = { Action: action, Version: '2018-08-01', ServiceId: uploader.authToken.service_id }
-      if (action === 'ApplyImageUpload') Object.assign(params, { NeedFallback: 'true', FileSize: String(payload.meta.size), FileExtension: name.slice(name.lastIndexOf('.')) })
+      if (action === 'ApplyImageUpload') Object.assign(params, { NeedFallback: 'true', FileSize: String(payload.meta.size), FileExtension: `.${extension}` })
       const query = Object.keys(params).sort().map(k => `${encode(k)}=${encode(params[k])}`).join('&')
       const date = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '')
       const text = body ? JSON.stringify(body) : ''
@@ -175,16 +182,18 @@ export async function directReferencePage(command, payload) {
     if (command === 'bind') {
       if (!record.result) throw new Error('direct_reference_upload')
       const { runtime, params, attachments } = context()
-      const existing = attachments.filter(a => a.fileName === name)
-      if (existing.length > 1 || attachments.length !== payload.index + existing.length) throw new Error('uncertain')
       const store = pageRuntime.resolve('store')('attachmentUploadStore')
+      const matchesURI = attachment => attachment.fileKey === record.uri || store.getState().preprocessTaskMap[attachment.localKey]?.key === record.uri
+      const existing = attachments.filter(matchesURI)
+      if (existing.length > 1 || attachments.length !== payload.index + existing.length) throw new Error('uncertain')
       let attachment = existing[0]
       if (attachment && store.getState().preprocessTaskMap[attachment.localKey]?.key !== record.uri) throw new Error('uncertain')
       if (!attachment) {
         if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(payload.meta.preview) || payload.meta.preview.length > 150000) throw new Error('direct_reference_adapter')
         runtime.actions.addAttachmentDirectly({ ...params, type: 'image', fileName: name, fileKey: record.uri, size: payload.meta.size, blobUrl: payload.meta.preview, from: 'canvas_video_generation' })
-        attachment = runtime.actions.getAttachments(params).find(a => a.fileName === name)
-        if (!attachment) throw new Error('direct_reference_adapter')
+        const inserted = runtime.actions.getAttachments(params).filter(matchesURI)
+        if (inserted.length !== 1) throw new Error('direct_reference_adapter')
+        attachment = inserted[0]
       }
       const localKey = attachment.localKey
       const update = fields => store.setState(s => ({ ...s, preprocessTaskMap: { ...s.preprocessTaskMap, [localKey]: { ...s.preprocessTaskMap[localKey], ...fields } } }))

@@ -161,6 +161,7 @@ func (s *service) prepareImageRequest(ctx context.Context, n NodeDTO, refs []Att
 		if e := limits.ImageReferenceBounds.Validate(len(seen), int64(len(file.Data)), total); e != nil {
 			return nil, invalidImageConfiguration(e)
 		}
+		a.Name = imageReferenceSnapshotName(a.Name, file)
 		for i := range budgets {
 			budgets[i].probe(ctx, model, imagegen.ReferenceDTO{Name: a.Name, Mime: file.Mime, Data: file.Data})
 		}
@@ -593,6 +594,11 @@ func (s *service) generateImage(ctx context.Context, id, nodeID, planningRun str
 		if edge.To == nodeID && edge.Kind != "version" {
 			for _, source := range f.Workflow.Nodes {
 				if source.ID == edge.From {
+					current, err := namedImageReferenceSource(source)
+					if err != nil {
+						return err
+					}
+					source = current
 					for _, a := range source.Attachments {
 						if a.Kind == "img" {
 							refs = append(refs, a)

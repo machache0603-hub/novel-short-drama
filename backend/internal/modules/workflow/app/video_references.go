@@ -8,6 +8,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -58,11 +59,44 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	if canvas {
 		maxImages, maxImageBytes = 10, canvasReferenceImageBytes
 	}
+	// 只处理实际连线或显式节点引用的来源，不检查其他节点，也不改调用方快照。
+	resolved := map[string]bool{}
+	cloned := false
+	resolveSource := func(id string) error {
+		if resolved[id] {
+			return nil
+		}
+		resolved[id] = true
+		if source, exists := nodes[id]; exists && source.Role == roleImage {
+			current, err := namedImageReferenceSource(source)
+			if err != nil {
+				return err
+			}
+			if !cloned {
+				nodes = maps.Clone(nodes)
+				cloned = true
+			}
+			nodes[id] = current
+		}
+		return nil
+	}
+	for _, id := range upstream {
+		if err := resolveSource(id); err != nil {
+			return err
+		}
+	}
+	textFields := []*string{&req.Instructions, &req.Prompt, &req.Input}
+	for _, field := range textFields {
+		for _, match := range imgNodeRefRe.FindAllStringSubmatch(*field, -1) {
+			if err := resolveSource(strings.TrimSpace(match[1])); err != nil {
+				return err
+			}
+		}
+	}
 	aliases := followImageAssets(node, upstream, nodes)
 	// Prompt, hidden instructions, and editable input can all contain media
 	// references. Rewrite each field independently so instruction text never
 	// becomes part of the visible input channel.
-	textFields := []*string{&req.Instructions, &req.Prompt, &req.Input}
 	referenceRE := regexp.MustCompile(`\{\{参考图:([^}]+)\}\}`)
 	for _, field := range textFields {
 		*field = referenceRE.ReplaceAllStringFunc(*field, func(token string) string {
@@ -256,6 +290,7 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 				}
 				item.Mime, item.Name = mime, videoReferenceFilename(item.Name, mime)
 			}
+			item.Name = imageReferenceSnapshotName(att.Name, file)
 			if snapshot, _ := ctx.Value(nodeVideoReferenceSnapshotKey{}).(bool); snapshot && !browser && !canvas {
 				item.Data = nil
 			}
@@ -368,17 +403,22 @@ func (s *service) prepareVideoReferences(ctx context.Context, node NodeDTO, upst
 	for _, field := range textFields {
 		*field = attRefRe.ReplaceAllStringFunc(*field, func(token string) string {
 			name := strings.TrimSpace(attRefRe.FindStringSubmatch(token)[1])
-			if canvas {
-				matches := 0
-				for _, att := range refs {
-					if att.Name == name && imageLabels[att.AssetID] != "" {
-						matches++
-					}
+			matches := 0
+			for _, att := range refs {
+				if att.Name == name && imageLabels[att.AssetID] != "" {
+					matches++
 				}
-				if matches > 1 {
-					refErr = canvasError("附件引用存在重名，请改用参考素材的固定序号或资产引用")
-					return token
+			}
+			if matches > 1 {
+				message := "附件引用存在重名，请改用参考素材的固定序号或资产引用"
+				if canvas {
+					refErr = canvasError(message)
+				} else if browser {
+					refErr = browserError(message)
+				} else {
+					refErr = fmt.Errorf("%s", message)
 				}
+				return token
 			}
 			if text, ok := texts[name]; ok {
 				used[name] = true

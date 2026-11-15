@@ -9,6 +9,7 @@ import { CANVAS_MEDIA_ACCEPT } from '../logic/canvasImages'
 import type { Theme } from '../../../hooks/useTheme'
 import CanvasToolRail from './CanvasToolRail'
 import ImageTaskPanel from './ImageTaskPanel'
+import ImageMergeDialog from './ImageMergeDialog'
 import AiPromptDialog from './AiPromptDialog'
 import AssetPickerDialog from './AssetPickerDialog'
 import AttachMentionMenu from './AttachMentionMenu'
@@ -118,6 +119,9 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
         menu={flow.ctxMenu}
         classification={flow.ctxClassification}
         onGroup={flow.createGroup}
+        onMergeImages={flow.mergeContextImages}
+        onViewImageVersions={flow.viewContextImageVersions}
+        canMergeImages={flow.canMergeImages && !flow.imageMerge.busy}
         templates={flow.templates}
         setMenuEl={flow.setCtxMenuEl}
         onMenuKeyDown={flow.onMenuKeyDown}
@@ -175,6 +179,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.comparisonNodeId && <VideoComparisonDialog key={flow.wfId + flow.comparisonNodeId} nodes={flow.nodes} edges={flow.comparisonEdges} states={flow.comparisonStates} sourceId={flow.comparisonNodeId} onClose={flow.closeVideoComparison} onPrefer={flow.adoptVideo} onDownload={flow.downloads.start} downloadBusy={flow.downloads.isBusy} />}
       {flow.runCheck && <RunCheckDialog check={flow.runCheck} onClose={flow.closeRunCheck} onRefresh={flow.refreshRunCheck} onRun={flow.runAfterCheck} onLocate={flow.locateRunIssue} running={flow.runCheckRunning} />}
       {flow.canvasRetryChoice.choice && <CanvasRetryDialog ui={flow.canvasRetryChoice} />}
+      {flow.imageMerge.opened && <ImageMergeDialog ui={flow.imageMerge} />}
       {flow.toast && <FlowToast message={flow.toast} />}
       {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} onRetry={flow.retrySave} saving={flow.saving} />}
       </div>

@@ -19,6 +19,7 @@ func ResolveImagePrompt(prompt string, refs []domain.AttachmentDTO, wf domain.Wo
 	}
 	sources := map[string]int{}
 	aliases := map[string]int{}
+	ambiguous := map[string]bool{}
 	for _, edge := range wf.Edges {
 		if edge.To != nodeID || edge.Kind == "version" {
 			continue
@@ -37,8 +38,14 @@ func ResolveImagePrompt(prompt string, refs []domain.AttachmentDTO, wf domain.Wo
 				}
 				sources[source.ID] = index
 				for _, version := range source.ImageHistory {
-					if indexes[version.Attachment.AssetID] == 0 {
-						aliases[version.Attachment.AssetID] = index
+					asset := version.Attachment.AssetID
+					if indexes[asset] == 0 && !ambiguous[asset] {
+						if previous, exists := aliases[asset]; exists && previous != index {
+							delete(aliases, asset)
+							ambiguous[asset] = true
+						} else {
+							aliases[asset] = index
+						}
 					}
 				}
 				break

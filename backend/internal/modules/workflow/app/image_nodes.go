@@ -161,8 +161,14 @@ func (s *service) validateImageRun(ctx context.Context, wf WorkflowDTO, retained
 func followImageAssets(node NodeDTO, upstream []string, nodes map[string]NodeDTO) map[string]string {
 	aliases := map[string]string{}
 	own := map[string]bool{}
+	current, ambiguous := map[string]bool{}, map[string]bool{}
 	for _, a := range node.Attachments {
 		own[a.AssetID] = true
+	}
+	for _, id := range upstream {
+		if source := nodes[id]; source.Role == roleImage && len(source.Attachments) == 1 {
+			current[source.Attachments[0].AssetID] = true
+		}
 	}
 	for _, id := range upstream {
 		source := nodes[id]
@@ -171,8 +177,14 @@ func followImageAssets(node NodeDTO, upstream []string, nodes map[string]NodeDTO
 		}
 		for _, version := range source.ImageHistory {
 			previous := version.Attachment.AssetID
-			if !own[previous] {
-				aliases[previous] = source.Attachments[0].AssetID
+			if !own[previous] && !current[previous] && !ambiguous[previous] {
+				selected := source.Attachments[0].AssetID
+				if existing, exists := aliases[previous]; exists && existing != selected {
+					delete(aliases, previous)
+					ambiguous[previous] = true // 同一旧资产来自多个当前版本时，不认成最后一个来源。
+				} else {
+					aliases[previous] = selected
+				}
 			}
 		}
 	}

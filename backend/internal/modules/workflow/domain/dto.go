@@ -23,9 +23,10 @@ type NodeDTO struct {
 	VideoPreferred     bool                `json:"videoPreferred,omitempty"` // 采用版本标记，不影响运行依赖
 	ID                 string              `json:"id"`
 	Title              string              `json:"title"`
-	Icon               string              `json:"icon"` // 前端展示用图标标识
-	IO                 bool                `json:"io"`   // 输入/输出节点:不调用 AI,直接透传
-	X                  float64             `json:"x"`    // 图片尺寸/自动整理可能产生小数坐标
+	TitleSource        string              `json:"titleSource,omitempty"` // user 为明确命名；旧记录缺省时不猜自动序号。
+	Icon               string              `json:"icon"`                  // 前端展示用图标标识
+	IO                 bool                `json:"io"`                    // 输入/输出节点:不调用 AI,直接透传
+	X                  float64             `json:"x"`                     // 图片尺寸/自动整理可能产生小数坐标
 	Y                  float64             `json:"y"`
 	Model              string              `json:"model"`                        // 第三方 AI 模型(展示名)
 	Instructions       string              `json:"instructions"`                 // 本任务的指令(角色/约束,仅对本任务生效)
@@ -193,13 +194,14 @@ type ResultTextEdit struct {
 }
 
 type SaveReq struct {
-	NodeVersions   map[string]string `json:"nodeVersions,omitempty"`
-	ResultEdits    []ResultTextEdit  `json:"resultEdits,omitempty"`
-	DeletedNodeIDs []string          `json:"deletedNodeIds,omitempty"`
-	Groups         []GroupDTO        `json:"groups"`
-	Name           string            `json:"name"`
-	Nodes          []NodeDTO         `json:"nodes"`
-	Edges          []EdgeDTO         `json:"edges"`
+	ImageMerges    []ImageMergeRequest `json:"imageMerges,omitempty"`
+	NodeVersions   map[string]string   `json:"nodeVersions,omitempty"`
+	ResultEdits    []ResultTextEdit    `json:"resultEdits,omitempty"`
+	DeletedNodeIDs []string            `json:"deletedNodeIds,omitempty"`
+	Groups         []GroupDTO          `json:"groups"`
+	Name           string              `json:"name"`
+	Nodes          []NodeDTO           `json:"nodes"`
+	Edges          []EdgeDTO           `json:"edges"`
 }
 
 // GroupDTO 画布分组，只控制展示，折叠不影响组内任务执行。

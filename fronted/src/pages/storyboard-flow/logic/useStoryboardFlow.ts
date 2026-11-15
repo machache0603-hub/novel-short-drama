@@ -27,6 +27,10 @@ import { independentImageInput, imageSubmissionRequest, type IndependentImageInp
 import { createImageGenerationRequestGate } from './imageGenerationControl'
 import { canvasImageNodes } from './canvasImages'
 import { useCanvasUploads, type CanvasUploadTarget } from './useCanvasUploads'
+import { useImageMerge } from './useImageMerge'
+import type { ImageMergePlan } from './imageMerge'
+import { imageNodeName, imageNodeReference, imageNodeToken } from './imageNaming'
+import { uploadedAttachmentNames } from './uploadedAttachmentNames'
 import { useWorkflowVideoRuns } from './useWorkflowVideoRuns'
 import { createVideoInputIndex, independentVideoInput, checkIndependentVideo, videoSubmissionRequest, type IndependentVideoInput } from './independentVideoInput'
 import { createImageSubmissionJournal, createVideoSubmissionJournal, definiteVideoSubmissionRejection, VideoSubmissionPendingError } from './videoSubmissionJournal'
@@ -49,7 +53,7 @@ import { fillVideoDefaults, videoNodeDefaults } from './videoDefaults'
 // 画布的几何写入(节点位移、世界变换、拖拽中的连线重绘)全部走回调式 ref + 命令式 DOM,
 // 不经过 React 渲染,以满足本项目的 React Compiler lint 约束并保证拖拽流畅。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { adoptImage, appendImage, currentImage, generatedImagePatch, imageFileError, imageReferenceSizeError, imageReferenceError } from './imageTask'
+import { appendImage, currentImage, generatedImagePatch, imageFileError, imageReferenceSizeError, imageReferenceError } from './imageTask'
 import { imageReferenceLimits, imageReferenceUploadBatches } from './imageReferenceLimits'
 import { pollRun } from './runPolling'
 import { ApiError } from '../../../api/http'
@@ -126,6 +130,7 @@ import {
   deleteTemplate,
   deleteVideoModel,
   fetchRunOutputs,
+  fetchNodeResult,
   fetchVideoNodeResult,
   fetchVideoRuns,
   getNodeVideoSubmission,
@@ -228,6 +233,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // ---------- 工作流定义 ----------
   const [wfId, setWfId] = useState('')
   const [wfName, setWfName] = useState('')
+  const [canvasEntry, setCanvasEntry] = useState(0)
   const [statePreview, setStatePreview] = useState(false)
   const [previewSection, setPreviewSection] = useState('preview_group_empty')
   const workflowGraph = useWorkflowGraph()
@@ -237,6 +243,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const [sourceRestoring, setSourceRestoring] = useState(false)
   const [comparisonNodeId, setComparisonNodeId] = useState('')
   const inspectionSequence = useRef(0)
+  const imageVersionSelection = useRef(new Map<string, number>())
   const runCheckRefreshSequence = useRef(0)
   const [runCheck, setRunCheck] = useState<RunCheck | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -804,6 +811,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // applyDetail 把一份工作流详情装载到画布(初始载入/切换/新建共用)。
   // 上次运行仍是 running(比如运行中刷新了页面)时恢复轮询,进度不丢。
   function applyDetail(detail: ApiWorkflowDetail) {
+    setCanvasEntry(previous => previous + 1)
     videoRuns.reset(detail.workflow.id)
     setBatchRunActive(false)
     clearTimeout(videoResultReads.current.timer)
@@ -2614,19 +2622,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
           })
         }
       }
-      const selectedImage = up.role === 'image' ? currentImage(up) : undefined
-      for (const a of selectedImage ? [selectedImage.attachment] : up.attachments ?? []) {
+      const selectedImage = up.role === 'image' ? imageNodeReference(up) : undefined
+      for (const a of up.role === 'image' ? selectedImage ? [selectedImage] : [] : up.attachments ?? []) {
         if (a.kind !== 'img' || seen.has(a.assetId)) continue
         seen.add(a.assetId)
         ups.push({
           assetId: a.assetId,
-          name: up.role === 'image' ? up.title?.trim() || a.name : a.name,
+          name: up.role === 'image' ? imageNodeName(up) : a.name,
           kind: a.kind,
           thumb: assetPreviewUrl(a.assetId),
-          token: `{{图片:${upId}:${a.name}}}`,
+          token: up.role === 'image' ? imageNodeToken(upId, a.name) : `{{图片:${upId}:${a.name}}}`,
           nodeId: up.role === 'image' ? upId : undefined,
           source: up.title,
-          alsoMatch: [a.name],
+          alsoMatch: [currentImage(up)?.attachment.name ?? a.name],
         })
       }
     }
@@ -3017,7 +3025,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         setReferenceUploading(true)
       }
       const assets = await uploadAssets(ATTACH_DIR, files, files.map((f) => f.name), 'rename')
-      if (addAttachments(nodeId, assets.map(attachmentOf)) === false) return
+      if (addAttachments(nodeId, uploadedAttachmentNames(assets, files)) === false) return
       showToast(`已上传 ${assets.length} 个附件(存入资产库「${ATTACH_DIR}」)`)
     } catch (err) {
       showToast(errMsg(err, '上传附件失败'))
@@ -3178,9 +3186,21 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       commitNodeFields(id, { image })
     }
   }
-  function selectImageVersion(id: string, versionId: string) {
+  async function selectImageVersion(id: string, versionId: string) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    if (node && !imageTaskLocked(id)) commitNodeFields(id, adoptImage(node, versionId))
+    if (!node || resultVersionLocked(id)) return
+    const version = node.imageHistory?.find(item => item.id === versionId)
+    if (!version) return
+    const workflowId = viewportRef.current.workflowId, session = saveSessionRef.current, sequence = (imageVersionSelection.current.get(id) ?? 0) + 1
+    imageVersionSelection.current.set(id, sequence)
+    try {
+      const stored = version.snapshotTruncated ? await fetchNodeResult(workflowId, id, versionId, AbortSignal.timeout(10000)) : undefined
+      const full = stored?.imageHistory?.find(item => item.id === versionId && item.attachment.assetId === version.attachment.assetId) ?? (stored ? undefined : version)
+      if (!full || full.snapshotTruncated) throw new Error('此版本的完整记录暂不可用，请在图片版本窗口重试。')
+      const current = graphRef.current.nodes.find(item => item.id === id)
+      if (saveSessionRef.current !== session || imageVersionSelection.current.get(id) !== sequence || !current || current.imageCurrentId !== node.imageCurrentId || resultVersionLocked(id)) return
+      adoptNodeResult(id, { id: full.id, nodeId: id, createdAt: full.createdAt, output: '', assetId: full.attachment.assetId, imageVersion: full })
+    } catch (error) { if (saveSessionRef.current === session && imageVersionSelection.current.get(id) === sequence) showToast(error instanceof Error ? error.message : '图片版本暂不可用，请重试。') }
   }
   function addImageReferences(id: string, items: NodeAttachment[]) {
     const node = graphRef.current.nodes.find(item => item.id === id)
@@ -3208,7 +3228,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       const uploaded: NodeAttachment[] = []
       for (const batch of asReference ? imageReferenceUploadBatches(files) : [files]) {
         const assets = await uploadAssets(ATTACH_DIR, batch, batch.map(file => file.name), 'rename')
-        uploaded.push(...uniqueAttachments(assets))
+        uploaded.push(...uploadedAttachmentNames(assets, batch))
         if (viewportRef.current.workflowId !== workflowId || opening !== openingRef.current) return []
       }
       const node = graphRef.current.nodes.find(item => item.id === id)
@@ -3233,7 +3253,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (viewportRef.current.workflowId !== workflowId) return []
       const node = graphRef.current.nodes.find((item) => item.id === id)
       if (!node) return []
-      const added = uniqueAttachments(assets)
+      const added = uploadedAttachmentNames(assets, files)
       const seen = new Set((node.attachments ?? []).map((item) => item.assetId))
       commitNodeFields(id, { attachments: [...node.attachments ?? [], ...added.filter((item) => !seen.has(item.assetId))] })
       return added
@@ -3490,6 +3510,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     let node: FlowNode = {
       id: newNodeId(),
       title: seed.title,
+      titleSource: seed.titleSource ?? (seed === BLANK_SEED || Object.values(ROLE_SEEDS).includes(seed) ? 'auto' : 'user'),
       icon: seed.icon ?? 'custom',
       io,
       x,
@@ -3587,7 +3608,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   function updateTitle(id: string, title: string) {
     const node = graphRef.current.nodes.find(item => item.id === id)
-    if (node && node.title !== title) commitNodeFields(id, { title })
+    if (node && (node.title !== title || node.titleSource !== 'user')) commitNodeFields(id, { title, titleSource: 'user' })
   }
 
   /* ---------- 画布上直接重命名任务块(双击标题 / 右键菜单触发) ---------- */
@@ -3659,6 +3680,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (!source || items.length !== 1 || currentImage(source)?.attachment.assetId !== items[0].assetId) {
         showToast('这张画布图片已变化，请重新选择。'); return false
       }
+      return addCanvasReference(nodeId, sourceId)
     }
     try {
       const model = videoModels.find(item => item.ref === node.model)
@@ -3673,18 +3695,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const graph = graphRef.current
     const source = graph.nodes.find(n => n.id === sourceId && n.role === 'image')
     const target = graph.nodes.find(n => n.id === nodeId)
-    const image = source && currentImage(source)?.attachment
+    const image = source && imageNodeReference(source)
     if (!target || !image || nodeId === sourceId) return false
-    if (target.role === 'image') return addImageReferences(nodeId, [image])
     if (legacyRunStatus === 'running' || imageTaskLocked(nodeId)) return false
-    const limits = videoReferenceLimits(videoModels.find(m => m.ref === target.model))
-    if ((image.size ?? 0) > limits.bytes) { showToast(`单张图片最多 ${limits.bytes / 1024 / 1024}MB`); return false }
-    if (target.role !== 'video') { addAttachments(nodeId, [image]); return true }
-    const refs = collectVideoReferences(nodeId, graph.nodes, graph.edges)
-    if (!refs.some(ref => ref.assetId === image.assetId) && refs.length >= limits.count) { showToast(`参考图总数最多 ${limits.count} 张`); return false }
-    const attachments = (target.attachments ?? []).some(a => a.assetId === image.assetId) ? target.attachments : [...target.attachments ?? [], { ...image }]
-    commitNodeFields(nodeId, { attachments, ...(frame ? { video: { ...target.video, [frame]: image.assetId } } : {}) })
-    return true
+    try {
+      if (target.role === 'image' || target.role === 'video') mentionReferencePatch(target, graph.nodes, graph.edges, [image], videoModels.find(model => model.ref === target.model), currentImageReferenceLimits(target))
+      const linked = graph.edges.some(edge => edge.from === sourceId && edge.to === nodeId && edge.kind !== 'version')
+      const connection = linked ? { nodes: graph.nodes, edges: graph.edges } : connectCanvasNodes(graph.nodes, graph.edges, sourceId, nodeId, 'right', 'left')
+      if (!connection.nodes || !connection.edges) throw new Error(connection.error)
+      const next = frame ? connection.nodes.map(node => node.id === nodeId ? { ...node, video: { ...node.video, [frame]: image.assetId } } : node) : connection.nodes
+      workflowGraph.flush()
+      graphRef.current = { nodes: next, edges: connection.edges }
+      setNodes(next); setEdges(connection.edges); workflowGraph.flush()
+      return true
+    } catch (error) { showToast(error instanceof Error ? error.message : '参考图添加失败，请重试。'); return false }
   }
 
   function videoReferencesFor(id: string) {
@@ -3724,7 +3748,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       if (viewportRef.current.workflowId !== workflowId) return []
       const node = graphRef.current.nodes.find((n) => n.id === id)
       if (!node) return []
-      const added = uniqueAttachments(uploaded)
+      const added = uploadedAttachmentNames(uploaded, files)
       const seen = new Set((node.attachments ?? []).map((a) => a.assetId))
       const attachments = [...node.attachments ?? [], ...added.filter((a) => !seen.has(a.assetId))]
       const model = videoModels.find((m) => m.ref === node.model)
@@ -3771,9 +3795,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       }
       if (!session.canSubmit(snap, explicit)) return false
       try {
-        const saveVersions = queuedSaveNodeVersions(nodeVersions, snap.nodes, graphRef.current.nodes, saved?.nodes ?? [], snap.edges, graphRef.current.edges)
+        const imageMerges = imageMerge.saveRequests({ nodes: snap.nodes, edges: snap.edges, groups: snap.groups ?? [] }, saved?.nodes ?? [])
+        const saveVersions = { ...imageMerge.sourceVersions(imageMerges), ...queuedSaveNodeVersions(nodeVersions, snap.nodes, graphRef.current.nodes, saved?.nodes ?? [], snap.edges, graphRef.current.edges) }
         const persisted = await saveCanvasWithImageRecovery(snap, {
-          save: snapshot => saveWorkflow(wfId, { ...snapshot, nodeVersions: saveVersions, resultEdits: resultTextEdits(snapshot.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snapshot.nodes.some(current => current.id === node.id)).map(node => node.id) }, timeout ? AbortSignal.timeout(timeout) : undefined),
+          save: snapshot => saveWorkflow(wfId, { ...snapshot, nodeVersions: saveVersions, ...(imageMerges.length ? { imageMerges } : {}), resultEdits: resultTextEdits(snapshot.nodes, saved?.nodes ?? []), deletedNodeIds: (saved?.nodes ?? []).filter(node => !snapshot.nodes.some(current => current.id === node.id)).map(node => node.id) }, timeout ? AbortSignal.timeout(timeout) : undefined),
           read: async () => {
             const detail = await getWorkflow(wfId, false, AbortSignal.timeout(10000))
             if (detail.workflow.id !== wfId) throw new Error('画布状态已变化')
@@ -4423,14 +4448,19 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const modelNames = useMemo(() => new Map(models.map((m) => [m.ref, m.name])), [models])
   const videoModelNames = useMemo(() => new Map(videoModels.map((m) => [m.ref, m.name])), [videoModels])
   function adoptNodeResult(id: string, item: NodeResult) {
-    if (!loaded || isAdminView() || statePreview || legacyRunStatus === 'running' || imageTaskLocked(id)) return false
+    if (!loaded || isAdminView() || statePreview || legacyRunStatus === 'running' || resultVersionLocked(id)) return false
     flushEditorDrafts()
     const node = graphRef.current.nodes.find(n => n.id === id)
     if (!node) return false
     commitNodeFields(id, resultAdoption(node, item))
     if (item.state) setRunStates(previous => node.role === 'video' && previous[id]?.status === 'failed' ? previous : ({ ...previous, [id]: item.state! }))
-    if (node.role !== 'video') showToast('已采用此结果，提示词与生成参数已恢复')
+    if (node.role !== 'video') showToast(node.role === 'image' && item.imageVersion?.prompt === undefined ? '已采用此图片版本' : '已采用此结果，提示词与生成参数已恢复')
     return true
+  }
+  function resultVersionLocked(id: string) {
+    if (imageTaskLocked(id)) return true
+    try { return !!videoSubmissionJournal().read(viewportRef.current.workflowId, id) || !!imageSubmissionJournal().read(viewportRef.current.workflowId, id) }
+    catch { return true }
   }
   function addResultToCanvas(id: string, item: NodeResult) {
     if (legacyRunStatus === 'running' || !item.assetId) return
@@ -4489,8 +4519,52 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }).catch(()=>undefined).finally(()=>{ticket.loading=false})
   })
   const batch=useCanvasBatch({workflowId:wfId,userId,enabled:loaded&&!isAdminView()&&!statePreview,nodes,edges,groups,models:videoModels,readGraph:workflowGraph.readGraph,seed:batchSeed,makeId:newNodeId,center:canvasCenterPosition,append:appendVideoBatch,update:setNodes,save:doSave,flush:flushEditorDrafts,onBatch:acceptVideoBatch,locate:focusTask})
+  function imageMergeBlocked(ids: readonly string[]) {
+    if (!loaded || !wfId || !userId || isAdminView() || statePreview) return '当前画布不能合并图片。'
+    if (legacyRunStatus === 'running' || runStarting || runStartPendingRef.current || saving || saveInFlightRef.current) return '请等待当前提交或保存完成后再合并图片。'
+    if (referenceUploadRef.current || taskImageUploadsRef.current || canvasUploads.isBusy() || canvasUploads.previews.some(preview => preview.status === 'ready')) return '素材仍在上传或等待放置，请完成素材操作后再合并图片。'
+    const graph = workflowGraph.readGraph(), activeBatch = batchActiveNodeIds(batch.batch, batch.locked)
+    try {
+      const videoJournal = videoSubmissionJournal(), imageJournal = imageSubmissionJournal()
+      for (const id of ids) {
+        const node = graph.nodes.find(item => item.id === id), run = videoRuns.get(id)
+        if (!node) return '参与合并或受影响的任务已不存在，请重新核对。'
+        if (['running', 'queued'].includes(runStates[id]?.status ?? '') || node.imageGeneration?.status === 'running' || run?.status === 'running' || videoRuns.isSubmitting(id) || activeBatch.has(id)
+          || videoJournal.read(wfId, id) || imageJournal.read(wfId, id)) return `任务「${node.title}」正在处理或提交结果待核对，请先完成核对后再合并。`
+      }
+    } catch { return '相关任务的本机提交记录无法核对，请保留记录并稍后重试。' }
+    return ''
+  }
+  async function applyImageMerge(plan: ImageMergePlan) {
+    workflowGraph.flush()
+    graphRef.current = { nodes: plan.graph.nodes, edges: plan.graph.edges }
+    setNodes(plan.graph.nodes); setEdges(plan.graph.edges); setGroups(plan.graph.groups); workflowGraph.flush()
+    posRef.current = new Map(plan.graph.nodes.map(node => [node.id, { x: node.x, y: node.y }]))
+    openingRef.current++; inspectionSequence.current++
+    setSelected(plan.targetIds[0] ?? null); setMultiSelected(new Set(plan.targetIds.length > 1 ? plan.targetIds : [])); setSelectedEdge(null)
+    setCtxMenu(null); setSettingsOpen(false); setInputNodeId(null); setInstrNodeId(null); setMention(null); setMediaPreviewNodeId(null)
+    return doSave(false)
+  }
+  const imageMerge = useImageMerge({ scope: `${userId ?? 0}:${wfId}`, entry: canvasEntry, readGeneration: () => saveSessionRef.current, readScope: () => loaded && viewportRef.current.workflowId && userId && !isAdminView() && !statePreview ? `${userId}:${viewportRef.current.workflowId}` : '',
+    readGraph: workflowGraph.readGraph, prepare: () => doSave(), flushDrafts: flushEditorDrafts, blocked: imageMergeBlocked, apply: applyImageMerge, makeId: newNodeId,
+    notify: showToast, videoModels, imageLimits: currentImageReferenceLimits })
+  function mergeSelectedImages() {
+    const graph = workflowGraph.readGraph(), ids = multiSelected.size ? [...multiSelected] : selected ? [selected] : []
+    imageMerge.openSelection(selectedImages(graph.nodes, new Set(ids)).map(node => node.id), selected ?? undefined)
+  }
+  function mergeContextImages() {
+    const menu = ctxMenu
+    setCtxMenu(null)
+    if (menu?.kind === 'node' && menu.nodeRole === 'image') imageMerge.openSameName(menu.nodeId)
+    else mergeSelectedImages()
+  }
   const videoRunIds = useMemo(() => new Map([...videoRuns.runs].map(([id, run]) => [id, run.id])), [videoRuns.runs])
-  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, legacyRunStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting, isLocked: imageTaskLocked }, historyIndexed, videoRunIds)
+  const resultHistory = useNodeResults(wfId, nodes, edges, runId, runStates, legacyRunStatus, { adopt: adoptNodeResult, add: addResultToCanvas, canAdopt: loaded && !isAdminView() && !statePreview && !runStarting, isLocked: resultVersionLocked }, historyIndexed, videoRunIds)
+  function viewContextImageVersions(event: ReactMouseEvent<HTMLButtonElement>) {
+    const id = ctxMenu?.nodeId
+    setCtxMenu(null)
+    if (id && graphRef.current.nodes.some(node => node.id === id && node.role === 'image')) resultHistory.open(event, id)
+  }
   const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
   const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
@@ -4591,6 +4665,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   return {
     batch,
+    imageMerge,
+    canMergeImages: loaded && !!wfId && !!userId && !isAdminView() && !statePreview && legacyRunStatus !== 'running',
+    mergeSelectedImages,
+    mergeContextImages,
+    viewContextImageVersions,
     saveFailure: isAdminView() || statePreview ? '' : saveFailure,
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,
     dismissSaveFailure, revealSaveFailure, retrySave, canvasLeave,
@@ -4750,6 +4829,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       category: selectionImageCategory(selectedImages(nodes, multiSelected.size ? multiSelected : new Set(selected ? [selected] : []))),
       onToggle: toggleSelectionMode,
       onCategory: setSelectedImageCategory,
+      onMerge: mergeSelectedImages,
+      mergeEnabled: loaded && !!wfId && !isAdminView() && !statePreview && legacyRunStatus !== 'running' && !imageMerge.busy,
     } satisfies CanvasSelectionTools,
     ctxClassification: {
       enabled: loaded && !!wfId && !isAdminView() && runStatus !== 'running',

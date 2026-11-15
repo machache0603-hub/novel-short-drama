@@ -133,7 +133,11 @@ func TestImageReferenceSelectionSurvivesSaveRoutingAndHistory(t *testing.T) {
 					}
 					for i, id := range wantIDs {
 						ref := request.References[i]
-						if ref.Name != id+".png" || ref.Mime != "image/png" || !bytes.Equal(ref.Data, assets.files[id]) {
+						wantName := id + ".png"
+						if id == "connected-current" {
+							wantName = source.Title + ".png"
+						}
+						if ref.Name != wantName || ref.Mime != "image/png" || !bytes.Equal(ref.Data, assets.files[id]) {
 							t.Fatalf("wrong original or order at position %d", i)
 						}
 					}

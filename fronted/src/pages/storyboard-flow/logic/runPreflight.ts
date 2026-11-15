@@ -10,6 +10,7 @@ import { selectedResultState } from './nodeResultSelection'
 import { isCanvasVideoModel } from './videoExecutionAdapters'
 import { canvasVideoMediaError } from './canvasVideoReferences'
 import { composerMedia } from './composerMedia'
+import { currentImage } from './imageTask'
 
 export interface RunIntent { retryRunId?: string; from: string; mode: 'single' | 'downstream' }
 export interface RunIssue { nodeId: string; title: string; message: string; category: string }
@@ -70,9 +71,10 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
       if (node.model && (node.model === 'mock' || !models.some(model => model.ref === node.model))) add(node.id, '文本模型已失效，请重新选择模型。', '模型')
       if (!node.model && !models.length) add(node.id, '尚无可用的文本模型，请先配置模型。', '模型')
     }
-    if (node.role === 'image' && !(node.attachments ?? []).some(item => item.kind === 'img')) {
+    if (node.role === 'image' && !currentImage(node)) {
       const generation = node.imageGeneration
-      if (generation?.status === 'running' && generation.paused) add(node.id, '图片任务已暂停，请打开任务并继续原任务。', '已暂停')
+      if (node.imageHistory?.length) add(node.id, '图片有多个版本或采用项已失效，请先明确采用一张图片。', '图片版本')
+      else if (generation?.status === 'running' && generation.paused) add(node.id, '图片任务已暂停，请打开任务并继续原任务。', '已暂停')
       else if (generation?.status === 'running') add(node.id, '图片正在生成，请等待完成后重新检查。', '生成中')
       else if (generation?.status === 'failed') add(node.id, generationError(generation.error || '图片生成失败'), '生成失败')
       else if (node.imageDisplayOnly) add(node.id, '图片素材尚未添加，请定位任务添加图片。', '图片素材')
@@ -83,7 +85,7 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
     for (const match of input.matchAll(/\{\{参考图:([^}]+)\}\}/g)) if (!refs.some(item => item.assetId === match[1] || item.previousAssetIds?.includes(match[1]))) add(node.id, `输入引用的参考图已不在附件中（${match[1]}），请重新选择图片。`, '引用')
     for (const match of input.matchAll(/\{\{图片:([^:}]+):([^}]+)\}\}/g)) {
       const source = byId.get(match[1])
-      if (!source || !(source.attachments ?? []).some(item => item.kind === 'img' && (source.role === 'image' || item.name === match[2]))) add(node.id, `引用图片「${match[2]}」不存在，请重新插入引用。`, '引用')
+      if (!source || !(source.role === 'image' ? currentImage(source) : (source.attachments ?? []).some(item => item.kind === 'img' && item.name === match[2]))) add(node.id, `引用图片「${match[2]}」不存在或尚未明确采用版本，请重新选择图片。`, '引用')
     }
     const model = node.role === 'video' ? videoModels.find(item => item.ref === node.model) : undefined
     const referenceAttachments = isCanvasVideoModel(model)
@@ -92,7 +94,7 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
     for (const match of input.matchAll(/\{\{附件:([^}]+)\}\}/g)) {
       const matches = referenceAttachments.filter(item => item.name === match[1])
       if (!matches.length) add(node.id, `本任务附件「${match[1]}」不存在，请重新添加。`, '引用')
-      else if (isCanvasVideoModel(model) && matches.length > 1) add(node.id, `附件「${match[1]}」对应多个素材，请移除重名素材后重新引用。`, '引用')
+      else if (matches.length > 1) add(node.id, `附件「${match[1]}」对应多个素材，请通过参考图菜单按图片重新引用。`, '引用')
     }
   }
   return { intent, issues, count: nodes.filter(node => execute.has(node.id)).length, videoCount: nodes.filter(node => execute.has(node.id) && node.role === 'video').length }

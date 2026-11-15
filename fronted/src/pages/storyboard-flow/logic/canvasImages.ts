@@ -5,7 +5,7 @@ export function canvasImageNodes(items: NodeAttachment[], position: { worldX: nu
   return items.map((attachment, index) => {
     const moved = positions?.get(attachment.assetId)
     const node: FlowNode = {
-      id: nextId(), title: attachment.name, role: attachment.kind === 'img' ? 'image' : 'input', imageDisplayOnly: attachment.kind === 'img', mediaDisplayOnly: attachment.kind !== 'img', icon: attachment.kind === 'video' ? 'shot' : attachment.kind === 'audio' ? 'audio' : 'image', io: attachment.kind !== 'img',
+      id: nextId(), title: attachment.name, titleSource: 'user', role: attachment.kind === 'img' ? 'image' : 'input', imageDisplayOnly: attachment.kind === 'img', mediaDisplayOnly: attachment.kind !== 'img', icon: attachment.kind === 'video' ? 'shot' : attachment.kind === 'audio' ? 'audio' : 'image', io: attachment.kind !== 'img',
       x: moved?.x ?? position.worldX + (index % 3) * 320, y: moved?.y ?? position.worldY + Math.floor(index / 3) * 260,
       model: '', instructions: '', instr: '', input: '', reads: [], writes: [],
     }

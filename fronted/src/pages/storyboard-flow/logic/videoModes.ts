@@ -1,6 +1,6 @@
 import type { ApiVideoMode, ApiVideoModel } from '../../../api/workflow'
 import { assetPreviewUrl } from '../../../api/asset'
-import { currentImage } from './imageTask'
+import { imageNodeName, imageNodeReference } from './imageNaming'
 import type { FlowEdge, FlowNode, NodeAttachment, VideoParams } from './types'
 import { isCanvasVideoModel } from './videoExecutionAdapters'
 import { CANVAS_IMAGE_BYTES, canvasVideoReferenceMode } from './canvasVideoReferences'
@@ -52,12 +52,12 @@ export function collectVideoReferences(id: string, nodes: FlowNode[], edges: Flo
   for (const node of [own, ...edges.filter((e) => e.to === id && e.kind !== 'version').map((e) => nodes.find((n) => n.id === e.from))]) {
     if (!node) continue
     const linkedImage = node.role === 'image' && node.id !== id
-    const selectedImage = linkedImage ? currentImage(node) : undefined
-    const attachments = linkedImage ? selectedImage ? [selectedImage.attachment] : [] : node.attachments ?? []
+    const selectedImage = node.role === 'image' ? imageNodeReference(node) : undefined
+    const attachments = node.role === 'image' ? selectedImage ? [selectedImage] : [] : node.attachments ?? []
     for (const att of attachments) {
       if (att.kind !== 'img' || seen.has(att.assetId)) continue
       seen.add(att.assetId)
-      refs.push({ ...att, thumb: assetPreviewUrl(att.assetId), source: node.id === id ? '已上传' : node.title, own: node.id === id, ...(node.id !== id ? { sourceNodeId: node.id } : {}), ...(linkedImage ? { nodeId: node.id, displayName: node.title, previousAssetIds: node.imageHistory?.map(version => version.attachment.assetId) ?? [] } : {}) })
+      refs.push({ ...att, thumb: assetPreviewUrl(att.assetId), source: node.id === id ? '已上传' : node.title, own: node.id === id, ...(node.id !== id ? { sourceNodeId: node.id } : {}), ...(linkedImage ? { nodeId: node.id, displayName: imageNodeName(node), previousAssetIds: node.imageHistory?.map(version => version.attachment.assetId) ?? [] } : {}) })
     }
   }
   return refs

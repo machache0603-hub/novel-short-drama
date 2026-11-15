@@ -79,6 +79,7 @@
 | `docs/canvas-management.md` | 画布菜单与回收站 |
 | `docs/canvas-batch.md` | 画布批量视频任务、豆包整批准备 |
 | `docs/canvas-mentions.md` | 编辑栏 @ 引用来源 |
+| `docs/image-naming-and-merge.md` | 图片命名、采用版本与确认合并 |
 | `docs/reference-matching.md` | 参考图一键匹配 |
 | `docs/media-cache.md` | 画布媒体缓存、首屏与下载 |
 | `docs/task-state-preview.md` | 任务块样式测试画布 |

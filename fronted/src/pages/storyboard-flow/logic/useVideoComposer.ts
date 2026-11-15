@@ -4,6 +4,7 @@ import type { NodeView, NodeAttachment } from './types'
 import type { VideoReference } from './videoModes'
 import { chipHtml, mentionQueryInEditor, placeCaretAtEnd, refHtmlToText, refTextToHtml, refreshReferenceChips, selectMentionRange } from './refInput'
 import { videoInputMetas, videoInputReferences } from './videoInputReferences'
+import { imageNodeToken } from './imageNaming'
 import type { VideoInputReference } from './videoInputReferences'
 import type { ComposerReferenceSources } from './composerReferenceSources'
 import { captureReferenceInsertion, restoreReferenceInsertion, type ReferenceInsertion } from './referenceInsertion'
@@ -162,7 +163,9 @@ export function useVideoComposer(node: Pick<NodeView, 'id' | 'role' | 'attachmen
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true })
       return false
     }
-    const selected = [...new Map(items.map(item => [item.assetId, item])).values()].map(item => references.find(ref => ref.assetId === item.assetId) ?? { ...item, token: `{{参考图:${item.assetId}}}`, thumb: assetPreviewUrl(item.assetId), source: '本任务参考图' })
+    const selected = [...new Map(items.map(item => [item.assetId, item])).values()].map(item => sourceId
+      ? { ...item, nodeId: sourceId, token: imageNodeToken(sourceId, item.name), thumb: assetPreviewUrl(item.assetId), source: '画布图片' }
+      : references.find(ref => ref.assetId === item.assetId) ?? { ...item, token: `{{参考图:${item.assetId}}}`, thumb: assetPreviewUrl(item.assetId), source: '本任务参考图' })
     insertReferences(selected)
     // The picker closes outside the editor. Commit now as well as on blur so
     // closing/switching the editor immediately cannot lose these references.

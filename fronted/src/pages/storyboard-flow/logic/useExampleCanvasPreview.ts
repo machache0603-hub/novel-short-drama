@@ -4,6 +4,7 @@ import { routeWorkflowEdges } from './edgeRouting'
 import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM } from './canvasViewport'
 import { nodePortViews } from './nodePorts'
 import { exampleAssetURL, type PublishedExample } from '../../../api/exampleCanvas'
+import { currentImage } from './imageTask'
 
 export function useExampleCanvasPreview(example: PublishedExample) {
  const { lockSelection, unlockSelection } = useCanvasSelectionLock()
@@ -16,7 +17,7 @@ export function useExampleCanvasPreview(example: PublishedExample) {
   const workflow = example.detail.workflow
   const nodes = workflow.nodes.map(node => {
    const result = example.detail.lastRun?.states[node.id]
-   const image = node.imageHistory?.find(image => image.id === node.imageCurrentId) ?? node.imageHistory?.at(-1)
+   const image = currentImage(node)
    const media = image?.attachment ?? (node.mediaDisplayOnly ? node.attachments?.[0] : undefined)
    const assetId = media?.assetId || result?.outputAssetId
    const mime = media?.mime || result?.outputMime || (media?.kind === 'img' ? 'image/' : media?.kind === 'video' ? 'video/' : media?.kind === 'audio' ? 'audio/' : '')

@@ -90,6 +90,8 @@ test('each image in a batch keeps its own moved position and server attachment o
   const nodes = canvasImageNodes(placed.assets.map(a => ({ assetId: a.id, name: a.name, kind: a.kind })), target, () => `node-${++next}`, '', placed.positions)
   assert.deepEqual(nodes.map(node => ({ x: node.x, y: node.y })), [{ x: 90, y: 300 }, { x: -210, y: -70 }])
   assert.deepEqual(nodes.map(node => node.attachments[0].assetId), ['a', 'b'])
+  assert.deepEqual(nodes.map(node => node.title), ['第一张.png', '第二张.png'])
+  assert.deepEqual(nodes.map(node => node.attachments[0].name), ['第一张.png', '第二张.png'])
 })
 
 test('network failure and manual retry retain preview identity and position', async context => {

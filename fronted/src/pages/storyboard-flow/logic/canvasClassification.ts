@@ -15,6 +15,8 @@ export interface CanvasClassificationTools {
 export interface CanvasSelectionTools extends CanvasClassificationTools {
   mode: boolean
   onToggle: () => void
+  onMerge?: () => void
+  mergeEnabled?: boolean
 }
 export function selectedImages(nodes: readonly FlowNode[], ids: ReadonlySet<string>) {
   return nodes.filter(node => ids.has(node.id) && (node.role === 'image' || node.imageDisplayOnly))

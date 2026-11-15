@@ -1,12 +1,20 @@
 import type { ApiRun, ApiImageVersion } from '../../../api/workflow'
 import type { FlowNode, FlowEdge, NodeRun } from './types'
 import { assetRawUrl } from '../../../api/asset'
+import { imageVersions } from './imageTask'
+import { imageNodeName } from './imageNaming'
 
 export interface NodeResult {
  id: string; nodeId: string; runId?: string; createdAt: string; output: string
  assetId?: string; name?: string; state?: NodeRun; url?: string; mime?: string; prompt?: string; model?: string
  params?: Record<string, unknown>; references?: string[]; truncated?: boolean
  imageVersion?: ApiImageVersion
+ sourceLabel?: '生成图片' | '上传图片' | '资产图片' | '素材副本'
+}
+export function imageVersionSourceLabel(version: ApiImageVersion): NodeResult['sourceLabel'] {
+ if(version.source==='generated')return '生成图片'
+ if(version.source==='upload')return '上传图片'
+ return version.snapshotTruncated || version.prompt!==undefined || version.model || version.params || version.references?.length ? '素材副本' : '资产图片'
 }
 export function resultFromRun(nodeId: string, runId: string, createdAt: string, state: NodeRun): NodeResult {
  const snapshot = state.videoSnapshot ?? state.inputSnapshot
@@ -19,11 +27,12 @@ export function resultFromRun(nodeId: string, runId: string, createdAt: string, 
 export function collectNodeResults(nodes: FlowNode[], edges: FlowEdge[], runs: ApiRun[], runId: string, states: Record<string, NodeRun>, nodeRunIds?: ReadonlyMap<string, string>) {
  const own = new Map<string, NodeResult[]>()
  for (const node of nodes) {
-  if (node.imageDisplayOnly || node.mediaDisplayOnly) continue
+  if (node.mediaDisplayOnly) continue
   if (node.role === 'image') {
-   own.set(node.id, (node.imageHistory ?? []).filter(v => v.source === 'generated').map(v => ({id:v.id,nodeId:node.id,createdAt:v.createdAt,output:'',assetId:v.attachment.assetId,name:v.attachment.name,url:assetRawUrl(v.attachment.assetId),mime:v.attachment.mime ?? 'image/png',prompt:v.snapshotTruncated?undefined:v.prompt,model:v.model,params:v.params,references:v.references?.map(ref=>ref.name),imageVersion:v,truncated:v.snapshotTruncated})))
+   own.set(node.id, imageVersions(node).map(v => ({id:v.id,nodeId:node.id,createdAt:v.createdAt,output:'',assetId:v.attachment.assetId,name:imageNodeName(node),url:assetRawUrl(v.attachment.assetId),mime:v.attachment.mime ?? 'image/png',prompt:v.snapshotTruncated?undefined:v.prompt,model:v.model,params:v.params,references:v.references?.map(ref=>ref.name),imageVersion:v,truncated:v.snapshotTruncated,sourceLabel:imageVersionSourceLabel(v)})))
    continue
   }
+  if (node.imageDisplayOnly) continue
   const values: NodeResult[] = (node.resultHistory ?? []).map(v=>resultFromRun(node.id,v.runId,v.createdAt,v.state))
   // Older runs first; retained outputs are deduplicated by generation ID / asset ID.
   for (const run of [...runs].reverse()) {

@@ -22,6 +22,7 @@ export interface FlowNode {
   outputs?: NodePort[] | null
   id: string
   title: string
+  titleSource?: 'auto' | 'user'
   icon: string
   io: boolean
   x: number

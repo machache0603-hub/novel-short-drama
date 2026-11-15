@@ -12,8 +12,9 @@ export function currentImage(node: FlowNode) {
   const history = imageVersions(node)
   if (node.imageCurrentId) return history.find(item => item.id === node.imageCurrentId)
   const displayedAssetId = node.attachments?.find(item => item.kind === 'img')?.assetId
-  return history.find(item => item.attachment.assetId === displayedAssetId)
-    ?? history[0]
+  const displayed = history.filter(item => item.attachment.assetId === displayedAssetId)
+  // 旧单图可直接兼容；多版缺少明确采用项时不猜第一版。
+  return displayed.length === 1 ? displayed[0] : history.length === 1 ? history[0] : undefined
 }
 export function adoptImage(node: FlowNode, id: string): Partial<FlowNode> {
   const history = imageVersions(node), version = history.find(item => item.id === id)
@@ -35,7 +36,8 @@ export function generatedImagePatch(node: FlowNode, result: Pick<FlowNode, 'imag
 export function appendImage(node: FlowNode, attachment: NodeAttachment, source: 'upload' | 'asset', id: string, createdAt: string): Partial<FlowNode> {
   const history = imageVersions(node)
   const version: ApiImageVersion = { id, attachment: { ...attachment }, createdAt, source }
-  return { imageHistory: [...history, version], imageCurrentId: id, attachments: [{ ...attachment }], title: !history.length && (!node.title.trim() || node.title === '图片块' || node.title === '图片') ? attachment.name : node.title }
+  const useUploadName = !history.length && node.titleSource !== 'user' && (!node.title.trim() || node.titleSource === 'auto' && /^(?:图片块?|图片 \d+)$/u.test(node.title.trim()))
+  return { imageHistory: [...history, version], imageCurrentId: id, attachments: [{ ...attachment }], title: useUploadName ? attachment.name : node.title, ...(useUploadName ? { titleSource: 'user' } : {}) }
 }
 export function imageFileError(files: File[], single = true, limits?: ApiImageReferenceLimits) {
   if (!files.length) return '请选择图片。'

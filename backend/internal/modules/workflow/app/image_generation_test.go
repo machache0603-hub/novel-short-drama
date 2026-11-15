@@ -159,7 +159,7 @@ func TestImageGenerationConsumesConnectedCurrentImage(t *testing.T) {
 	}
 	select {
 	case req := <-captured:
-		if req.Prompt != "第1张参考图" || len(req.References) != 1 || req.References[0].Name != "新图.png" || !bytes.Equal(req.References[0].Data, assets.files["b"]) {
+		if req.Prompt != "第1张参考图" || len(req.References) != 1 || req.References[0].Name != source.Title+".png" || !bytes.Equal(req.References[0].Data, assets.files["b"]) {
 			t.Fatalf("wrong current reference: %+v", req.References)
 		}
 	case <-time.After(time.Second):

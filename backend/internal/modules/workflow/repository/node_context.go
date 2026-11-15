@@ -310,6 +310,17 @@ func validateNodePatches(idx *nodeGraphIndex, patches []domain.NodeDraftPatch) e
 }
 
 func checkStoredNodeVersions(incoming *WorkflowFile, current *nodeGraphIndex) error {
+	for id, expected := range incoming.ExpectedImageMergeStates {
+		node, exists := current.nodes[id]
+		if !exists {
+			return domain.ErrNodeConflict
+		}
+		actual, err := domain.ImageMergeState(node, current.incoming[id]...)
+		if err != nil || actual != expected {
+			return domain.ErrNodeConflict
+		}
+	}
+	incoming.ExpectedImageMergeStates = nil // 一次性提交条件不能留在节点缓存或后续普通保存中。
 	provided := map[string]bool{}
 	incomingEdges := map[string][]domain.EdgeDTO{}
 	for _, edge := range incoming.Workflow.Edges {
@@ -408,6 +419,10 @@ func sameNodeDrafts(idx *nodeGraphIndex, patches []domain.NodeDraftPatch, edges 
 	for _, patch := range patches {
 		old, exists := idx.nodes[patch.Node.ID]
 		if !exists {
+			return false
+		}
+		// 命名不推进内容版本，但新任务仍须采用本次提交的标题与命名来源。
+		if patch.Node.Title != old.Title || patch.Node.TitleSource != old.TitleSource {
 			return false
 		}
 		incoming := idx.incoming[patch.Node.ID]

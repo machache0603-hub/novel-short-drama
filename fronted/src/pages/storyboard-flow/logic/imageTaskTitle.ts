@@ -142,8 +142,9 @@ export function imagePromptTitle(prompt: string): string {
   return name.length > 19 ? `${name.slice(0, 18).join('')}…` : chosen.name
 }
 
-export function imageTaskTitle(node: Pick<FlowNode, 'title' | 'role' | 'imageDisplayOnly' | 'mediaDisplayOnly'>, prompt: string): string {
+export function imageTaskTitle(node: Pick<FlowNode, 'title' | 'role' | 'imageDisplayOnly' | 'mediaDisplayOnly' | 'titleSource'>, prompt: string): string {
   if (node.role !== 'image' || node.imageDisplayOnly || node.mediaDisplayOnly) return ''
+  if (node.titleSource === 'user' || node.titleSource !== 'auto' && node.title.trim()) return ''
   if (!/^(?:图片|图片块|图片 [1-9]\d*)?$/u.test(node.title.trim())) return ''
   return imagePromptTitle(prompt)
 }

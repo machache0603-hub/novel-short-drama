@@ -516,6 +516,9 @@ func (s *service) saveCanvas(ctx context.Context, id string, req SaveReq, result
 		return domain.ImageStateStage(err, "incoming")
 	}
 	preserveCanvasNodes(&req, f.Workflow)
+	if err := s.prepareCanvasImageMerges(ctx, id, &req, &f); err != nil {
+		return err
+	}
 	if err := validateGraph(req.Nodes, req.Edges); err != nil {
 		return err
 	}

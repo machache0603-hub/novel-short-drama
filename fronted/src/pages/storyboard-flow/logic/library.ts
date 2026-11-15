@@ -4,6 +4,7 @@ import type { NodeRole } from './types'
 // 新建节点时可引用的模板形态(空白任务或后端模板库条目)
 export interface NodeSeed {
   title: string
+  titleSource?: 'auto' | 'user'
   icon?: string
   instructions?: string
   instr?: string

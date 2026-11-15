@@ -39,3 +39,4 @@
 .mediaFrame .mediaTools button:hover,.mediaFrame .mediaTools a:hover,.mediaFrame .playback button:hover:not(:disabled),.mediaFrame .adopt:hover:not(:disabled){background:#454545;color:#fff}
 .mediaFrame .mediaTools button:focus-visible,.mediaFrame .mediaTools a:focus-visible{background:#454545;color:#fff;outline:2px solid #fff;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.mediaFrame .mediaTools button,.mediaFrame .mediaTools a{transition:none}}
+.sourceLabel { color: var(--ink-2); font-size: 11px; }

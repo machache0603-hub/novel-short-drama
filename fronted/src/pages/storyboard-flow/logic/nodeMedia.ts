@@ -1,6 +1,6 @@
 import { assetRawUrl } from '../../../api/asset'
 import { imageGenerationProgress } from './imageGenerationProgress'
-import { currentImage } from './imageTask'
+import { imageNodeReference } from './imageNaming'
 import type { FlowNode, NodeMedia, NodeRole, NodeRun, NodeView } from './types'
 
 export function videoGenerationState(node: Pick<NodeView, 'role' | 'mediaItems' | 'statusCls'>) {
@@ -36,8 +36,8 @@ export function nodeMediaItems(node: FlowNode, run?: NodeRun): NodeMedia[] {
     items.push({ assetId: run.outputAssetId, name: `${node.title} · 生成结果`, mime: run.outputMime, url: assetRawUrl(run.outputAssetId), kind: run.outputMime?.toLowerCase().startsWith('video/') ? 'video' : 'image', source: 'output' })
   }
   const seen = new Set(items.map((item) => item.assetId))
-  const selectedImage = node.role === 'image' ? currentImage(node) : undefined
-  const attachments = node.role === 'image' ? selectedImage ? [selectedImage.attachment] : [] : node.attachments ?? []
+  const selectedImage = node.role === 'image' ? imageNodeReference(node) : undefined
+  const attachments = node.role === 'image' ? selectedImage ? [selectedImage] : [] : node.attachments ?? []
   for (const attachment of attachments) {
     const kind = attachment.mime?.toLowerCase().startsWith('video/') || attachment.kind === 'video' ? 'video'
       : attachment.mime?.toLowerCase().startsWith('image/') || attachment.kind === 'img' ? 'image' : attachment.kind === 'audio' ? 'audio' : null

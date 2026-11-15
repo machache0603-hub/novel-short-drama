@@ -13,22 +13,23 @@ import (
 type WorkflowFile struct {
 	NodeSubmissions map[string]domain.NodeSubmissionRecord `json:"nodeSubmissions,omitempty"`
 	// 图片独立受理记录；PG 整图保存同样保留该命名空间，文件模式存放在 .node-image-submissions。
-	NodeImageSubmissions map[string]domain.NodeSubmissionRecord `json:"nodeImageSubmissions,omitempty"`
-	IndependentRuns      map[string]domain.RunDTO               `json:"independentRuns,omitempty"`
-	NodeDraftSequence    uint64                                 `json:"nodeDraftSequence,omitempty"`
-	ExpectedNodeVersions map[string]string                      `json:"-"`
-	TrashedAt            string                                 `json:"trashedAt,omitempty"`
-	VideoBatch           *VideoBatchRecord                      `json:"videoBatch,omitempty"`
-	VideoBatchHistory    []domain.VideoBatchDTO                 `json:"videoBatchHistory,omitempty"`
-	DeletedNodeHistory   []domain.NodeDTO                       `json:"deletedNodeHistory,omitempty"`
-	RunSummaries         []domain.RunSummaryDTO                 `json:"runSummaries,omitempty"`
-	RunIDs               []string                               `json:"runIds,omitempty"`
-	LastRunID            string                                 `json:"lastRunId,omitempty"`
-	OwnerID              int64                                  `json:"ownerId"`
-	Workflow             domain.WorkflowDTO                     `json:"workflow"`
-	Memory               []domain.MemoryEntry                   `json:"memory"`
-	LastRun              *domain.RunDTO                         `json:"lastRun,omitempty"`
-	Runs                 []domain.RunDTO                        `json:"runs,omitempty"`
+	NodeImageSubmissions     map[string]domain.NodeSubmissionRecord `json:"nodeImageSubmissions,omitempty"`
+	IndependentRuns          map[string]domain.RunDTO               `json:"independentRuns,omitempty"`
+	NodeDraftSequence        uint64                                 `json:"nodeDraftSequence,omitempty"`
+	ExpectedNodeVersions     map[string]string                      `json:"-"`
+	ExpectedImageMergeStates map[string]string                      `json:"-"` // 仅本次保存：包含普通块的合并CAS，不落盘。
+	TrashedAt                string                                 `json:"trashedAt,omitempty"`
+	VideoBatch               *VideoBatchRecord                      `json:"videoBatch,omitempty"`
+	VideoBatchHistory        []domain.VideoBatchDTO                 `json:"videoBatchHistory,omitempty"`
+	DeletedNodeHistory       []domain.NodeDTO                       `json:"deletedNodeHistory,omitempty"`
+	RunSummaries             []domain.RunSummaryDTO                 `json:"runSummaries,omitempty"`
+	RunIDs                   []string                               `json:"runIds,omitempty"`
+	LastRunID                string                                 `json:"lastRunId,omitempty"`
+	OwnerID                  int64                                  `json:"ownerId"`
+	Workflow                 domain.WorkflowDTO                     `json:"workflow"`
+	Memory                   []domain.MemoryEntry                   `json:"memory"`
+	LastRun                  *domain.RunDTO                         `json:"lastRun,omitempty"`
+	Runs                     []domain.RunDTO                        `json:"runs,omitempty"`
 }
 
 type VideoBatchRecord struct {

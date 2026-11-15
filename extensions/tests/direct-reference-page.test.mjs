@@ -90,7 +90,7 @@ test('JPEG 元数据决定直传文件后缀和资源格式，原 .png 名称不
   f.sandbox.fetch=async()=>({ok:true,json:async()=>({Result:{Results:[{Uri:'service/reference.png',UriStatus:2000}]}})});
   f.modules.MMT.H.ResourceRegister=async request=>{
     const info=request.resource_list[0].meta.image_meta.image_info;
-    assert.equal(info.format,'jpeg');assert.match(info.file_name,/\.jpg$/);
+    assert.equal(info.format,'jpeg');assert.equal(info.file_name,'原素材.jpg');
     return {code:0,data:{'service/reference.png':{resource_id:'registered'}}};
   };
   const payload={...f.payload,ticketId:prepared.ticket.id};
@@ -128,6 +128,75 @@ test('native registration commits the existing upload without adding an attachme
   assert.equal(result.resource.uri, 'service/reference.png')
   assert.equal((await f.run('register', payload)).ok, true)
   assert.equal(registrations, 1)
+})
+
+test('同名参考图按原URI绑定，用户名称用于原生登记与旧组件附件而非技术序号', async () => {
+  for (const native of [true, false]) {
+    const f = fixture('tos-d-x-lf.snssdk.com'), attachments = [], infos = []
+    const store = { state: { preprocessTaskMap: {} }, getState() { return this.state }, setState(change) { this.state = change(this.state) } }
+    const oldRuntime = f.sandbox.__mojianPageRuntimeV1.get()
+    f.sandbox.__mojianPageRuntimeV1 = { get: () => ({ ...oldRuntime, resolve(kind) {
+      if (kind === 'store') return () => store
+      if (kind === 'attachmentStates') return entries => entries.map(entry => ({ ...entry, status: 'Normal', uploadPercent: 100 }))
+      return oldRuntime.resolve(kind)
+    } }) }
+    f.runtime.actions.getAttachments = () => attachments
+    f.runtime.actions.addAttachmentDirectly = input => {
+      const localKey = 'local-' + attachments.length
+      attachments.push({ ...input, localKey })
+      store.state.preprocessTaskMap[localKey] = { key: input.fileKey }
+    }
+    f.payload.job.referenceMode = native ? 'canvas-v1' : 'legacy'
+    f.payload.job.references = ['a', 'b'].map(sha256 => ({ name: '人物 林昭.png', sha256 }))
+    f.modules.MMT.H.ResourceRegister = async request => {
+      infos.push(request.resource_list[0])
+      return { code: 0, data: { [request.resource_list[0].uri]: { resource_id: 'resource-' + infos.length } } }
+    }
+    for (let index = 0; index < 2; index++) {
+      const uri = `service/reference-${index}.png`
+      f.sandbox.fetch = async raw => {
+        const action = new URL(raw, f.sandbox.location.href).searchParams.get('Action')
+        return { ok: true, json: async () => ({ Result: action === 'ApplyImageUpload'
+          ? { UploadAddress: { StoreInfos: [{ StoreUri: uri, Auth: 'auth' }], UploadHosts: ['tos-d-x-lf.snssdk.com'], SessionKey: 'session-' + index } }
+          : { Results: [{ Uri: uri, UriStatus: 2000 }] } }) }
+      }
+      const payload = { ...f.payload, index, meta: { ...f.payload.meta, sha256: index ? 'b' : 'a', preview: 'data:image/jpeg;base64,YQ==' } }
+      const first = await f.run('prepare', payload)
+      assert.equal(first.ok, true)
+      payload.ticketId = first.ticket.id
+      assert.equal((await f.run('commit', payload)).ok, true)
+      assert.equal((await f.run(native ? 'register' : 'bind', payload)).ok, true)
+      assert.equal(infos[index].uri, uri)
+      assert.equal(infos[index].meta.image_meta.image_info.file_name, '人物 林昭.png')
+      if (!native) {
+        assert.equal((await f.run('bind', payload)).ok, true, '重复核对只认原URI')
+        infos.pop()
+        assert.equal(attachments[index].fileName, '人物 林昭.png')
+        assert.equal(attachments[index].fileKey, uri)
+      }
+    }
+    assert.equal(native ? attachments.length : new Set(attachments.map(item => item.localKey)).size, native ? 0 : 2)
+  }
+})
+
+test('参考图名字截断保留正确扩展名，SHA不一致在上传前拒绝', async () => {
+  const f = fixture('tos-d-x-lf.snssdk.com')
+  f.payload.job.referenceMode = 'canvas-v1'
+  f.payload.job.references = [{ name: '人物'.repeat(180) + '.webp', sha256: 'different' }]
+  assert.equal((await f.run('prepare', f.payload)).code, 'uncertain')
+  assert.equal(f.requests, 0)
+  f.payload.job.references[0].sha256 = f.payload.meta.sha256
+  const first = await f.run('prepare', f.payload), payload = { ...f.payload, ticketId: first.ticket.id }
+  f.sandbox.fetch = async () => ({ ok: true, json: async () => ({ Result: { Results: [{ Uri: 'service/reference.png', UriStatus: 2000 }] } }) })
+  f.modules.MMT.H.ResourceRegister = async request => {
+    const name = request.resource_list[0].meta.image_meta.image_info.file_name
+    assert.ok(name.length <= 255)
+    assert.ok(name.endsWith('.png'))
+    assert.ok(!/[\uD800-\uDBFF]$/.test(name.slice(0, -4)))
+    return { code: 0, data: { 'service/reference.png': { resource_id: 'r' } } }
+  }
+  assert.equal((await f.run('commit', payload)).ok, true)
+  assert.equal((await f.run('register', payload)).ok, true)
 })
 
 for (const host of ['tos-hl-x.snssdk.com', 'tos-lf-x.snssdk.com', 'tos-d-x-lf.snssdk.com', 'tos-lq-x.bytedancevod.com', 'tos-d-cm-hl.snssdk.com', 'tos-d-ct-lf.snssdk.com', 'tos-d-cu-lq.bytedancevod.com', 'tos-nc2-slb1.bytecdn.cn', 'tos-nc2-slb2.bytecdn.cn', 'tos-lf-x-tob.bytecdn.cn', 'tos-lq-x-tob.bytecdn.cn', 'tos-hl-x-tob.bytecdn.cn']) {

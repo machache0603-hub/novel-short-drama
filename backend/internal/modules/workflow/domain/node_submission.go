@@ -87,6 +87,7 @@ var (
 func NodeTaskRevision(node NodeDTO, incoming ...EdgeDTO) string {
 	node.TaskRevision = ""
 	node.Title, node.Icon, node.ImageCategory = "", "", ""
+	node.TitleSource = ""
 	node.X, node.Y = 0, 0
 	node.ResultHistory, node.ImageHistory, node.ImageGeneration = nil, nil, nil
 	node.ImagePreset = nil

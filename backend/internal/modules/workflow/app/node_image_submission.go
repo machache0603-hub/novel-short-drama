@@ -214,14 +214,19 @@ func (s *service) prepareNodeImage(ctx context.Context, input domain.NodeTaskCon
 		if !exists || edge.Kind == "version" {
 			continue
 		}
-		if source.Role == roleImage || source.MediaDisplayOnly {
-			// 只规范化实际参考来源；采用版本是权威附件，不能选中 B 却上传旧附件 A。
+		if source.MediaDisplayOnly {
+			// 保留独立图片入口既有的媒体规范化，不扩展到其他通道的命名流程。
 			one := []NodeDTO{source}
 			if err := normalizeImageNodes(one); err != nil {
 				return nil, err
 			}
 			source = one[0]
 		}
+		current, err := namedImageReferenceSource(source)
+		if err != nil {
+			return nil, err
+		}
+		source = current
 		if !added[source.ID] {
 			added[source.ID] = true
 			graph.Nodes = append(graph.Nodes, source)

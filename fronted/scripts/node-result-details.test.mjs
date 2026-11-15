@@ -16,7 +16,7 @@ function load(name, imports) {
   return module.exports
 }
 class ApiError extends Error { constructor(status) { super(`HTTP ${status}`); this.status = status } }
-const { resultFromRun } = load('nodeResults', { '../../../api/asset': { assetRawUrl: id => '/assets/' + id } })
+const { resultFromRun } = load('nodeResults', { '../../../api/asset': { assetRawUrl: id => '/assets/' + id }, './imageTask': { imageVersions: node => node.imageHistory ?? [] }, './imageNaming': { imageNodeName: node => node.title } })
 const fullState = {
   status: 'done', output: '', outputAssetId: 'asset-v1', outputMime: 'video/mp4', generationId: 'gen-v1',
   videoSnapshot: { prompt: '第一段\n第二段', model: 'video:model', params: { durationSec: 15 }, references: [] },
@@ -159,4 +159,13 @@ test('单版本接口拒绝时不回退读取完整画布', async () => {
   const { details, calls } = setup({ detail: () => { throw new ApiError(403) } })
   await assert.rejects(details.load(preview()),/HTTP 403/)
   assert.deepEqual(calls.map(call=>call.kind),['detail'])
+})
+
+test('素材副本只按保留目标的新版本ID读取完整快照，不冒充来源generated或回读已删来源', async () => {
+  const version = { id:'copied-version', source:'asset', attachment:{ assetId:'same-original-asset', name:'用户命名.png', kind:'img' }, prompt:'源完整提示词', model:'source-image-model', params:{resolution:'2K'}, references:[{assetId:'reference',name:'参考图'}] }
+  const { details, calls } = setup({ detail: () => ({ imageHistory:[version] }) })
+  const item = { id:'copied-version', nodeId:'retained-target', assetId:'same-original-asset', imageVersion:{id:'copied-version',source:'asset',snapshotTruncated:true}, truncated:true }
+  const full = await details.load(item)
+  assert.equal(full.imageVersion.source,'asset'); assert.equal(full.imageVersion.prompt,'源完整提示词'); assert.deepEqual(full.imageVersion.params,version.params)
+  assert.deepEqual(calls,[{kind:'detail',workflowId:'workflow-1',nodeId:'retained-target',resultId:'copied-version'}])
 })

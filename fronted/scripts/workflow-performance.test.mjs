@@ -200,10 +200,11 @@ test('人物命名跳过肖像立绘等图片类型，读取正文明确姓名�
 
 test('图片自动命名只处理严格占位名称，保护手工名、素材和已生成历史', () => {
   const { imageTaskTitle } = logic('imageTaskTitle')
-  for (const title of ['', '图片', '图片块', '图片 1', '图片 12']) assert.equal(imageTaskTitle({ role: 'image', title }, '人物名称：林天'), '林天')
+  for (const title of ['', '图片', '图片块', '图片 1', '图片 12']) assert.equal(imageTaskTitle({ role: 'image', title, titleSource: 'auto' }, '人物名称：林天'), '林天')
+  for (const title of ['图片', '图片块', '图片 1', '图片 12', '1']) for (const titleSource of ['user', undefined]) assert.equal(imageTaskTitle({ role: 'image', title, titleSource }, '人物名称：林天'), '')
   for (const title of ['图片1', '图片里的小女孩', '人物 苏晚', '人物 · 苏晚', '道具 灵石袋', '智能改图', '青阳镇大厅', '上传原图.png']) assert.equal(imageTaskTitle({ role: 'image', title }, '人物名称：林天'), '')
   for (const node of [{ role: 'image', title: '图片', imageDisplayOnly: true }, { role: 'image', title: '图片', mediaDisplayOnly: true }, { role: 'video', title: '图片' }]) assert.equal(imageTaskTitle(node, '人物名称：林天'), '')
-  const node = { role: 'image', title: '图片', attachments: [{ assetId: 'old', name: '图片.png' }], imageHistory: [{ id: 'old', attachment: { assetId: 'old', name: '图片.png' } }] }
+  const node = { role: 'image', title: '图片', titleSource: 'auto', attachments: [{ assetId: 'old', name: '图片.png' }], imageHistory: [{ id: 'old', attachment: { assetId: 'old', name: '图片.png' } }] }
   const before = JSON.stringify(node)
   assert.equal(imageTaskTitle(node, '人物名称：林天'), '林天')
   assert.equal(JSON.stringify(node), before)
@@ -1407,9 +1408,9 @@ test('连线图片引用显示当前任务标题，旧记号和版本资产身�
   for (const collect of [() => collectImageReferences(image, [source, image], edges), () => collectVideoReferences(image.id, [source, image], edges)]) {
     const refs = collect(), metas = videoInputMetas(refs, [])
     assert.equal(refs[0].assetId, selected.assetId)
-    assert.equal(refs[0].name, selected.name)
+    assert.equal(refs[0].name, source.title)
     assert.equal(refs[0].displayName, source.title)
-    assert.equal(videoInputReferences(refs, [])[0].token, '{{图片:source:图片（13）.png}}')
+    assert.equal(videoInputReferences(refs, [])[0].token, '{{图片:source:人物 孟文景}}')
     assert.equal(videoInputReferences(refs, [])[0].name, source.title)
     const html = refTextToHtml(token, metas)
     assert.match(html, /class="ref-name">人物 孟文景/)
@@ -1418,12 +1419,13 @@ test('连线图片引用显示当前任务标题，旧记号和版本资产身�
     assert.equal(videoPromptVisibleText(token, metas), source.title)
     assert.equal(referenceStackItems(refs)[0].ref.name, source.title)
     assert.equal(composerMedia(image.id, [source, image], edges, refs, 'all').items[0].name, source.title)
-    assert.equal(refs[0].name, selected.name)
+    assert.equal(refs[0].name, source.title)
+    assert.equal(source.imageHistory[1].attachment.name, selected.name)
     const renamed = refs.map(ref => ({ ...ref, displayName: '人物 孟文景 <新版> {{不进入记号}}' }))
     const renamedHtml = refTextToHtml(token, videoInputMetas(renamed, []))
     assert.match(renamedHtml, /人物 孟文景 &lt;新版&gt; \{\{不进入记号\}\}/)
     assert.ok(renamedHtml.includes(`data-token="${token}"`))
-    assert.equal(videoInputReferences(renamed, [])[0].token, '{{图片:source:图片（13）.png}}')
+    assert.equal(videoInputReferences(renamed, [])[0].token, '{{图片:source:人物 孟文景}}')
   }
   assert.deepEqual(source, before)
 })
@@ -3306,7 +3308,7 @@ test('连接点右键与键盘操作固定节点、方向和接口 ID，阻止�
 test('图片替换和历史选择保留单张当前输出及独立参考草稿', () => {
   const { appendImage, adoptImage } = logic('imageTask')
   const old = { assetId: 'a', name: '第一张.png', kind: 'img' }, next = { assetId: 'b', name: '第二张.png', kind: 'img' }
-  const empty = featureNode('image', { role: 'image', title: '图片', image: { references: [{ assetId: 'reference', kind: 'img' }] } })
+  const empty = featureNode('image', { role: 'image', title: '图片', titleSource: 'auto', image: { references: [{ assetId: 'reference', kind: 'img' }] } })
   const first = { ...empty, ...appendImage(empty, old, 'upload', 'v1', '2026-09-16T00:00:00Z') }
   assert.equal(first.title, old.name)
   const second = { ...first, title: '自定义名称', ...appendImage({ ...first, title: '自定义名称' }, next, 'upload', 'v2', '2026-09-16T01:00:00Z') }
@@ -3333,7 +3335,9 @@ test('图片旧名称引用卡和视频资产记号随当前图变化，运行�
   const refs = logic('videoModes').collectVideoReferences('work', [current, work], edges)
   const metas = logic('videoInputReferences').videoInputMetas(refs, [])
   const html = logic('refInput').refTextToHtml('{{图片:image:旧.png}} {{参考图:old}}', metas)
-  assert.equal(refs[0].name, '新.png')
+  assert.equal(refs[0].name, '人物 孟文景')
+  assert.equal(refs[0].assetId, 'new')
+  assert.equal(current.imageHistory.find(version => version.id === 'v2').attachment.name, '新.png')
   assert.equal((html.match(/class="ref-name">人物 孟文景/g) ?? []).length, 2)
   assert.match(html, /data-token="\{\{图片:image:旧.png\}\}"/)
   assert.match(html, /data-token="\{\{参考图:old\}\}"/)
@@ -3575,11 +3579,12 @@ test('图片引用沿用视频的资产与节点记号，旧数字引用转为�
   const source = featureNode('source', { role: 'image', attachments: [{ assetId: 'linked', kind: 'img', name: '角色 原图.png' }] })
   const refs = collectImageReferences(target, [target, source], [{ from: 'source', to: 'target' }])
   const value = imageReferencePrompt('使用@图片1和@图片2', refs)
-  assert.equal(value, '使用{{参考图:own}}和{{图片:source:角色 原图.png}}')
+  assert.equal(value, '使用{{参考图:own}}和{{图片:source:source}}')
   const html = logic('refInput').refTextToHtml(value, videoInputMetas(refs, []))
   assert.match(html, /class="att-ref"/)
   assert.match(html, /contenteditable="false"/)
-  assert.match(html, /角色 原图.png/)
+  assert.match(html, /class="ref-name">source/)
+  assert.equal(source.attachments[0].name, '角色 原图.png')
   assert.match(html, /\/asset\/linked/)
 })
 
@@ -3590,9 +3595,12 @@ test('生成结果按版本关联产物与提示词，复用输出不重复，�
  const runs=[{id:'r2',startedAt:'2',states:{n:state('g2','第二次')}},{id:'r1',startedAt:'1',states:{n:state('g1','第一次')}}]
  const result=collectNodeResults([{id:'n',role:'work'}],[],runs,'r2',{n:state('g2','第二次')}).get('n')
  assert.equal(result.length,2);assert.deepEqual(result.map(r=>r.prompt),['第一次','第二次'])
- const image={id:'i',role:'image',imageHistory:[{id:'upload',source:'upload',attachment:{assetId:'u'}},{id:'generated',source:'generated',attachment:{assetId:'g'},prompt:'生成原文',params:{resolution:'2K'}}]}
- assert.equal(collectNodeResults([image],[],[],'',{}).get('i').length,1)
- assert.equal(collectNodeResults([image],[],[],'',{}).get('i')[0].prompt,'生成原文')
+ const image={id:'i',title:'用户图片',role:'image',imageHistory:[{id:'upload',source:'upload',attachment:{assetId:'u',kind:'img'}},{id:'generated',source:'generated',attachment:{assetId:'g',kind:'img'},prompt:'生成原文',params:{resolution:'2K'}}]}
+ const imageVersions=collectNodeResults([image],[],[],'',{}).get('i')
+ assert.equal(imageVersions.length,2)
+ assert.deepEqual(imageVersions.map(item=>item.sourceLabel),['上传图片','生成图片'])
+ assert.equal(imageVersions.filter(item=>item.imageVersion.source==='generated').length,1)
+ assert.equal(imageVersions.find(item=>item.imageVersion.source==='generated').prompt,'生成原文')
 })
 
 test('采用生成结果恢复快照，浏览历史不改写节点；图片和视频采用保持各自语义', () => {

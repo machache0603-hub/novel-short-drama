@@ -10,6 +10,7 @@ import { isCanvasVideoModel } from './videoExecutionAdapters'
 import { canvasVideoMediaError } from './canvasVideoReferences'
 import { REMOVED_MOCK_VIDEO_NOTICE } from './videoModels'
 import { nodeTaskDraft as videoSubmissionDraft } from './nodeTaskDraft'
+import { currentImage } from './imageTask'
 export { nodeTaskDraft as videoSubmissionDraft } from './nodeTaskDraft'
 
 export interface VideoInputIndex {
@@ -147,13 +148,13 @@ export function checkIndependentVideo(input: IndependentVideoInput, models: ApiV
         for (const match of referenceText.matchAll(/\{\{参考图:([^}]+)\}\}/g)) if (!refs.some(ref => ref.assetId === match[1] || ref.previousAssetIds?.includes(match[1]))) add('输入引用的参考图已不在本次素材中，请重新选择图片。', '引用')
         for (const match of referenceText.matchAll(/\{\{图片:([^:}]+):([^}]+)\}\}/g)) {
           const source = byId.get(match[1])
-          if (!source || !(source.attachments ?? []).some(item => item.kind === 'img' && (source.role === 'image' || item.name === match[2]))) add(`引用图片「${match[2]}」不存在，请重新插入引用。`, '引用')
+          if (!source || !(source.role === 'image' ? currentImage(source) : (source.attachments ?? []).some(item => item.kind === 'img' && item.name === match[2]))) add(`引用图片「${match[2]}」不存在或尚未明确采用版本，请重新选择图片。`, '引用')
         }
         const attachments = [...node.attachments ?? [], ...media.extras]
         for (const match of referenceText.matchAll(/\{\{附件:([^}]+)\}\}/g)) {
           const matches = attachments.filter(attachment => attachment.name === match[1])
           if (!matches.length) add(`本任务附件「${match[1]}」不存在，请重新添加。`, '引用')
-          else if (isCanvasVideoModel(model) && matches.length > 1) add(`附件「${match[1]}」对应多个素材，请移除重名素材后重新引用。`, '引用')
+          else if (matches.length > 1) add(`附件「${match[1]}」对应多个素材，请通过参考图菜单按图片重新引用。`, '引用')
         }
       }
     }

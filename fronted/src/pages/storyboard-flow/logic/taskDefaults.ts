@@ -17,7 +17,7 @@ export function applyTaskDefaults(node: FlowNode, defaults: TaskDefaults): FlowN
   const kind = node.role ?? (node.io ? 'input' : 'work')
   const item = defaults.items[kind]
   if (!item?.enabled) return node
-  const next: FlowNode = { ...node, title: item.title?.trim() || node.title, instr: '', input: item.prompt }
+  const next: FlowNode = { ...node, title: item.title?.trim() || node.title, ...(item.title?.trim() ? { titleSource: 'user' } : {}), instr: '', input: item.prompt }
   if (kind !== 'input' && kind !== 'output' && item.model) next.model = item.model
   if (kind === 'image') {
     next.input = ''
@@ -37,7 +37,7 @@ export function imageTaskPresets(defaults?: TaskDefaults): ImageTaskPreset[] {
 // 不沿用旧预设 title 或通用模板标题，以免被当作手动命名而跳过自动命名。
 export function applyImageTaskPreset(node: FlowNode, preset: ImageTaskPreset, defaultTitle = '图片'): FlowNode {
   return {
-    ...node, title: defaultTitle, input: '', instr: '',
+    ...node, title: defaultTitle, titleSource: 'auto', input: '', instr: '',
     imagePreset: { id: preset.id, name: preset.name },
     model: preset.model || node.model,
     image: { ...(preset.model ? preset.image : node.image), prompt: preset.prompt },
@@ -46,7 +46,7 @@ export function applyImageTaskPreset(node: FlowNode, preset: ImageTaskPreset, de
 
 // 空白入口保留有效的默认模型和参数，不填入通用提示词或名称。
 export function clearImageTaskPrompt(node: FlowNode, title: string): FlowNode {
-  return { ...node, title, input: '', instr: '', imagePreset: undefined, image: { ...node.image, prompt: '' } }
+  return { ...node, title, titleSource: 'auto', input: '', instr: '', imagePreset: undefined, image: { ...node.image, prompt: '' } }
 }
 
 export function imagePresetAsDefault(preset: ImageTaskPreset): TaskDefault {

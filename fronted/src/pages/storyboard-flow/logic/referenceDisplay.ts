@@ -1,4 +1,4 @@
-// 连线图片用当前任务标题展示，资产原名仍用于引用记号、版本快照及下载。
+// 连线图片用当前任务标题；旧任务快照与资产库原名不在展示层改写。
 export function referenceDisplayName(reference: { name: string; displayName?: string }): string {
   return reference.displayName?.trim() || reference.name
 }

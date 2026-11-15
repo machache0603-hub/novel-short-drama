@@ -2,7 +2,7 @@ import CanvasCreateMenu from './CanvasCreateMenu'
 import CanvasClassification from './CanvasClassification'
 import type { CanvasClassificationTools } from '../logic/canvasClassification'
 import EdgeCutButton from './EdgeCutButton'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
 import type { ApiTemplate } from '../../../api/workflow'
 import type { ImageTaskPreset } from '../../../api/taskDefaults'
 import type { CtxMenuState, NodeRole } from '../logic/types'
@@ -14,6 +14,9 @@ interface FlowContextMenuProps {
   menu: CtxMenuState | null
   classification?: CanvasClassificationTools
   onGroup?: () => void
+  onMergeImages?: () => void
+  canMergeImages?: boolean
+  onViewImageVersions?: (event: MouseEvent<HTMLButtonElement>) => void
   templates: ApiTemplate[]
   setMenuEl: (el: HTMLDivElement | null) => void
   onMenuKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
@@ -50,7 +53,7 @@ interface FlowContextMenuProps {
 
 export default function FlowContextMenu({
   menu,
-  classification, onGroup,
+  classification, onGroup, onMergeImages, canMergeImages, onViewImageVersions,
   templates,
   setMenuEl,
   onMenuKeyDown,
@@ -89,9 +92,12 @@ export default function FlowContextMenu({
         {menu.kind === 'node' ? '任务 · ' : menu.kind === 'template' ? '模板 · ' : ''}{menu.title}
       </div>
       {classification && classification.imageCount > 0 && <><CanvasClassification tools={classification} /><div className={styles.sep} /></>}
+      {menu.kind === 'node' && menu.nodeRole === 'image' && onMergeImages && <button role="menuitem" onClick={onMergeImages} disabled={!canMergeImages}><FlowIcon name="image" />合并同名图片…</button>}
+      {menu.kind === 'node' && menu.nodeRole === 'image' && onViewImageVersions && <button role="menuitem" onClick={onViewImageVersions}><FlowIcon name="image" />查看图片版本…</button>}
       {menu.kind === 'selection' ? (
         <>
           <button role="menuitem" onClick={onGroup} disabled={!classification?.enabled}><FlowIcon name="custom" />创建分组</button>
+          {classification && classification.imageCount > 1 && onMergeImages && <button role="menuitem" onClick={onMergeImages} disabled={!canMergeImages}><FlowIcon name="image" />合并为多个版本…</button>}
         </>
       ) : menu.kind === 'edge' ? (
         <button role="menuitem" className={styles.danger} onClick={onDeleteEdge}><IconTrash />删除连线</button>
