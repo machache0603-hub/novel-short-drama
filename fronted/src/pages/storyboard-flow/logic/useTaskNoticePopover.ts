@@ -34,12 +34,22 @@ export function useTaskNoticePopover(onDetails: () => void) {
     element.style.setProperty('--task-notice-scale', String(scale))
     const controls = node?.querySelector('[data-canvas-video-player] [role="toolbar"]')?.getBoundingClientRect()
     const area = card && { left: card.left, right: card.right, top: card.top, bottom: Math.min(card.bottom, controls?.top ?? card.bottom) }
-    const point = taskNoticePosition(bounds, element.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, area, scale)
+    const viewport = { width: window.innerWidth, height: window.innerHeight }
+    const basis = taskNoticePosition(bounds, { width: 340 * scale, height: 0 }, viewport, area, scale)
+    element.dataset.compact = basis.compact ? 'true' : 'false'
+    element.style.setProperty('--task-notice-width', `${basis.width / scale}px`)
+    element.style.setProperty('--task-notice-height', `${basis.maxHeight / scale}px`)
+    // 测完整内容（含标题、正文、操作和边框），不拿已被 max-height 截短的外框当内容高度。
+    const measure = () => ({ width: element.getBoundingClientRect().width, height: (element.scrollHeight + element.offsetHeight - element.clientHeight) * scale })
+    let point = taskNoticePosition(bounds, measure(), viewport, area, scale)
+    if (point.width !== basis.width) {
+      element.style.setProperty('--task-notice-width', `${point.width / scale}px`)
+      point = taskNoticePosition(bounds, measure(), viewport, area, scale, point.width)
+    }
     element.style.setProperty('--task-notice-x', `${Math.round(point.x)}px`)
     element.style.setProperty('--task-notice-y', `${Math.round(point.y)}px`)
     element.style.setProperty('--task-notice-width', `${point.width / scale}px`)
     element.style.setProperty('--task-notice-height', `${point.maxHeight / scale}px`)
-    element.dataset.compact = point.maxHeight / scale < 120 ? 'true' : 'false'
   }, [close])
   const setPanelEl = useCallback((element: HTMLElement | null) => {
     panel.current = element

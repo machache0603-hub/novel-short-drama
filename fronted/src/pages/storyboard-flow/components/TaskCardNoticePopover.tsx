@@ -10,9 +10,9 @@ interface Props extends TaskCardNoticeProps, Pick<ReturnType<typeof useTaskNotic
   description: string
 }
 export function TaskCardNoticeContent({ mode, id, setPanelEl, enter, leave, blur, stopPointer, stopEvent, keyDown, dismiss, showDetails, label, subject, lines, details, officialUrl, helpLabel, description, progress, queue, actionLabel, actionDisabled, onAction, secondaryActionLabel, onSecondaryAction, tone }: Props) {
-  return <section ref={setPanelEl} id={id} className={`${theme.surface} ${styles.popover}`} data-task-notice-popover data-mode={mode} data-tone={tone} role={mode === 'pinned' ? 'dialog' : 'tooltip'} aria-label={`${label}详情与操作`} tabIndex={-1} onPointerEnter={enter} onPointerLeave={leave} onBlur={blur} onPointerDown={stopPointer} onMouseDown={stopPointer} onClick={stopEvent} onDoubleClick={stopEvent} onContextMenu={stopEvent} onKeyDown={keyDown} onWheel={stopEvent}>
+  return <section ref={setPanelEl} id={id} className={`${theme.surface} ${theme.scroll} ${styles.popover}`} data-task-notice-popover data-mode={mode} data-tone={tone} data-scroll="true" role={mode === 'pinned' ? 'dialog' : 'tooltip'} aria-label={`${label}详情与操作`} tabIndex={-1} onPointerEnter={enter} onPointerLeave={leave} onBlur={blur} onPointerDown={stopPointer} onMouseDown={stopPointer} onClick={stopEvent} onDoubleClick={stopEvent} onContextMenu={stopEvent} onKeyDown={keyDown} onWheel={stopEvent}>
     <header><strong>{label}</strong>{mode === 'pinned' && <button type="button" className={styles.close} aria-label="关闭任务状态" onClick={dismiss}>×</button>}</header>
-    <div className={`${theme.scroll} ${styles.popoverBody}`}>
+    <div className={styles.popoverBody}>
       {subject && <p className={styles.subject}>{subject}</p>}
       {queue && <p>排队位置 {queue}</p>}
       {progress != null && <p className={styles.progressDescription}>{description}：{progress}%</p>}

@@ -140,7 +140,7 @@ test('hover reason stays inside desktop and narrow viewports even when the card 
   }
 })
 
-test('notice panels stay inside the visible task card and leave the fixed corner trigger free',()=>{
+test('notice panels prefer the card but keep complete content visible when the card is too short',()=>{
   for (const viewport of [{width:1440,height:1000},{width:440,height:900}]) {
     for (const card of [
       {left:110,right:582,top:180,bottom:446},
@@ -153,13 +153,46 @@ test('notice panels stay inside the visible task card and leave the fixed corner
         const point=taskNoticePosition(anchor,panel,viewport,card)
         const height=Math.min(panel.height,point.maxHeight)
         assert.ok(point.width>0&&height>0)
-        assert.ok(point.x>=Math.max(10,card.left+8)&&point.y>=Math.max(10,card.top+8))
-        assert.ok(point.x+point.width<=Math.min(viewport.width-10,card.right-8))
-        assert.ok(point.y+height<=Math.min(viewport.height-10,card.bottom-8))
-        assert.ok(point.x+point.width<=anchor.left||point.y+height<=anchor.top,'panel must leave its trigger free')
+        assert.ok(point.x>=10&&point.y>=10)
+        assert.ok(point.x+point.width<=viewport.width-10)
+        assert.ok(point.y+height<=viewport.height-10)
+        assert.equal(height,Math.min(panel.height,viewport.height-20),'only the whole viewport may limit complete content')
+        if(panel.height<=Math.min(card.bottom-8,anchor.top-10)-Math.max(10,card.top+8)){
+          assert.ok(point.x>=Math.max(10,card.left+8)&&point.y>=Math.max(10,card.top+8))
+          assert.ok(point.x+point.width<=Math.min(viewport.width-10,card.right-8))
+        }
+        assert.ok(point.x+point.width<=anchor.left||point.x>=anchor.right||point.y+height<=anchor.top||point.y>=anchor.bottom,`panel must leave its trigger free: ${JSON.stringify({viewport,card,anchor,panel,point})}`)
       }
     }
   }
+})
+
+test('a full error plus actions grows upward instead of cropping the reason to one line',()=>{
+  const card={left:100,right:336,top:300,bottom:392},anchor={left:300,right:328,top:398,bottom:426}
+  const point=taskNoticePosition(anchor,{width:220,height:128},{width:1440,height:1000},card)
+  assert.ok(point.maxHeight>=128)
+  assert.ok(point.y<card.top,'panel may grow above the card when complete content needs the space')
+  assert.ok(point.y+128<=card.bottom-8,'the player area must stay free')
+  assert.equal(point.compact,true)
+})
+
+test('near the top edge long text can widen and move below while retaining viewport-sized overflow',()=>{
+  const card={left:100,right:336,top:20,bottom:112},anchor={left:300,right:328,top:118,bottom:146}
+  const viewport={width:440,height:900}
+  const point=taskNoticePosition(anchor,{width:220,height:300},viewport,card)
+  assert.ok(point.width>220&&point.width<=420)
+  assert.ok(point.y>=anchor.bottom+10)
+  assert.ok(point.y+300<=890)
+  const huge=taskNoticePosition(anchor,{width:220,height:2400},viewport,card)
+  assert.equal(huge.maxHeight,880,'extreme text should scroll the whole viewport-sized window')
+})
+
+test('very long text uses a free side before widening over the original status trigger',()=>{
+  const card={left:500,right:972,top:350,bottom:535},anchor={left:900,right:956,top:550,bottom:606}
+  const point=taskNoticePosition(anchor,{width:440,height:1400},{width:1440,height:1000},card,2)
+  assert.equal(point.width,440)
+  assert.ok(point.x+point.width<card.left)
+  assert.equal(point.maxHeight,960)
 })
 
 test('notice scaling uses the exact canvas zoom and rejects missing or invalid zoom values',()=>{
