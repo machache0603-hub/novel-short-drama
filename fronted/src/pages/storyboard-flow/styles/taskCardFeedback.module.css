@@ -35,7 +35,7 @@
 [data-node-id]:has(:focus-visible) .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; }
 @media (hover: none) { .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; } }
 
-.popover { position: fixed; z-index: 315; left: var(--task-notice-x, 10px); top: var(--task-notice-y, 10px); display: flex; flex-direction: column; width: min(var(--task-notice-width, 340px), calc(100vw - 20px)); max-height: var(--task-notice-height, min(480px, calc(100dvh - 20px))); overflow: hidden; padding: 13px 14px; border: 1px solid var(--ref-border); border-radius: 12px; background: var(--ref-bg); box-shadow: var(--ref-shadow); pointer-events: auto; }
+.popover { position: fixed; z-index: 315; left: var(--task-notice-x, 10px); top: var(--task-notice-y, 10px); display: flex; flex-direction: column; width: var(--task-notice-width, min(340px, calc(100vw - 20px))); max-height: var(--task-notice-height, min(480px, calc(100dvh - 20px))); overflow: hidden; padding: 13px 14px; border: 1px solid var(--ref-border); border-radius: 12px; background: var(--ref-bg); box-shadow: var(--ref-shadow); transform: scale(var(--task-notice-scale, 1)); transform-origin: top left; pointer-events: auto; }
 .popover:focus { outline: none; }
 .popover[data-mode=hover] { pointer-events: none; }
 .popover header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 20px; }
@@ -54,11 +54,11 @@
 .popover button:focus-visible, .help a:focus-visible { outline: 2px solid var(--ref-accent); outline-offset: 2px; }
 .popover button.close { padding: 0; width: 24px; height: 24px; font-size: 18px; background: transparent; }
 /* 小任务块留出播放器区域；紧凑布局保留标题、正文和原操作入口。 */
-.popover[data-compact=true] { padding: 6px 8px; border-radius: 8px; }
-.popover[data-compact=true] header { min-height: 18px; gap: 6px; flex-shrink: 0; }
-.popover[data-compact=true] header strong { font-size: 12px; }
-.popover[data-compact=true] .popoverBody { font-size: 11px; line-height: 1.5; }
-.popover[data-compact=true] p { margin-top: 4px; }
+.popover[data-compact=true] { padding: 4px 8px; border-radius: 8px; }
+.popover[data-compact=true] header { min-height: 16px; gap: 6px; flex-shrink: 0; }
+.popover[data-compact=true] header strong { font-size: 12px; line-height: 1.2; }
+.popover[data-compact=true] .popoverBody { font-size: 11px; line-height: 1.45; }
+.popover[data-compact=true] p { margin-top: 2px; }
 .popover[data-compact=true] footer { gap: 5px; margin-top: 4px; flex-shrink: 0; }
 .popover[data-compact=true] button { padding: 3px 6px; font-size: 11px; }
 .popover[data-compact=true] button.close { width: 18px; height: 18px; padding: 0; font-size: 16px; }

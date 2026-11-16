@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
-import { taskNoticePosition } from './taskNoticePresentation'
+import { taskNoticePosition, taskNoticeScale } from './taskNoticePresentation'
 
 const HOVER_DELAY_MS = 180
 const LEAVE_DELAY_MS = 180
@@ -29,14 +29,17 @@ export function useTaskNoticePopover(onDetails: () => void) {
     if (!bounds.width || !bounds.height) { close(); return }
     const node = anchor.current.closest('[data-node-id]')
     const card = node?.getBoundingClientRect()
+    if (card && (card.right <= 0 || card.left >= window.innerWidth || card.bottom <= 0 || card.top >= window.innerHeight)) { close(); return }
+    const scale = taskNoticeScale(Number(anchor.current.closest('[data-canvas-zoom]')?.getAttribute('data-canvas-zoom')))
+    element.style.setProperty('--task-notice-scale', String(scale))
     const controls = node?.querySelector('[data-canvas-video-player] [role="toolbar"]')?.getBoundingClientRect()
     const area = card && { left: card.left, right: card.right, top: card.top, bottom: Math.min(card.bottom, controls?.top ?? card.bottom) }
-    const point = taskNoticePosition(bounds, element.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, area)
+    const point = taskNoticePosition(bounds, element.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, area, scale)
     element.style.setProperty('--task-notice-x', `${Math.round(point.x)}px`)
     element.style.setProperty('--task-notice-y', `${Math.round(point.y)}px`)
-    element.style.setProperty('--task-notice-width', `${Math.floor(point.width)}px`)
-    element.style.setProperty('--task-notice-height', `${Math.floor(point.maxHeight)}px`)
-    element.dataset.compact = point.maxHeight < 120 ? 'true' : 'false'
+    element.style.setProperty('--task-notice-width', `${point.width / scale}px`)
+    element.style.setProperty('--task-notice-height', `${point.maxHeight / scale}px`)
+    element.dataset.compact = point.maxHeight / scale < 120 ? 'true' : 'false'
   }, [close])
   const setPanelEl = useCallback((element: HTMLElement | null) => {
     panel.current = element
@@ -73,12 +76,27 @@ export function useTaskNoticePopover(onDetails: () => void) {
   }
   useEffect(() => {
     if (mode === 'closed') return
-    const observer = new ResizeObserver(position)
+    let frame = 0
+    function schedulePosition() {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; position() })
+    }
+    const observer = new ResizeObserver(schedulePosition)
     if (panel.current) observer.observe(panel.current)
     if (anchor.current) observer.observe(anchor.current)
+    const canvas = anchor.current?.closest('[data-canvas-zoom]')
+    const node = anchor.current?.closest('[data-node-id]')
+    if (node) observer.observe(node)
     function outside(event: Event) {
       if (event.target instanceof Node && (anchor.current?.contains(event.target) || panel.current?.contains(event.target))) return
       close()
+    }
+    function wheel(event: Event) {
+      if (event.target instanceof Node && canvas?.contains(event.target)) return
+      outside(event)
+    }
+    function viewport(event: Event) {
+      if (!(event.target instanceof Node) || !canvas?.contains(event.target)) return
+      schedulePosition()
     }
     function escape(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape') return
@@ -87,18 +105,19 @@ export function useTaskNoticePopover(onDetails: () => void) {
     document.addEventListener('pointerdown', outside, true)
     document.addEventListener('focusin', outside, true)
     document.addEventListener('scroll', outside, true)
-    document.addEventListener('wheel', outside, true)
-    document.addEventListener('flowviewport', close, true)
+    document.addEventListener('wheel', wheel, { capture: true, passive: true })
+    document.addEventListener('flowviewport', viewport, true)
     window.addEventListener('keydown', escape, true)
     window.addEventListener('resize', close)
     window.addEventListener('blur', close)
     return () => {
       observer.disconnect()
+      cancelAnimationFrame(frame)
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside, true)
       document.removeEventListener('scroll', outside, true)
-      document.removeEventListener('wheel', outside, true)
-      document.removeEventListener('flowviewport', close, true)
+      document.removeEventListener('wheel', wheel, true)
+      document.removeEventListener('flowviewport', viewport, true)
       window.removeEventListener('keydown', escape, true)
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', close)

@@ -31,7 +31,7 @@ const { buildNodeViews } = logic('nodeViews')
 const { taskCardStatus } = logic('taskCardFeedback')
 const { videoTaskPaused, videoGenerationProgress, videoPauseReason } = logic('videoGenerationProgress')
 const Content = load(resolve(root, 'src/pages/storyboard-flow/components/TaskCardNoticePopover.tsx')).TaskCardNoticeContent
-const { taskNoticePresentation, taskNoticePosition } = logic('taskNoticePresentation')
+const { taskNoticePresentation, taskNoticePosition, taskNoticeScale } = logic('taskNoticePresentation')
 const content = (props, mode = 'pinned') => renderToString(React.createElement(Content, { ...props, mode, id: 'notice-test', lines: taskNoticePresentation(props).lines, description: '阶段进度' }))
 
 test('canvas estimated progress stays local to the card and legacy jobs keep their original display', () => {
@@ -159,6 +159,25 @@ test('notice panels stay inside the visible task card and leave the fixed corner
         assert.ok(point.x+point.width<=anchor.left||point.y+height<=anchor.top,'panel must leave its trigger free')
       }
     }
+  }
+})
+
+test('notice scaling uses the exact canvas zoom and rejects missing or invalid zoom values',()=>{
+  for (const zoom of [0.1,0.5,1,1.5,2,3,4,8]) assert.equal(taskNoticeScale(zoom),zoom)
+  for (const zoom of [undefined,NaN,Infinity,-Infinity,0,-1]) assert.equal(taskNoticeScale(zoom),1)
+})
+
+test('notice geometry and spacing grow proportionally with canvas zoom',()=>{
+  const anchor={left:300,right:328,top:298,bottom:326}
+  const card={left:100,right:336,top:200,bottom:292}
+  const panel={width:220,height:76},viewport={width:1440,height:1000}
+  const base=taskNoticePosition(anchor,panel,viewport,card)
+  for (const zoom of [0.5,1,1.5,2,3,4,8]) {
+    const scale=rect=>Object.fromEntries(Object.entries(rect).map(([key,value])=>[key,value*zoom]))
+    const point=taskNoticePosition(scale(anchor),scale(panel),scale(viewport),scale(card),zoom)
+    for (const key of ['x','y','width','maxHeight']) assert.ok(Math.abs(point[key]-base[key]*zoom)<0.00001,`${key} must scale with the task card`)
+    assert.ok(Math.abs(point.width/zoom-base.width)<0.00001,'CSS width must remain in canvas world units')
+    assert.ok(Math.abs(point.maxHeight/zoom-base.maxHeight)<0.00001,'compact layout must not change just because the canvas zoomed')
   }
 })
 
