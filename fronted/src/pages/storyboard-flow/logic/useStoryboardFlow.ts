@@ -1,5 +1,6 @@
 import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
-import { executeCanvasHelp } from './agent/canvasHelp'
+import { summarizeCanvas } from './agent/canvasContext'
+import { executeCanvasRead } from './agent/canvasTools'
 import type { AgentRegistration } from '../../../components/Agent/logic/types'
 import { useCanvasImageRatios } from './useCanvasImageRatios'
 import { resumeCanvasVideo, retryCanvasVideo } from '../../../api/canvasVideo'
@@ -4570,6 +4571,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const selectCanvasSearchSource = useMemo(createCanvasSearchSource, [])
   const canvasSearchIndex = useMemo(() => selectCanvasSearchSource(wfId, nodes, upstreamIdsByNode, runStates, runId), [selectCanvasSearchSource, wfId, nodes, upstreamIdsByNode, runStates, runId])
   const loadCanvasSearchDetails = useStableEvent(() => loadCanvasSearchIndex(wfId, nodes, nodeById, upstreamIdsByNode, runStates, runId))
+  const agentScope = useStableEvent(() => `${userId}:${viewportRef.current.workflowId}:${canvasEntry}`)
+  const agentSnapshot = useStableEvent(() => ({ name: wfName, graph: workflowGraph.readGraph(), states: runStates,
+    selected: [...new Set([...(selected ? [selected] : []), ...multiSelected])],
+    visible: workflowGraph.readGraph().nodes.filter(node => { const box = nodeGeometry(node.id); if (!box) return false; const z = zoomRef.current, p = panRef.current, size = viewportRef.current.size; return box.x*z+p.x < size.width && (box.x+box.width)*z+p.x > 0 && box.y*z+p.y < size.height && (box.y+box.height)*z+p.y > 0 }).slice(0,50).map(node => node.id),
+  }))
+  const agentSummarize = useStableEvent(() => summarizeCanvas(agentSnapshot()))
+  const agentExecute = useStableEvent((call: import('../../../api/agent').AgentCall) => executeCanvasRead(call, { snapshot: agentSnapshot, scope: agentScope, searchIndex: loadCanvasSearchDetails }))
   const scopedVideoHint = runActivityReason(nodes, { status: legacyRunStatus, states: workflowRunStates })
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns: videoRuns.runs, videoSubmitting: videoRuns.submitting, exclusiveRunStatus: legacyRunStatus, videoActivityHint: scopedVideoHint, referenceUploadingNodeId: referenceUploading ? referenceUploadNodeId : '', selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns.runs, videoRuns.submitting, legacyRunStatus, scopedVideoHint, referenceUploading, referenceUploadNodeId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
   const liveNodeViews = useMemo(() => baseNodeViews.map(node => withVideoSubmissionFeedback({...node,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined}, videoRuns.feedback.get(node.id) ?? (runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined))), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId,videoRuns.feedback])
@@ -4675,7 +4683,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     agentRegistration: { page: 'storyboard-flow', scope: `${userId}:${wfId}:${canvasEntry}`, canvasId: wfId,
       label: `当前画布「${wfName}」`, readOnlyReason: isAdminView() ? '只读代看禁止写入对话与操作画布' : statePreview ? '样式示例只支持问答' : '',
       raised: !!inputNodeId || !!instrNodeId || !!resultHistory.viewer,
-      summarize: () => ({ name: wfName, total: nodes.length }), execute: executeCanvasHelp,
+      summarize: agentSummarize, execute: agentExecute, mentions: () => workflowGraph.readGraph().nodes.map(node => ({ id: node.id, title: node.title })),
     } satisfies AgentRegistration,
     saveFailure: isAdminView() || statePreview ? '' : saveFailure,
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,

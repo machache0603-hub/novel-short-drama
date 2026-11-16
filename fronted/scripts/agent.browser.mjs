@@ -31,10 +31,13 @@ const server = createServer(async (req, res) => {
         assert.equal(body.page, 'storyboard-flow'); assert.ok(!JSON.stringify(body.context).includes('本地正文'), 'prompt leaked in context')
         const callId = 'call-' + thread.messages.length
         const promise = new Promise(resolve => waits.set(callId, resolve))
-        event({ type: 'tool_call', runId: 'fixture-run', call: { id: callId, name: 'docs.search', arguments: { query: '连接任务和断开连线' } }, risk: 'read' })
-        const tool = await promise; assert.ok(tool.sections?.some(item => item.section === 'ports')); results.push('docs.search returns live guide sections')
+        const analyze = body.content.includes('分析')
+        event({ type: 'tool_call', runId: 'fixture-run', call: { id: callId, name: analyze ? 'canvas.summary' : 'docs.search', arguments: analyze ? {} : { query: '连接任务和断开连线' } }, risk: 'read' })
+        const tool = await promise
+        if (analyze) { assert.equal(tool.total, 1); assert.equal(tool.counts.work, 1); assert.ok(!JSON.stringify(tool).includes('本地正文')); results.push('canvas.summary reads metadata without prompts') }
+        else { assert.ok(tool.sections?.some(item => item.section === 'ports')); results.push('docs.search returns live guide sections') }
         event({ type: 'tool_result', text: callId })
-        const text = '从连接点拖到目标任务即可连线。查看[连接任务](#/docs?topic=workflow&section=ports)。'
+        const text = analyze ? '当前画布共有 1 个任务。' : '从连接点拖到目标任务即可连线。查看[连接任务](#/docs?topic=workflow&section=ports)。'
         for (const part of [text.slice(0, 12), text.slice(12)]) event({ type: 'text_delta', text: part })
         thread.messages.push({ id: 'a-' + thread.messages.length, role: 'assistant', content: text }); thread.costMicros += 12
         event({ type: 'done', thread }); return res.end()
@@ -68,6 +71,8 @@ try {
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('怎么连接任务？'); await page.getByRole('button', { name: '发送 ↑', exact: true }).click()
   await panel.getByRole('link', { name: '连接任务', exact: true }).waitFor(); assert.match(await panel.innerText(), /0\.000012/)
   await page.screenshot({ path: resolve(artifacts, 'agent-dark-floating-1440.png') })
+  await page.getByRole('textbox', { name: '向智能助手提问' }).fill('分析当前画布'); await page.getByRole('button', { name: '发送 ↑', exact: true }).click()
+  await panel.getByText('当前画布共有 1 个任务。', { exact: true }).waitFor()
   await panel.getByRole('button', { name: '停靠', exact: true }).click(); const dock = await panel.boundingBox(); assert.equal(dock.x, 1020); assert.equal(dock.height, 900)
   assert.ok(await page.locator('[data-node-id="text-fixture"]').count()); await page.screenshot({ path: resolve(artifacts, 'agent-dark-docked-1440.png') })
   await page.keyboard.press('Escape'); assert.equal(await panel.count(), 0); await page.keyboard.press('Control+j'); await panel.waitFor()

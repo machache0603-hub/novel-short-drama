@@ -16,6 +16,12 @@ agent 模块按页面和模式选择代码中的技能，工具具有 side/risk/
 
 迁移 `0042_agent_threads`：按用户一行的 JSONB 对话聚合，原子更新整组对话及消息限额；独立 agent_settings 保存 revision。无数据库时用 `WORKFLOW_DATA/agent/<用户>/threads.json` 与 settings.json，原子替换、0600。GET 不触发文件迁移。严格只读代看上下文拒绝全部写接口，不能读取其他用户的对话。
 
+## 第二阶段：只读分析
+
+新增 canvas-read 技能。canvas.summary 只返回名称、总数、类型计数和选中/视口任务元数据，视口最多 50 个；canvas.read_nodes 最多 20 个 ID，保留本地正文换行并提供当前有效正文的搜索视图；canvas.find_nodes 复用现有全文索引、水合逻辑；canvas.node_status 只返回本站封闭错误文案。无素材字节、地址、附件资产编号和历史外泄。异步读取后核对画布范围，切换后丢弃；大于 64KiB 的结果整体拒绝，不静默截断正文。输入区支持 @ 选择任务。
+
+阶段 2 验证：agent Go 定向测试和 vet 通过，前端 3 项 agent 测试、lint/build 通过。隔离浏览器新增“分析当前画布 → canvas.summary → 回答”通过，确认上下文及摘要无提示词全文。尚未完成最终 Linux 全量/race/迁移检查。
+
 ## 本地验收
 
 - `go test ./internal/modules/agent ./internal/modules/workflow/providers/ai`：协议、工具上限、超时、停止、断线、存储限制、权限、参数和设置 revision。

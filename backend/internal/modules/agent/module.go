@@ -14,7 +14,9 @@ func New(dataDir string, pool *pgxpool.Pool, engine Engine) (*Module, error) {
 	if engine == nil {
 		return nil, fmt.Errorf("agent engine is required")
 	}
-	return &Module{svc: &service{repo: &repository{root: filepath.Join(dataDir, "agent"), pool: pool}, engine: engine, registry: initialRegistry(), active: map[string]*activeRun{}, computeTimeout: 5 * time.Minute, toolTimeout: 10 * time.Minute}}, nil
+	registry := initialRegistry()
+	registerCanvasRead(&registry)
+	return &Module{svc: &service{repo: &repository{root: filepath.Join(dataDir, "agent"), pool: pool}, engine: engine, registry: registry, active: map[string]*activeRun{}, computeTimeout: 5 * time.Minute, toolTimeout: 10 * time.Minute}}, nil
 }
 func (m *Module) Service() Service { return m.svc }
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {

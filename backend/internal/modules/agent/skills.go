@@ -24,7 +24,7 @@ func toolSpec(name, description, schema string) chat.Tool {
 }
 
 func defaultSettings() SettingsDTO {
-	return SettingsDTO{EnabledSkills: []string{"canvas-help"}, Models: []string{}, CostLimitMicros: 1000000}
+	return SettingsDTO{EnabledSkills: []string{"canvas-help", "canvas-read"}, Models: []string{}, CostLimitMicros: 1000000}
 }
 func (r registry) enabled(page, mode string, settings SettingsDTO) ([]SkillDTO, []ToolDTO, string) {
 	skills := []SkillDTO{}
