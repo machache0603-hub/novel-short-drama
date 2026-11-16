@@ -1,5 +1,23 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-17：智能助手自由调整、中断合并与触屏键盘（仅用户端静态，已发布）
+
+沿用连续交接的用户端静态发布授权，将本次交接整理为 `86dd5c5eda70af645838b5c0969843fd459176e1`（13 件）。包含四边四角自由调整、键盘移动/缩放与触屏拖动、中断提示合并、步骤在最终回答前归位，具体行为见 [canvas-agent.md](canvas-agent.md)「浮动窗口与覆盖式停靠」。仅用户端视图、逻辑、样式、使用文档和对应脚本变化，后端、后台、EXE、扩展、接口与业务数据格式不变。
+
+交接中“比例偏好此前没有发布过”与实际不符：上一版 `a24dda6` 已于 05:28 上线。新代码不再读 `mojian-agent-ratio`；原 `mojian-agent-float` 三字段值缺少 height 时按未保存处理，回到默认窗口，之后拖动/缩放写入 `{x,y,width,height}`。旧 ratio 字符串留存但不起作用，聊天和服务端数据不变。已按代码事实更正专题文档，无需变更应用代码。
+
+按用户此前“本地构建后直接部署，不需测试”要求，本轮仅运行 `npm.cmd --ignore-scripts run build`，TypeScript/Vite 构建通过（16.33 秒），保留既有大 chunk 提示，没有执行 prebuild 或重打客户端包。交接报告的独立 tsc/lint、工作流 356 项/333 通过/23 同名基线失败、canvas-chrome 10/10、agent 10/10 和最终构建的两套浏览器通过均未重跑，不算本次重新执行结果；没有运行后端、客户端或其他测试。
+
+冻结用户端源码 **683 件**，静态 **33 件、2140363 字节**，静态归档 SHA256 `b6b6480bd40950043d49628cda21e36fc0b616d1c2c6e27ede6cd5c46df74374`。正式输入包 **8 个成员、1857620 字节**，SHA256 `80018bb42f37892d9391c071f3923b3f05fc7897371ec41fab4a624f8b4ef4a3`，本机和服务器逐件读回一致。静态白名单只含网站 index、assets、图标和缓存 worker，不含后台、后端、客户端下载包、更新源或扩展。
+
+于 **2026-11-17 05:47:32（UTC+8，2026-11-16T21:47:32.398602 UTC）** 从 `releases/20261117-agent-panel-overlay` 原子切换到 **`releases/20261117-agent-free-resize`**，备份旧 index、克隆、切换和字节核验共 **1.45 秒**。新增 **6 件**哈希资源，保留 **2371 件**原网站文件及完整前版 release；网站 index SHA256 `0675ef460e6d363a2eefae6b33460353bd0b5a4ae25d44de9f8267ffe41fb55c`。公网 GET 的 33 件产物与本机构建摘要一致，health ready；只做发布完整性核对，没有业务 API 写入、真实模型调用或浏览器功能测试。
+
+API **3009855**、原生托管 **2991371**、nginx **2957516** 的 PID、启动代次、active 与 NRestarts=0 保持；没有 restart/reload、准入门闸、数据迁移或生产任务暂停/停止/恢复/重提。后端 SHA256 仍为 `26a56daba671bb33e1d6ff9f2bca3ebe1c9f6f0f1f653e09126cd0c41edbf8fa`，nginx 配置仍为 `87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`，托管仍为 `releases/20261116-image-naming-merge-0142`。后台、客户端下载包和签名更新源按原 inode/字节保留，包含桥接 0.1.10 原包；没有上传素材、生成或删除旧哈希资源。
+
+发布点 `/var/backups/dreamfactory/20261117-agent-free-resize` 保存旧网站 index、完整前版成员信息和发布输入。本机证据为 `%TEMP%/novel-agent-free-resize-20261117/`，服务器 staging 为 `/var/tmp/dreamfactory-20261117-agent-free-resize/`。回退时从当刻兼容 current 克隆，仅恢复旧网站 index，保留现行后端、后台、客户端下载包、哈希资源和业务数据，不能裸切旧后端或用快照覆盖上线后的任务/账务。
+
+**05:48:23（UTC+8）** 完成最近两次备份保留：仅保留 `20261117-agent-free-resize` 与 `20261117-agent-panel-overlay`，删除已核验的 `20261117-agent-ui-additions` 旧备份目录。新点补齐兼容后端/迁移及当前业务元数据，旧点原快照不覆盖。新快照 **2245 件、385924801 原始字节**，捕获 **5.299 秒**，归档 **207246140 字节**、SHA256 `5bc99cbe9b84b2dd3db2be38bdf52eaf33ad1e1111d09bcc22f27d907cffbd04`；包括 workflow 全目录及存在的隐藏节点命名空间/agent、users/钱包、workspace、presets、OSS 索引及必要配置。复制前后完整指纹一致，逐成员读回；两份保留点全部归档读回，旧业务快照按原成员 SHA 另核。确认无运行链接、打开文件和挂载依赖后，只删除明确的一项旧目录，备份占用从 **655069184 降至 436678656 字节**，随后仅追加小型文档和回执。没有冻结或写入业务数据，未删除素材、客户端包或运行/历史 release。正式回执为新点的 `release-result.json`、`retention-plan.json`、`retention-result.json` 及 `release-inputs/`。
+
 ## 2026-11-17：智能助手浮动窗口与覆盖式停靠（仅用户端静态，已发布）
 
 按连续交接的用户端静态发布授权，将未提交的交接改动整理为 `a24dda65e083940865c13960d77377fdad2fba4f`（18 件）。浮动窗口支持 16:9/21:9、标题栏拖动与按比例缩放，左侧显示最近对话；停靠覆盖在画布上，不再压缩画布，任务定位避开面板。新增 `mojian-agent-float`、`mojian-agent-ratio` 仅保存本机窗口偏好；打开助手和每轮结束多读原有 GET threads 接口。后端、管理后台、EXE、扩展、模型调用和业务持久化格式均未改变。详见 [canvas-agent.md](canvas-agent.md)「浮动窗口与覆盖式停靠」。
