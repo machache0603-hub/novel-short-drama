@@ -2,6 +2,7 @@ import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
 import { summarizeCanvas } from './agent/canvasContext'
 import { executeCanvasRead } from './agent/canvasTools'
 import { createCanvasCommandBus, type CanvasCommand, type CommandHost } from './agent/canvasCommandBus'
+import { highlightCanvasNodes } from './agent/canvasHighlight'
 import { validateCanvasParameters } from './agent/canvasParameters'
 import { listImageModels } from '../../../api/workflow'
 import type { AgentRegistration } from '../../../components/Agent/logic/types'
@@ -4639,6 +4640,20 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     }
   })
   const agentUndo = useStableEvent((id:string) => { const blocked=agentBlocked();if(blocked)throw new Error(blocked); if(!id)throw new Error('此组只包含视图操作，没有可撤销的内容修改');travelGraph(false,id) })
+  // 助手预览“在画布上定位”：只移动视图到这些任务，不改选中、分组折叠和画布内容。
+  const agentLocate = useStableEvent((ids: string[]) => {
+    const wrap = wrapElRef.current, wanted = new Set(ids)
+    const targets = graphRef.current.nodes.filter(node => wanted.has(node.id))
+    if (!wrap || !targets.length) return
+    cancelPanAnimation()
+    viewportRef.current.autoFit = false
+    const fitted = fitViewportNodes(targets, { width: wrap.clientWidth, height: wrap.clientHeight }, [], [])
+    panRef.current = fitted.pan
+    zoomRef.current = fitted.zoom
+    applyView()
+  })
+  // 切换画布或离开页面时清除助手留下的任务描边。
+  useEffect(() => () => highlightCanvasNodes(null), [wfId])
   const agentExecute = useStableEvent(async (call: import('../../../api/agent').AgentCall) => {
     if (call.name !== 'canvas.apply_commands') return executeCanvasRead(call, { snapshot: agentSnapshot, scope: agentScope, searchIndex: loadCanvasSearchDetails })
     const scope=agentScope()
@@ -4753,6 +4768,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       label: `当前画布「${wfName}」${agentSelectedTitles.length ? ` · 已选 ${agentSelectedTitles.length} 个任务：${agentSelectedTitles.slice(0,3).join('、')}` : ''}`, readOnlyReason: isAdminView() ? '只读代看仅可问答；模型费用和聊天记录均归管理员本人，不能修改被查看用户的画布' : statePreview ? '样式示例只支持问答' : '',
       raised: !!inputNodeId || !!instrNodeId || !!resultHistory.viewer,
       summarize: agentSummarize, execute: agentExecute, mentions: () => workflowGraph.readGraph().nodes.map(node => ({ id: node.id, title: node.title })),
+      selectionCount: agentSelectedTitles.length, locate: agentLocate, highlight: highlightCanvasNodes,
     } satisfies AgentRegistration,
     saveFailure: isAdminView() || statePreview ? '' : saveFailure,
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,

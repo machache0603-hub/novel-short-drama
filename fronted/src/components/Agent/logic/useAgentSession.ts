@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { agentCatalog, agentToolResult, createAgentThread, deleteAgentThread, getAgentThread, listAgentThreads, stopAgent, streamAgent, type AgentCatalog, type AgentEvent, type AgentThread } from '../../../api/agent'
 import { isAdminView } from '../../../utils/adminView'
-import { EXAMPLES, OPERATE_EXAMPLES, isPreview, modelLabel, toolLabel, type AgentRegistration, type ToolCard } from './types'
+import { agentExamples, isPreview, modelLabel, type AgentRegistration, type ToolCard } from './types'
+import { stepView, toolResultSummary } from './steps'
 import { AGENT_OPEN_EVENT } from './agentEvents'
 import { cardStatusText, summarizePreview } from './preview'
 
@@ -18,7 +19,7 @@ export function useAgentSession(registration: AgentRegistration) {
   const [thread, setThread] = useState<AgentThread | null>(null), [threads, setThreads] = useState<AgentThread[] | null>(null)
   const [input, setInput] = useState(''), [answer, setAnswer] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [mode, setMode] = useState('ask'), [context, setContext] = useState(true), [cards, setCards] = useState<ToolCard[]>([])
-  const [available, setAvailable] = useState<number | null>(null), [mentionActive, setMentionActive] = useState(0)
+  const [available, setAvailable] = useState<number | null>(null), [mentionActive, setMentionActive] = useState(0), [openStep, setOpenStep] = useState<string | null>(null)
   const source = useRef(registration), active = useRef<{ controller: AbortController; threadId: string; scope: string } | null>(null)
   const panel = useRef<HTMLElement | null>(null), messages = useRef<HTMLDivElement | null>(null), inputEl = useRef<HTMLTextAreaElement | null>(null)
   useLayoutEffect(() => { source.current = registration }, [registration])
@@ -50,7 +51,7 @@ export function useAgentSession(registration: AgentRegistration) {
     root.style.setProperty('--agent-dock-width', `${dockWidth}px`)
     return () => { root.style.removeProperty('--agent-dock-width') }
   }, [dockWidth])
-  useEffect(() => { if (opened) inputEl.current?.focus() }, [opened])
+  useEffect(() => { if (opened) inputEl.current?.focus(); else source.current.highlight?.(null) }, [opened])
   useEffect(()=>{
     if(!opened)return
     let alive=true,fetching=false
@@ -65,7 +66,7 @@ export function useAgentSession(registration: AgentRegistration) {
   useEffect(() => { messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'instant' }) }, [answer, cards, thread])
   // 画布切换撤销未执行的浏览器调用，保留服务器已保存的消息。
   useEffect(() => { const current = active.current; if (current && current.scope !== registration.scope) current.controller.abort() }, [registration.scope])
-  const reset = () => { if (busy) return; setThread(null); setCards([]); setAnswer(''); setError(''); setThreads(null); setContext(true) }
+  const reset = () => { if (busy) return; source.current.highlight?.(null); setThread(null); setCards([]); setAnswer(''); setError(''); setThreads(null); setContext(true) }
   async function history() { try { setThreads(await listAgentThreads()) } catch (e) { setError(String(e)) } }
   function toggleHistory() { if (historyOpen) setThreads(null); else void history() }
   function closeHistory() { setThreads(null) }
@@ -85,7 +86,11 @@ export function useAgentSession(registration: AgentRegistration) {
       const value = await source.current.execute(call)
       if (active.current !== session || source.current.scope !== session.scope) return
       if (isPreview(value)) setCards(cards => cards.map(card => card.call.id === call.id ? { ...card, preview: value, status: 'preview' } : card))
-      else await agentToolResult(session.threadId, runId, call.id, value)
+      else {
+        const result = toolResultSummary(call.name, value)
+        setCards(cards => cards.map(card => card.call.id === call.id ? { ...card, result } : card))
+        await agentToolResult(session.threadId, runId, call.id, value)
+      }
     } catch (e) { if (active.current === session) { setError(e instanceof Error ? e.message : '工具执行失败'); await agentToolResult(session.threadId, runId, call.id, { error: '工具未执行，请核对当前页面与参数' }).catch(() => {}) } }
   }
   const chosenModel = catalog?.models.find(item => item.ref === model)
@@ -98,7 +103,8 @@ export function useAgentSession(registration: AgentRegistration) {
   const canSend = !!model && !!input.trim() && !busy && !noBalance
   async function send(content = input) {
     if (busy || active.current || !model || !content.trim() || noBalance) return
-    setBusy(true); setError(''); setAnswer(''); setInput(''); setCards([]); setThreads(null)
+    source.current.highlight?.(null)
+    setBusy(true); setError(''); setAnswer(''); setInput(''); setCards([]); setThreads(null); setOpenStep(null)
     const target = source.current, session = { controller: new AbortController(), threadId: '', scope: target.scope }
     active.current = session
     try {
@@ -162,12 +168,21 @@ export function useAgentSession(registration: AgentRegistration) {
   }
   const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 ¥${((thread?.costMicros??0)/1000000).toFixed(6)}${thread?.pending?'（含待核对预留）':''}`
   const mentionItems=mentions.map(item=>({assetId:item.id,name:item.title,kind:'任务',thumb:'',source:'画布'}))
-  const examples = mode === 'operate' ? OPERATE_EXAMPLES : EXAMPLES
-  // 读取类工具显示为一行步骤；修改预览显示为可确认的卡片。
-  const steps = cards.filter(card => !card.preview).map(card => ({ id: card.call.id, label: toolLabel(card.call.name), state: card.status === 'running' ? 'running' : card.status === 'expired' ? 'expired' : 'done' }))
-  const previews = cards.filter(card => card.preview).map(card => ({ card, status: cardStatusText(card), summary: summarizePreview(card.preview?.lines ?? []) }))
+  const examples = agentExamples(mode, registration.selectionCount ?? 0)
+  // 读取类工具显示为一行步骤，点击展开参数与结果；只为展开的那一项读取任务名称。
+  const titleOf = (id: string) => { const title = registration.mentions?.().find(item => item.id === id)?.title; return title ? `「${title}」` : id }
+  const noTitles = (id: string) => id
+  const step = (key: string, call: ToolCard['call'], state: 'running' | 'done' | 'expired', result?: string) => stepView(key, call, state, key === openStep ? titleOf : noTitles, result)
+  const steps = cards.filter(card => !card.preview).map(card => step(`live:${card.call.id}`, card.call, card.status === 'running' ? 'running' : card.status === 'expired' ? 'expired' : 'done', card.result))
+  const messageViews = visibleMessages.map(message => ({ message, steps: (message.calls ?? []).map(call => step(`${message.id}:${call.id}`, call, 'done')) }))
+  function toggleStep(key: string) { setOpenStep(value => value === key ? null : key) }
+  // 修改预览显示为可确认的卡片；涉及的已有任务可高亮和定位（只改视图）。
+  const previews = cards.filter(card => card.preview).map(card => ({ card, status: cardStatusText(card), summary: summarizePreview(card.preview?.lines ?? []), targets: card.preview?.nodeIds ?? [] }))
+  const canLocate = !!registration.locate
+  function hoverPreview(ids: string[] | null) { source.current.highlight?.(ids?.length ? ids : null) }
+  function locatePreview(ids: string[]) { if (ids.length) source.current.locate?.(ids) }
   const threadTitle = thread?.title?.trim() || (thread?.messages.length ? '当前对话' : '新对话')
-  return { opened, docked, setDocked, dockWidth, toggle, close, examples, steps, previews, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+  return { opened, docked, setDocked, dockWidth, toggle, close, examples, steps, previews, messageViews, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
     setPanel: (el: HTMLElement | null) => { panel.current = el }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }
 export type AgentSession = ReturnType<typeof useAgentSession>

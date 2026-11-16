@@ -1,5 +1,6 @@
 import type { AgentCall } from '../../../api/agent'
-export interface AgentPreview { lines: string[]; destructiveCount: number; apply: (confirmedLargeDelete: boolean) => Promise<{ undoId: string }>; undo: (id: string) => void }
+// nodeIds：预览涉及的已有任务（不含新建），用于悬停高亮和“在画布上定位”。
+export interface AgentPreview { lines: string[]; destructiveCount: number; nodeIds?: string[]; apply: (confirmedLargeDelete: boolean) => Promise<{ undoId: string }>; undo: (id: string) => void }
 export interface AgentRegistration {
   page: string
   scope: string
@@ -10,11 +11,23 @@ export interface AgentRegistration {
   summarize: () => unknown
   execute: (call: AgentCall) => Promise<Record<string, unknown> | AgentPreview>
   mentions?: () => { id: string; title: string }[]
+  /** 当前选中的任务数，用于空对话示例。 */
+  selectionCount?: number
+  /** 只改视图：把这些任务移入视野，不改选中和画布内容。 */
+  locate?: (ids: string[]) => void
+  /** 只改视图：描边这些任务，null 清除。 */
+  highlight?: (ids: string[] | null) => void
 }
-export interface ToolCard { call: AgentCall; runId: string; status: 'running' | 'preview' | 'applied' | 'cancelled' | 'done' | 'undone' | 'expired'; preview?: AgentPreview; undoId?: string; secondConfirm?: boolean }
+export interface ToolCard { call: AgentCall; runId: string; status: 'running' | 'preview' | 'applied' | 'cancelled' | 'done' | 'undone' | 'expired'; preview?: AgentPreview; undoId?: string; secondConfirm?: boolean; result?: string }
 export function toolLabel(name:string){return ({'docs.search':'查找使用文档','canvas.summary':'读取画布摘要','canvas.find_nodes':'搜索画布任务','canvas.read_nodes':'读取指定任务','canvas.node_status':'核对任务状态','canvas.apply_commands':'预览画布修改'} as Record<string,string>)[name]??'执行工具'}
 export function isPreview(value: Record<string, unknown> | AgentPreview): value is AgentPreview { return 'apply' in value && typeof value.apply === 'function' }
 // 空对话时的示例问题，按问答 / 操作画布模式区分。
 export const EXAMPLES = ['怎么把图片连到视频任务？', '如何撤销画布上的修改？', '分析当前画布的任务结构', '哪些任务失败了，原因是什么？']
-export const OPERATE_EXAMPLES = ['把选中的任务整理并分组', '整理画布并定位到失败的任务', '新建三个视频任务，分别命名为镜头 1～3', '把选中的图片连到当前视频任务']
+export const OPERATE_EXAMPLES = ['整理画布并定位到失败的任务', '新建三个视频任务，分别命名为镜头 1～3', '把名称含“人物”的图片任务归为一组', '把所有视频任务改为 5 秒、16:9']
+/** 有选中任务时，第一条示例换成针对选中任务的说法。 */
+export function agentExamples(mode: string, selectionCount: number) {
+  const base = mode === 'operate' ? OPERATE_EXAMPLES : EXAMPLES
+  if (selectionCount <= 0) return base
+  return [mode === 'operate' ? `把选中的 ${selectionCount} 个任务整理并分组` : `分析选中的 ${selectionCount} 个任务`, ...base.slice(0, 3)]
+}
 export function modelLabel(model: import('../../../api/agent').AgentModel) { return `${model.name}${model.capabilities.tools ? '' : ' · 仅问答'}${model.source === 'user' ? ' · 自建免费' : ` · 输入 ¥${model.inputPrice || '未定价'}/M · 输出 ¥${model.outputPrice || '未定价'}/M`}` }

@@ -67,9 +67,15 @@ export function createCanvasCommandBus(host: CommandHost) {
   function plan(value: unknown) {
     const commands = parseCanvasCommands(value), blocked = host.blocked(); if (blocked) throw new Error(blocked)
     let graph = host.graph(); const lines: string[] = [], deleted = new Set<string>()
+    // 记录预览涉及的已有任务（不含新建和整体整理），供助手高亮和定位。
+    const existing = new Set(graph.nodes.map(node => node.id)), touched = new Set<string>()
+    const touch = (...ids: string[]) => ids.forEach(id => { if (existing.has(id)) touched.add(id) })
     const get = (id: string) => { const n = graph.nodes.find(node => node.id === id); if (!n) throw new Error(`任务 ${id} 已不存在`); return n }
     const editable = (id: string) => { const n = get(id); if (host.locked(id) || n.autoOutputFor || n.mediaDisplayOnly || n.imageDisplayOnly) throw new Error(`任务「${n.title}」正在执行、上传或为只读，不能修改`); return n }
     commands.forEach((c, index) => {
+      if (c.type === 'update_node' || c.type === 'focus') touch(c.id)
+      else if (c.type === 'connect' || c.type === 'disconnect') touch(c.from, c.to)
+      else if (c.type === 'delete_nodes' || c.type === 'group' || c.type === 'select') touch(...c.ids)
       switch (c.type) {
         case 'create_node': {
           const kind = c.kind === 'text' ? 'work' : c.kind, id = c.id ?? `new:${index + 1}`
@@ -105,7 +111,7 @@ export function createCanvasCommandBus(host: CommandHost) {
         case 'select': c.ids.forEach(get); lines.push(`选中 ${c.ids.length} 个任务`); break
       }
     })
-    return { commands, lines, destructiveCount: deleted.size }
+    return { commands, lines, destructiveCount: deleted.size, nodeIds: [...touched] }
   }
   function preview(value: unknown): CommandPreview {
     const planned = plan(value), scope = host.scope(), baseline = host.graph()

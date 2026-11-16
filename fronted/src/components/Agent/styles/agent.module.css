@@ -148,11 +148,19 @@
 .userMessage { align-self: flex-end; max-width: 86%; padding: 9px 13px; border-radius: 15px 15px 4px 15px; background: var(--a-strong); overflow-wrap: anywhere; }
 .assistantMessage { display: flex; flex-direction: column; gap: 10px; align-self: stretch; overflow-wrap: anywhere; }
 .interrupted { color: var(--a-ink-3); font-size: 11.5px; }
+.stepsBlock { display: flex; flex-direction: column; gap: 6px; }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; }
-.step { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 99px; background: var(--a-soft); color: var(--a-ink-2); font-size: 11.5px; }
+.step { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 6px 0 7px; border: 1px solid transparent; border-radius: 99px; background: var(--a-soft); color: var(--a-ink-2); font-size: 11.5px; }
+.step:hover, .step[aria-expanded=true] { color: var(--a-ink); border-color: var(--a-line); }
 .step svg { width: 13px; height: 13px; color: var(--green); }
+.step .stepChevron { width: 12px; height: 12px; color: var(--a-ink-3); transition: transform .15s; }
+.step[aria-expanded=true] .stepChevron { transform: rotate(180deg); }
 .step[data-state=expired] { color: var(--a-ink-3); }
 .step[data-state=expired] svg { color: var(--a-ink-3); }
+.stepDetail { display: grid; gap: 4px; margin: 0; padding: 9px 12px; border: 1px solid var(--a-line); border-radius: 10px; background: color-mix(in srgb, var(--a-soft) 50%, transparent); font-size: 12px; }
+.stepDetail > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; }
+.stepDetail dt { color: var(--a-ink-3); }
+.stepDetail dd { margin: 0; color: var(--a-ink-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .spinner { display: inline-block; width: 10px; height: 10px; margin: 0 1px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 .thinking { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--a-ink-3); font-size: 12px; }
 .thinking i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: bounce 1.2s ease-in-out infinite; }
@@ -172,6 +180,9 @@
 .previewCounts [data-kind=add] { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
 .previewCounts [data-kind=change] { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
 .previewCounts [data-kind=remove] { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
+.locate { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; height: 26px; margin: 8px 14px 0; padding: 0 9px 0 7px; border: 1px solid var(--a-line); border-radius: 8px; background: transparent; color: var(--a-ink-2); font-size: 12px; }
+.locate svg { width: 14px; height: 14px; }
+.locate:hover { color: var(--a-ink); background: var(--a-soft); }
 .previewList { max-height: 220px; margin: 6px 0 0; padding: 0 8px 8px; overflow: auto; list-style: none; }
 .previewList li { position: relative; padding: 6px 8px 6px 20px; border-radius: 8px; font-size: 12.5px; }
 .previewList li::before { content: ''; position: absolute; top: 13px; left: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--a-ink-3); }
@@ -240,7 +251,7 @@
 @keyframes bounce { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 @keyframes glow { 50% { opacity: .45; } }
 @media (hover: none) { .historyDelete { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .panel, .busy svg, .spinner, .thinking i { animation: none; } .launcher { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .panel, .busy svg, .spinner, .thinking i { animation: none; } .launcher, .step .stepChevron { transition: none; } }
 @media (max-width: 719px) {
   .panel, .docked { inset: 0; width: 100%; height: 100dvh; max-width: 100vw; max-height: 100dvh; border: 0; border-radius: 0; }
   .resize, .dockResize { display: none; }

@@ -16,6 +16,8 @@ const root = new URL('../src/', import.meta.url).pathname.replace(/^\/([A-Za-z]:
 const commands = load(resolve(root, 'pages/storyboard-flow/logic/canvasCommands.ts'))
 const text = load(resolve(root, 'components/Agent/logic/text.ts'))
 const preview = load(resolve(root, 'components/Agent/logic/preview.ts'))
+const steps = load(resolve(root, 'components/Agent/logic/steps.ts'))
+const agentTypes = load(resolve(root, 'components/Agent/logic/types.ts'))
 
 function source(overrides = {}) {
   const calls = []
@@ -97,4 +99,29 @@ test('修改预览按新增、修改、删除分类计数，状态文字与原�
   assert.equal(preview.cardStatusText({ status: 'running' }), '正在读取…')
   assert.equal(preview.cardStatusText({ status: 'expired' }), '已中断，未执行的操作已作废')
   assert.equal(preview.cardStatusText({ status: 'applied' }), '已应用')
+})
+
+test('工具步骤详情：参数换成中文与任务名称，结果只保留一句摘要', () => {
+  const titleOf = id => ({ a: '「人物 1」', b: '「镜头 2」' })[id] ?? id
+  assert.deepEqual(steps.toolArgumentLines({ query: '连接任务', ids: ['a', 'b', 'x'], id: 'a', commands: [{}, {}], empty: '' }, titleOf), [
+    { label: '搜索词', value: '连接任务' }, { label: '任务', value: '「人物 1」、「镜头 2」、x' }, { label: '任务', value: '「人物 1」' }, { label: '修改命令', value: '2 条，见下方操作预览' }])
+  assert.deepEqual(steps.toolArgumentLines(undefined, titleOf), [])
+  assert.equal(steps.toolArgumentLines({ query: 'x'.repeat(260) }, titleOf)[0].value.length, 201)
+  assert.equal(steps.toolResultSummary('docs.search', { sections: [{ title: '画布 · 连接任务' }, { title: '画布 · 断开' }] }), '找到 2 个文档章节：画布 · 连接任务、画布 · 断开')
+  assert.equal(steps.toolResultSummary('docs.search', { sections: [] }), '没有找到相关文档')
+  assert.equal(steps.toolResultSummary('canvas.summary', { total: 12, selectedCount: 2 }), '画布共 12 个任务，已选 2 个')
+  assert.equal(steps.toolResultSummary('canvas.find_nodes', { total: 5, nodes: [{ title: 'A' }, { title: 'B' }, { title: 'C' }, { title: 'D' }] }), '找到 5 个任务：A、B、C 等')
+  assert.equal(steps.toolResultSummary('canvas.read_nodes', { nodes: [{ title: 'A' }] }), '读取 1 个任务：A')
+  assert.equal(steps.toolResultSummary('canvas.node_status', { title: 'A', status: 'failed', error: '审核未通过' }), '「A」状态：failed，审核未通过')
+  assert.equal(steps.toolResultSummary('unknown.tool', {}), '')
+  const view = steps.stepView('k', { id: 'c1', name: 'docs.search', arguments: { query: '连线' } }, 'done', titleOf, '找到 1 个文档章节')
+  assert.deepEqual(view, { key: 'k', label: '查找使用文档', state: 'done', lines: [{ label: '搜索词', value: '连线' }], result: '找到 1 个文档章节' })
+})
+
+test('空对话示例按模式切换，有选中任务时第一条针对选中任务', () => {
+  assert.deepEqual(agentTypes.agentExamples('ask', 0), agentTypes.EXAMPLES)
+  assert.deepEqual(agentTypes.agentExamples('operate', 0), agentTypes.OPERATE_EXAMPLES)
+  assert.deepEqual(agentTypes.agentExamples('operate', 3), ['把选中的 3 个任务整理并分组', ...agentTypes.OPERATE_EXAMPLES.slice(0, 3)])
+  assert.equal(agentTypes.agentExamples('ask', 1)[0], '分析选中的 1 个任务')
+  assert.equal(agentTypes.agentExamples('ask', 1).length, 4)
 })

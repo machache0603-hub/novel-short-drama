@@ -56,6 +56,13 @@ function commandFixture(count = 2) {
   }
   return { graph, initial, host, bus: createCanvasCommandBus(host), executions: () => executions, saves: () => saves }
 }
+test('命令预览列出涉及的已有任务供高亮与定位，不含新建任务和整体整理', () => {
+  const f = commandFixture(4)
+  assert.deepEqual(f.bus.preview([{ type: 'update_node', id: 'n2', title: '改' }, { type: 'group', ids: ['n0','n2'], name: '组' }, { type: 'arrange' }]).nodeIds, ['n2','n0'])
+  assert.deepEqual(f.bus.preview([{ type: 'create_node', kind: 'text', id: 'new-a', title: '新任务' }, { type: 'focus', id: 'n1' }, { type: 'select', ids: ['n1','n3'] }]).nodeIds, ['n1','n3'])
+  assert.deepEqual(f.bus.preview([{ type: 'arrange' }]).nodeIds, [])
+  assert.equal(f.executions(), 0)
+})
 test('命令预览无副作用；更新、分组、整理是一项真实编辑历史，撤销和重做整组恢复', async () => {
   const f = commandFixture(), preview = f.bus.preview([{ type: 'update_node', id: 'n0', title: '修改后' }, { type: 'group', ids: ['n0','n1'], name: '同组' }, { type: 'arrange' }])
   assert.equal(f.executions(), 0); assert.strictEqual(f.graph.readGraph(), f.initial); assert.match(preview.lines[0], /任务0 → 修改后/)

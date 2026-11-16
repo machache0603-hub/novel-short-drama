@@ -127,14 +127,18 @@ try {
   checks.push('Ctrl+\\ hides the top-left bar, tool rail, zoom bar and agent launcher; the palette restores them')
 
   // 命令窗口打开智能助手
+  await page.locator('[data-node-id="third"] [data-node-title]').click({ modifiers: ['Control'] })
   await page.keyboard.press('Control+k'); await palette.getByRole('option', { name: '智能助手', exact: true }).click()
   const agent = page.getByRole('region', { name: '智能助手', exact: true }); await agent.waitFor()
   await agent.getByRole('heading', { name: '有什么可以帮你？', exact: true }).waitFor()
   await shot('agent-empty-light-1440')
-  await agent.getByRole('button', { name: '操作画布', exact: true }).click(); await agent.getByRole('button', { name: /把选中的任务整理并分组/ }).waitFor()
+  await agent.getByRole('button', { name: /^分析选中的 1 个任务/ }).waitFor()
+  await agent.getByRole('button', { name: '操作画布', exact: true }).click(); const example = agent.getByRole('button', { name: /^把选中的 1 个任务整理并分组/ }); await example.waitFor(); await agent.getByRole('button', { name: /^整理画布并定位到失败的任务/ }).waitFor()
+  await example.click(); assert.equal(await agent.getByRole('textbox', { name: '向智能助手提问', exact: true }).inputValue(), '把选中的 1 个任务整理并分组')
+  await page.locator('[data-node-id="third"] [data-node-title]').click({ modifiers: ['Control'] }); await until(async () => await example.count() === 0, 'examples return to defaults after deselecting'); assert.equal(await agent.getByRole('button', { name: /^整理画布并定位到失败的任务/ }).count(), 1)
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); await shot('agent-empty-dark-1440')
   await page.keyboard.press('Escape'); assert.equal(await agent.count(), 0)
-  checks.push('palette opens the agent; empty state switches examples with the mode')
+  checks.push('palette opens the agent; empty-state examples follow the mode and the current selection')
 
   // 窄屏：浮动条与命令窗口都在视口内，无横向滚动
   await page.setViewportSize({ width: 390, height: 844 })
