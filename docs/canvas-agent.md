@@ -60,6 +60,8 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 - 空对话示例由 `agentExamples(mode, selectionCount)` 生成：有选中任务时第一条改为“分析选中的 N 个任务”或“把选中的 N 个任务整理并分组”；点击示例只填入输入框。
 - 验收：`node scripts/agent.browser.mjs` 全部通过（浮动 400×640、拖动调大、停靠 420×900、440×860 抽屉、窄屏焦点循环从模型选择回到“对话历史”、步骤展开、预览悬停描边前后对比、缩小后“在画布上定位”回到 100% 且任务水平居中、定位不保存不改内容）；`node scripts/canvas-chrome.browser.mjs` 覆盖示例随选中变化；`node --test scripts/canvas-chrome.test.mjs` 覆盖正文排版、预览分类、步骤摘要与示例；`scripts/agent.test.mjs` 新增命令预览 `nodeIds`。
 
+三项补充已随 `e466d08` 于 2026-11-17 05:07（UTC+8）仅用户端静态发布到 `releases/20261117-agent-ui-additions`。本轮只执行本地 `npm.cmd --ignore-scripts run build`，不重跑测试套件；交接的 lint、353/330/23 工作流结果、agent 10/10、canvas-chrome 7/7 和两套浏览器通过记录不算本次重新执行。后端、管理后台、客户端下载包和生产任务均未改动，回执见 `deployment-aivideo.md`。
+
 ## 文件范围
 
 | 阶段 | 主要文件 |

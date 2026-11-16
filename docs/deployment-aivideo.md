@@ -1,5 +1,21 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-17：智能助手步骤、任务描边定位与选中示例（仅用户端静态，已发布）
+
+按用户补充交接和「同上一份，仅用户端静态」部署授权，整理为实现提交 `e466d08a60b02443d2bafc11fb76e276c64e711c`（17 件）。包括可展开的中文步骤说明/结果摘要、预览涉及任务的悬停描边及只改视图的定位、随选择数量和模式变化的空对话示例。功能细节见 [canvas-agent.md](canvas-agent.md)。未改后端、管理后台、EXE、扩展、接口和持久化格式；画布定位不保存、不改选中和分组状态。
+
+本轮沿用用户此前「本地构建后直接部署，无需测试」要求，仅运行 `npm.cmd --ignore-scripts run build`，TypeScript/Vite 构建通过（16.24 秒），保留既有大 chunk 提示，没有执行 prebuild 或重打客户端包。没有运行 lint、单测、浏览器、后端或客户端测试。交接报告的 lint 通过、工作流 353 项/330 通过/23 同名基线失败、agent 10/10、canvas-chrome 7/7，以及最终构建的两套浏览器通过记录均未重跑，不算本次重新执行的结果。
+
+冻结用户端源码 **678 件**，静态 **33 件、2124437 字节**，静态归档 SHA256 `93c9aa09246b334b39898bd9fbec580c48b4ef93e4ba3a0cf102dd9352c57e60`。正式输入包 **8 个成员、1839551 字节**，SHA256 `938a03416b220311f5d4f33a681b5f1c6ba16c4b8da849cdfd7198253cc427c0`，本机及服务器逐件读回一致；只允许用户端 index、assets、图标和缓存 worker，不含后台、后端、客户端下载包、更新源或扩展。
+
+于 **2026-11-17 05:07:27（UTC+8，2026-11-16T21:07:27.809986 UTC）** 从 `releases/20261116-canvas-chrome` 原子切换至 **`releases/20261117-agent-ui-additions`**。备份旧 index、克隆、切换和字节核验共 **1.44 秒**；新增 **6 件**哈希资源，保留 **2359 件**原网站文件及前版完整 release。网站 index SHA256 `2e51b109fa3d91fdfce5fef66e3443f49bd3d7862e683c1506d26fd79efc2b67`，公网 GET 的 33 件产物摘要与本机构建一致，health ready。这是发布完整性检查，没有功能测试或业务 API 写入。
+
+API **3009855**、原生托管 **2991371**、nginx **2957516** 的 PID、启动代次、active 和 NRestarts=0 保持；没有 restart/reload、准入门闸、数据迁移、生产任务暂停/停止/恢复/重提、真实模型调用或素材上传/生成。后端 SHA256 仍为 `26a56daba671bb33e1d6ff9f2bca3ebe1c9f6f0f1f653e09126cd0c41edbf8fa`，nginx 配置仍为 `87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`，托管仍为 `releases/20261116-image-naming-merge-0142`。管理后台、客户端下载包和签名更新源保留原 inode/字节，包含桥接 0.1.10 原包；不清理旧哈希资源。
+
+发布备份位于 `/var/backups/dreamfactory/20261117-agent-ui-additions`，本机材料在 `%TEMP%/novel-agent-ui-additions-20261117/`，服务器 staging 为 `/var/tmp/dreamfactory-20261117-agent-ui-additions/`。旧 index 与前版完整 release 可用于单独回退用户端静态：从当刻兼容 current 克隆，只恢复旧网站 index，保留当前后端、后台、客户端包、哈希资源和业务数据；不能用备份覆盖上线后的任务或账务。
+
+**05:09:08（UTC+8）** 完成最近两次备份保留：仅保留 `20261117-agent-ui-additions` 与 `20261116-canvas-chrome`，删除已核验的旧备份点 `20261116-canvas-agent`。新点补齐兼容后端/迁移和当前业务元数据，旧点原快照不覆盖。新快照 **2215 件、385698403 原始字节**，捕获 **5.802 秒**，归档 **207187484 字节**、SHA256 `80d327c733476e7a65670045381e0c1bff4f69d8e82ce4aa2fa2b9e1e009d088`；覆盖 workflow 全目录及存在的隐藏节点命名空间/agent、users/钱包、workspace、presets、OSS 索引及必要配置，复制前后完整指纹一致并逐成员读回。两份保留点的全部归档已读回，旧业务快照按原成员 SHA 另核；检查运行引用、打开文件和挂载依赖后才删除明确的一项旧目录。备份占用从 **879448064 降至 436510720 字节**，随后只追加小型文档/回执。没有冻结/写入业务数据，也没有删除素材、客户端包或运行/历史 release。正式回执在新点的 `release-result.json`、`retention-plan.json`、`retention-result.json` 和 `release-inputs/`。
+
 ## 2026-11-16：画布浮层、命令窗口与智能助手界面（仅用户端静态，已发布）
 
 按用户交接及明确「无需测试，本地构建后直接部署」授权，将用户端与对应规范/专题文档整理为 `d01339cec6a9e74406fbafa5baab843ba052aa57`（65 件，含两个删除）。四周浮层、Ctrl/⌘+K 命令窗口、按需搜索、底部选区条、余额/本地资源面板及助手界面拆分的实际行为见 [canvas-management.md](canvas-management.md)、[canvas-agent.md](canvas-agent.md)。审核失败自动重试仍未实现。后端、管理后台、EXE、扩展、模型/任务接口和持久化格式没有变化；AGENTS 为 **32536 字节**，没有追加发布日志。
