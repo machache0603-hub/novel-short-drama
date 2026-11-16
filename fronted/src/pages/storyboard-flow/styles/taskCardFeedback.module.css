@@ -4,73 +4,53 @@
 .slot[data-primary=true] .base { display: block; }
 .slot[data-primary=true] .overrides { display: none; }
 .overrides:has([data-priority='2']) > [data-priority='1'] { display: none; }
-.notice { position: absolute; right: 8px; bottom: 8px; left: 8px; display: flex; flex-direction: column; gap: 5px; max-height: calc(100% - 32px); padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--surface) 96%, transparent); color: var(--ink); font-size: 11px; line-height: 1.5; overflow: hidden; box-shadow: 0 2px 8px #0001; }
-.heading { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; }
-.heading > span { font-variant-numeric: tabular-nums; }
-.heading svg { width: 12px; height: 12px; flex: none; }
-.queue { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.queue strong { font-size: 19px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: .5px; }
-.notice[data-full=true] .queue strong { font-size: 26px; }
-.body { min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; scrollbar-width: thin; pointer-events: auto; }
-.notice p { margin: 0; white-space: pre-wrap; }
-.notice .help { margin-top: 5px; color: var(--ink-2); }
-.help a { display: block; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
-.help a:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 2px; }
-.heading { flex-shrink: 0; }
-.notice small { font-size: 9px; color: var(--ink-3); }
-.notice progress { appearance: none; width: 100%; height: 3px; flex: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); color: var(--accent); }
-.notice progress::-webkit-progress-bar { background: var(--line); }
-.notice progress::-webkit-progress-value { background: var(--accent); }
-.notice progress::-moz-progress-bar { background: var(--accent); }
-.notice progress:not([value]) { background: linear-gradient(90deg, var(--line) 30%, var(--accent) 50%, var(--line) 70%); background-size: 200% 100%; animation: progress-wait 1.8s linear infinite; }
-.notice progress:not([value])::-webkit-progress-bar { background: transparent; }
-@keyframes progress-wait { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-@media (prefers-reduced-motion: reduce) { .notice progress:not([value]) { animation: none; } }
-.notice[data-full=true] { inset: 0; max-height: none; align-items: stretch; justify-content: center; padding: 18px 22px; border: 0; border-radius: inherit; background: var(--surface); }
-.notice[data-full=true]:has(.help) { padding: 12px 14px; }
-.notice[data-full=true]:has(.help) .body { font-size: 10px; line-height: 1.4; }
-.notice[data-full=true] .help { font-size: 9px; line-height: 1.4; }
-.notice[data-full=true] .heading > span { font-size: 22px; }
-.notice[data-tone=error] { padding: 8px 10px; gap: 4px; border-color: color-mix(in srgb, var(--red) 18%, var(--line)); border-inline-start: 2px solid color-mix(in srgb, var(--red) 65%, var(--line)); background: color-mix(in srgb, var(--surface) 98%, transparent); box-shadow: 0 4px 14px #0002; }
-.notice[data-tone=error] .heading { color: var(--red); }
-.notice[data-tone=error] .heading strong { font-weight: 600; }
-.notice[data-tone=error] .failureIcon { width: 14px; height: 14px; }
-.notice[data-tone=error] .body { color: var(--ink-2); }
-.notice[data-tone=error] .actions > button { border-color: color-mix(in srgb, var(--red) 26%, var(--line)); background: color-mix(in srgb, var(--red) 7%, var(--surface)); font-weight: 500; }
-.notice[data-tone=error] .actions > button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--red) 48%, var(--line)); background: color-mix(in srgb, var(--red) 12%, var(--surface)); }
-.notice[data-tone=paused] .heading strong::before { content: 'Ⅱ'; margin-right: 5px; color: var(--ink-3); }
-.notice[data-tone=paused] button { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
-.notice[data-tone=done] { left: auto; padding: 4px 7px; gap: 0; color: var(--ink-2); }
-.notice button { align-self: flex-start; flex: none; pointer-events: auto; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
-.subject { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 10px; line-height: 1.4; }
-.body[data-summary=true] { flex: none; overflow: hidden; }
-.body[data-summary=true] > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.5; }
-.notice[data-details=true] .heading button { padding: 1px 3px; border-color: transparent; background: transparent; color: var(--ink-2); font-size: 9px; white-space: nowrap; }
-.notice[data-details=true] .heading button:hover { color: var(--ink); background: var(--surface-2); }
-.notice[data-details=true][data-full=true] { padding: 10px 12px; gap: 4px; }
-.notice[data-details=true]:not([data-full=true]) .subject { display: none; }
-.notice[data-details=true]:not([data-full=true]) .body > p { -webkit-line-clamp: 1; }
-.notice button:disabled { opacity: .5; cursor: default; }
-.notice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Keep feedback above the inline player's timeline and transport buttons. */
-.slot[data-video-playback=true] .notice:not([data-full=true]) { bottom: 44px; max-height: calc(100% - 52px); }
-.slot[data-video-playback=true] .notice[data-tone=done] { top: 7px; right: auto; bottom: auto; left: 7px; opacity: 0; transition: opacity .15s ease; }
+.notice { position: absolute; right: 7px; bottom: 7px; max-width: calc(100% - 14px); pointer-events: none; }
+.trigger { display: flex; align-items: center; gap: 5px; max-width: 100%; min-height: 25px; padding: 4px 7px; border: 1px solid #ffffff18; border-radius: 7px; background: #151515e8; color: #f4f4f4; box-shadow: 0 1px 5px #0002; font: 500 10px/1.4 var(--sans); cursor: pointer; pointer-events: auto; }
+.trigger:hover, .trigger[aria-expanded=true] { background: #242424f5; border-color: #ffffff35; }
+.trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trigger svg { width: 13px; height: 13px; flex: none; }
+.label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.percent { flex: none; font-variant-numeric: tabular-nums; }
+.failureIcon { color: #ff837b; }
+.notice[data-tone=error] .label { color: #ffb0a9; }
+.notice[data-tone=paused] .trigger > svg { color: #e6c384; }
+.notice[data-tone=done] .trigger > svg { color: #9ed4b2; }
+.loadingRing { color: #8dc7ff; transform: rotate(-90deg); }
+.ringTrack { stroke: currentColor; opacity: .22; }
+.ringValue { stroke: currentColor; stroke-linecap: round; }
+.loadingRing[data-indeterminate=true] { animation: task-wait 1.4s linear infinite; }
+.loadingRing[data-indeterminate=true] .ringValue { stroke-dasharray: 30 100; }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@keyframes task-wait { to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) { .loadingRing[data-indeterminate=true] { animation: none; } }
+
+/* 播放控件出现时只抬高小角标，保持播放与全屏热区可点击。 */
+[data-node-id]:hover .slot[data-video-playback=true] .notice,
+[data-node-id]:focus-visible .slot[data-video-playback=true] .notice,
+[data-node-id]:has(:focus-visible) .slot[data-video-playback=true] .notice,
+.slot[data-video-playback=true] .notice[data-open=true] { bottom: 43px; }
+.slot[data-video-playback=true] .notice[data-tone=done] { top: 7px; right: auto; bottom: auto; left: 7px; opacity: 0; }
 [data-node-id]:hover .slot[data-video-playback=true] .notice[data-tone=done],
 [data-node-id]:focus-visible .slot[data-video-playback=true] .notice[data-tone=done],
 [data-node-id]:has(:focus-visible) .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; }
-.slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) { padding: 6px 8px; gap: 3px; }
-.slot[data-video-playback=true] .notice[data-tone=paused]:not([data-full=true]) button { padding: 3px 6px; font-size: 10px; }
-/* A video card is 236x132.75 world pixels: share the first row with its single
-   retry action so two complete summary lines fit above the playback controls. */
-.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 6px; padding: 6px 8px; }
-.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .heading { grid-column: 1; grid-row: 1; gap: 3px; }
-.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .heading .failureIcon { width: 12px; height: 12px; }
-.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .actions { grid-column: 2; grid-row: 1; }
-.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .actions button { padding: 3px 6px; font-size: 10px; white-space: nowrap; }
-.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .body { grid-column: 1 / -1; grid-row: 2; }
-.slot[data-video-playback=true] .notice[data-tone=error][data-details=true]:not([data-full=true]):has(.actions > button:only-child) .body > p { -webkit-line-clamp: 2; }
-@media (hover: none) { .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .slot[data-video-playback=true] .notice[data-tone=done] { transition: none; } }
+@media (hover: none) { .slot[data-video-playback=true] .notice { bottom: 43px; } .slot[data-video-playback=true] .notice[data-tone=done] { opacity: 1; } }
+
+.popover { position: fixed; z-index: 315; left: var(--task-notice-x, 10px); top: var(--task-notice-y, 10px); display: flex; flex-direction: column; width: min(340px, calc(100vw - 20px)); max-height: var(--task-notice-height, min(480px, calc(100dvh - 20px))); overflow: hidden; padding: 13px 14px; border: 1px solid var(--ref-border); border-radius: 12px; background: var(--ref-bg); box-shadow: var(--ref-shadow); pointer-events: auto; }
+.popover:focus { outline: none; }
+.popover[data-mode=hover] { pointer-events: none; }
+.popover header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 20px; }
+.popover header strong { font-size: 13px; font-weight: 600; }
+.popover[data-tone=error] header strong { color: #df6258; }
+.popoverBody { min-height: 0; overflow: auto; overflow-wrap: anywhere; font-size: 12px; line-height: 1.7; }
+.popover p { margin: 9px 0 0; white-space: pre-wrap; }
+.subject { color: var(--ref-muted); }
+.progressDescription { color: var(--ref-muted); font-variant-numeric: tabular-nums; }
+.help a { display: block; color: var(--ref-accent); text-decoration: underline; overflow-wrap: anywhere; }
+.popover footer { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.popover footer:empty { display: none; }
+.popover button { border: 1px solid var(--ref-border); border-radius: 6px; padding: 5px 8px; background: var(--ref-subtle); color: var(--ref-text); font: inherit; font-size: 12px; cursor: pointer; }
+.popover button:hover:not(:disabled) { background: var(--ref-hover); }
+.popover button:disabled { opacity: .5; cursor: default; }
+.popover button:focus-visible, .help a:focus-visible { outline: 2px solid var(--ref-accent); outline-offset: 2px; }
+.popover button.close { padding: 0; width: 24px; height: 24px; font-size: 18px; background: transparent; }

@@ -24,6 +24,8 @@ function load(path) {
 const image=load(resolve(root,'src/utils/imageErrors.ts'))
 const {imageNodeFeedback}=load(resolve(root,'src/pages/storyboard-flow/logic/imageTaskFeedback.ts'))
 const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
+const Content=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNoticePopover.tsx')).TaskCardNoticeContent
+const opened=props=>renderToString(React.createElement(Content,{...props,mode:'pinned',id:'image-notice',lines:[props.message].filter(Boolean),description:'阶段进度',officialUrl:image.useOfficialImageHelp(props.helpUrl)}))
 const catalog=JSON.parse(readFileSync(resolve(root,'../backend/internal/pkg/publicerr/image_notices.json'),'utf8'))
 
 test('configured numerical limit messages survive closed presentation without leaking raw diagnostics',()=>{
@@ -48,12 +50,15 @@ test('all 37 messages render complete text, with only applicable official URLs',
     const props=image.imageErrorNotice(code,'route-image:b/gpt-image-2')
     const html=renderToString(React.createElement(Notice,props))
     assert.ok(html.includes(item.message),code)
-    if(item.doc){assert.ok(html.includes('href="'+catalog.docs[item.doc]+'"'));assert.ok(html.includes('>'+catalog.docs[item.doc]+'</a>'));assert.match(html,/noopener noreferrer/)}
-    else assert.doesNotMatch(html,/<a /)
+    assert.doesNotMatch(html,/<p>|<a |data-task-notice-popover/)
+    const expanded=opened(props)
+    assert.ok(expanded.includes(item.message),code)
+    if(item.doc){assert.ok(expanded.includes('href="'+catalog.docs[item.doc]+'"'));assert.ok(expanded.includes('>'+catalog.docs[item.doc]+'</a>'));assert.match(expanded,/noopener noreferrer/)}
+    else assert.doesNotMatch(expanded,/<a /)
     assert.equal(image.imageErrorNotice(code,'managed-image:legacy:gpt-image-2').helpUrl,props.helpUrl)
     for(const model of ['route-image:gemini-3.1-flash-image-preview','user:my-image',''])assert.equal(image.imageErrorNotice(code,model).helpUrl,undefined)
   }
-  for(const url of ['javascript:alert(1)','https://developers.openai.com.evil.test/help','https://private.example/key=secret',catalog.docs.image+'?key=secret'])assert.doesNotMatch(renderToString(React.createElement(Notice,{label:'错误',helpUrl:url})),/<a /)
+  for(const url of ['javascript:alert(1)','https://developers.openai.com.evil.test/help','https://private.example/key=secret',catalog.docs.image+'?key=secret'])assert.doesNotMatch(opened({label:'错误',helpUrl:url}),/<a /)
 })
 
 test('pending delivery and paused states do not become failed or acquire retry generation actions',()=>{

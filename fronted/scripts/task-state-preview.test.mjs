@@ -30,6 +30,9 @@ const { taskStatePreviewDefinition, taskStatePreviewViews, taskStateSections } =
 const { buildNodeViews } = logic('nodeViews')
 const { taskCardStatus } = logic('taskCardFeedback')
 const { videoTaskPaused, videoGenerationProgress, videoPauseReason } = logic('videoGenerationProgress')
+const Content = load(resolve(root, 'src/pages/storyboard-flow/components/TaskCardNoticePopover.tsx')).TaskCardNoticeContent
+const { taskNoticePresentation, taskNoticePosition } = logic('taskNoticePresentation')
+const content = (props, mode = 'pinned') => renderToString(React.createElement(Content, { ...props, mode, id: 'notice-test', lines: taskNoticePresentation(props).lines, description: '阶段进度' }))
 
 test('canvas estimated progress stays local to the card and legacy jobs keep their original display', () => {
   const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
@@ -61,26 +64,65 @@ test('compact canvas feedback shows one progress label and keeps upload completi
   assert.doesNotMatch(generating,/<small>|value=|处理中|豆包|画布协议/)
   const existing=renderToString(React.createElement(Notice,{label:'生成中',progressKind:'browser',progress:45}))
   assert.match(existing,/45(?:<!-- -->)?%/)
-  assert.match(existing,/<small>生成进度<\/small>/)
+  assert.match(existing,/aria-label="生成进度"/)
+  assert.doesNotMatch(existing,/<small>/)
 })
 
-test('error and pause notices expose the complete reason in details instead of a clipped scroll box',()=>{
+test('corner errors and pauses expose their complete reason on hover and keep actions behind an explicit click',()=>{
   const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
   for(const tone of ['error','paused']){
     const message='请检查提示词和参考素材；可选择原节点重试或重新生成，原会话可用性需先核对。'
-    const html=renderToString(React.createElement(Notice,{label:'审核不通过',message,tone,actionLabel:'选择重试方式'}))
+    const props={label:'审核不通过',message,tone,details:{title:'详情',lines:[message]},actionLabel:'选择重试方式'}
+    const html=renderToString(React.createElement(Notice,props))
     assert.match(html,/data-details="true"/)
-    assert.match(html,/data-summary="true"/)
+    assert.match(html,/data-task-corner-notice="true"/)
+    assert.match(html,/aria-expanded="false"/)
     assert.doesNotMatch(html,/data-scroll=|title="请检查/)
     assert.ok(html.includes(message))
-    assert.match(html,/查看详情/)
-    assert.match(html,/选择重试方式/)
+    assert.doesNotMatch(html,/<p>|选择重试方式|data-task-notice-popover/)
+    const hover=content(props,'hover')
+    assert.match(hover,/role="tooltip"/)
+    assert.ok(hover.includes(message))
+    assert.doesNotMatch(hover,/<button/)
+    const pinned=content(props)
+    assert.match(pinned,/role="dialog"/)
+    assert.match(pinned,/>查看详情<\/button>/)
+    assert.match(pinned,/>选择重试方式<\/button>/)
+    assert.match(content({...props,actionDisabled:true}),/disabled=""/)
   }
   const progress=renderToString(React.createElement(Notice,{label:'视频生成中',progressKind:'indeterminate',tone:'status'}))
-  assert.doesNotMatch(progress,/查看详情|data-summary/)
+  assert.doesNotMatch(progress,/data-summary|data-task-notice-popover/)
   const upload=renderToString(React.createElement(Notice,{label:'已暂停',message:'等待回执',tone:'paused',details:{title:'参考素材上传详情',lines:['第1份原文件','HTTP 503']}}))
   assert.match(upload,/查看详情/)
   assert.match(upload,/等待回执/)
+  assert.match(upload,/第1份原文件/)
+  assert.match(upload,/HTTP 503/)
+})
+
+test('corner presentation preserves upload identity, errors, queue numbers and progress semantics',()=>{
+  const props={label:'上传素材 0/4',progressKind:'upload',compactProgress:true,subject:'人物 林昭.png',message:'原任务待核对',details:{title:'原素材',lines:['原任务待核对','SHA256 已核对']}}
+  const value=taskNoticePresentation(props,100)
+  assert.deepEqual(value.lines,['原任务待核对','SHA256 已核对'])
+  assert.equal(value.label,'上传素材 0/4')
+  assert.equal(value.progressVisible,false)
+  assert.ok(value.accessibleLabel.includes('人物 林昭.png'))
+  assert.equal(taskNoticePresentation({label:'排队中',queue:'3/12'}).accessibleLabel,'排队中 3/12')
+  assert.equal(taskNoticePresentation({label:'生成中'},65).progressVisible,true)
+  assert.equal(taskNoticePresentation({label:'生成中'},65).progressRing,'65 100')
+})
+
+test('hover reason stays inside desktop and narrow viewports even when the card is zoomed or near an edge',()=>{
+  for(const viewport of [{width:1440,height:1000},{width:440,height:900},{width:320,height:568}]){
+    const panel={width:Math.min(340,viewport.width-20),height:480}
+    for(const anchor of [{left:0,right:20,top:0,bottom:20},{left:viewport.width-30,right:viewport.width-4,top:viewport.height-30,bottom:viewport.height-4},{left:110,right:125,top:260,bottom:270}]){
+      const point=taskNoticePosition(anchor,panel,viewport)
+      assert.ok(point.x>=10&&point.y>=10)
+      assert.ok(point.x+panel.width<=viewport.width-10)
+      const height=Math.min(panel.height,point.maxHeight)
+      assert.ok(point.y+height<=viewport.height-10)
+      assert.ok(point.x+panel.width<=anchor.left||point.x>=anchor.right||point.y+height<=anchor.top||point.y>=anchor.bottom,'hover content must never cover its own trigger')
+    }
+  }
 })
 
 test('background browser pauses hide progress and retain the server recovery instructions', () => {
@@ -135,8 +177,9 @@ test('all six empty types, queues, pauses, decimal progress and saved results us
   const Feedback = load(resolve(root, 'src/pages/storyboard-flow/components/TaskCardFeedback.tsx')).default
   const markup = renderToString(React.createElement(Feedback, { node: byId.get('preview_browser-page_changed') }))
   assert.match(markup, /已暂停/)
-  assert.match(markup, /disabled=""/)
-  assert.match(markup, /结束本次任务/)
+  assert.match(markup, /data-task-corner-notice="true"/)
+  assert.match(markup, /aria-expanded="false"/)
+  assert.doesNotMatch(markup, /data-task-notice-popover/)
   assert.doesNotMatch(markup, /progressbar/)
 })
 
