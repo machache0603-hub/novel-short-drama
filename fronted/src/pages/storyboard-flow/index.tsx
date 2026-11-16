@@ -1,5 +1,6 @@
 import StoryboardFlowEditor from './components/StoryboardFlowEditor'
 import Agent from '../../components/Agent'
+import Wallet from '../../components/Wallet'
 import { useExampleAgent } from './logic/agent/useExampleAgent'
 import ExampleCanvasPreview from './components/ExampleCanvasPreview'
 import CanvasThemeToggle from './components/CanvasThemeToggle'
@@ -27,5 +28,6 @@ export default function StoryboardFlowPage({ userId, theme, onToggleTheme }: Pro
   <p className={styles.notice}>{entry.used ? '打开“我的画布”新建画布，或从回收站恢复已有画布。' : '浏览管理员配置的示例。打开“我的画布”，点击“新建画布”开始创作。'}</p>
   {entry.error && <div className={styles.notice} role="alert">{entry.error}<button onClick={entry.retry}>重新加载</button></div>}
   {entry.example ? <ExampleCanvasPreview example={entry.example} /> : <div className={styles.loading}>{entry.used ? '暂无可打开的画布，请新建画布。' : '管理员尚未发布示例画布。你可以新建画布，或打开自己的已有画布。'}</div>}
+ <Wallet />
  <Agent registration={agent} /></section>
 }

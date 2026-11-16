@@ -1,6 +1,6 @@
 .notice {
   position: fixed;
-  top: 58px;
+  top: 64px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 35;
@@ -21,7 +21,7 @@
 }
 .notice p { margin: 0 0 4px; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; margin-left: auto; }
-@media (max-width: 900px) { .notice { top: 104px; max-height: calc(100dvh - 116px); overflow: auto; } }
+@media (max-width: 900px) { .notice { max-height: calc(100dvh - 76px); overflow: auto; } }
 @media (max-width: 600px) { .notice { flex-wrap: wrap; } }
 .notice small { color: var(--ink-2); font-size: 12px; }
 .notice button {

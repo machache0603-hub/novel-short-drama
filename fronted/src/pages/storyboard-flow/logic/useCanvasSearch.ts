@@ -5,7 +5,7 @@ import { useStableEvent } from './useStableEvent'
 
 interface SearchDetails { workflowId: string; index: CanvasSearchEntry[]; entries?: CanvasSearchEntry[]; loading: boolean; error: string }
 
-export function useCanvasSearch(workflowId: string, index: CanvasSearchEntry[], groups: GroupView[], onLocate: (id: string) => void, loadDetails: () => Promise<CanvasSearchEntry[]>) {
+export function useCanvasSearch(workflowId: string, index: CanvasSearchEntry[], groups: GroupView[], onLocate: (id: string) => void, loadDetails: () => Promise<CanvasSearchEntry[]>, onClose?: () => void) {
   const [search, setSearch] = useState({ workflowId, query: '' })
   const [details, setDetails] = useState<SearchDetails | null>(null)
   const source = useRef({ workflowId, index })
@@ -41,13 +41,15 @@ export function useCanvasSearch(workflowId: string, index: CanvasSearchEntry[], 
     if (value.trim()) prepare()
   }
   function clear() { setQuery('') }
+  // 关闭按需显示的搜索框时一并清空，避免高亮留在画布上却看不到原因。
+  function close() { clear(); onClose?.() }
   function onSearchKey(event: KeyboardEvent<HTMLInputElement>) {
     event.stopPropagation()
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && matches.length) { event.preventDefault(); onLocate(matches[0].id) }
-    if (event.key === 'Escape') { event.preventDefault(); clear() }
+    if (event.key === 'Escape') { event.preventDefault(); close() }
   }
-  return { query, setQuery, clear, prepare, needsDetails, loading: currentDetails?.loading ?? false, error: currentDetails?.error ?? '', results: matches.slice(0, 50), resultCount: matches.length, matchedIds, matchedGroupIds, locate: onLocate, onSearchKey }
+  return { query, setQuery, clear, close, prepare, needsDetails, loading: currentDetails?.loading ?? false, error: currentDetails?.error ?? '', results: matches.slice(0, 50), resultCount: matches.length, matchedIds, matchedGroupIds, locate: onLocate, onSearchKey }
 }
 
 export type CanvasSearch = ReturnType<typeof useCanvasSearch>

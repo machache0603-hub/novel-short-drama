@@ -1,0 +1,49 @@
+/* 选区操作条：画布底部居中 */
+.bar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 32px);
+  height: 44px;
+  padding: 0 5px 0 14px;
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  color: var(--ink);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-line);
+  border-radius: var(--chrome-radius);
+  box-shadow: var(--chrome-shadow);
+  font: 12.5px/1.4 var(--sans);
+  white-space: nowrap;
+  animation: rise .16s ease-out;
+}
+.count { margin-right: 6px; color: var(--ink-2); }
+.count b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.bar button svg { width: 16px; height: 16px; color: var(--ink-2); }
+.bar button:hover:not(:disabled) { background: var(--chrome-hover); }
+.bar button:disabled { opacity: .45; cursor: default; }
+.bar button:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 1px; }
+.hint { padding: 0 8px; border-left: 1px solid var(--chrome-line); color: var(--ink-3); font-size: 11.5px; }
+.bar .exit { background: var(--ink); color: var(--paper); }
+.bar .exit:hover:not(:disabled) { background: var(--ink); opacity: .88; }
+
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { .bar { animation: none; } }
+@media (max-width: 640px) { .hint { display: none; } .bar { bottom: 64px; overflow-x: auto; } }

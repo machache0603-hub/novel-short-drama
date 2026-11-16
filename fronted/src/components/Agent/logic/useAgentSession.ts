@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { agentCatalog, agentToolResult, createAgentThread, deleteAgentThread, getAgentThread, listAgentThreads, stopAgent, streamAgent, type AgentCatalog, type AgentEvent, type AgentThread } from '../../../api/agent'
 import { isAdminView } from '../../../utils/adminView'
-import { isPreview, modelLabel, type AgentRegistration, type ToolCard } from './types'
+import { EXAMPLES, OPERATE_EXAMPLES, isPreview, modelLabel, toolLabel, type AgentRegistration, type ToolCard } from './types'
+import { AGENT_OPEN_EVENT } from './agentEvents'
+import { cardStatusText, summarizePreview } from './preview'
+
+const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width'
+const clampDock = (value: number) => Math.round(Math.max(360, Math.min(560, value)))
+function readPreference(key: string) { try { return typeof window === 'undefined' ? null : localStorage.getItem(key) } catch { return null } }
+function writePreference(key: string, value: string | null) { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value) } catch { /* 偏好保存失败不影响对话 */ } }
 
 export function useAgentSession(registration: AgentRegistration) {
-  const [opened, setOpened] = useState(false), [docked, setDocked] = useState(false)
+  const [opened, setOpened] = useState(false), [docked, setDockedState] = useState(() => readPreference(DOCKED_KEY) === '1')
+  const [dockWidth, setDockWidth] = useState(() => { const saved = Number(readPreference(DOCK_WIDTH_KEY)); return Number.isFinite(saved) && saved > 0 ? clampDock(saved) : 420 })
   const [launcherHidden,setLauncherHidden]=useState(()=>{try{return typeof window!=='undefined'&&localStorage.getItem('mojian-agent-launcher-hidden')==='1'}catch{return false}}),[menuOpen,setMenuOpen]=useState(false)
   const [catalog, setCatalog] = useState<AgentCatalog | null>(null), [model, setModel] = useState('')
   const [thread, setThread] = useState<AgentThread | null>(null), [threads, setThreads] = useState<AgentThread[] | null>(null)
@@ -22,6 +30,8 @@ export function useAgentSession(registration: AgentRegistration) {
     } catch (e) { setError(e instanceof Error ? e.message : '助手加载失败') }
   }, [])
   const toggle = useCallback(() => { setOpened(value => !value); void load() }, [load])
+  const open = useCallback(() => { setOpened(true); void load() }, [load])
+  function setDocked(value: boolean) { setDockedState(value); writePreference(DOCKED_KEY, value ? '1' : null) }
   const close = useCallback(() => setOpened(false), [])
   function hideLauncher(){setLauncherHidden(true);setMenuOpen(false);try{localStorage.setItem('mojian-agent-launcher-hidden','1')}catch{/* 偏好保存失败不影响对话 */}}
   function showLauncher(){setLauncherHidden(false);setMenuOpen(false);try{localStorage.removeItem('mojian-agent-launcher-hidden')}catch{/* 偏好保存失败不影响对话 */}}
@@ -31,8 +41,15 @@ export function useAgentSession(registration: AgentRegistration) {
       if (event.key === 'Escape') { setOpened(false) }
     }
     window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('keydown', key); active.current?.controller.abort() }
-  }, [toggle])
+    window.addEventListener(AGENT_OPEN_EVENT, open)
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener(AGENT_OPEN_EVENT, open); active.current?.controller.abort() }
+  }, [toggle, open])
+  // 停靠宽度写到根节点，画布区域据此让出右侧空间。
+  useEffect(() => {
+    const root = document.documentElement
+    root.style.setProperty('--agent-dock-width', `${dockWidth}px`)
+    return () => { root.style.removeProperty('--agent-dock-width') }
+  }, [dockWidth])
   useEffect(() => { if (opened) inputEl.current?.focus() }, [opened])
   useEffect(()=>{
     if(!opened)return
@@ -43,11 +60,15 @@ export function useAgentSession(registration: AgentRegistration) {
     return()=>{alive=false;controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh)}
   },[opened])
   useEffect(()=>{if(!menuOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-menu]'))setMenuOpen(false)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[menuOpen])
+  const historyOpen = threads !== null
+  useEffect(()=>{if(!historyOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-history]'))setThreads(null)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[historyOpen])
   useEffect(() => { messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'instant' }) }, [answer, cards, thread])
   // 画布切换撤销未执行的浏览器调用，保留服务器已保存的消息。
   useEffect(() => { const current = active.current; if (current && current.scope !== registration.scope) current.controller.abort() }, [registration.scope])
   const reset = () => { if (busy) return; setThread(null); setCards([]); setAnswer(''); setError(''); setThreads(null); setContext(true) }
   async function history() { try { setThreads(await listAgentThreads()) } catch (e) { setError(String(e)) } }
+  function toggleHistory() { if (historyOpen) setThreads(null); else void history() }
+  function closeHistory() { setThreads(null) }
   async function openThread(id: string) { if (busy) return; try { const thread=await getAgentThread(id);setThread(thread);setError(thread.messages.some(message=>message.status==='interrupted')?'上一轮已中断，可点击继续':'' ); setCards([]); setThreads(null) } catch (e) { setError(String(e)) } }
   async function removeThread(id: string) { if (busy) return; try { await deleteAgentThread(id); if (thread?.id === id) reset(); await history() } catch (e) { setError(String(e)) } }
   async function receive(event: AgentEvent, session: NonNullable<typeof active.current>) {
@@ -119,6 +140,15 @@ export function useAgentSession(registration: AgentRegistration) {
   }
   function resize(event: PointerEvent<HTMLButtonElement>) {
     event.preventDefault(); const el = panel.current; if (!el) return; const rect = el.getBoundingClientRect(), start = { x: event.clientX, y: event.clientY }
+    if (docked) {
+      // 停靠时只调宽度：拖动中直接写变量，松开后保存。
+      const root = document.documentElement
+      const width = (e: globalThis.PointerEvent) => clampDock(rect.width + start.x - e.clientX)
+      const dockMove = (e: globalThis.PointerEvent) => { root.style.setProperty('--agent-dock-width', `${width(e)}px`) }
+      const dockEnd = (e: globalThis.PointerEvent) => { window.removeEventListener('pointermove', dockMove); const next = width(e); setDockWidth(next); writePreference(DOCK_WIDTH_KEY, String(next)) }
+      window.addEventListener('pointermove', dockMove); window.addEventListener('pointerup', dockEnd, { once: true })
+      return
+    }
     function move(e: globalThis.PointerEvent) { el!.style.setProperty('--agent-width', `${Math.max(340, Math.min(window.innerWidth - 32, rect.width + start.x - e.clientX))}px`); el!.style.setProperty('--agent-height', `${Math.max(380, Math.min(window.innerHeight - 80, rect.height + start.y - e.clientY))}px`) }
     function end() { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end) }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end, { once: true })
@@ -132,6 +162,12 @@ export function useAgentSession(registration: AgentRegistration) {
   }
   const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 ¥${((thread?.costMicros??0)/1000000).toFixed(6)}${thread?.pending?'（含待核对预留）':''}`
   const mentionItems=mentions.map(item=>({assetId:item.id,name:item.title,kind:'任务',thumb:'',source:'画布'}))
-  return { opened, docked, setDocked, toggle, close, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+  const examples = mode === 'operate' ? OPERATE_EXAMPLES : EXAMPLES
+  // 读取类工具显示为一行步骤；修改预览显示为可确认的卡片。
+  const steps = cards.filter(card => !card.preview).map(card => ({ id: card.call.id, label: toolLabel(card.call.name), state: card.status === 'running' ? 'running' : card.status === 'expired' ? 'expired' : 'done' }))
+  const previews = cards.filter(card => card.preview).map(card => ({ card, status: cardStatusText(card), summary: summarizePreview(card.preview?.lines ?? []) }))
+  const threadTitle = thread?.title?.trim() || (thread?.messages.length ? '当前对话' : '新对话')
+  return { opened, docked, setDocked, dockWidth, toggle, close, examples, steps, previews, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
     setPanel: (el: HTMLElement | null) => { panel.current = el }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }
+export type AgentSession = ReturnType<typeof useAgentSession>

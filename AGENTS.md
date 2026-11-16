@@ -78,7 +78,7 @@
 | `docs/workflow-test-failures.md` | 工作流测试既有失败分析与基线 |
 | `docs/workflow-performance.md` | 画布/工作流性能测量与优化 |
 | `docs/node-task-submission.md` | 视频/图片单节点独立提交与增量存储 |
-| `docs/canvas-management.md` | 画布菜单与回收站 |
+| `docs/canvas-management.md` | 画布菜单、回收站、四周浮层与命令窗口 |
 | `docs/canvas-agent.md` | 智能助手技能、工具、对话与计费及验收 |
 | `docs/canvas-batch.md` | 画布批量视频任务、豆包整批准备 |
 | `docs/canvas-mentions.md` | 编辑栏 @ 引用来源 |
@@ -208,7 +208,7 @@ src/
   不引入 react-router(页面多到需要嵌套路由时再评估)。
   “画布”导航及使用文档内的“打开画布”通过原生链接在新标签页打开 `#/storyboard-flow`，保留原页面；
   画布路由独占浏览器页面，不挂载全局 NavRail，也不显示恢复导航按钮或预留侧栏占位，直接访问和刷新同样生效。
-  画布顶部提供带日/月图标的“暗色 / 浅色”切换按钮，示例和空画布入口也可切换；与全局导航共用 App 的主题状态及 `mojian-theme` 持久化设置，刷新保留选择。
+  画布编辑器右上角不放常驻按钮：主题、余额、模板设置等统一进 Ctrl/⌘+K 命令窗口（命令表 `logic/canvasCommands.ts`，新增操作加在这里），Ctrl/⌘+F 按需搜索，Ctrl/⌘+\ 隐藏浮层；示例和空画布页保留主题按钮与余额徽标。主题与全局导航共用 App 主题状态及 `mojian-theme`。
 - 用户端“使用文档”位于资产库下方，页面为 `fronted/src/pages/docs/`，按路由懒加载。
   `#/docs?topic=workflow&section=ports` 支持定位指南和章节；文案保存在 `logic/guides.ts`
   与 `logic/workflowGuide.ts`，覆盖各页面操作，提供全文搜索、目录和功能页跳转，新增功能时同步维护。

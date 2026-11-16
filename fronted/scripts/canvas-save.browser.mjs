@@ -168,7 +168,7 @@ try {
   assert.equal(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); dispatchEvent(event); return event.defaultPrevented }), true)
   checks.push('hash navigation blocked; native unload warns with draft intact')
   await badge().click(); await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: '切换到浅色模式', exact: true }).click()
+  await page.keyboard.press('Control+k'); await page.getByRole('option', { name: '切换到浅色模式', exact: true }).click()
   const bounds = await notice().boundingBox(); assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 391)
   assert.ok(await badge().isVisible()); checks.push('light/mobile notice and badge remain visible')
   if (artifacts) await page.screenshot({ path: resolve(artifacts, 'save-failure-light-mobile.png') })

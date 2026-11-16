@@ -1,7 +1,6 @@
 import { Suspense } from 'react'
 import studioStyles from './styles/studioTheme.module.css'
 import NavRail from './components/NavRail'
-import Wallet from './components/Wallet'
 import PageLoading from './components/PageLoading'
 import { useHashRoute } from './hooks/useHashRoute'
 import { useSession } from './hooks/useSession'
@@ -33,7 +32,6 @@ function App() {
         user={session.user}
         onLogout={session.logout}
       />}
-      {route === 'storyboard-flow' && <Wallet key={session.user?.id} />}
       <div className={`app-page ${route === 'storyboard-flow' ? 'app-page-canvas' : 'app-page-content'} ${route !== 'storyboard-flow' ? studioStyles.studio : ''}`}>
         <Suspense fallback={<PageLoading label={route === 'storyboard-flow' ? '正在打开画布…' : '正在加载…'} />}>
           {route === 'assets' ? (

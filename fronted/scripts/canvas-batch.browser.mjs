@@ -282,7 +282,7 @@ try{
  const dragged=await worldState()
  assert.ok(dragged.toggles>0&&dragged.transform!==before,'real drag must still pan with a temporary layer')
  checks.push('zoomed-out click on blank canvas does not recomposite or shift the canvas; real drags still pan')
- await page.getByRole('button',{name:'切换到浅色模式',exact:true}).click();await open();await shot('batch-light')
+ await page.keyboard.press('Control+k');await page.getByRole('option',{name:'切换到浅色模式',exact:true}).click();await open();await shot('batch-light')
  await page.setViewportSize({width:390,height:844});await shot('batch-mobile')
  assert.ok(await modal().evaluate(el=>el.getBoundingClientRect().right<=innerWidth&&el.getBoundingClientRect().left>=0))
  checks.push('ordinary canvas cards remain usable; dark/light and narrow layout fit the viewport')

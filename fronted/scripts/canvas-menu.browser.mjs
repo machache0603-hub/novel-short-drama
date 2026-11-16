@@ -125,7 +125,7 @@ try {
   await until(() => deleted.has('wf_0')); assert.equal(deleted.get('wf_0').nodes[0].image.prompt, '未保存草稿')
   await until(async () => (await trigger().innerText()).includes('画布 001'))
   checks.push('failed save blocks deleting current canvas; retry saves draft before moving it to trash')
-  await page.getByRole('button', { name: '切换到浅色模式', exact: true }).click(); await page.setViewportSize({ width: 390, height: 844 }); await open()
+  await page.keyboard.press('Control+k'); await page.getByRole('option', { name: '切换到浅色模式', exact: true }).click(); await page.setViewportSize({ width: 390, height: 844 }); await open()
   const bounds = await menu().boundingBox(); assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 391)
   await screenshot('menu-light-mobile')
   await page.getByRole('button', { name: '回收站', exact: true }).click(); await page.getByRole('button', { name: '恢复画布「画布 000」', exact: true }).waitFor(); await screenshot('recycle-light-mobile')

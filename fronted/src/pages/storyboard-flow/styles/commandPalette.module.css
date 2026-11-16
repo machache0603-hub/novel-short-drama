@@ -1,0 +1,143 @@
+/* 画布命令窗口（Ctrl / ⌘ + K） */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: min(14vh, 128px) 12px 12px;
+  background: rgb(8 10 12 / 28%);
+  animation: fade .12s ease-out;
+}
+
+.palette {
+  width: min(580px, 100%);
+  max-height: min(560px, calc(100dvh - 48px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--chrome-bg, var(--surface));
+  border: 1px solid var(--chrome-line, var(--line));
+  border-radius: 16px;
+  box-shadow: 0 28px 80px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 10%);
+  font: 13px/1.5 var(--sans);
+  animation: rise .16s cubic-bezier(.2, .8, .2, 1);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 54px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid var(--chrome-line, var(--line));
+}
+.fieldIcon { flex: none; color: var(--ink-3); }
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+}
+.field input::placeholder { color: var(--ink-3); }
+/* 全局 :focus-visible 轮廓由外框的分隔线代替 */
+.field input:focus-visible { outline: none; }
+
+.palette kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 1px solid var(--chrome-line, var(--line));
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--chrome-hover, var(--surface-2));
+  color: var(--ink-2);
+  font: 500 11px/1 var(--sans);
+  white-space: nowrap;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  scroll-padding: 8px;
+}
+.section + .section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--chrome-line, var(--line)); }
+.groupLabel { padding: 8px 10px 4px; color: var(--ink-3); font-size: 11px; letter-spacing: .04em; }
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+.option[aria-selected=true] { background: var(--chrome-active, var(--surface-2)); }
+.option[aria-disabled=true] { opacity: .4; cursor: default; }
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--chrome-hover, var(--surface-2));
+  color: var(--ink-2);
+}
+.option[aria-selected=true] .icon { color: var(--ink); }
+.label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint {
+  flex: none;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.option[data-tone=warn] .icon,
+.option[data-tone=warn] .hint { color: var(--amber); }
+
+.empty { margin: 0; padding: 32px 12px; text-align: center; color: var(--ink-3); }
+.renameTip { margin: 0; padding: 14px 16px; color: var(--ink-3); font-size: 12px; }
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 9px 14px;
+  border-top: 1px solid var(--chrome-line, var(--line));
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.footer span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.footer kbd + kbd { margin-left: -2px; }
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
+@media (prefers-reduced-motion: reduce) { .backdrop, .palette { animation: none; } }
+@media (max-width: 560px) {
+  .backdrop { padding-top: 12px; }
+  .palette { max-height: calc(100dvh - 24px); }
+  .footer span:last-child { display: none; }
+}

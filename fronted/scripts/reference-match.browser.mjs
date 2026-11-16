@@ -154,7 +154,7 @@ try{
  checks.push('type defaults follow scene/person introductions; manual prop and comma name survive refresh, repeated confirmation and the zero-replacement full prompt preview')
  await confirm().click();await page.keyboard.press('Escape');await save();assert.equal(content('video'),matched)
  checks.push('saved native references survive refresh and repeated matching without changes')
- await page.getByRole('button',{name:'切换到浅色模式',exact:true}).click()
+ await page.keyboard.press('Control+k');await page.getByRole('option',{name:'切换到浅色模式',exact:true}).click()
  panel=await open('image');await panel.getByRole('button',{name:'匹配参考图',exact:true}).click();await dialog.waitFor()
  assert.equal(await confirm().isDisabled(),true)
  await dialog.getByRole('button',{name:/^选择 .*人物 林昭 古装/}).click()
@@ -173,7 +173,7 @@ try{
   n('image','连写文件名匹配','image',450,430,{image:{prompt:touchingInput}})
  ],edges:[],groups:[]}
  await page.reload();await page.getByRole('navigation',{name:'画布创建工具'}).waitFor()
- await page.getByRole('button',{name:'切换到浅色模式',exact:true}).click()
+ await page.keyboard.press('Control+k');await page.getByRole('option',{name:'切换到浅色模式',exact:true}).click()
  panel=await open('video');await panel.getByRole('button',{name:'匹配参考图',exact:true}).click();await dialog.waitFor()
  assert.equal(await dialog.getByRole('checkbox').count(),2)
  assert.equal(await dialog.getByRole('combobox',{name:'参考图片 1',exact:true}).inputValue(),'node:actor')

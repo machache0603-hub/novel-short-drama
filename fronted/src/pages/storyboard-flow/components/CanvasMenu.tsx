@@ -8,7 +8,7 @@ export default function CanvasMenu(props: CanvasMenuProps) {
   const menu = useCanvasMenu(props)
   const { setRootEl, setTriggerEl, setDialogEl, focusSearch, focusName } = menu
   return <div ref={setRootEl} className={styles.root} data-align={props.align} onKeyDown={menu.onKeyDown} onPointerDown={menu.stop} onMouseDown={menu.stop} onBlur={menu.onBlur}>
-    <button ref={setTriggerEl} type="button" className={styles.trigger} aria-label="切换工作流" aria-haspopup="dialog" aria-expanded={menu.opened} aria-controls={menu.opened ? menu.id : undefined} disabled={props.busy} onClick={() => void menu.toggle()} title={menu.title}><CanvasIcon/><span>{menu.title}</span><span className={styles.chevron} aria-hidden="true">⌄</span></button>
+    <button ref={setTriggerEl} type="button" className={styles.trigger} aria-label="切换工作流" aria-haspopup="dialog" aria-expanded={menu.opened} aria-controls={menu.opened ? menu.id : undefined} disabled={props.busy} onClick={() => void menu.toggle()} title={menu.title}><CanvasIcon/><span>{menu.title}</span><svg className={styles.chevron} viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
     {menu.opened && <section id={menu.id} data-canvas-menu className={styles.menu} role="dialog" aria-label="画布菜单">
       <header><strong>画布 <small>{props.items.length}</small></strong>{props.canManage && <button type="button" className={styles.primary} onClick={menu.create}>＋ 新建画布</button>}</header>
       <div className={styles.search}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input ref={focusSearch} type="search" aria-label="搜索画布" placeholder="搜索画布名称…" value={menu.query} onChange={e => menu.setQuery(e.target.value)}/></div>

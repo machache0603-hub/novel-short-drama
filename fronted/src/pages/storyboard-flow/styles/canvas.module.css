@@ -551,8 +551,11 @@
 .node:not(.mediaNode) .stateTag { font-size:9px; }
 :global(:root[data-theme='dark']) .node:not(.mediaNode) { --surface:#1e1e1e; --surface-2:#202020; --line:#2c2c2c; --ink-2:#aaa; --ink-3:#777; }
 :global(:root[data-theme='dark']) .grid { background-image:radial-gradient(#ffffff16 .65px,transparent .8px); }
-.tools { left:16px; bottom:16px; border-radius:10px; background:var(--surface); box-shadow:none; padding:3px; }
-.tools button { width:30px; height:30px; }
+/* 左下缩放栏：与画布其他浮层同一材质 */
+.tools { left:12px; bottom:12px; gap:2px; height:44px; box-sizing:border-box; padding:0 4px; background:var(--chrome-bg); border:1px solid var(--chrome-line); border-radius:var(--chrome-radius); box-shadow:var(--chrome-shadow); }
+.tools button { width:34px; height:34px; border:0; border-radius:9px; background:transparent; color:var(--ink-2); cursor:pointer; }
+.tools button:hover { background:var(--chrome-hover); color:var(--ink); }
+.tools .zoomPct { min-width:44px; color:var(--ink-2); font:500 11.5px/1 var(--sans); font-variant-numeric:tabular-nums; }
 .edge { stroke:var(--ink-3); stroke-width:1.35; opacity:.6; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
 .edgeSelected,.edgeActive { opacity:1; stroke-width:1.9; }
 

@@ -134,7 +134,7 @@ try {
   await edit('修改后的未知版本草稿'); await tick(); await until(() => saves.length === 2)
   assert.equal(await notice.count(), 0); await badge().click(); await notice.waitFor()
   assert.equal(await page.getByRole('textbox', { name: '任务输入内容', exact: true }).innerText(), '修改后的未知版本草稿')
-  await page.setViewportSize({ width: 390, height: 844 }); await page.getByRole('button', { name: '切换到浅色模式', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 }); await page.keyboard.press('Control+k'); await page.getByRole('option', { name: '切换到浅色模式', exact: true }).click()
   const bounds = await notice.boundingBox(); assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 391)
   if (artifacts) await page.screenshot({ path: resolve(artifacts, 'image-selection-conflict-light-mobile.png') })
   checks.push('unknown version stays blocked; visible node hint and retained draft; repeated autosave suppressed; mobile/light visible')

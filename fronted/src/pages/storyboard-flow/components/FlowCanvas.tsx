@@ -5,6 +5,7 @@ import type { EdgeView, NodeView } from '../logic/types'
 import { IconFit, IconMinus, IconPlus } from './FlowIcons'
 import GroupFrame from './GroupFrame'
 import FlowNavigation from './FlowNavigation'
+import CanvasSelectionBar from './CanvasSelectionBar'
 import type { GroupView } from '../logic/workflowGroups'
 import NodeCard from './NodeCard'
 import CanvasUploadCard from './CanvasUploadCard'
@@ -85,6 +86,10 @@ interface FlowCanvasProps {
   zoomIn: () => void
   zoomOut: () => void
   zoomReset: () => void
+  /** 搜索框按需显示：由画布命令窗口或 Ctrl / ⌘ + F 打开。 */
+  searchOpen: boolean
+  searchToken: number
+  onSearchClose: () => void
 }
 
 export default function FlowCanvas({
@@ -129,13 +134,16 @@ export default function FlowCanvas({
   zoomIn,
   zoomOut,
   zoomReset,
+  searchOpen,
+  searchToken,
+  onSearchClose,
 }: FlowCanvasProps) {
   const previewMemory = useCanvasPreviewMemory(workflowId)
   const selectEdge = useStableEvent(onEdgeClick)
   const openEdgeMenu = useStableEvent(onEdgeContextMenu)
   const actions = useCanvasActions({ onNodeRetryVideo, onNodeStopVideo, downloadBusy, onNodeImageAction, onNodeImageHistory, onImageSize, nodeElRef, onNodeMouseDown, onPortMouseDown, onPortContextMenu, onNodeContextMenu, onNodeSettingsClick, onNodeDeleteClick, onNodeDoubleClick, onNodeRenameStart, onNodeRenameCommit, onNodeRunClick, onNodeResumeClick })
   const { visibleNodes, visibleEdges, setWrapEl: setCanvasWrapEl, setZoomLabelEl, compact, overview, raster, detailedIds } = useCanvasWindow(nodeViews, edgeViews, setWrapEl)
-  const search = useCanvasSearch(workflowId, searchIndex, groups, onLocate, loadSearchDetails)
+  const search = useCanvasSearch(workflowId, searchIndex, groups, onLocate, loadSearchDetails, onSearchClose)
   const { setRasterEl, onRasterMouseDown, onRasterContextMenu, onRasterDoubleClick } = useCanvasRaster({ active: raster, nodes: nodeViews, edges: edgeViews, matched: search.matchedIds, actions })
   return (
     <CanvasPreviewMemoryContext.Provider key={previewMemory.scope} value={previewMemory}>
@@ -199,10 +207,11 @@ export default function FlowCanvas({
         </svg>
       </div>
 
-      <FlowNavigation readOnly={readOnly} search={search} selectionCount={selectionCount} selectionTools={selectionTools} onGroup={onGroup} />
+      <FlowNavigation search={search} open={searchOpen} focusToken={searchToken} />
+      {!readOnly && <CanvasSelectionBar count={selectionCount} tools={selectionTools} onGroup={onGroup} />}
       {!loaded && <PageLoading label="正在打开画布…" />}
 
-      <div className={styles.tools} onMouseDown={(e) => e.stopPropagation()}>
+      <div className={styles.tools} data-canvas-chrome="true" onMouseDown={(e) => e.stopPropagation()}>
         <button title="缩小" aria-label="缩小" onClick={zoomOut}>
           <IconMinus />
         </button>

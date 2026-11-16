@@ -125,7 +125,7 @@ try{
  await panel.getByRole('button',{name:'收起生成结果',exact:true}).click()
  checks.push('版本数量立即显示；采用旧图片仅取一个快照，原文、换行、参数、参考图及其他历史完整保存')
  await page.screenshot({path:resolve(out,'desktop.png')})
- const search=page.getByRole('searchbox',{name:'搜索任务',exact:true});await search.fill('搜索关键字');await page.getByRole('button',{name:/人物 1.*搜索关键字/}).first().waitFor();await search.fill('')
+ assert.equal(await page.getByRole('searchbox',{name:'搜索任务',exact:true}).count(),0);await page.keyboard.press('Control+f');const search=page.getByRole('searchbox',{name:'搜索任务',exact:true});await search.fill('搜索关键字');await page.getByRole('button',{name:/人物 1.*搜索关键字/}).first().waitFor();await search.fill('')
  checks.push('首次搜索仍可检索完整提示词')
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'居中显示全部任务',exact:true}).click();await page.screenshot({path:resolve(out,'mobile.png')})
  await page.setViewportSize({width:1440,height:1000})

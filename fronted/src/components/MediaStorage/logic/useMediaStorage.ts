@@ -13,3 +13,4 @@ export function useMediaStorage() {
   async function clear(type: 'clear' | 'forget-files') { setBusy(true);setError('');try{await mediaCacheCommand(type);await refresh()}catch(e){setError(e instanceof Error ? e.message : '操作失败')}finally{setBusy(false)} }
   return {visible:!isAdminView(),open,busy,error,show,close,setDialogEl,clearPreviews:()=>clear('clear'),forgetFiles:()=>clear('forget-files'),usage:stats?mib(stats.bytes):'—',limit:stats?mib(stats.limit):'256 MiB',count:stats?.count??0,files:stats?.files??0}
 }
+export type MediaStorageController = ReturnType<typeof useMediaStorage>

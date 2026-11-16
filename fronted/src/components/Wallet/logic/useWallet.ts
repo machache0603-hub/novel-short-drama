@@ -70,8 +70,12 @@ export function useWallet() {
  }
  const reviewCount = account?.unpricedReviewCount ?? 0
  const reviewNotice = reviewCount > 0 ? `${reviewCount} 笔已结束任务的费用待核对，不再占用全部余额。已明确报价的任务可使用可用余额提交；费用未知的任务需先核账。待核对费用仍需补结算。` : ''
- return { syncError, setPanelEl, open, account, code, setCode, busy, message, reviewNotice, show, close, load, redeem, onKeyDown }
+ const availableAmount = account ? Number(account.available ?? account.balance) : NaN
+ // 画布不常驻余额，只在余额不足或有待核对账单时给出提醒。
+ const alert: '' | 'empty' | 'review' = Number.isFinite(availableAmount) && availableAmount <= 0 ? 'empty' : reviewCount > 0 ? 'review' : ''
+ return { syncError, setPanelEl, open, account, code, setCode, busy, message, reviewNotice, alert, show, close, load, redeem, onKeyDown }
 }
+export type WalletController = ReturnType<typeof useWallet>
 export function displayMoney(value: string) {
  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value)
  if (!match) return '—'

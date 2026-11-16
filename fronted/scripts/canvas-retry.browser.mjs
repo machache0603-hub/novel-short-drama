@@ -95,7 +95,7 @@ page.on('pageerror',error=>errors.push(error.message))
 page.on('console',message=>{if(message.type()==='error'&&!/Service Worker registration blocked by Playwright/.test(message.text()))errors.push(message.text())})
 async function until(fn){for(let i=0;i<160;i++){if(await fn())return;await pause(50)}assert.fail('Timed out waiting for fixture state')}
 async function screenshot(name){await page.screenshot({path:resolve(artifacts,name+'.png'),animations:'disabled'})}
-async function openConnections(){await page.getByLabel('更多画布操作',{exact:true}).click();await page.getByRole('button',{name:'画布协议连接',exact:true}).click();await page.getByRole('dialog',{name:'画布协议连接',exact:true}).waitFor()}
+async function openConnections(){await page.keyboard.press('Control+k');await page.getByRole('option',{name:'画布协议连接',exact:true}).click();await page.getByRole('dialog',{name:'画布协议连接',exact:true}).waitFor()}
 try{
   await page.goto(base+'/#/storyboard-flow')
   const card=page.locator('[data-node-id="v"]')

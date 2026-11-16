@@ -33,6 +33,10 @@ import NodeSettingsPanel from './NodeSettingsPanel'
 import MediaViewer from './MediaViewer'
 import NodeResultsPanel from './NodeResultsPanel'
 import { useStoryboardFlow } from '../logic/useStoryboardFlow'
+import { useCanvasChrome } from '../logic/useCanvasChrome'
+import CanvasCommandPalette from './CanvasCommandPalette'
+import WalletPanel from '../../../components/Wallet/components/WalletPanel'
+import MediaStorageDialog from '../../../components/MediaStorage/components/MediaStorageDialog'
 import styles from '../styles/flow.module.css'
 import { DownloadHistoryContext } from '../logic/downloadHistory'
 
@@ -40,11 +44,12 @@ interface Props { initialWorkflowId: string; userId?: number; theme: Theme; onTo
 
 export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme, onToggleTheme, onUnavailable }: Props) {
   const flow = useStoryboardFlow(initialWorkflowId, userId, onUnavailable)
+  const chrome = useCanvasChrome(flow, theme, onToggleTheme)
 
   return (
-    <TaskCardFeedbackProvider workflowId={flow.wfId}><DownloadHistoryContext value={flow.downloads.history}><div className={styles.page}>
+    <TaskCardFeedbackProvider workflowId={flow.wfId}><DownloadHistoryContext value={flow.downloads.history}><div className={styles.page} data-ui-hidden={chrome.uiHidden}>
       <div className={styles.interactive} inert={flow.canvasLeave.phase !== 'idle'||flow.batch.opened}>
-      {flow.statePreview ? <TaskStatePreviewBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} /> : <FlowTopBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} />}
+      {flow.statePreview ? <TaskStatePreviewBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} /> : <FlowTopBar flow={flow} chrome={chrome} />}
       {flow.browserVideoOpen && <BrowserVideoDialog onClose={flow.closeBrowserVideo} />}
       {flow.canvasVideoOpen && <CanvasVideoDialog onClose={flow.closeCanvasVideo} />}
       {flow.taskDefaultsOpen && <TaskDefaultsDialog key={userId} initialValue={flow.taskDefaultsValue} initialCatalog={flow.taskDefaultsCatalog} onCatalogLoaded={flow.loadedTaskDefaultsCatalog} onLoaded={flow.loadedTaskDefaults} onSaved={flow.savedTaskDefaults} onClose={flow.closeTaskDefaults} />}
@@ -110,6 +115,9 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
           zoomIn={flow.zoomIn}
           zoomOut={flow.zoomOut}
           zoomReset={flow.zoomReset}
+          searchOpen={chrome.search.open}
+          searchToken={chrome.search.token}
+          onSearchClose={chrome.search.close}
         />
         {!flow.statePreview && <CanvasToolRail flow={flow} />}
         <TaskInstrDialog flow={flow} />
@@ -185,6 +193,9 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} onRetry={flow.retrySave} saving={flow.saving} />}
       </div>
       <Agent registration={flow.agentRegistration} />
+      {chrome.palette.open && <CanvasCommandPalette ui={chrome.palette} shortcut={chrome.paletteShortcut} />}
+      <WalletPanel ui={chrome.wallet} />
+      <MediaStorageDialog ui={chrome.media} />
       {flow.batch.opened&&<CanvasBatchDialog ui={flow.batch}/>}
       {flow.canvasLeave.showDialog && <CanvasLeaveDialog flow={flow} />}
       {flow.deleteConfirm && <DeleteRunningDialog flow={flow} />}

@@ -1,0 +1,16 @@
+/* 助手回答的正文排版 */
+.text { font-size: 13.5px; line-height: 1.7; }
+.text > * { margin: 0; }
+.text > * + * { margin-top: 8px; }
+.line { display: block; white-space: pre-wrap; }
+.text h4 { margin-top: 12px; font-size: 13.5px; font-weight: 600; }
+.text ul, .text ol { padding-left: 20px; }
+.text li { white-space: pre-wrap; }
+.text li + li { margin-top: 3px; }
+.text li::marker { color: var(--ink-3); }
+.text strong { font-weight: 600; }
+.text code { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, currentColor 9%, transparent); font: 12px/1.5 var(--mono); }
+.text pre { padding: 10px 12px; overflow: auto; border-radius: 10px; background: color-mix(in srgb, currentColor 7%, transparent); font: 12px/1.6 var(--mono); }
+.text pre code { padding: 0; background: none; }
+.text a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.text a:hover { text-decoration-color: currentColor; }
