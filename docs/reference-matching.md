@@ -4,7 +4,7 @@
 
 ## 参考图对应块（分组格式）
 
-2026-11-16，本地实现；本轮不发布生产。用户确认匹配后，原先单行说明改成下列分组块。存储仍是原正文字符串和原引用 token，不新增持久化字段。
+2026-11-16 实现，并按用户随后「部署到服务器」的明确授权仅发布用户端静态；发布与备份保留回执见 [deployment-aivideo.md](deployment-aivideo.md)。用户确认匹配后，原先单行说明改成下列分组块。存储仍是原正文字符串和原引用 token，不新增持久化字段。
 
 ```text
 【参考图对应】
@@ -51,7 +51,7 @@
 
 本轮实测基线与旧记录中的 310/20 不同，采用实际 HEAD 的结果对照。额外检查发现，原 `composer-mentions` 单测夹具缺少已必需的图片标题，原浏览器脚本仍断言旧资产记号/文件名而非已发布的节点记号/当前标题；原 HEAD 单测和独立构建的浏览器页分别复现同一失败。仅补齐夹具和更新精确名称、ID、附件及连线断言，仍校验引用数量、所属节点/资产、去重和顺序，不让旧断言误导功能回归。画布来源的菜单搜索按当前块名称验收，资产库来源继续按文件名验收；没有改动菜单搜索逻辑。
 
-Browser plugin not available，使用现有 Playwright/Chrome，两个浏览器脚本均只连接 loopback 隔离业务 API。所有生成/上传接口均未调用，无生产任务读写、生成或发布。执行 `npm --ignore-scripts run build` 运行原 `tsc -b && vite build`，跳过会重打客户端下载包的 prebuild，客户端包未改动。本地证据在 `%TEMP%/novel-reference-mapping-groups-20261116/`，包括 `workflow-head.log`、`workflow-current.log`、`workflow-comparison.json`、专项日志和 `browser-reference/`、`browser-mentions/` 截图。下方较早日期的测试数字为对应历史版本记录。
+Browser plugin not available，使用现有 Playwright/Chrome，两个浏览器脚本均只连接 loopback 隔离业务 API。上述本地验收未调用真实生成/上传接口、未操作生产任务；随后获准的静态发布与备份清理见部署回执。执行 `npm --ignore-scripts run build` 运行原 `tsc -b && vite build`，跳过会重打客户端下载包的 prebuild，客户端包未改动。本地证据在 `%TEMP%/novel-reference-mapping-groups-20261116/`，包括 `workflow-head.log`、`workflow-current.log`、`workflow-comparison.json`、专项日志和 `browser-reference/`、`browser-mentions/` 截图。下方较早日期的测试数字为对应历史版本记录。
 
 ## 使用方式
 
