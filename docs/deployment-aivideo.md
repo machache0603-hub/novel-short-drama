@@ -1,5 +1,23 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-16：画布浮层、命令窗口与智能助手界面（仅用户端静态，已发布）
+
+按用户交接及明确「无需测试，本地构建后直接部署」授权，将用户端与对应规范/专题文档整理为 `d01339cec6a9e74406fbafa5baab843ba052aa57`（65 件，含两个删除）。四周浮层、Ctrl/⌘+K 命令窗口、按需搜索、底部选区条、余额/本地资源面板及助手界面拆分的实际行为见 [canvas-management.md](canvas-management.md)、[canvas-agent.md](canvas-agent.md)。审核失败自动重试仍未实现。后端、管理后台、EXE、扩展、模型/任务接口和持久化格式没有变化；AGENTS 为 **32536 字节**，没有追加发布日志。
+
+本轮仅在本地运行 `npm.cmd --ignore-scripts run build`，TypeScript/Vite 构建通过（10.06 秒），保留既有大 chunk 提示，没有执行 prebuild 或重打客户端包。**未运行 lint、单测、浏览器、后端或客户端测试**。交接报告的工作流 351/328/23、agent 9/9、canvas-chrome 5/5 及浏览器通过项不算本次重新执行；交接另报告 canvas-batch/protocol/retry/startup 在旧按钮等待处失败、security 的后台 permissions 404、security-models 未实际执行，本次没有重新核定原因或将其记为通过。按用户最新要求，没有在上线后复跑隔离浏览器建议项，功能留待人工验收。
+
+冻结用户端源码 **675 件**，静态产物 **33 件、2116732 字节**；静态归档 SHA256 `3b1eb56c1c0556ec3c6f93b6d806d52ae40a70784851b547b08a06fa3b9e0789`。正式输入包 **8 个成员、1829666 字节**，SHA256 `d9a4b44101ec1192d7f6794083a4e42309285ed951582476c689258920587a9e`，本机与服务器逐件读回一致。归档只允许网站 index、assets、图标和缓存 worker；没有后台、后端、客户端下载包、更新源或扩展。AGENTS/计划文件的交接改动纳入版本库，未提交 Temp 或无关 `canvas-redesign-prompts.md`。
+
+于 **2026-11-16 23:09:35（UTC+8，15:09:35.153429 UTC）** 从 `releases/20261116-canvas-agent` 原子切换至 **`releases/20261116-canvas-chrome`**，备份旧 index、同 inode 克隆、切换与字节核验合计 **1.34 秒**。新增 **8 件**哈希资源并替换网站 index，保留 **2351 件**原网站文件和前版完整 release。新 index SHA256 `da59b4569f0ff005ad3d819db4c8b710c0c5d5d71cbc1adbcba6f0888d152f8f`；公网 GET 的 33 件产物摘要与本机构建一致。该步骤仅为发布完整性与健康核对，没有业务 API 写入或真实模型调用。
+
+API **3009855**、原生托管 **2991371**、nginx **2957516** 的 PID、启动代次、active 与 NRestarts=0 均保持；没有 restart/reload 或准入门闸，生产任务照常运行。后端 SHA256 仍为 `26a56daba671bb33e1d6ff9f2bca3ebe1c9f6f0f1f653e09126cd0c41edbf8fa`，托管仍为 `releases/20261116-image-naming-merge-0142`，nginx 配置仍为 `87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`。管理后台和所有客户端下载/签名更新文件按原 inode/字节保留，包含桥接 0.1.10 原包；没有执行迁移、触发上传/生成或修改任务、钱包和会话。
+
+**23:12:23（UTC+8）** 完成两次发布点保留：仅保留 `/var/backups/dreamfactory/20261116-canvas-chrome` 与 `20261116-canvas-agent`，删除已核验的 `20261116-admin-console`。新点补齐当前业务元数据/检查点和兼容后端/迁移恢复资料，旧点原快照不改写。新快照 **2204 件、385629845 原始字节**，快速捕获 **1.954 秒**，归档 **207168100 字节**、SHA256 `37557039f3bc0959d0e21ae692fda897a9554a00301d267e2bb6f7a119033316`，包含 workflow 全目录（四个隐藏节点命名空间和 agent）、users/钱包、workspace、presets、OSS 索引及必要配置。复制前后完整指纹一致，逐成员读回；两份保留点全部归档读回，旧点业务归档另按原成员 SHA 校验。固定根目录、明确一项删除名单，并排除运行链接、打开文件和挂载依赖后清理；没有冻结或写入生产业务数据。
+
+清理时备份根目录占用从 **1098821632 降至 661057536 字节**，随后只追加小型部署文档与回执。没有删除原图/视频、客户端版本包或运行/历史 release。新点 `index-before.html`、`before.json`、`release-result.json`、`retention-plan.json`、`retention-result.json` 和 `release-inputs/` 保留恢复依据；不宣称复制全量原媒体。需要回退时，从当刻兼容 current 克隆，只恢复旧网站 index，保留现行后端、后台、客户端下载包和哈希资源，不用快照覆盖上线后的任务/账务。
+
+本机证据在 `%TEMP%/novel-canvas-chrome-deploy/`，服务器 staging 为 `/var/tmp/dreamfactory-20261116-canvas-chrome/`。发布准入已授权且没有二次确认；没有连接真实付费模型或发起生产生成/上传。后续由用户人工检查网站功能。
+
 ## 2026-11-16：画布智能助手阶段 1～4（已发布）
 
 按用户明确「部署到服务器，不要过度测试，部署后人工测试」授权，发布四阶段实现提交 `22e9013cd60da7756430ccb404baa01ecca995ca`（前序阶段分别为 `c440665`、`c636166`、`74f899c`）。范围为独立 ChatModel 双协议流式通道、agent 技能/工具运行时和对话存储、画布悬浮问答/只读分析/预览确认与整组撤销、后台技能/模型/默认模型/费用设置。管理员代看使用已验证管理员本人的模型、账务和聊天，目标画布仍只读。细节及原有测试失败见 [canvas-agent.md](canvas-agent.md)。没有改动 canvas_video* 源码、EXE、扩展、原生托管或新增环境变量。
