@@ -67,6 +67,7 @@ export const permissionGroups: PermissionGroup[] = [
   { id: 'settings', label: '系统设置', items: [
     { key: 'settings.view', label: '查看系统设置' },
     { key: 'settings.concurrency', label: '修改任务并发' },
+    { key: 'settings.agent', label: '修改智能助手' },
     { key: 'settings.example', label: '发布 / 停用示例画布' },
     { key: 'settings.mail', label: '修改邮件服务' },
   ] },

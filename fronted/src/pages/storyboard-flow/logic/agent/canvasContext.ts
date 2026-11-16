@@ -9,6 +9,8 @@ export function canvasNodeSummary(snapshot: CanvasAgentSnapshot, id: string) {
 export function summarizeCanvas(snapshot: CanvasAgentSnapshot) {
   const counts: Record<string, number> = {}
   for (const node of snapshot.graph.nodes) { const type = node.role ?? (node.io ? 'input' : 'work'); counts[type] = (counts[type] ?? 0) + 1 }
-  return { name: snapshot.name, total: snapshot.graph.nodes.length, counts, selectedCount: snapshot.selected.length,
+  const summary = { name: snapshot.name, total: snapshot.graph.nodes.length, counts, selectedCount: snapshot.selected.length,truncated:false,
     selected: snapshot.selected.slice(0, 50).map(id => canvasNodeSummary(snapshot, id)), visible: snapshot.visible.slice(0, 50).map(id => canvasNodeSummary(snapshot, id)) }
+  while(new TextEncoder().encode(JSON.stringify(summary)).byteLength>15000&&(summary.visible.length||summary.selected.length)){summary.truncated=true;if(summary.visible.length)summary.visible.pop();else summary.selected.pop()}
+  return summary
 }

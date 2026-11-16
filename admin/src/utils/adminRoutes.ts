@@ -11,7 +11,7 @@ export type PageId =
   | 'settings' | 'system-monitor' | 'audit-logs' | 'admin-roles'
 
 export type ProviderTab = 'text' | 'image' | 'video'
-export type SettingsTab = 'concurrency' | 'example' | 'mail' | 'registration'
+export type SettingsTab = 'concurrency' | 'example' | 'mail' | 'registration' | 'agent'
 
 export type IconName =
   | 'overview' | 'finance' | 'users' | 'wallet' | 'usage' | 'announcements' | 'providers' | 'routes'
@@ -49,6 +49,7 @@ export const providerTabs: TabDef[] = [
 ]
 
 export const settingsTabs: TabDef[] = [
+  { id: 'agent', label: '智能助手', keywords: ['画布智能体', '技能', '对话费用'] },
   { id: 'concurrency', label: '任务并发', keywords: ['并发上限', '服务商并发'] },
   { id: 'example', label: '示例画布', keywords: ['示例快照'] },
   { id: 'mail', label: '邮件服务', keywords: ['SMTP', '验证码邮件'] },
@@ -81,8 +82,8 @@ export const pages: PageDef[] = [
     description: '对外 Seedance 视频接口的模型映射与 API 密钥。', keywords: ['密钥', 'OpenAPI', 'Seedance'] },
   { id: 'doubao-accounts', group: 'doubao', label: '豆包账号池', icon: 'doubao', permission: 'doubao.view',
     description: '网站号池的服务器账号、Cookie、远程登录与收费设置。', keywords: ['豆包账号管理', 'Cookie', 'DB1', '号池'] },
-  { id: 'settings', group: 'system', label: '系统设置', icon: 'settings', permission: 'settings.view', tabs: settingsTabs,
-    description: '任务并发、示例画布、邮件服务与注册说明。', keywords: ['配置'] },
+  { id: 'settings', group: 'system', label: '系统设置', icon: 'settings', permission: 'settings.view', tabs: settingsTabs, defaultTab: 'concurrency',
+    description: '智能助手、任务并发、示例画布、邮件服务与注册说明。', keywords: ['配置'] },
   { id: 'system-monitor', group: 'system', label: '系统监控', icon: 'monitor', permission: 'monitor.view',
     description: '服务器 CPU、内存、磁盘与后端进程状态。', keywords: ['CPU', '内存', '磁盘'] },
   { id: 'audit-logs', group: 'system', label: '操作审计', icon: 'audit', permission: 'audit.view', preview: true,

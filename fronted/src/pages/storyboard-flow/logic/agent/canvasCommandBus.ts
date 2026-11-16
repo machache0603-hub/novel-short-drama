@@ -29,6 +29,8 @@ export interface CommandHost {
 export interface CommandPreview extends AgentPreview { commands: CanvasCommand[]; scope: string }
 const allowed: Record<string, string[]> = { create_node: ['type','kind','id','title','input','model','position','params'], update_node: ['type','id','title','input','model','params'], connect: ['type','from','to'], disconnect: ['type','from','to'], delete_nodes: ['type','ids'], select: ['type','ids'], group: ['type','ids','name'], arrange: ['type'], focus: ['type','id'] }
 const parameterKeys = ['aspectRatio','durationSec','resolution','mode','seed','quality','generateAudio','cameraMovement']
+const roleNames:Record<string,string>={input:'输入任务',output:'输出任务',work:'文字任务',universal:'万能任务',image:'图片任务',video:'视频任务'}
+const fieldNames:Record<string,string>={title:'标题',input:'正文',model:'模型',aspectRatio:'画幅',durationSec:'时长（秒）',resolution:'分辨率',mode:'参考模式',seed:'随机种子',quality:'图片质量',generateAudio:'生成声音',cameraMovement:'运镜'}
 function requireText(value: unknown, label: string, maximum = 128): asserts value is string { if (typeof value !== 'string' || !value.trim() || value.length > maximum) throw new Error(`${label}不合法`) }
 export function parseCanvasCommands(value: unknown): CanvasCommand[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100 || new TextEncoder().encode(JSON.stringify(value)).byteLength > 65536) throw new Error('命令须为1～100项，且不超过64KB')
@@ -73,13 +75,13 @@ export function createCanvasCommandBus(host: CommandHost) {
           const kind = c.kind === 'text' ? 'work' : c.kind, id = c.id ?? `new:${index + 1}`
           if (graph.nodes.some(n => n.id === id)) throw new Error('新任务临时编号重复')
           const node = patchNode(host.seed(kind, id), c, graph), issue = host.validateNode(node, c); if (issue) throw new Error(issue)
-          graph = { ...graph, nodes: [...graph.nodes, node] }; lines.push(`新建 ${kind}「${node.title}」${c.input !== undefined ? `\n正文：${c.input}` : ''}${c.params ? `\n参数：${JSON.stringify(c.params)}` : ''}`); break
+          graph = { ...graph, nodes: [...graph.nodes, node] }; lines.push(`新建${roleNames[kind]}「${node.title}」${c.input !== undefined ? `\n正文：${c.input}` : ''}${c.params ? `\n${Object.entries(c.params).map(([key,value])=>`${fieldNames[key]}：${String(value)}`).join('\n')}` : ''}`); break
         }
         case 'update_node': {
           const before = editable(c.id), after = patchNode(before, c, graph), issue = host.validateNode(after, c); if (issue) throw new Error(issue)
           graph = { ...graph, nodes: graph.nodes.map(n => n.id === c.id ? after : n) }
           const parameters = (before.role === 'video' ? before.video : before.image) as Record<string, unknown> | undefined
-          const changes = Object.entries({ title: c.title, input: c.input, model: c.model, ...c.params }).filter(([,value]) => value !== undefined).map(([key,value]) => `${key}：${key === 'title' ? before.title : key === 'input' ? before.role === 'image' ? before.image?.prompt ?? before.input : before.videoInputOverride ?? before.input : key === 'model' ? before.model : parameters?.[key] ?? '默认'} → ${String(value)}`)
+          const changes = Object.entries({ title: c.title, input: c.input, model: c.model, ...c.params }).filter(([,value]) => value !== undefined).map(([key,value]) => `${fieldNames[key]}：${key === 'title' ? before.title : key === 'input' ? before.role === 'image' ? before.image?.prompt ?? before.input : before.videoInputOverride ?? before.input : key === 'model' ? before.model : parameters?.[key] ?? '默认'} → ${String(value)}`)
           if (!changes.length) throw new Error('修改任务没有提供任何改动'); lines.push(`「${before.title}」\n${changes.join('\n')}`); break
         }
         case 'connect': {
@@ -96,7 +98,7 @@ export function createCanvasCommandBus(host: CommandHost) {
         }
         case 'group': {
           c.ids.forEach(editable); if (graph.groups.some(g => g.nodeIds.some(id => c.ids.includes(id)))) throw new Error('任务已有分组，请先在画布解散原分组')
-          graph = { ...graph, groups: [...graph.groups, { id: `preview:${index}`, name: c.name || '新分组', nodeIds: c.ids, collapsed: false }] }; lines.push(`分组「${c.name || '新分组'}」：${c.ids.join('、')}`); break
+          graph = { ...graph, groups: [...graph.groups, { id: `preview:${index}`, name: c.name || '新分组', nodeIds: c.ids, collapsed: false }] }; lines.push(`分组「${c.name || '新分组'}」：${c.ids.map(id=>get(id).title).join('、')}`); break
         }
         case 'arrange': graph.nodes.forEach(n => editable(n.id)); lines.push('按现有画布规则整理任务位置，保留名称、正文、参数和连线'); break
         case 'focus': get(c.id); lines.push(`定位「${get(c.id).title}」`); break

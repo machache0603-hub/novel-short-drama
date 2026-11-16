@@ -20,6 +20,20 @@ import (
 type UserViewResolver func(context.Context, int64) error
 
 var viewOutputPath = regexp.MustCompile(`^/api/workflows/[^/]+/runs/[^/]+/outputs$`)
+var viewAgentThread = regexp.MustCompile(`^/api/agent/threads/[a-f0-9]{32}$`)
+var viewAgentAction = regexp.MustCompile(`^/api/agent/threads/[a-f0-9]{32}/(?:messages|tool-results|stop)$`)
+
+func allowedAgentView(method, path string) bool {
+	switch method {
+	case http.MethodGet:
+		return path == "/api/agent/skills" || path == "/api/agent/threads" || viewAgentThread.MatchString(path)
+	case http.MethodPost:
+		return path == "/api/agent/threads" || viewAgentAction.MatchString(path)
+	case http.MethodDelete:
+		return viewAgentThread.MatchString(path)
+	}
+	return false
+}
 
 // RegisterUserViewRoutes mounts the same business handlers used by the user
 // app below an administrator-only, read-only namespace. The whitelist is
@@ -38,6 +52,14 @@ func RegisterUserViewRoutes(mux *http.ServeMux, downstream http.Handler, resolve
 			return
 		}
 		ctx := ctxutil.WithAuthToken(ctxutil.WithReadOnly(ctxutil.WithCurrentUser(r.Context(), ctxutil.User{ID: id, Role: "user"}), true), "")
+		if strings.HasPrefix(targetPath, "/api/agent/") {
+			actor, ok := ctxutil.CurrentUser(r.Context())
+			if !ok || actor.Role != "admin" {
+				response.Error(w, errs.Forbidden(10003, "需要管理员身份"))
+				return
+			}
+			ctx = ctxutil.WithViewActor(ctx, actor)
+		}
 		req := r.Clone(ctx)
 		req.URL.Path = targetPath
 		req.URL.RawPath = ""
@@ -82,6 +104,9 @@ func cleanViewPath(rest string) (string, bool) {
 }
 
 func allowedViewRequest(method, path string) bool {
+	if strings.HasPrefix(path, "/api/agent/") {
+		return allowedAgentView(method, path)
+	}
 	// Read-only viewers refresh snapshots. Do not keep a stream alive past
 	// revocation of the parent administrator session.
 	if strings.HasSuffix(path, "/events") {

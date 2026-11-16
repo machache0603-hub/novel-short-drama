@@ -17,6 +17,8 @@ type fakeEngine struct {
 	calls  atomic.Int32
 }
 
+func (*fakeEngine) AvailableBalance(context.Context) (string, error) { return "100", nil }
+
 func (f *fakeEngine) Models(context.Context) ([]chat.ModelInfo, error) {
 	return []chat.ModelInfo{{Ref: "test", Capabilities: chat.Capabilities{Tools: true}}}, nil
 }

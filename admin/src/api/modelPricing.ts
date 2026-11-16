@@ -1,5 +1,5 @@
 import { request } from './http'
-export interface ModelPrice { mode: string; unitPrice?: string; inputPrice?: string; outputPrice?: string; resolutionPrices?: Record<string,string>; maxOutputTokens?: number; outputTokenParameter?: string }
+export interface ModelPrice { mode: string; unitPrice?: string; inputPrice?: string; outputPrice?: string; resolutionPrices?: Record<string,string>; maxOutputTokens?: number; outputTokenParameter?: string; supportsTools?: boolean }
 export interface UpstreamPriceReference {
  status: 'available' | 'unavailable' | 'removed'
  upstreamModel?: string

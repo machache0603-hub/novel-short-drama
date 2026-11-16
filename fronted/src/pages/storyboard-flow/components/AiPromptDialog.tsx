@@ -1,5 +1,6 @@
 import type { FlowController } from '../logic/useStoryboardFlow'
 import styles from '../styles/aiDialog.module.css'
+import TextModelSelect from '../../../components/TextModelSelect'
 
 interface AiPromptDialogProps {
   flow: FlowController
@@ -31,11 +32,9 @@ export default function AiPromptDialog({ flow }: AiPromptDialogProps) {
             <button className={styles.manage} disabled={dialog.loading} onClick={flow.openModelDialog}>管理模型</button>
           </div>
           <div className={styles.selectWrap}>
-            <select id="assist-model" aria-label="AI 使用模型" className={styles.modelSelect} value={dialog.model}
-              disabled={dialog.loading || flow.models.length === 0} onChange={(e) => flow.aiSelectModel(e.target.value)}>
-              {!flow.aiModelAvailable && <option value={dialog.model}>请选择模型</option>}
-              {flow.models.map((model) => <option key={model.ref} value={model.ref}>{model.name}</option>)}
-            </select>
+            <TextModelSelect id="assist-model" label="AI 使用模型" className={styles.modelSelect} value={dialog.model}
+              disabled={dialog.loading || flow.models.length === 0} onChange={flow.aiSelectModel} options={flow.models}
+              placeholder={flow.aiModelAvailable ? undefined : '请选择模型'} placeholderValue={dialog.model} />
             <svg className={styles.chevron} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 6.5 3 3 3-3" /></svg>
           </div>
           <p className={styles.modelHint}>{flow.aiModelNotice}</p>

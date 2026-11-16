@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { agentCatalog, agentToolResult, createAgentThread, deleteAgentThread, getAgentThread, listAgentThreads, stopAgent, streamAgent, type AgentCatalog, type AgentEvent, type AgentThread } from '../../../api/agent'
-import { getWallet } from '../../../api/wallet'
 import { isAdminView } from '../../../utils/adminView'
-import { isPreview, type AgentRegistration, type ToolCard } from './types'
+import { isPreview, modelLabel, type AgentRegistration, type ToolCard } from './types'
 
 export function useAgentSession(registration: AgentRegistration) {
   const [opened, setOpened] = useState(false), [docked, setDocked] = useState(false)
+  const [launcherHidden,setLauncherHidden]=useState(()=>{try{return typeof window!=='undefined'&&localStorage.getItem('mojian-agent-launcher-hidden')==='1'}catch{return false}}),[menuOpen,setMenuOpen]=useState(false)
   const [catalog, setCatalog] = useState<AgentCatalog | null>(null), [model, setModel] = useState('')
   const [thread, setThread] = useState<AgentThread | null>(null), [threads, setThreads] = useState<AgentThread[] | null>(null)
   const [input, setInput] = useState(''), [answer, setAnswer] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -13,16 +13,18 @@ export function useAgentSession(registration: AgentRegistration) {
   const [available, setAvailable] = useState<number | null>(null), [mentionActive, setMentionActive] = useState(0)
   const source = useRef(registration), active = useRef<{ controller: AbortController; threadId: string; scope: string } | null>(null)
   const panel = useRef<HTMLElement | null>(null), messages = useRef<HTMLDivElement | null>(null), inputEl = useRef<HTMLTextAreaElement | null>(null)
-  useEffect(() => { source.current = registration }, [registration])
+  useLayoutEffect(() => { source.current = registration }, [registration])
   const load = useCallback(async () => {
     try {
-      const [next, wallet] = await Promise.all([agentCatalog(source.current.page, 'operate'), isAdminView() ? Promise.resolve(null) : getWallet()])
-      setCatalog(next); setModel(previous => next.models.some(item => item.ref === previous) ? previous : next.defaultModel || next.models[0]?.ref || '')
-      setAvailable(wallet ? Number(wallet.available) : null)
+      const next=await agentCatalog(source.current.page, 'operate')
+      setCatalog(next); setModel(previous => next.models.some(item => item.ref === previous) ? previous : next.models.some(item => item.ref === next.defaultModel) ? next.defaultModel : next.models[0]?.ref || '')
+      setAvailable(next.available === undefined ? null : Number(next.available))
     } catch (e) { setError(e instanceof Error ? e.message : '助手加载失败') }
   }, [])
   const toggle = useCallback(() => { setOpened(value => !value); void load() }, [load])
   const close = useCallback(() => setOpened(false), [])
+  function hideLauncher(){setLauncherHidden(true);setMenuOpen(false);try{localStorage.setItem('mojian-agent-launcher-hidden','1')}catch{/* 偏好保存失败不影响对话 */}}
+  function showLauncher(){setLauncherHidden(false);setMenuOpen(false);try{localStorage.removeItem('mojian-agent-launcher-hidden')}catch{/* 偏好保存失败不影响对话 */}}
   useEffect(() => {
     function key(event: globalThis.KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'j') { event.preventDefault(); toggle() }
@@ -32,15 +34,24 @@ export function useAgentSession(registration: AgentRegistration) {
     return () => { window.removeEventListener('keydown', key); active.current?.controller.abort() }
   }, [toggle])
   useEffect(() => { if (opened) inputEl.current?.focus() }, [opened])
+  useEffect(()=>{
+    if(!opened)return
+    let alive=true,fetching=false
+    const controller=new AbortController()
+    const refresh=async()=>{if(!alive||fetching||document.hidden)return;fetching=true;try{const next=await agentCatalog(source.current.page,'ask',controller.signal);if(alive)setAvailable(next.available===undefined?null:Number(next.available))}catch{/* 暂时读不到余额时由服务端预留门闸继续保护 */}finally{fetching=false}}
+    const timer=window.setInterval(()=>{void refresh()},4000);window.addEventListener('focus',refresh)
+    return()=>{alive=false;controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh)}
+  },[opened])
+  useEffect(()=>{if(!menuOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-menu]'))setMenuOpen(false)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[menuOpen])
   useEffect(() => { messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'instant' }) }, [answer, cards, thread])
   // 画布切换撤销未执行的浏览器调用，保留服务器已保存的消息。
   useEffect(() => { const current = active.current; if (current && current.scope !== registration.scope) current.controller.abort() }, [registration.scope])
   const reset = () => { if (busy) return; setThread(null); setCards([]); setAnswer(''); setError(''); setThreads(null); setContext(true) }
   async function history() { try { setThreads(await listAgentThreads()) } catch (e) { setError(String(e)) } }
-  async function openThread(id: string) { if (busy) return; try { setThread(await getAgentThread(id)); setCards([]); setThreads(null) } catch (e) { setError(String(e)) } }
+  async function openThread(id: string) { if (busy) return; try { const thread=await getAgentThread(id);setThread(thread);setError(thread.messages.some(message=>message.status==='interrupted')?'上一轮已中断，可点击继续':'' ); setCards([]); setThreads(null) } catch (e) { setError(String(e)) } }
   async function removeThread(id: string) { if (busy) return; try { await deleteAgentThread(id); if (thread?.id === id) reset(); await history() } catch (e) { setError(String(e)) } }
   async function receive(event: AgentEvent, session: NonNullable<typeof active.current>) {
-    if (active.current !== session) return
+    if (active.current !== session || session.controller.signal.aborted) return
     if (event.type === 'text_delta') setAnswer(value => value + (event.text ?? ''))
     if (event.type === 'error') setError(event.text || '本轮未完成')
     if (event.type === 'done' && event.thread) { setThread(event.thread); setAnswer('') }
@@ -57,39 +68,52 @@ export function useAgentSession(registration: AgentRegistration) {
     } catch (e) { if (active.current === session) { setError(e instanceof Error ? e.message : '工具执行失败'); await agentToolResult(session.threadId, runId, call.id, { error: '工具未执行，请核对当前页面与参数' }).catch(() => {}) } }
   }
   const chosenModel = catalog?.models.find(item => item.ref === model)
+  const modelOptions = catalog?.models.map(item => ({ ref: item.ref, name: modelLabel(item) })) ?? []
+  const canOperate=!registration.readOnlyReason&&!!chosenModel?.capabilities.tools
+  const pendingConfirmation=cards.some(card=>card.status==='preview')
+  const visibleMessages=thread?.messages.filter(message=>message.role!=='tool')??[]
+  function selectModel(ref:string) { setModel(ref);if(!catalog?.models.find(item=>item.ref===ref)?.capabilities.tools)setMode('ask') }
   const noBalance = chosenModel?.source !== 'user' && available !== null && available <= 0
-  const canSend = !!model && !!input.trim() && !busy && !noBalance && !isAdminView()
+  const canSend = !!model && !!input.trim() && !busy && !noBalance
   async function send(content = input) {
-    if (busy || !model || !content.trim() || noBalance || isAdminView()) return
+    if (busy || active.current || !model || !content.trim() || noBalance) return
     setBusy(true); setError(''); setAnswer(''); setInput(''); setCards([]); setThreads(null)
-    let session: NonNullable<typeof active.current> | null = null
+    const target = source.current, session = { controller: new AbortController(), threadId: '', scope: target.scope }
+    active.current = session
     try {
-      const target = source.current, current = thread ?? await createAgentThread(target.canvasId)
+      const current = thread ?? await createAgentThread(isAdminView() ? '' : target.canvasId)
+      if (session.controller.signal.aborted || source.current.scope !== session.scope) throw new Error('对话创建期间已停止或切换画布')
+      session.threadId = current.id
       setThread({ ...current, messages: [...current.messages, { id: crypto.randomUUID(), role: 'user', content }] })
-      session = { controller: new AbortController(), threadId: current.id, scope: target.scope }; active.current = session
       const docs = !chosenModel?.capabilities.tools ? { sections: (await import('../../../pages/docs/logic/docsSearch')).searchDocs(content) } : undefined
-      await streamAgent(current.id, { content, model, page: target.page, mode: target.readOnlyReason ? 'ask' : mode, canvasId: target.canvasId, readOnly: !!target.readOnlyReason, context: context ? target.summarize() : undefined, docs }, session.controller.signal, event => { if (session) void receive(event, session) })
-    } catch (e) { setError(e instanceof Error ? e.message : '本轮已中断，可以继续') }
-    finally { active.current = null; setBusy(false); setCards(value => value.map(card => card.status === 'preview' || card.status === 'running' ? { ...card, status: 'expired' } : card)); void load() }
+      if (session.controller.signal.aborted || source.current.scope !== session.scope) throw new Error('对话已停止或画布已切换')
+      await streamAgent(current.id, { content, model, page: target.page, mode: target.readOnlyReason ? 'ask' : mode, canvasId: isAdminView() ? '' : target.canvasId, readOnly: !!target.readOnlyReason, context: context ? target.summarize() : undefined, docs }, session.controller.signal, event => { void receive(event, session) })
+    } catch (e) { setError(session.controller.signal.aborted ? '本轮已中断，未执行的工具已作废；已应用的修改保留' : e instanceof Error ? e.message : '本轮已中断，可以继续') }
+    finally { if (active.current === session) active.current = null; setBusy(false); setCards(value => value.map(card => card.status === 'preview' || card.status === 'running' ? { ...card, status: 'expired' } : card)); void load() }
   }
-  async function stop() { const current = active.current; if (!current) return; try { await stopAgent(current.threadId) } finally { current.controller.abort() } }
+  async function stop() { const current = active.current; if (!current) return; current.controller.abort();setCards(value=>value.map(card=>card.status==='preview'||card.status==='running'?{...card,status:'expired'}:card));if(!current.threadId)return;try { await stopAgent(current.threadId) } catch { setError('本轮已停止等待，请重新加载核对已保存的消息') } }
   async function decide(callId: string, apply: boolean) {
     const current = active.current, card = cards.find(item => item.call.id === callId)
-    if (!current || !card || card.status !== 'preview' || !card.preview || current.scope !== source.current.scope) return
+    if (!current || current.controller.signal.aborted || !card || card.status !== 'preview' || !card.preview || current.scope !== source.current.scope) return
     if (apply && card.preview.destructiveCount > 10 && !card.secondConfirm) { setCards(value => value.map(item => item === card ? { ...item, secondConfirm: true } : item)); return }
     setCards(value => value.map(item => item === card ? { ...item, status: apply ? 'running' : 'cancelled' } : item))
+    let result: { undoId?: string; cancelled?: boolean }
     try {
-      const result = apply ? await card.preview.apply(!!card.secondConfirm) : { cancelled: true }
+      result = apply ? await card.preview.apply(!!card.secondConfirm) : { cancelled: true }
       setCards(value => value.map(item => item.call.id === callId ? { ...item, status: apply ? 'applied' : 'cancelled', undoId: 'undoId' in result ? result.undoId : undefined } : item))
-      await agentToolResult(current.threadId, card.runId, callId, result)
-    } catch (e) { setError(e instanceof Error ? e.message : '操作未应用'); await agentToolResult(current.threadId, card.runId, callId, { error: '操作未应用' }).catch(() => {}) }
+    } catch (e) { setError(e instanceof Error ? e.message : '操作未应用'); await agentToolResult(current.threadId, card.runId, callId, { error: '操作未应用' }).catch(() => {}); return }
+    try { await agentToolResult(current.threadId, card.runId, callId, result) }
+    catch { setError(apply ? '修改已应用，助手未收到回执。请先核对画布；可停止本轮或撤销。' : '操作已取消，回传未完成。可停止本轮后继续。') }
   }
-  function undo(callId: string) { const card = cards.find(item => item.call.id === callId); if (!card?.undoId) return; try { card.preview?.undo(card.undoId); setCards(value => value.map(item => item === card ? { ...item, status: 'done', undoId: undefined } : item)) } catch (e) { setError(String(e)) } }
+  function undo(callId: string) { const card = cards.find(item => item.call.id === callId); if (!card?.undoId) return; try { card.preview?.undo(card.undoId); setCards(value => value.map(item => item === card ? { ...item, status: 'undone', undoId: undefined } : item)) } catch (e) { setError(String(e)) } }
   const mentionQuery = /@([^@\n]*)$/.exec(input)?.[1]
   const mentions = mentionQuery === undefined ? [] : (registration.mentions?.() ?? []).filter(item => item.title.includes(mentionQuery) || item.id.includes(mentionQuery)).slice(0, 12)
   function pickMention(index: number) { const item = mentions[index]; if (item) setInput(value => value.replace(/@[^@\n]*$/, `@${item.title}(${item.id}) `)); inputEl.current?.focus() }
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     event.stopPropagation(); if (event.nativeEvent.isComposing) return
+    if(event.key==='Tab'){onPanelKey(event);return}
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='j'){event.preventDefault();toggle();return}
+    if(event.key==='Escape'){event.preventDefault();close();return}
     if (mentions.length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) { event.preventDefault(); if (event.key === 'Enter') pickMention(mentionActive % mentions.length); else setMentionActive(value => (value + (event.key === 'ArrowDown' ? 1 : mentions.length - 1)) % mentions.length); return }
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() }
   }
@@ -99,6 +123,15 @@ export function useAgentSession(registration: AgentRegistration) {
     function end() { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end) }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end, { once: true })
   }
-  return { opened, docked, setDocked, toggle, close, catalog, model, setModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey, resize, mentions, mentionActive, pickMention, setMentionActive,
+  function onPanelKey(event:KeyboardEvent<HTMLElement>){
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='j'){event.preventDefault();event.stopPropagation();toggle();return}
+    if(event.key!=='Tab'||!window.matchMedia('(max-width:719px)').matches)return
+    const items=Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(item=>item.getClientRects().length>0),first=items[0],last=items.at(-1)
+    if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
+  }
+  const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 ¥${((thread?.costMicros??0)/1000000).toFixed(6)}${thread?.pending?'（含待核对预留）':''}`
+  const mentionItems=mentions.map(item=>({assetId:item.id,name:item.title,kind:'任务',thumb:'',source:'画布'}))
+  return { opened, docked, setDocked, toggle, close, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
     setPanel: (el: HTMLElement | null) => { panel.current = el }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }

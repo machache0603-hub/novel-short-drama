@@ -8,39 +8,43 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '../../services/doubao-host/node_modules/playwright/index.mjs'
 const root = fileURLToPath(new URL('../dist', import.meta.url)), artifacts = resolve(tmpdir(), 'novel-agent-qa')
 mkdirSync(artifacts, { recursive: true })
-const owner = 99897, workflowId = 'wf_agent_fixture', errors = [], consoleErrors = [], results = [], threads = new Map(), waits = new Map(), saves = []
+const owner = 99897, workflowId = 'wf_agent_fixture', errors = [], consoleErrors = [], results = [], threads = new Map(), waits = new Map(), saves = [], agentRequests = []
+let createGate = null, createStarted = () => {}, failAppliedReceipt = false
 const graph = { id: workflowId, name: '智能助手验收', updatedAt: '2026-11-16T00:00:00Z', nodes: [{ id: 'text-fixture', title: '原任务', role: 'work', io: false, icon: 'custom', x: 600, y: 350, model: 'test', input: '本地正文', instructions: '', reads: [], writes: [] }], edges: [], groups: [] }
 const server = createServer(async (req, res) => {
   try {
-    const path = new URL(req.url, 'http://localhost').pathname
+    const path = new URL(req.url, 'http://localhost').pathname.replace(/^\/api\/admin\/users\/\d+\/view\//, '/api/')
+    if(path.startsWith('/api/agent/'))agentRequests.push(path)
     const json = data => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ code: 0, data })) }
     let body = {}; if (req.method !== 'GET') { const chunks = []; for await (const c of req) chunks.push(c); if (chunks.length) body = JSON.parse(Buffer.concat(chunks)) }
-    if (path === '/api/agent/skills') return json({ models: [{ ref: 'test', name: '验收模型', source: 'platform', capabilities: { tools: true }, inputPrice: '1', outputPrice: '2' }], defaultModel: 'test', skills: [{ id: 'canvas-help' }], tools: [{ name: 'docs.search', risk: 'read' }], costLimitMicros: 1000000 })
-    if (path === '/api/agent/threads' && req.method === 'POST') { const thread = { id: 'thread-' + threads.size, title: '文档帮助', canvasId: workflowId, messages: [], costMicros: 0 }; threads.set(thread.id, thread); return json(thread) }
+    if (path === '/api/agent/skills') return json({ available:'100',models: [{ ref: 'test', name: '验收模型', source: 'platform', capabilities: { tools: true }, inputPrice: '1', outputPrice: '2' },{ref:'test-qa',name:'问答验收模型',source:'platform',capabilities:{tools:false},inputPrice:'1',outputPrice:'2'}], defaultModel: 'test', skills: [{ id: 'canvas-help' }], tools: [{ name: 'docs.search', risk: 'read' }], costLimitMicros: 1000000 })
+    if (path === '/api/agent/threads' && req.method === 'POST') { if(createGate){const gate=createGate;createGate=null;createStarted();await gate} const thread = { id: threads.size.toString(16).padStart(32,'0'), title: '文档帮助', canvasId: body.canvasId, messages: [], costMicros: 0 }; threads.set(thread.id, thread); return json(thread) }
     if (path === '/api/agent/threads') return json([...threads.values()])
     const match = /^\/api\/agent\/threads\/([^/]+)(?:\/(.*))?$/.exec(path)
     if (match) {
       const thread = threads.get(match[1]); assert.ok(thread)
       if (!match[2] && req.method === 'GET') return json(thread)
-      if (match[2] === 'tool-results') { const resume = waits.get(body.callId); assert.ok(resume, 'unexpected tool result'); waits.delete(body.callId); resume(body.result); return json(null) }
+      if (match[2] === 'tool-results') { const resume = waits.get(body.callId); assert.ok(resume, 'unexpected tool result'); waits.delete(body.callId); resume(body.result); if(failAppliedReceipt&&body.result.undoId){failAppliedReceipt=false;res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({code:150007,message:'回执未确认'}))} return json(null) }
       if (match[2] === 'stop') { return json(null) }
       if (match[2] === 'messages') {
         res.setHeader('Content-Type', 'text/event-stream'); res.setHeader('X-Accel-Buffering', 'no')
         const event = data => res.write(`data: ${JSON.stringify(data)}\n\n`)
         thread.messages.push({ id: 'u-' + thread.messages.length, role: 'user', content: body.content })
         assert.equal(body.page, 'storyboard-flow'); assert.ok(!JSON.stringify(body.context).includes('本地正文'), 'prompt leaked in context')
+        if(req.url.includes('/view/agent/')){assert.equal(body.mode,'ask');assert.equal(body.canvasId,'');assert.equal(body.readOnly,true)}
+        if(body.model==='test-qa'){assert.equal(body.mode,'ask');assert.ok(body.docs?.sections.some(item=>item.section==='ports'));assert.ok(body.docs.sections.length<=5);const content='仅问答模型文档检索完成。';event({type:'text_delta',text:content});thread.messages.push({id:'a-'+thread.messages.length,role:'assistant',content});thread.costMicros+=12;event({type:'done',thread});results.push('Q&A-only model receives document excerpts before model call');return res.end()}
         const callId = 'call-' + thread.messages.length
         const promise = new Promise(resolve => waits.set(callId, resolve))
-        const analyze = body.content.includes('分析'), edit = body.content.includes('修改画布')
+        const analyze = body.content.includes('分析'), locate = body.content.includes('定位任务'), edit = body.content.includes('修改画布') || locate
         if (edit) assert.equal(body.mode, 'operate')
-        const commands = [{ type: 'update_node', id: 'text-fixture', title: '助手修改', input: '助手正文' }, { type: 'create_node', kind: 'work', id: 'new-task', title: '助手新任务', input: '新正文' }, { type: 'connect', from: 'text-fixture', to: 'new-task' }, { type: 'group', ids: ['text-fixture','new-task'], name: '助手分组' }, { type: 'arrange' }]
+        const commands = locate ? [{type:'focus',id:'text-fixture'},{type:'select',ids:['text-fixture']}] : [{ type: 'update_node', id: 'text-fixture', title: '助手修改', input: '助手正文' }, { type: 'create_node', kind: 'work', id: 'new-task', title: '助手新任务', input: '新正文' }, { type: 'connect', from: 'text-fixture', to: 'new-task' }, { type: 'group', ids: ['text-fixture','new-task'], name: '助手分组' }, { type: 'arrange' }, {type:'focus',id:'new-task'}, {type:'select',ids:['text-fixture','new-task']}]
         event({ type: 'tool_call', runId: 'fixture-run', call: { id: callId, name: edit ? 'canvas.apply_commands' : analyze ? 'canvas.summary' : 'docs.search', arguments: edit ? { commands } : analyze ? {} : { query: '连接任务和断开连线' } }, risk: edit ? 'edit' : 'read' })
         const tool = await promise
         if (edit) { assert.ok(tool.undoId); results.push('confirmed command group returns undoId') }
         else if (analyze) { assert.equal(tool.total, 1); assert.equal(tool.counts.work, 1); assert.ok(!JSON.stringify(tool).includes('本地正文')); results.push('canvas.summary reads metadata without prompts') }
         else { assert.ok(tool.sections?.some(item => item.section === 'ports')); results.push('docs.search returns live guide sections') }
         event({ type: 'tool_result', text: callId })
-        const text = edit ? '已按确认修改画布。' : analyze ? '当前画布共有 1 个任务。' : '从连接点拖到目标任务即可连线。查看[连接任务](#/docs?topic=workflow&section=ports)。'
+        const text = locate ? '已定位并选中任务。' : edit ? '已按确认修改画布。' : analyze ? '当前画布共有 1 个任务。' : '从连接点拖到目标任务即可连线。查看[连接任务](#/docs?topic=workflow&section=ports)。'
         for (const part of [text.slice(0, 12), text.slice(12)]) event({ type: 'text_delta', text: part })
         thread.messages.push({ id: 'a-' + thread.messages.length, role: 'assistant', content: text }); thread.costMicros += 12
         event({ type: 'done', thread }); return res.end()
@@ -72,28 +76,63 @@ try {
   assert.equal(await page.title(), '漫剧造梦场'); assert.ok(page.url().endsWith('#/storyboard-flow')); assert.equal(await page.locator('vite-error-overlay').count(), 0)
   await page.keyboard.press('Control+j'); const panel = page.getByRole('region', { name: '智能助手', exact: true }); await panel.waitFor()
   const box = await panel.boundingBox(); assert.equal(Math.round(box.width), 400); assert.equal(Math.round(box.height), 640)
+  await page.mouse.move(box.x+5,box.y+5);await page.mouse.down();await page.mouse.move(box.x-45,box.y-45);await page.mouse.up();assert.equal(Math.round((await panel.boundingBox()).width),450)
+  await panel.getByRole('button',{name:'收起助手'}).click();await page.keyboard.press('Control+j');await panel.waitFor()
+  await page.getByRole('textbox',{name:'向智能助手提问'}).fill('@原');await panel.getByRole('option',{name:/原任务/}).click();assert.match(await page.getByRole('textbox',{name:'向智能助手提问'}).inputValue(),/@原任务\(text-fixture\)/)
+  await page.keyboard.press('Escape');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor();await page.getByRole('textbox',{name:'向智能助手提问'}).focus();await page.keyboard.press('Control+j');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor()
+  let releaseCreation
+  const creating = new Promise(resolve => { createStarted = resolve }); createGate = new Promise(resolve => { releaseCreation = resolve })
+  const previousMessages = agentRequests.filter(path => path.endsWith('/messages')).length
+  await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('创建期间停止');await panel.getByRole('button',{name:'发送 ↑',exact:true}).click();await creating
+  await panel.getByRole('button',{name:'停止',exact:true}).click();releaseCreation();await panel.getByRole('button',{name:'发送 ↑',exact:true}).waitFor()
+  assert.equal(agentRequests.filter(path => path.endsWith('/messages')).length,previousMessages);results.push('stop during thread creation prevents model request')
+  await page.locator('[data-node-id="text-fixture"]').click();await panel.getByText(/当前画布.*已选 1 个任务：原任务/).waitFor()
+  await panel.getByRole('button',{name:'移除页面上下文'}).click();assert.equal(await panel.getByRole('button',{name:'移除页面上下文'}).count(),0);await panel.getByTitle('新对话',{exact:true}).click();results.push('context bar shows selected task and can be removed')
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('怎么连接任务？'); await page.getByRole('button', { name: '发送 ↑', exact: true }).click()
   await panel.getByRole('link', { name: '连接任务', exact: true }).waitFor(); assert.match(await panel.innerText(), /0\.000012/)
   await page.screenshot({ path: resolve(artifacts, 'agent-dark-floating-1440.png') })
+  await panel.getByRole('combobox',{name:'助手模型'}).selectOption('test-qa');assert.equal(await panel.getByRole('button',{name:'操作画布',exact:true}).isDisabled(),true);assert.match(await panel.getByRole('combobox',{name:'助手模型'}).inputValue(),/test-qa/)
+  await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('怎么连接任务和断开连线');await panel.getByRole('button',{name:'发送 ↑',exact:true}).click();await panel.getByText('仅问答模型文档检索完成。',{exact:true}).waitFor();await panel.getByRole('combobox',{name:'助手模型'}).selectOption('test')
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('分析当前画布'); await page.getByRole('button', { name: '发送 ↑', exact: true }).click()
   await panel.getByText('当前画布共有 1 个任务。', { exact: true }).waitFor()
   await panel.getByRole('button', { name: '操作画布', exact: true }).click()
+  await page.getByRole('textbox',{name:'向智能助手提问'}).fill('请修改画布，先等我确认');await page.getByRole('button',{name:'发送 ↑',exact:true}).click();await panel.getByText('操作预览',{exact:true}).waitFor();await panel.getByRole('button',{name:'停止',exact:true}).click();await page.getByRole('button',{name:'发送 ↑',exact:true}).waitFor();assert.equal(graph.nodes[0].title,'原任务');assert.equal(graph.nodes.length,1);assert.equal(saves.length,0);assert.equal(await panel.getByRole('button',{name:'应用',exact:true}).count(),0)
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('请修改画布'); await page.getByRole('button', { name: '发送 ↑', exact: true }).click()
   await panel.getByText('操作预览', { exact: true }).waitFor(); assert.equal(graph.nodes[0].title, '原任务'); assert.equal(graph.nodes.length, 1); assert.equal(saves.length, 0)
   await page.screenshot({ path: resolve(artifacts, 'agent-command-preview.png') })
+  const previousReceipts = agentRequests.filter(path => path.endsWith('/tool-results')).length
+  failAppliedReceipt = true
   await panel.getByRole('button', { name: '应用', exact: true }).click(); await panel.getByText('已按确认修改画布。', { exact: true }).waitFor()
+  const receiptNotice = panel.getByRole('alert'); await receiptNotice.waitFor(); assert.ok((await receiptNotice.innerText()).startsWith('修改已应用，助手未收到回执。请先核对画布；可停止本轮或撤销。')); assert.equal(agentRequests.filter(path => path.endsWith('/tool-results')).length,previousReceipts+1);results.push('applied edit remains undoable when tool receipt is rejected')
   await page.waitForFunction(() => !!document.querySelector('[data-node-title]') && document.body.textContent.includes('助手修改'))
   assert.equal(graph.nodes.length, 2); assert.equal(graph.nodes.find(node => node.id === 'text-fixture').input, '助手正文'); assert.equal(graph.edges.length, 1); assert.equal(graph.groups.length, 1)
+  await page.keyboard.press('Escape');await page.keyboard.press('Control+z');await page.waitForFunction(()=>document.querySelector('[data-node-id="text-fixture"] [data-node-title]')?.textContent.includes('原任务'));assert.equal(await page.locator('[data-node-id]').count(),1)
+  await page.keyboard.press('Control+Shift+z');await page.waitForFunction(()=>document.querySelector('[data-node-id="text-fixture"] [data-node-title]')?.textContent.includes('助手修改'));assert.equal(await page.locator('[data-node-id]').count(),2);await page.keyboard.press('Control+j');await panel.waitFor();results.push('Ctrl+Z and redo restore the whole confirmed command group')
   await panel.getByRole('button', { name: '撤销', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('[data-node-title]')?.textContent.includes('助手修改'))
   for (let i = 0; i < 100 && graph.nodes[0].title !== '原任务'; i++) await new Promise(resolve => setTimeout(resolve, 30))
   assert.equal(graph.nodes.length, 1); assert.equal(graph.nodes[0].title, '原任务'); assert.equal(graph.nodes[0].input, '本地正文'); assert.equal(graph.edges.length, 0); assert.equal(graph.groups.length, 0); assert.ok(saves.length >= 2)
+  await panel.getByText(/当前画布.*已选 1 个任务：原任务/).waitFor()
+  const beforeFocus=await page.locator('[data-node-id="text-fixture"]').boundingBox()
+  await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('请定位任务并选择');await panel.getByRole('button',{name:'发送 ↑',exact:true}).click();await panel.getByText('操作预览',{exact:true}).waitFor();await panel.getByRole('button',{name:'应用',exact:true}).click();await panel.getByText('已定位并选中任务。',{exact:true}).waitFor()
+  assert.notEqual(Math.round((await page.locator('[data-node-id="text-fixture"]').boundingBox()).y),Math.round(beforeFocus.y))
+  await panel.getByRole('button',{name:'撤销',exact:true}).click();await page.waitForFunction(expected=>Math.round(document.querySelector('[data-node-id="text-fixture"]').getBoundingClientRect().y)===expected,Math.round(beforeFocus.y));results.push('focus and selection alone support one-step undo with viewport restored')
+  await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('分析当前画布');await panel.getByRole('button',{name:'发送 ↑',exact:true}).click();await panel.getByText('当前画布共有 1 个任务。',{exact:true}).last().waitFor()
   await panel.getByRole('button', { name: '停靠', exact: true }).click(); const dock = await panel.boundingBox(); assert.equal(dock.x, 1020); assert.equal(dock.height, 900)
   assert.ok(await page.locator('[data-node-id="text-fixture"]').count()); await page.screenshot({ path: resolve(artifacts, 'agent-dark-docked-1440.png') })
   await page.keyboard.press('Escape'); assert.equal(await panel.count(), 0); await page.keyboard.press('Control+j'); await panel.waitFor()
   await page.setViewportSize({ width: 440, height: 860 }); const mobile = await panel.boundingBox(); assert.equal(mobile.width, 440); assert.equal(mobile.height, 860)
+  await panel.getByRole('textbox',{name:'向智能助手提问'}).focus();await page.keyboard.press('Tab');assert.equal(await panel.getByRole('button',{name:'历史',exact:true}).evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Shift+Tab');assert.equal(await panel.getByRole('textbox',{name:'向智能助手提问'}).evaluate(el=>el===document.activeElement),true)
   await page.evaluate(() => document.documentElement.dataset.theme = 'light'); await page.screenshot({ path: resolve(artifacts, 'agent-light-drawer-440.png') })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  const previousAgentRequests=agentRequests.length,previousSaves=saves.length
+  await page.goto(base+`/?adminView=${owner}#/storyboard-flow`);await page.locator('[data-node-id="text-fixture"]').waitFor();await page.keyboard.press('Control+j');await panel.waitFor()
+  assert.equal(await panel.getByRole('button',{name:'操作画布',exact:true}).isDisabled(),true)
+  await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('连接任务和断开连线');await panel.getByRole('button',{name:'发送 ↑',exact:true}).click();await panel.getByRole('link',{name:'连接任务',exact:true}).waitFor()
+  assert.ok(agentRequests.length>previousAgentRequests);assert.equal(saves.length,previousSaves,'readonly preview must not save target canvas');assert.match(await panel.innerText(),/管理员本人费用/)
+  results.push('readonly full Q&A uses ask-only owner-scoped APIs and does not modify target canvas')
+  await panel.getByRole('button',{name:'助手更多选项'}).click();await panel.getByRole('button',{name:'隐藏悬浮按钮',exact:true}).click();await panel.getByRole('button',{name:'收起助手'}).click();assert.equal(await page.getByRole('button',{name:'智能助手（Ctrl+J）',exact:true}).count(),0);await page.keyboard.press('Control+j');await panel.waitFor()
   assert.deepEqual(errors, []); assert.deepEqual(consoleErrors, [])
   console.log(JSON.stringify({ passed: ['page identity', 'meaningful canvas and panel', 'no overlay', 'no console errors', 'stream + docs tool + linked answer', 'floating 400x640', 'docked 420x900', 'mobile 440x860', 'Ctrl+J and Esc', 'dark and light'], toolResults: results, artifacts }, null, 2))
-} finally { await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
+} catch(error) { for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:resolve(artifacts,'agent-failure.png')}).catch(()=>{});throw error }
+finally { await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }

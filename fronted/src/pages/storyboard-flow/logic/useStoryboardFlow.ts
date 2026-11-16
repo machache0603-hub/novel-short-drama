@@ -97,7 +97,7 @@ import { canvasFitBoxes, canvasNodeBoxes, routeCanvasEdges } from './canvasEdgeR
 import { selectNodesInRect, toggleCtrlSelection, translateSelectedNodes } from './canvasSelection'
 import { useSelectionOutline } from './useSelectionOutline'
 import { useWorkflowGraph } from './useWorkflowGraph'
-import { canvasHistoryShortcut } from './editHistory'
+import { canvasHistoryShortcut, type EditSelection } from './editHistory'
 import { isAdminView } from '../../../utils/adminView'
 import { trashWorkflow } from '../../../api/workflow'
 import { videoTaskPaused } from './videoGenerationProgress'
@@ -243,6 +243,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   const [statePreview, setStatePreview] = useState(false)
   const [previewSection, setPreviewSection] = useState('preview_group_empty')
   const workflowGraph = useWorkflowGraph()
+  const agentHistorySelection = useRef<EditSelection | null>(null)
   const { nodes, edges, groups, setNodes, setEdges, setGroups } = workflowGraph
   const [remoteRunImages, setRemoteRunImages] = useState<{ workflowId: string; nodes: RunActivityNode[] }>({ workflowId: '', nodes: [] })
   const [inputSourceView, setInputSourceView] = useState<InputSourceView | null>(null)
@@ -434,9 +435,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     edgesRef.current = result.graph.edges
     posRef.current = new Map(result.graph.nodes.map(node => [node.id, { x: node.x, y: node.y }]))
     setRunStates(previous => currentResultStates(result.graph.nodes, previous))
-    setSelected(null)
-    setSelectedEdge(null)
-    setMultiSelected(new Set())
+    setSelected(result.selection?.node ?? null)
+    setSelectedEdge(result.selection?.edge ?? null)
+    setMultiSelected(new Set(result.selection?.nodes ?? []))
     setSelectionMode(false)
     setSettingsOpen(false)
     setInstrNodeId(null)
@@ -4585,7 +4586,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     visible: workflowGraph.readGraph().nodes.filter(node => { const box = nodeGeometry(node.id); if (!box) return false; const z = zoomRef.current, p = panRef.current, size = viewportRef.current.size; return box.x*z+p.x < size.width && (box.x+box.width)*z+p.x > 0 && box.y*z+p.y < size.height && (box.y+box.height)*z+p.y > 0 }).slice(0,50).map(node => node.id),
   }))
   const agentSummarize = useStableEvent(() => summarizeCanvas(agentSnapshot()))
-  const agentBlocked = useStableEvent(() => !loaded || !wfId || isAdminView() || statePreview ? '当前画布只读或尚未打开，不能应用操作' : runStarting || runStartPendingRef.current || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current || canvasUploads.isBusy() ? '请等待当前提交、生成或上传结束后再修改画布' : '')
+  const agentSelectedTitles = [...new Set([...(selected ? [selected] : []), ...multiSelected])].map(id => nodeById.get(id)?.title).filter(Boolean)
+  const agentBlocked = useStableEvent(() => !loaded || !wfId || isAdminView() || statePreview ? '当前画布只读或尚未打开，不能应用操作' : canvasLeave.phase!=='idle' || batch.opened || canvasMutationRef.current || runStarting || runStartPendingRef.current || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current || canvasUploads.isBusy() ? '请等待画布切换、提交、生成或上传结束后再修改画布' : '')
   const agentSeed = useStableEvent((kind: NodeRole, id: string): FlowNode => {
     const seed = ROLE_SEEDS[kind]
     return { id, role: kind, title: seed.title, icon: seed.icon ?? 'custom', io: seed.io ?? false, x:0, y:0, ...settingsForNewTask(seed), instructions: seed.instructions ?? '', instr: seed.instr ?? '', input:'', reads:[], writes:[] }
@@ -4599,6 +4601,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
         const kind = command.kind === 'text' ? 'work' : command.kind, center = canvasCenterPosition(), position = command.position ?? {x:center.worldX,y:center.worldY}
         const id = addNodeAt(ROLE_SEEDS[kind],position.x,position.y)
         if (!id) throw new Error('创建任务失败')
+        if(agentHistorySelection.current)agentHistorySelection.current={...agentHistorySelection.current,node:id,edge:null}
         if (command.id) aliases.set(command.id,id)
         graphRef.current = { nodes:workflowGraph.readGraph().nodes, edges:workflowGraph.readGraph().edges }
         agentExecuteCommand({ type:'update_node',id,title:command.title,input:command.input,model:command.model,params:command.params },aliases)
@@ -4614,16 +4617,21 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       }
       case 'connect': { const connected=connectCanvasNodes(graph.nodes,graph.edges,resolve(command.from),resolve(command.to),'right','left'); if (!connected.nodes || !connected.edges) throw new Error(connected.error); setNodes(connected.nodes); setEdges(connected.edges); break }
       case 'disconnect': disconnectReference(resolve(command.to),resolve(command.from)); break
-      case 'delete_nodes': performRemoveNodes(new Set(command.ids.map(resolve))); break
+      case 'delete_nodes': performRemoveNodes(new Set(command.ids.map(resolve))); if(agentHistorySelection.current)agentHistorySelection.current={...agentHistorySelection.current,node:null,nodes:[]}; break
       case 'group': createGroupFor(command.ids.map(resolve),command.name); break
       case 'arrange': arrangeNodes(); break
-      case 'focus': focusTask(resolve(command.id)); break
-      case 'select': setSelected(null);setSelectedEdge(null);setMultiSelected(new Set(command.ids.map(resolve))); break
+      case 'focus': focusTask(resolve(command.id)); if(agentHistorySelection.current)agentHistorySelection.current={...agentHistorySelection.current,node:resolve(command.id),edge:null}; break
+      case 'select': { const ids=command.ids.map(resolve);setSelected(null);setSelectedEdge(null);setMultiSelected(new Set(ids));if(agentHistorySelection.current)agentHistorySelection.current={node:null,edge:null,nodes:ids};break }
     }
   })
   const agentTransaction = useStableEvent((apply:()=>void) => {
     workflowGraph.flush()
-    try { return workflowGraph.transact(apply) } finally {
+    const beforeSelection={node:selected,edge:selectedEdge,nodes:[...multiSelected]},beforeView=snapshotViewport(panRef.current,zoomRef.current,viewportRef.current.size)
+    agentHistorySelection.current=beforeSelection
+    try { return workflowGraph.transact(apply,{viewport:()=>snapshotViewport(panRef.current,zoomRef.current,viewportRef.current.size),selection:()=>agentHistorySelection.current??beforeSelection}) }
+    catch(error){const restored=restoreViewport(beforeView,viewportRef.current.size);panRef.current=restored.pan;zoomRef.current=restored.zoom;setSelected(beforeSelection.node);setSelectedEdge(beforeSelection.edge);setMultiSelected(new Set(beforeSelection.nodes));applyView();throw error}
+    finally {
+      agentHistorySelection.current=null
       const graph = workflowGraph.readGraph(); graphRef.current={nodes:graph.nodes,edges:graph.edges}; edgesRef.current=graph.edges
       posRef.current=new Map(graph.nodes.map(node=>[node.id,{x:node.x,y:node.y}]))
       for (const node of graph.nodes) positionNode(node.id)
@@ -4742,7 +4750,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     mergeContextImages,
     viewContextImageVersions,
     agentRegistration: { page: 'storyboard-flow', scope: `${userId}:${wfId}:${canvasEntry}`, canvasId: wfId,
-      label: `当前画布「${wfName}」`, readOnlyReason: isAdminView() ? '只读代看禁止写入对话与操作画布' : statePreview ? '样式示例只支持问答' : '',
+      label: `当前画布「${wfName}」${agentSelectedTitles.length ? ` · 已选 ${agentSelectedTitles.length} 个任务：${agentSelectedTitles.slice(0,3).join('、')}` : ''}`, readOnlyReason: isAdminView() ? '只读代看仅可问答；模型费用和聊天记录均归管理员本人，不能修改被查看用户的画布' : statePreview ? '样式示例只支持问答' : '',
       raised: !!inputNodeId || !!instrNodeId || !!resultHistory.viewer,
       summarize: agentSummarize, execute: agentExecute, mentions: () => workflowGraph.readGraph().nodes.map(node => ({ id: node.id, title: node.title })),
     } satisfies AgentRegistration,

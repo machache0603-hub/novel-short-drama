@@ -100,7 +100,7 @@ func parseUsageFilter(r *http.Request) (domain.UsageFilter, error) {
 	q := r.URL.Query()
 	f := domain.UsageFilter{Query: strings.TrimSpace(q.Get("q")), Kind: q.Get("kind"), Status: q.Get("status"), From: q.Get("from"), To: q.Get("to"), Page: 1, PageSize: 20}
 	bad := errs.InvalidParam(10001, "筛选条件不合法，请检查类型、状态、用户 ID、日期和页码")
-	if len([]rune(f.Query)) > 200 || !slices.Contains([]string{"", "text", "image", "video", "assist", "workflow"}, f.Kind) || !slices.Contains([]string{"", "queued", "running", "paused", "succeeded", "failed", "rejected", "cancelled", "interrupted", "skipped"}, f.Status) {
+	if len([]rune(f.Query)) > 200 || !slices.Contains([]string{"", "text", "image", "video", "assist", "agent", "workflow"}, f.Kind) || !slices.Contains([]string{"", "queued", "running", "paused", "succeeded", "failed", "rejected", "cancelled", "interrupted", "skipped"}, f.Status) {
 		return f, bad
 	}
 	for name, target := range map[string]*int{"page": &f.Page, "pageSize": &f.PageSize} {

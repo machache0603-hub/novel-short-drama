@@ -13,7 +13,7 @@ export function selectedModelPricingRow(row: ModelPriceRow, candidate?: ModelPri
 export function currentModelPrice(row: ModelPriceRow, candidate: ModelPrice | undefined = row.price): ModelPrice {
  row = selectedModelPricingRow(row, candidate)
  const price = candidate?.mode === row.mode ? candidate : undefined
- if (row.mode === 'per_token') return { mode: row.mode, inputPrice: price?.inputPrice ?? '', outputPrice: price?.outputPrice ?? '', ...(row.textOutput ? { maxOutputTokens: price?.maxOutputTokens, outputTokenParameter: price?.outputTokenParameter } : {}) }
+ if (row.mode === 'per_token') return { mode: row.mode, inputPrice: price?.inputPrice ?? '', outputPrice: price?.outputPrice ?? '', ...(row.textOutput ? { maxOutputTokens: price?.maxOutputTokens, outputTokenParameter: price?.outputTokenParameter, supportsTools: price?.supportsTools } : {}) }
  if (row.mode === 'per_request' || row.mode === 'per_second') {
   if (row.resolutions?.length) return {
    mode: row.mode,

@@ -19,6 +19,7 @@ const (
 	currentUserKey
 	authTokenKey
 	readOnlyKey
+	viewActorKey
 )
 
 // WithRequestID 将请求 id 写入 context。
@@ -36,6 +37,15 @@ func WithReadOnly(ctx context.Context, value bool) context.Context {
 func IsReadOnly(ctx context.Context) bool {
 	v, _ := ctx.Value(readOnlyKey).(bool)
 	return v
+}
+
+// WithViewActor 仅由已验证的管理员代看入口设置，不接受客户端声明的身份。
+func WithViewActor(ctx context.Context, actor User) context.Context {
+	return context.WithValue(ctx, viewActorKey, actor)
+}
+func ViewActor(ctx context.Context) (User, bool) {
+	actor, ok := ctx.Value(viewActorKey).(User)
+	return actor, ok && actor.ID > 0 && actor.Role == "admin"
 }
 
 // RequestID 从 context 读取请求 id,不存在时返回空串。

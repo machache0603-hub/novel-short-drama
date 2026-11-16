@@ -40,6 +40,7 @@ export function modelPricingView(row: ModelPriceRow, value: ModelPrice, referenc
   textOutputView: row.textOutput ? {
    tokenValue: value.maxOutputTokens ?? '',
    parameterValue: value.outputTokenParameter ?? '',
+   toolsValue: value.supportsTools === undefined ? '' : String(value.supportsTools),
    placeholder: `沿用默认值 ${row.textOutput.defaultMaxTokens}`,
    parameters: row.textOutput.parameters,
   } : undefined,

@@ -158,3 +158,9 @@
 额外环境记录：Windows `go vet ./...` 通过，`go test ./...` 的既有 `mailsettings/TestSaveReloadAndSecret` 报 `private file required`（POSIX 0600 权限断言）；该包本轮无改动，Linux 全量通过。这不是上述 15 项之一，也不是保存保护新增的工作流失败。后端正式验收和发布二进制均在 Linux 隔离源码目录完成。
 
 本机取证原始日志位于 `Temp/novel-save-guard-20261109/`（历史快照、原/改后 workflow 日志、搜索提交比较）；旧 d0114d2 对照日志位于 `Temp/novel-save-rejection-20261109/`。这里只提交去隐私的结论及复现命令，不提交测试输出中的大段 HTML 或业务数据。
+
+## 画布智能助手验收补充（2026-11-16）
+
+智能助手任务开始前源码 `c440665^` 与任务完成源码分别执行用户端 `npm run test:workflow`，均为 346 项、323 通过、23 失败，逐名集合相同，无新增或消失。当前全部 23 个名称及命令见 [canvas-agent.md](canvas-agent.md#如实保留的失败与基线)；这次对照不替换上文历史原因分类，也未修改这些断言。
+
+Windows 全量后端另复现 `workflow/repository/TestConnectorStatusConcurrentSaveAndReadNeverSharesMutableObjects` 临时文件 rename 被拒绝，原始基线 `-count=30` 同样复现；相关 canvas_video 文件未改动。Linux 一轮曾有 `workflow/app/TestRouteUpstreamDistinctPricesAreFreshAndReadOnly` 报 `registry locked during network fetch`，基线和当前各重复 30 次均复现一次；最终 Linux 全量 vet/test/build 和 agent/协议/代看 race 通过。两类失败均保留日志，不以最终通过抹去早前失败；原有 Windows POSIX 0600 权限失败也继续登记。

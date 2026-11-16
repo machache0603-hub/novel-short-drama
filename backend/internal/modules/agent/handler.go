@@ -68,7 +68,12 @@ func (h handler) catalog(w http.ResponseWriter, r *http.Request) {
 }
 func (h handler) settings(w http.ResponseWriter, r *http.Request) {
 	v, e := h.s.Settings(r.Context())
-	reply(w, v, e)
+	if e != nil {
+		reply(w, nil, e)
+		return
+	}
+	catalog, e := h.s.AdminCatalog(r.Context())
+	reply(w, AdminSettingsDTO{Settings: v, Catalog: catalog}, e)
 }
 func (h handler) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var req SettingsDTO

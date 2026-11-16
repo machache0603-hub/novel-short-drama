@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type SetStateAction } from 'react'
 import type { EditableGraph, FlowEdge, FlowGroup, FlowNode } from './types'
 import { pruneGroups } from './workflowGroups'
-import { recordEdit, travelEdit, type EditHistory, type EditStep } from './editHistory'
+import { recordEdit, travelEdit, type EditHistory, type EditStep, type EditSelection } from './editHistory'
 import type { SavedCanvasViewport } from './canvasViewport'
 
 // 同步引用确保同一事件中的节点、连线和分组修改读取最新状态。
@@ -67,12 +67,12 @@ export function useWorkflowGraph() {
     queueMicrotask(flush)
   }, [flush])
   const endViewEdit = useCallback((view: SavedCanvasViewport) => { if (pending.current) pending.current.afterView = view }, [])
-  const transact = useCallback((apply: () => void) => {
+  const transact = useCallback((apply: () => void, ui?: { viewport: () => SavedCanvasViewport; selection: () => EditSelection }) => {
     if (transactionDepth.current) throw new Error('不能嵌套画布事务')
     flush()
     const before = current.current, id = `agent-edit-${++transactionSequence.current}`
-    pending.current = { id, before, after: before }; transactionDepth.current++
-    try { apply() } catch (error) { pending.current = null; current.current = before; publish(before); throw error }
+    pending.current = { id, before, after: before, ...(ui ? { beforeView: ui.viewport(), beforeSelection: ui.selection() } : {}) }; transactionDepth.current++
+    try { apply(); if(ui && pending.current){pending.current.afterView=ui.viewport();pending.current.afterSelection=ui.selection()} } catch (error) { pending.current = null; current.current = before; publish(before); throw error }
     finally { transactionDepth.current--; flush() }
     return history.current.past.at(-1)?.id === id ? id : ''
   }, [flush])

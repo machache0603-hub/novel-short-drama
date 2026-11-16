@@ -1,15 +1,15 @@
 import { request } from './http'
-import { isAdminView } from '../utils/adminView'
+import { adminViewAPIPath, isAdminView } from '../utils/adminView'
 
 export interface AgentCall { id: string; name: string; arguments: Record<string, unknown> }
 export interface AgentMessage { id: string; role: string; content: string; calls?: AgentCall[]; callId?: string; status?: string }
 export interface AgentThread { id: string; title: string; canvasId: string; model: string; messages: AgentMessage[]; costMicros: number; pending: boolean }
 export interface AgentModel { ref: string; name: string; source: string; capabilities: { tools: boolean; vision: boolean; maxContext: number }; inputPrice?: string; outputPrice?: string }
-export interface AgentCatalog { models: AgentModel[]; defaultModel: string; costLimitMicros: number; skills: { id: string; title: string }[]; tools: { name: string; risk: string }[] }
+export interface AgentCatalog { available?: string; models: AgentModel[]; defaultModel: string; costLimitMicros: number; skills: { id: string; title: string }[]; tools: { name: string; risk: string }[] }
 export interface AgentEvent { type: string; runId?: string; text?: string; call?: AgentCall; thread?: AgentThread; risk?: string }
 export interface AgentSend { content: string; model: string; mode: string; page: string; canvasId: string; readOnly: boolean; context?: unknown; docs?: unknown }
 const base = '/api/agent'
-export const agentCatalog = (page: string, mode: string) => request<AgentCatalog>(`${base}/skills?page=${encodeURIComponent(page)}&mode=${mode}`)
+export const agentCatalog = (page: string, mode: string, signal?:AbortSignal) => request<AgentCatalog>(`${base}/skills?page=${encodeURIComponent(page)}&mode=${mode}`,{signal})
 export const listAgentThreads = () => request<AgentThread[]>(`${base}/threads`)
 export const getAgentThread = (id: string) => request<AgentThread>(`${base}/threads/${id}`)
 export const createAgentThread = (canvasId: string) => request<AgentThread>(`${base}/threads`, { method: 'POST', body: JSON.stringify({ canvasId }) })
@@ -18,8 +18,8 @@ export const stopAgent = (id: string) => request<void>(`${base}/threads/${id}/st
 export const agentToolResult = (id: string, runId: string, callId: string, result: unknown) => request<void>(`${base}/threads/${id}/tool-results`, { method: 'POST', body: JSON.stringify({ runId, callId, result }) })
 
 export async function streamAgent(id: string, data: AgentSend, signal: AbortSignal, receive: (event: AgentEvent) => void) {
-  if (isAdminView()) throw new Error('只读代看不能保存或发送对话')
-  const response = await fetch(`${base}/threads/${id}/messages`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal })
+  if (isAdminView() && data.mode !== 'ask') throw new Error('只读代看仅可问答')
+  const response = await fetch(adminViewAPIPath(`${base}/threads/${id}/messages`), { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal })
   if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('助手连接失败，请重新加载核对对话')
   const reader = response.body.getReader(), decoder = new TextDecoder()
   let buffer = '', doneEvent = false

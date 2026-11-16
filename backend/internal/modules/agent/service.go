@@ -17,6 +17,7 @@ import (
 
 // 消费者接口由 main.go 适配；agent 不依赖 workflow。
 type Engine interface {
+	AvailableBalance(context.Context) (string, error)
 	Models(context.Context) ([]chat.ModelInfo, error)
 	Stream(context.Context, string, chat.Request, int64, func(chat.Event)) (chat.Result, error)
 	CheckCanvas(context.Context, string) error
@@ -38,9 +39,11 @@ type Service interface {
 	Stop(context.Context, string) error
 	Catalog(context.Context, string, string) (CatalogDTO, error)
 	Settings(context.Context) (SettingsDTO, error)
+	AdminCatalog(context.Context) (CatalogDTO, error)
 	UpdateSettings(context.Context, SettingsDTO) (SettingsDTO, error)
 }
 type activeRun struct {
+	ctx      context.Context
 	uid      int64
 	id       string
 	cancel   context.CancelFunc
@@ -58,6 +61,7 @@ type service struct {
 }
 
 func userID(ctx context.Context, write bool) (int64, error) {
+	ctx = selfContext(ctx)
 	u, ok := ctxutil.CurrentUser(ctx)
 	if !ok || u.ID <= 0 {
 		return 0, errs.Unauthorized(150008, "请先登录")
@@ -66,6 +70,17 @@ func userID(ctx context.Context, write bool) (int64, error) {
 		return 0, ErrReadOnly
 	}
 	return u.ID, nil
+}
+
+type askOnlyKey struct{}
+
+func selfContext(ctx context.Context) context.Context {
+	if ctxutil.IsReadOnly(ctx) {
+		if actor, ok := ctxutil.ViewActor(ctx); ok {
+			return context.WithValue(ctxutil.WithReadOnly(ctxutil.WithCurrentUser(ctx, actor), false), askOnlyKey{}, true)
+		}
+	}
+	return ctx
 }
 func newID() string                    { var b [16]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 func copyThread(t ThreadDTO) ThreadDTO { t.Messages = append([]MessageDTO{}, t.Messages...); return t }
@@ -77,6 +92,7 @@ func bounded(text string, n int) string {
 	return text
 }
 func (s *service) Create(ctx context.Context, req CreateReq) (ThreadDTO, error) {
+	ctx = selfContext(ctx)
 	uid, err := userID(ctx, true)
 	if err != nil {
 		return ThreadDTO{}, err
@@ -114,6 +130,7 @@ func (s *service) Create(ctx context.Context, req CreateReq) (ThreadDTO, error) 
 	return t, s.repo.write(ctx, uid, state)
 }
 func (s *service) List(ctx context.Context) ([]ThreadDTO, error) {
+	ctx = selfContext(ctx)
 	uid, err := userID(ctx, false)
 	if err != nil {
 		return nil, err
@@ -150,6 +167,7 @@ func (s *service) get(ctx context.Context, uid int64, id string) (ThreadDTO, err
 	return ThreadDTO{}, ErrNotFound
 }
 func (s *service) Get(ctx context.Context, id string) (ThreadDTO, error) {
+	ctx = selfContext(ctx)
 	uid, err := userID(ctx, false)
 	if err != nil {
 		return ThreadDTO{}, err
@@ -158,12 +176,7 @@ func (s *service) Get(ctx context.Context, id string) (ThreadDTO, error) {
 	defer s.mu.Unlock()
 	return s.get(ctx, uid, id)
 }
-func (s *service) put(ctx context.Context, uid int64, t ThreadDTO) error {
-	state, err := s.repo.read(ctx, uid)
-	if err != nil {
-		return err
-	}
-	t.UpdatedAt = time.Now().UTC()
+func trimThread(t *ThreadDTO) {
 	if len(t.Messages) > 200 {
 		old := t.Messages[:len(t.Messages)-200]
 		for _, m := range old {
@@ -173,6 +186,14 @@ func (s *service) put(ctx context.Context, uid int64, t ThreadDTO) error {
 		}
 		t.Messages = t.Messages[len(t.Messages)-200:]
 	}
+}
+func (s *service) put(ctx context.Context, uid int64, t ThreadDTO) error {
+	state, err := s.repo.read(ctx, uid)
+	if err != nil {
+		return err
+	}
+	t.UpdatedAt = time.Now().UTC()
+	trimThread(&t)
 	for i := range state.Threads {
 		if state.Threads[i].ID == t.ID {
 			state.Threads[i] = t
@@ -182,6 +203,7 @@ func (s *service) put(ctx context.Context, uid int64, t ThreadDTO) error {
 	return ErrNotFound
 }
 func (s *service) Delete(ctx context.Context, id string) error {
+	ctx = selfContext(ctx)
 	uid, err := userID(ctx, true)
 	if err != nil {
 		return err
@@ -206,6 +228,10 @@ func (s *service) Delete(ctx context.Context, id string) error {
 	return s.repo.write(ctx, uid, state)
 }
 func (s *service) Catalog(ctx context.Context, page, mode string) (CatalogDTO, error) {
+	ctx = selfContext(ctx)
+	if only, _ := ctx.Value(askOnlyKey{}).(bool); only {
+		mode = "ask"
+	}
 	if _, err := userID(ctx, false); err != nil {
 		return CatalogDTO{}, err
 	}
@@ -221,7 +247,11 @@ func (s *service) Catalog(ctx context.Context, page, mode string) (CatalogDTO, e
 		models = slices.DeleteFunc(models, func(m chat.ModelInfo) bool { return !slices.Contains(settings.Models, m.Ref) })
 	}
 	skills, tools, _ := s.registry.enabled(page, mode, settings)
-	return CatalogDTO{Skills: skills, Tools: tools, Models: models, DefaultModel: settings.DefaultModel, CostLimitMicros: settings.CostLimitMicros}, nil
+	available, err := s.engine.AvailableBalance(ctx)
+	if err != nil {
+		return CatalogDTO{}, err
+	}
+	return CatalogDTO{Available: available, Skills: skills, Tools: tools, Models: models, DefaultModel: settings.DefaultModel, CostLimitMicros: settings.CostLimitMicros}, nil
 }
 func (s *service) Settings(ctx context.Context) (SettingsDTO, error) {
 	u, ok := ctxutil.CurrentUser(ctx)
@@ -247,6 +277,20 @@ func (s *service) UpdateSettings(ctx context.Context, v SettingsDTO) (SettingsDT
 	if len(v.Models) > 0 && v.DefaultModel != "" && !slices.Contains(v.Models, v.DefaultModel) {
 		return v, ErrInvalid
 	}
+	available, err := s.engine.Models(ctx)
+	if err != nil {
+		return v, err
+	}
+	if v.DefaultModel != "" && !slices.ContainsFunc(available, func(m chat.ModelInfo) bool { return m.Ref == v.DefaultModel }) {
+		return v, ErrInvalid
+	}
+	seen := map[string]bool{}
+	for _, ref := range v.Models {
+		if len(ref) > 128 || seen[ref] || !slices.ContainsFunc(available, func(m chat.ModelInfo) bool { return m.Ref == ref }) {
+			return v, ErrInvalid
+		}
+		seen[ref] = true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old, err := s.repo.settings(ctx)
@@ -259,7 +303,19 @@ func (s *service) UpdateSettings(ctx context.Context, v SettingsDTO) (SettingsDT
 	v.Revision++
 	return v, s.repo.saveSettings(ctx, v)
 }
+func (s *service) AdminCatalog(ctx context.Context) (CatalogDTO, error) {
+	if _, err := s.Settings(ctx); err != nil {
+		return CatalogDTO{}, err
+	}
+	models, err := s.engine.Models(ctx)
+	tools := []ToolDTO{}
+	for _, tool := range s.registry.tools {
+		tools = append(tools, tool)
+	}
+	return CatalogDTO{Skills: s.registry.skills, Models: models, Tools: tools}, err
+}
 func (s *service) Stop(ctx context.Context, id string) error {
+	ctx = selfContext(ctx)
 	uid, err := userID(ctx, true)
 	if err != nil {
 		return err
@@ -275,6 +331,7 @@ func (s *service) Stop(ctx context.Context, id string) error {
 	return nil
 }
 func (s *service) ToolResult(ctx context.Context, id string, v ToolResultReq) error {
+	ctx = selfContext(ctx)
 	uid, err := userID(ctx, true)
 	if err != nil {
 		return err
@@ -285,7 +342,7 @@ func (s *service) ToolResult(ctx context.Context, id string, v ToolResultReq) er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.active[id]
-	if r == nil || r.uid != uid || r.id != v.RunID || r.waiting != v.CallID || r.received {
+	if r == nil || r.ctx.Err() != nil || r.uid != uid || r.id != v.RunID || r.waiting != v.CallID || r.received {
 		return ErrTool
 	}
 	r.received = true
@@ -294,10 +351,16 @@ func (s *service) ToolResult(ctx context.Context, id string, v ToolResultReq) er
 }
 func history(t ThreadDTO) []chat.Message {
 	messages := []chat.Message{}
-	start := max(0, len(t.Messages)-24)
-	// 不从工具结果中间切开一轮，避免产生无对应调用的 tool 消息。
-	for start < len(t.Messages) && t.Messages[start].Role != "user" {
-		start++
+	// 按用户轮次取最近六轮，当前轮的十二次工具往返始终保持完整。
+	starts := []int{}
+	for i, m := range t.Messages {
+		if m.Role == "user" {
+			starts = append(starts, i)
+		}
+	}
+	start := len(t.Messages)
+	if len(starts) > 0 {
+		start = starts[max(0, len(starts)-6)]
 	}
 	summary := t.Summary
 	for _, m := range t.Messages[:start] {
@@ -344,11 +407,16 @@ func history(t ThreadDTO) []chat.Message {
 	return messages
 }
 func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(EventDTO)) (err error) {
+	ctx = selfContext(ctx)
+	if only, _ := ctx.Value(askOnlyKey{}).(bool); only && req.Mode != "ask" {
+		return ErrReadOnly
+	}
 	uid, err := userID(ctx, true)
 	if err != nil {
 		return err
 	}
-	if req.Page != "storyboard-flow" || (req.Mode != "ask" && req.Mode != "operate") || strings.TrimSpace(req.Content) == "" || len(req.Content) > 16000 || len(req.Context) > 16000 || len(req.Docs) > 64<<10 {
+	pageKnown := slices.ContainsFunc(s.registry.skills, func(skill SkillDTO) bool { return slices.Contains(skill.Pages, req.Page) })
+	if !pageKnown || (req.Mode != "ask" && req.Mode != "operate") || strings.TrimSpace(req.Content) == "" || len(req.Content) > 16000 || len(req.Context) > 16000 || len(req.Docs) > 64<<10 {
 		return ErrInvalid
 	}
 	if req.ReadOnly && req.Mode == "operate" {
@@ -393,7 +461,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	active := &activeRun{uid: uid, id: newID(), cancel: cancel, results: make(chan ToolResultReq, 1)}
+	active := &activeRun{ctx: ctx, uid: uid, id: newID(), cancel: cancel, results: make(chan ToolResultReq, 1)}
 	s.active[id] = active
 	t.Model = req.Model
 	t.CanvasID = req.CanvasID
@@ -420,12 +488,14 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			if len(t.Messages) > 0 && t.Messages[len(t.Messages)-1].Role == "assistant" {
 				t.Messages[len(t.Messages)-1].Status = "interrupted"
 			}
+			t.Messages = append(t.Messages, MessageDTO{ID: newID(), Role: "assistant", Content: publicError(err), Status: "interrupted", CreatedAt: time.Now().UTC()})
 		}
 		for i := range t.Messages {
 			if t.Messages[i].Status == "running" {
 				t.Messages[i].Status = status
 			}
 		}
+		trimThread(&t)
 		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer finishCancel()
 		s.mu.Lock()
@@ -460,6 +530,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 	}
 	remaining := s.computeTimeout
 	calls := 0
+	seenCalls := map[string]bool{}
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -497,21 +568,21 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		}
 		t.Messages[last].Content = result.Message.Content
 		t.Messages[last].Calls = result.Message.Calls
-		t.Messages[last].Status = "done"
+		t.Messages[last].Status = "running"
 		if len(result.Message.Calls) == 0 {
+			t.Messages[last].Status = "done"
 			return nil
 		}
 		// 一轮中全部调用先校验，超额或非法调用不执行任何一个。
 		if calls+len(result.Message.Calls) > 12 {
 			return errs.New(150011, "本轮工具调用已达到12次上限")
 		}
-		seen := map[string]bool{}
 		for _, c := range result.Message.Calls {
 			tool, ok := available[c.Name]
-			if !ok || seen[c.ID] || c.ID == "" || s.registry.validateCall(tool, c.Arguments) != nil {
+			if !ok || seenCalls[c.ID] || c.ID == "" || s.registry.validateCall(tool, c.Arguments) != nil {
 				return ErrTool
 			}
-			seen[c.ID] = true
+			seenCalls[c.ID] = true
 		}
 		for _, c := range result.Message.Calls {
 			calls++
@@ -557,6 +628,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			t.Messages = append(t.Messages, MessageDTO{ID: newID(), Role: "tool", CallID: c.ID, Content: dataText(string(value)), CreatedAt: time.Now().UTC()})
 			emit(EventDTO{Type: "tool_result", Text: c.ID, RunID: active.id})
 		}
+		t.Messages[last].Status = "done"
 	}
 }
 func publicError(err error) string {

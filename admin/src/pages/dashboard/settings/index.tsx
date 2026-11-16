@@ -5,6 +5,7 @@ import { tabPanelProps } from '../../../components/SubTabs/logic/useSubTabs'
 import ui from '../../../styles/ui.module.css'
 import { settingsTabs } from '../../../utils/adminRoutes'
 import ConcurrencySettings from './components/ConcurrencySettings'
+import AgentSettingsPage from './agent'
 import ExampleCanvas from './components/ExampleCanvas'
 import MailSettings from './components/MailSettings'
 import styles from './styles/settings.module.css'
@@ -21,6 +22,7 @@ export default function SettingsPage({ tab, onSelect }: Props) {
       <PageHeader eyebrow="系统" title="系统设置" description="管理平台的任务并发、示例画布、邮件服务与注册说明。各项保存后立即生效。" />
       <SubTabs label="系统设置分类" idPrefix="settings" tabs={settingsTabs} active={tab} onSelect={onSelect} />
       <div {...tabPanelProps('settings', tab)} className={styles.panel}>
+        <div hidden={tab !== 'agent'}><AgentSettingsPage /></div>
         <div hidden={tab !== 'concurrency'}><ConcurrencySettings /></div>
         <div hidden={tab !== 'example'}><ExampleCanvas /></div>
         <div hidden={tab !== 'mail'}><MailSettings /></div>

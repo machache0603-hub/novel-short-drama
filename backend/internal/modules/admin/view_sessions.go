@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -168,6 +169,37 @@ func (s *viewSessions) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := ctxutil.WithAuthToken(ctxutil.WithReadOnly(ctxutil.WithCurrentUser(r.Context(), ctxutil.User{ID: v.userID, Role: "user"}), true), "")
+	if strings.HasPrefix(target, "/api/agent/") {
+		actor, err := s.validate(r.Context(), v.parentHash)
+		if err != nil || actor.ID != v.adminID || actor.Role != "admin" {
+			response.Error(w, errs.Unauthorized(10004, "管理员会话已失效"))
+			return
+		}
+		ctx = ctxutil.WithViewActor(ctx, actor)
+		if strings.HasSuffix(target, "/messages") {
+			streamCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			ctx = streamCtx
+			go func() {
+				timer := time.NewTicker(5 * time.Second)
+				defer timer.Stop()
+				for {
+					select {
+					case <-streamCtx.Done():
+						return
+					case <-timer.C:
+						s.mu.Lock()
+						current, present := s.items[key]
+						s.mu.Unlock()
+						if !present || !s.valid(streamCtx, current) {
+							cancel()
+							return
+						}
+					}
+				}
+			}()
+		}
+	}
 	req := r.Clone(ctx)
 	req.URL.Path = target
 	req.URL.RawPath = ""

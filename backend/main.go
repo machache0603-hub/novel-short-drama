@@ -188,7 +188,15 @@ func (c characterCardReader) CharacterCard(ctx context.Context, name string) (wo
 type adminUserManager struct{ svc user.Service }
 
 // 组装层转换智能助手所需的消费者接口，业务模块之间不互相依赖。
-type agentEngine struct{ module *workflow.Module }
+type agentEngine struct {
+	module *workflow.Module
+	wallet *wallet.Module
+}
+
+func (a agentEngine) AvailableBalance(ctx context.Context) (string, error) {
+	u, _ := ctxutil.CurrentUser(ctx)
+	return a.wallet.AvailableBalance(ctx, u.ID)
+}
 
 func (a agentEngine) Models(ctx context.Context) ([]chat.ModelInfo, error) {
 	return a.module.AgentModels(ctx)
@@ -444,7 +452,7 @@ func main() {
 	}
 	workflowMod.SetBilling(walletMod)
 	workflowMod.SetTextMaxOutputTokens(cfg.AIMaxOutputTokens)
-	agentMod, err := agent.New(cfg.WorkflowData, pool, agentEngine{module: workflowMod})
+	agentMod, err := agent.New(cfg.WorkflowData, pool, agentEngine{module: workflowMod, wallet: walletMod})
 	if err != nil {
 		logger.Error("初始化智能助手失败", "error", err)
 		os.Exit(1)
@@ -512,6 +520,7 @@ func main() {
 	viewData := http.NewServeMux()
 	userMod.RegisterRoutes(viewData)
 	workflowMod.RegisterRoutes(viewData)
+	agentMod.RegisterRoutes(viewData)
 	assetMod.RegisterRoutes(viewData)
 	presetMod.RegisterRoutes(viewData)
 	walletMod.RegisterRoutes(viewData)

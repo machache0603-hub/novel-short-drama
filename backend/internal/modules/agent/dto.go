@@ -78,9 +78,14 @@ type ToolDTO struct {
 	Scopes  []string `json:"scopes"`
 }
 type CatalogDTO struct {
+	Available       string           `json:"available,omitempty"`
 	Skills          []SkillDTO       `json:"skills"`
 	Models          []chat.ModelInfo `json:"models"`
 	Tools           []ToolDTO        `json:"tools"`
 	DefaultModel    string           `json:"defaultModel"`
 	CostLimitMicros int64            `json:"costLimitMicros"`
+}
+type AdminSettingsDTO struct {
+	Settings SettingsDTO `json:"settings"`
+	Catalog  CatalogDTO  `json:"catalog"`
 }

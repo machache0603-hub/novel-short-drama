@@ -4,7 +4,7 @@ import { useGenerationEstimate } from '../../../../hooks/useGenerationEstimate.t
 export const usageKinds = [
   { value: '', label: '全部类型' }, { value: 'text', label: '文本生成' },
   { value: 'image', label: '图片生成' }, { value: 'video', label: '视频生成' },
-  { value: 'assist', label: 'AI 辅助' }, { value: 'workflow', label: '工作流提交 / 画布保存' },
+  { value: 'agent', label: '智能助手' }, { value: 'assist', label: 'AI 辅助' }, { value: 'workflow', label: '工作流提交 / 画布保存' },
 ]
 export const usageStatuses = [
   { value: '', label: '全部状态' }, { value: 'queued', label: '排队中' },

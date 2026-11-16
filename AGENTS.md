@@ -67,6 +67,7 @@
 - **错误展示**：用户可见的生成错误统一走 `pkg/publicerr` 封闭文案（图片见 `pkg/publicerr/image_notices.json`），不暴露服务商名、URL、任务号或原始响应；管理员使用记录保留原始诊断。
 - **安全边界**：用户自建模型/上游请求校验公网 IP、HTTPS、不跟随跨主机重定向；Cookie/凭据/签名 URL 不写日志、不进公开 DTO。后台与用户站会话隔离（后台 Cookie `__Host-qzt_admin_session`，独立主机）。
 - **前端保存与运行**：画布编辑走现有保存队列，运行前先保存最新草稿；切换画布/关闭编辑器后迟到的响应必须被丢弃，不能写到别的画布或节点。
+- **智能助手工具**：read 只读免确认；edit 必须预览、点击应用后执行，整组一步撤销；generate 必须单独确认，首批禁止注册。停止、断线和切换画布使未执行工具作废，不自动重发。代看助手仅以已验证管理员身份问答和计费，禁止写入被查看用户的数据。
 
 ## 文档索引
 
@@ -78,6 +79,7 @@
 | `docs/workflow-performance.md` | 画布/工作流性能测量与优化 |
 | `docs/node-task-submission.md` | 视频/图片单节点独立提交与增量存储 |
 | `docs/canvas-management.md` | 画布菜单与回收站 |
+| `docs/canvas-agent.md` | 智能助手技能、工具、对话与计费及验收 |
 | `docs/canvas-batch.md` | 画布批量视频任务、豆包整批准备 |
 | `docs/canvas-mentions.md` | 编辑栏 @ 引用来源 |
 | `docs/image-naming-and-merge.md` | 图片命名、采用版本与确认合并 |

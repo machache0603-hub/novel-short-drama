@@ -1,12 +1,16 @@
 import type { EditableGraph, FlowEdge } from './types'
 import type { SavedCanvasViewport } from './canvasViewport'
 
-export interface EditStep { id?: string; before: EditableGraph; after: EditableGraph; beforeView?: SavedCanvasViewport; afterView?: SavedCanvasViewport }
+export interface EditSelection { node: string | null; edge: FlowEdge | null; nodes: string[] }
+export interface EditStep { id?: string; before: EditableGraph; after: EditableGraph; beforeView?: SavedCanvasViewport; afterView?: SavedCanvasViewport; beforeSelection?: EditSelection; afterSelection?: EditSelection }
 export interface EditHistory { past: EditStep[]; future: EditStep[] }
 export const EDIT_HISTORY_LIMIT = 100
 
 export function recordEdit(history: EditHistory, step: EditStep): EditHistory {
-  if (step.before.nodes === step.after.nodes && step.before.edges === step.after.edges && step.before.groups === step.after.groups) return history
+  const before = step.beforeView, after = step.afterView, a = step.beforeSelection, b = step.afterSelection
+  const viewChanged = before?.zoom !== after?.zoom || before?.center.x !== after?.center.x || before?.center.y !== after?.center.y
+  const selectionChanged = a?.node !== b?.node || a?.edge !== b?.edge || a?.nodes.length !== b?.nodes.length || !!a?.nodes.some((id, index) => id !== b?.nodes[index])
+  if (step.before.nodes === step.after.nodes && step.before.edges === step.after.edges && step.before.groups === step.after.groups && !(step.id && (viewChanged || selectionChanged))) return history
   return { past: [...history.past.slice(1 - EDIT_HISTORY_LIMIT), step], future: [] }
 }
 
@@ -65,7 +69,7 @@ export function travelEdit(history: EditHistory, current: EditableGraph, redo: b
   if (!nodes || !groups || !edges) return { conflict: true as const }
   const ids = new Set(nodes.map(node => node.id))
   if (edges.some(edge => !ids.has(edge.from) || !ids.has(edge.to)) || groups.some(group => group.nodeIds.some(id => !ids.has(id)))) return { conflict: true as const }
-  return { conflict: false as const, graph: { nodes, edges, groups }, viewport: redo ? step.afterView : step.beforeView,
+  return { conflict: false as const, graph: { nodes, edges, groups }, viewport: redo ? step.afterView : step.beforeView, selection: redo ? step.afterSelection : step.beforeSelection,
     history: redo ? { past: [...history.past, step], future: history.future.slice(0, -1) }
       : { past: history.past.slice(0, -1), future: [...history.future, step] } }
 }

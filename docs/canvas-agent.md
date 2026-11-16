@@ -14,13 +14,13 @@ agent 模块按页面和模式选择代码中的技能，工具具有 side/risk/
 
 每次调用走原 BeginText 与真实 Token 结算；请求体按双协议序列化后的最大字节数加 framing 预留。无定价拒绝外呼，缺真实用量保留待核对预留。对话费用包含已结算金额及尚待核对的预留，默认上限 1,000,000 微元（¥1），候选线路切换也核验剩余额度。使用记录 kind=agent（智能助手），只写型号、用量、费用、工具名及状态。
 
-迁移 `0042_agent_threads`：按用户一行的 JSONB 对话聚合，原子更新整组对话及消息限额；独立 agent_settings 保存 revision。无数据库时用 `WORKFLOW_DATA/agent/<用户>/threads.json` 与 settings.json，原子替换、0600。GET 不触发文件迁移。严格只读代看上下文拒绝全部写接口，不能读取其他用户的对话。
+迁移 `0042_agent_threads`：按用户一行的 JSONB 对话聚合，原子更新整组对话及消息限额；独立 agent_settings 保存 revision。无数据库时用 `WORKFLOW_DATA/agent/<用户>/threads.json` 与 settings.json，原子替换、0600。GET 不触发文件迁移。普通只读上下文拒绝写接口。管理员代看按本轮确认的规则使用已验证管理员本人的模型、余额和对话，并强制 ask；被查看用户的数据和账务仍只读。
 
 ## 第二阶段：只读分析
 
 新增 canvas-read 技能。canvas.summary 只返回名称、总数、类型计数和选中/视口任务元数据，视口最多 50 个；canvas.read_nodes 最多 20 个 ID，保留本地正文换行并提供当前有效正文的搜索视图；canvas.find_nodes 复用现有全文索引、水合逻辑；canvas.node_status 只返回本站封闭错误文案。无素材字节、地址、附件资产编号和历史外泄。异步读取后核对画布范围，切换后丢弃；大于 64KiB 的结果整体拒绝，不静默截断正文。输入区支持 @ 选择任务。
 
-阶段 2 验证：agent Go 定向测试和 vet 通过，前端 3 项 agent 测试、lint/build 通过。隔离浏览器新增“分析当前画布 → canvas.summary → 回答”通过，确认上下文及摘要无提示词全文。尚未完成最终 Linux 全量/race/迁移检查。
+阶段 2 验证：agent Go 定向测试和 vet 通过，前端检索与只读工具测试、lint/build 通过。隔离浏览器新增“分析当前画布 → canvas.summary → 回答”通过，确认上下文及摘要无提示词全文。最终 Linux 全量/race/迁移结果见下方验收表。
 
 ## 第三阶段：预览与编辑
 
@@ -28,20 +28,99 @@ canvas-edit 仅在 operate 注册 canvas.apply_commands（edit / client / always
 
 命令总线只通过页面宿主调用原有创建、改标题/正文/参数、连线/断线、分组与整理函数。预校验复用 connectCanvasNodes、disconnectReferenceSource、editableInputPatch、videoParameterError 和 imageParameterView。应用前提交编辑器草稿；预览后图或草稿有变化则拒绝，必须重新预览。只读、样式示例、运行/上传阶段和只读展示块禁止修改；超过十个任务的删除需再点确认。较保守地在当前画布有生成时暂停整组修改，避免运行中结构变化。
 
-useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 view edit）只记录一个带标识的 EditStep，异常整组回退；原来的 Ctrl+Z/重做逻辑不变。卡片撤销只允许回退自己的最近一步，后续用户编辑不被误撤销；保存仍调用原 doSave 队列，失败保留未保存提示。生成和账务不属于编辑历史。
+useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 view edit）只记录一个带标识的 EditStep，异常整组回退。助手事务额外记录视角及任务/连线选择快照；只执行 focus/select 也可一步撤销和重做，普通手工编辑仍按原规则记历史。卡片撤销只允许回退自己的最近一步，后续用户编辑不被误撤销；保存仍调用原 doSave 队列，失败保留未保存提示。生成和账务不属于编辑历史。
 
 阶段 3 验证：命令校验、预览无副作用、真实历史一步撤销/重做、事务失败回退、编辑器草稿冲突、只读/运行锁、删除二次确认通过；原编辑历史六项回归通过。隔离浏览器实际运行“更新正文和标题＋新建任务＋连接＋分组＋整理 → 预览 → 应用 → 卡片撤销 → 两次自动保存”，整组恢复原图和原正文。类型检查、lint/build、agent Go 定向测试通过。
 
+## 第四阶段：管理设置与代看身份
+
+后台入口 `#/settings/agent`，包含技能启停、模型列表、默认模型和对话费用上限（默认 ¥1，允许大于 0 至 ¥100、最多六位小数）。不选模型表示开放每位用户自己可见的全部文本模型。GET 返回当前设置和未筛掉的可选目录，PUT 携带 revision 防止覆盖；已有 `#/settings` 仍跳转并发设置。
+
+模型价格页的文本输出设置增加工具能力三态：按协议、支持、仅问答，沿用原价格 JSON。使用记录增加“智能助手”类型和筛选，记录不含对话正文。
+
+管理员代看现已按确认实现完整问答：原代看入口和短期代看会话先验证管理员及父会话，再只为 agent 路径注入内部 actor 身份。agent 将对话、模型目录、可用余额、预留、结算和使用记录绑定到该管理员；页面上下文及只读工具仍可分析已授权查看的当前画布。不能从客户端声明身份；服务端强制 ask，伪造 operate/readOnly=false 也会拒绝。只能列出、读取和删除管理员本人的聊天。原用户端/后台 Cookie 仍隔离，用户站只持有原代看能力，不接收管理员 Cookie 或令牌。父会话或代看授权撤销后，正在流式回答的请求在最多五秒内取消。wallet 仅新增只读可用余额门面，没有改预留、结算和退款逻辑。
+
+原 @ 菜单视图提升为 `components/ReferenceMentionMenu`，画布编辑器和助手共同使用。原 AI 助手的原生文本模型选择视图抽为 `components/TextModelSelect`，两处复用，保留原下拉框的值、占位、禁用状态和回调；智能助手补充售价与工具能力标签。上下文条同时显示画布和选中任务，可移除。
+
+助手“···”可隐藏/恢复浮动按钮，隐藏后快捷键仍可打开；偏好存 `mojian-agent-launcher-hidden`。预览使用中文字段和任务名称，不把命令枚举或临时编号当操作说明。停止立即作废未执行卡片；创建对话期间停止或切换画布也阻止后续模型请求。修改应用后若回传失败，保留已应用状态和撤销入口，提示核对，不发送虚假的“未应用”回执或重复应用。切换画布在布局阶段更新作用域，并在过渡、提交、生成和上传时拒绝应用。
+
+## 文件范围
+
+| 阶段 | 主要文件 |
+|---|---|
+| 1 | `backend/internal/pkg/chat/`、`workflow/providers/ai/chat*.go`、`workflow/app/agent_chat*.go`、`agent/`、`0042_agent_threads.*.sql`、`backend/main.go`；`fronted/src/components/Agent/`、`api/agent.ts`、`docsSearch.ts`、画布入口与使用文档；两个 agent 测试脚本与本文/方案 |
+| 2 | `agent/canvas_read*.go`、`agent/module.go`/`skills.go`；`logic/agent/canvasContext.ts`、`canvasTools.ts`、`useStoryboardFlow.ts`；对应测试 |
+| 3 | `agent/canvas_edit*.go` 与注册/参数验证；`logic/agent/canvasCommandBus.ts`、`canvasParameters.ts`、`useWorkflowGraph.ts`、`editHistory.ts`、`useStoryboardFlow.ts`；使用文档与命令/历史/浏览器测试 |
+| 4 | `admin/src/pages/dashboard/settings/agent/`、`api/agent.ts`、后台路由/权限目录、ModelPricing 与使用记录标签；代看 actor 的 ctxutil/admin/agent 适配及只读余额门面；共享 @/文本模型菜单、AiPromptDialog 纯视图复用、交互收尾、测试与验收文档、AGENTS 长期工具规则 |
+
+没有修改、提交或回退 canvas_video*、EXE 或扩展文件。没有新增环境变量，没有连接生产或发起真实模型/媒体生成。
+
 ## 本地验收
 
-- `go test ./internal/modules/agent ./internal/modules/workflow/providers/ai`：协议、工具上限、超时、停止、断线、存储限制、权限、参数和设置 revision。
-- `go test ./internal/modules/workflow/app -run Agent -count=1`：预留、实际结算、缺用量待核对、无售价/费用上限拒绝、工具能力覆盖。
-- `node --test scripts/agent.test.mjs`：章节原文、链接和检索大小。
-- `node scripts/agent.browser.mjs`：loopback 脚本模型，文档工具到回答，浮动/停靠/抽屉、1440/440、明暗、键盘、错误覆盖层及控制台；截图在系统临时目录 novel-agent-qa。
-- 用户端 `npm.cmd run lint`、`npm.cmd --ignore-scripts run build`。跳过 prebuild 保留现有同版本客户端下载包，不重建 EXE/扩展。构建有既有大 chunk 提示，不算失败。
+2026-11-16，在本机 Windows 和独立 QEMU/Alpine Linux（Go 1.26.3、非 root 测试用户）验证。Linux 使用只含后端源码的隔离快照与 SHA256 清单，不读取项目 `.env`。没有 Browser 插件，按规范使用已有 Playwright 的隔离 Chrome、loopback API 和脚本模型；没有调用真实付费模型或生产接口。
 
-Linux 全量、race、迁移和后续阶段验收完成后继续补充，尚未生产发布。
+| 范围 | 命令或验证 | 结果 |
+|---|---|---|
+| Linux 后端 | `go vet ./...`、`go test -json ./...`、`go build ./...` | 最终均退出 0；2207 项通过、20 项按原有环境条件跳过、0 失败 |
+| Linux race | `go test -race ./internal/modules/agent ./internal/modules/workflow/providers/ai`；另跑 `./internal/modules/admin` | 均通过，无 race 报告 |
+| 模型与运行时 | 双协议录制响应、分片工具参数、真实用量、截断拒绝、12 次限制、超时、停止、HTTP 断线/刷新中断、两对话并发、100/200 上限、删除和所有权、代看 ask 强制、revision 冲突 | 全部包含在上述 Go 测试；SSE 经真实 RequestLog 包装亦通过 |
+| 文本计费 | `go test ./internal/modules/workflow/app -run Agent -count=1` | 通过：预留与真实结算、缺用量待核对、无售价不外呼、费用上限、工具能力覆盖；未改原 assist/Provider 行为 |
+| PostgreSQL 17.6 | `go test -tags integration ./internal/modules/agent -run TestAgentPostgresMigrationAndStorage -v -args agent-pg-dsn=<显式本机隔离库>` | 通过：0042 up/down、读写、用户隔离、revision CAS、删除；不用项目数据库配置 |
+| Windows 后端 | 全量 vet/test/build | vet/build 通过；全量测试两项既有失败，见下文；agent/协议/计费/代看新增定向测试通过 |
+| 用户端 | `npm.cmd run lint`、`npm.cmd --ignore-scripts run build` | 通过；跳过 prebuild 保留原客户端包字节。保留既有大 chunk 提示 |
+| 新前端逻辑与原历史/保存 | `node --test scripts/agent.test.mjs scripts/canvas-edit-history.test.mjs scripts/canvas-save.test.mjs` | 20/20 通过：原文检索、摘要大小/隐私、迟到结果丢弃、命令/模型校验、草稿冲突、预览无副作用、内容及纯视图一步撤销/重做、事务失败回退、只读锁定、删除二次确认、保存队列 |
+| 用户端全量工作流 | `npm.cmd run test:workflow`，与任务开始前 `c440665^` 相同源码范围对照 | 两边均 346 项、323 通过、23 失败；失败名称完全相同，无新增或消失，见下文 |
+| 后台 | lint/build、`node --test scripts/*.test.mjs` | 通过；32/32 单元测试通过，包含设置路由兼容和模型工具能力三态保存 |
+| 用户端浏览器 | `node scripts/agent.browser.mjs` | 通过：问答→文档检索→带链接回答、仅问答模型前置检索和操作模式禁用、摘要分析、停止未确认修改、整组更新/新建/连接/分组/整理/定位/选择→应用→Ctrl+Z→重做→卡片撤销→自动保存；纯定位/选择恢复原视角；创建中停止不调用模型、已应用但回传失败仍可撤销；代看完整管理员问答且不保存目标画布 |
+| 用户端保存回归浏览器 | `node scripts/canvas-save.browser.mjs` | 通过：21 次模拟保存，拒绝/重试/切换/迟到响应、未保存提示、代看及示例不写入，真实生成 0 |
+| 布局与后台浏览器 | 用户端上述脚本；后台 `node scripts/agent-settings.browser.mjs` | 浮动 400×640、拖动调大、停靠 420×900、440×860 抽屉、1440/440、明暗主题、输入框内 Ctrl+J/Esc、窄屏 Tab/Shift+Tab 焦点循环、选中任务上下文及移除、共享 @ 菜单、隐藏按钮；后台技能/模型/费用保存、revision 冲突与重新加载、1440 浅色/440 暗色；无覆盖层或意外控制台错误 |
+
+原始日志与源码清单位于系统临时目录 `novel-agent-linux/` 和 `novel-agent-*.log`，截图在 `novel-agent-qa/`、`novel-agent-admin-qa/`。临时目录不入库；没有把测试数据或凭据写进文档。AGENTS.md 为 31,933 字节，小于 32KiB。
+
+### 如实保留的失败与基线
+
+- Windows `mailsettings/TestSaveReloadAndSecret`：POSIX 0600 权限断言；历史报告已登记，该模块未改动。
+- Windows `workflow/repository/TestConnectorStatusConcurrentSaveAndReadNeverSharesMutableObjects`：临时文件 rename 被 Windows 拒绝。任务开始前源码以 `-count=30` 也复现；没有修改相关 canvas_video 文件或放宽断言。
+- Linux 首轮全量曾失败 `workflow/app/TestRouteUpstreamDistinctPricesAreFreshAndReadOnly`，提示 `registry locked during network fetch`。原始基线和当前源码各 `-count=30` 均复现一次相同失败，相关测试及路由实现未改。最终全量重跑通过，先前失败日志仍保留。
+- 最初搭建本机 Linux 夹具时 loopback 未启用，协议 httptest 失败；启用本机虚拟机的 lo 后原断言通过。浏览器新增回传失败场景曾因定位器把含“继续”按钮的整段提示当作纯文本而超时，改为检查完整 alert 和回执次数后通过；没有降低业务断言。
+
+用户端全量与原始基线相同的 23 项失败如下。本次仅核对名称与失败集合，历史原因分类仍以 [workflow-test-failures.md](workflow-test-failures.md) 为准，没有顺带改写这些断言：
+
+1. 上传产生纯图像块，展示与右键均没有任务编辑入口
+2. 个人账号暂停兼容旧10%状态，停止后解锁，恢复后才显示真实阶段
+3. 全部任务块不再提供添加连接点入口，移除底部统计及操作按钮
+4. 全部任务输入编辑器只显示一个正文区域，文字任务保留本块编辑
+5. 图片任务暂停后保留旧图且停止进度展示，继续同任务后恢复阶段进度
+6. 图片浮层区分当前输出、历史、生图参考和未配置模型状态
+7. 图片重新生成时保留当前原图，仅以紧凑提示展示新任务阶段，且不改任务或版本
+8. 媒体卡片保留媒体布局，已生成视频提供块内播放控件且不自动播放
+9. 工作流菜单按 ID 区分同名工作流，并保留新建入口的原有回调
+10. 无旧图仍全幅显示进度，新图发布后的99%加载门槛不因旧图已加载而消失
+11. 画布按全部节点边界居中，支持负坐标、图片尺寸和空工作流
+12. 画布顶部移除撤销、日志与手动保存，运行中仍可停止
+13. 精简模型名称不隐藏缺失配置、失效模型和模拟生成提示
+14. 视频模型与协议移除模拟入口，旧后端响应也不能重新添加或发起模拟
+15. 视频模型只展示名称，移除来源与服务商展示但保留真实引用和自定义名称
+16. 视频模型菜单保留失效引用与未就绪原因，不自动切换模型
+17. 视频浮层保留单一输入，模型参数与消费位于底部且移除更多菜单
+18. 视频编辑器提供图文输入、首尾帧槽位与完整参数且无 Token
+19. 视频输入与参数在同一编辑器，旧参数弹窗不渲染且系统模型无 Token 表单
+20. 视频输入显示可编辑来源、本块生效说明与恢复入口
+21. 连线输入按任务类型分流：文字任务保留本块正文，直通任务显示上游原文
+22. 重新生成位于右键菜单，绑定仅当前任务，运行期间禁用
+23. 顶部工具栏提供整理按钮，加载中或空画布禁用，运行中仍可整理位置
+
+### 代码与方案的具体对应
+
+- 为避免 agent import workflow，传输 DTO 放在无业务依赖的 `internal/pkg/chat`；通过 main.go 的消费者接口适配模型、计费和画布查询。
+- PostgreSQL 对话采用“每用户一行 JSONB 聚合”，从而原子保存消息上限和对话清理；没有新增每条消息一行的表。
+- 五分钟限制计算模型累计运行时间；十分钟浏览器等待另计，避免确认卡片使模型计算时间耗尽。历史按最近六个用户轮次保留，当前最多十二次工具往返不会从中截断，早期内容用受限摘录摘要。
+- 管理员代看采用用户本轮确认的例外：问答、计费和聊天写入管理员本人，目标画布仍只读；普通只读上下文继续拒绝写接口。
+
+四阶段功能无待实现项。生产发布、线上 nginx 核对与新迁移执行尚未进行，等待另行发布授权；没有 EXE/扩展更新。
 
 ## 部署边界
 
-发布需单独批准。在部署后端前执行 0042 up；down 只用于隔离测试，不应用于已有对话的生产库。备份纳入 agent_threads/agent_settings 或 agent 文件目录。SSE 响应设置 `X-Accel-Buffering: no`，nginx `/api/agent/` 应设 `proxy_buffering off`、`proxy_cache off`，read/send timeout 至少 15 分钟。不能在中断后自动重发模型或工具操作。
+发布需单独批准。0042 随后端部署纳入 migrations，由现有启动迁移器幂等执行 up；down 只用于隔离测试，不应用于已有对话的生产库。备份纳入 agent_threads/agent_settings 或 agent 文件目录，并逐份读回。没有生产发布，因此本次不编造 `deployment-aivideo.md` 发布回执。
+
+SSE 响应设置 `X-Accel-Buffering: no`，每十五秒发送保活。仓库 `deploy/nginx.conf`、`deploy/dreamfactory/nginx-https.conf` 已在 `/api/`（覆盖 `/api/agent/` 及代看路径）设置 `proxy_buffering off`、read/send timeout 660s，可覆盖十分钟工具等待，无需新增 nginx 配置。正式发布时须读回实际生效配置，确认没有更具体的 location 开启缓冲或缓存；若有则对 agent 路径关闭。不能在中断后自动重发模型或工具操作。

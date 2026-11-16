@@ -31,6 +31,7 @@ test('画布摘要只包含元数据，视口上限50；读工具按ID读取且�
   const nodes = Array.from({ length: 80 }, (_, index) => ({ id: 'n' + index, title: '任务' + index, role: 'work', model: 'test', input: '隐藏正文\n保留换行', instructions: '任务指令', attachments: [{ assetId: 'private-asset', url: 'https://private' }] }))
   const snapshot = { name: '测试', graph: { nodes, edges: [], groups: [] }, states: { n0: { status: 'failed', error: 'provider secret https://private/' } }, selected: ['n0'], visible: nodes.map(node => node.id) }
   const summary = summarizeCanvas(snapshot); assert.equal(summary.visible.length, 50); assert.equal(summary.counts.work, 80); assert.ok(!JSON.stringify(summary).includes('隐藏正文')); assert.ok(!JSON.stringify(summary).includes('private-asset'))
+  const large=summarizeCanvas({...snapshot,graph:{...snapshot.graph,nodes:nodes.map(node=>({...node,title:'很长的任务名称'.repeat(50)}))}});assert.equal(large.truncated,true);assert.ok(Buffer.byteLength(JSON.stringify(large))<=15000);assert.equal(large.total,80)
   const host = { scope: () => 'canvas-a', snapshot: () => snapshot, searchIndex: async () => [{ id: 'n0', fields: [{ label: '提示词', text: '隐藏正文 保留换行', normalized: '隐藏正文 保留换行' }] }] }
   const result = await executeCanvasRead({ name: 'canvas.read_nodes', arguments: { ids: ['n0'] } }, host)
   assert.equal(result.nodes.length, 1); assert.equal(result.nodes[0].text, '隐藏正文\n保留换行'); assert.ok(!JSON.stringify(result).includes('private-asset'))
@@ -83,6 +84,15 @@ test('事务异常整组回退；卡片撤销不能回退之后的用户编辑',
   const p = f.bus.preview([{ type: 'update_node', id: 'n0', title: '助手修改' }]), result = await p.apply(false)
   f.graph.setNodes(nodes => nodes.map(n => n.id === 'n1' ? { ...n, title: '后来的用户编辑' } : n)); f.graph.flush()
   assert.throws(() => p.undo(result.undoId), /冲突/); assert.equal(f.graph.readGraph().nodes[1].title, '后来的用户编辑')
+})
+test('仅定位和选择也记为助手的一步历史，撤销及重做恢复视角与选择且不改图', () => {
+  const f=commandFixture(), beforeView={version:1,center:{x:0,y:0},zoom:1},afterView={version:1,center:{x:300,y:200},zoom:2}
+  const beforeSelection={node:'n0',edge:null,nodes:[]},afterSelection={node:null,edge:null,nodes:['n1']}
+  let view=beforeView,selection=beforeSelection
+  const id=f.graph.transact(()=>{view=afterView;selection=afterSelection},{viewport:()=>view,selection:()=>selection})
+  assert.ok(id);assert.strictEqual(f.graph.readGraph(),f.initial)
+  const undo=f.graph.travel(false,id);assert.equal(undo.conflict,false);assert.deepEqual(undo.viewport,beforeView);assert.deepEqual(undo.selection,beforeSelection);assert.deepEqual(undo.graph,f.initial);assert.equal(f.graph.travel(false),null)
+  const redo=f.graph.travel(true);assert.equal(redo.conflict,false);assert.deepEqual(redo.viewport,afterView);assert.deepEqual(redo.selection,afterSelection);assert.deepEqual(redo.graph,f.initial)
 })
 const { validateCanvasParameters } = load(resolve(root, 'pages/storyboard-flow/logic/agent/canvasParameters.ts'))
 test('命令总线参数复用型号能力，拒绝无效画幅、时长、图片组合和不可见模型', () => {
