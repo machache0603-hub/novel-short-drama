@@ -6,6 +6,8 @@
 }
 
 .interactive { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.page:has([data-agent-docked=true]) .interactive { margin-right:420px; }
+@media(max-width:719px) { .page:has([data-agent-docked=true]) .interactive { margin-right:0; } }
 
 .body {
   flex: 1;

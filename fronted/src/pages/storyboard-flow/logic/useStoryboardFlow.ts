@@ -1,4 +1,6 @@
 import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
+import { executeCanvasHelp } from './agent/canvasHelp'
+import type { AgentRegistration } from '../../../components/Agent/logic/types'
 import { useCanvasImageRatios } from './useCanvasImageRatios'
 import { resumeCanvasVideo, retryCanvasVideo } from '../../../api/canvasVideo'
 import { isCanvasReviewFailure } from './canvasFailure'
@@ -4670,6 +4672,11 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     mergeSelectedImages,
     mergeContextImages,
     viewContextImageVersions,
+    agentRegistration: { page: 'storyboard-flow', scope: `${userId}:${wfId}:${canvasEntry}`, canvasId: wfId,
+      label: `当前画布「${wfName}」`, readOnlyReason: isAdminView() ? '只读代看禁止写入对话与操作画布' : statePreview ? '样式示例只支持问答' : '',
+      raised: !!inputNodeId || !!instrNodeId || !!resultHistory.viewer,
+      summarize: () => ({ name: wfName, total: nodes.length }), execute: executeCanvasHelp,
+    } satisfies AgentRegistration,
     saveFailure: isAdminView() || statePreview ? '' : saveFailure,
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,
     dismissSaveFailure, revealSaveFailure, retrySave, canvasLeave,

@@ -1,4 +1,5 @@
 import TaskStatePreviewBar from './TaskStatePreviewBar'
+import Agent from '../../../components/Agent'
 import { previewNoop, preventPreviewAction, previewSelectionTools } from '../logic/taskStatePreview'
 import TaskDefaultsDialog from './TaskDefaultsDialog'
 import BrowserVideoDialog from './BrowserVideoDialog'
@@ -183,6 +184,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.toast && <FlowToast message={flow.toast} />}
       {flow.saveFailure && <CanvasSaveNotice message={flow.saveFailure} onDismiss={flow.dismissSaveFailure} onRetry={flow.retrySave} saving={flow.saving} />}
       </div>
+      <Agent registration={flow.agentRegistration} />
       {flow.batch.opened&&<CanvasBatchDialog ui={flow.batch}/>}
       {flow.canvasLeave.showDialog && <CanvasLeaveDialog flow={flow} />}
       {flow.deleteConfirm && <DeleteRunningDialog flow={flow} />}

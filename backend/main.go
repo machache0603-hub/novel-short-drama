@@ -20,6 +20,7 @@ import (
 	"backend/internal/database"
 	"backend/internal/middleware"
 	"backend/internal/modules/admin"
+	"backend/internal/modules/agent"
 	"backend/internal/modules/asset"
 	"backend/internal/modules/mailsettings"
 	"backend/internal/modules/preset"
@@ -28,6 +29,7 @@ import (
 	"backend/internal/modules/videoapi"
 	"backend/internal/modules/wallet"
 	"backend/internal/modules/workflow"
+	"backend/internal/pkg/chat"
 	"backend/internal/pkg/clientip"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
@@ -184,6 +186,22 @@ func (c characterCardReader) CharacterCard(ctx context.Context, name string) (wo
 
 // adminUserManager 在唯一组装点转换 user 与 admin 的 DTO，两个业务模块不相互引用。
 type adminUserManager struct{ svc user.Service }
+
+// 组装层转换智能助手所需的消费者接口，业务模块之间不互相依赖。
+type agentEngine struct{ module *workflow.Module }
+
+func (a agentEngine) Models(ctx context.Context) ([]chat.ModelInfo, error) {
+	return a.module.AgentModels(ctx)
+}
+func (a agentEngine) Stream(ctx context.Context, ref string, req chat.Request, ceiling int64, emit func(chat.Event)) (chat.Result, error) {
+	return a.module.AgentStream(ctx, ref, req, ceiling, emit)
+}
+func (a agentEngine) CheckCanvas(ctx context.Context, id string) error {
+	return a.module.AgentCanvas(ctx, id)
+}
+func (a agentEngine) RecordTools(ctx context.Context, model string, names []string, status string) error {
+	return a.module.AgentTools(ctx, model, names, status)
+}
 
 // adminContentReader 在组装层把各业务模块的用户数据聚合给管理后台。
 // 管理员请求本身仍保留在外层 context,业务模块读取时使用目标用户的只读身份,
@@ -426,6 +444,11 @@ func main() {
 	}
 	workflowMod.SetBilling(walletMod)
 	workflowMod.SetTextMaxOutputTokens(cfg.AIMaxOutputTokens)
+	agentMod, err := agent.New(cfg.WorkflowData, pool, agentEngine{module: workflowMod})
+	if err != nil {
+		logger.Error("初始化智能助手失败", "error", err)
+		os.Exit(1)
+	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -472,6 +495,7 @@ func main() {
 	protected := http.NewServeMux()
 	workflowMod.RegisterRoutes(protected)
 	workflowMod.RegisterAdminRoutes(protected)
+	agentMod.RegisterRoutes(protected)
 	workflowMod.RegisterPublicMediaRoutes(mux)
 	workflowMod.RegisterBrowserWorkerRoutes(mux)
 	assetMod.RegisterRoutes(protected)
@@ -498,6 +522,7 @@ func main() {
 	mux.Handle("/api/wallet", protectedHandler)
 	mux.Handle("/api/wallet/", protectedHandler)
 	mux.Handle("/api/workflows", protectedHandler)
+	mux.Handle("/api/agent/", protectedHandler)
 	mux.Handle("/api/workflows/", protectedHandler)
 	mux.Handle("/api/assets", protectedHandler)
 	mux.Handle("/api/assets/", protectedHandler)

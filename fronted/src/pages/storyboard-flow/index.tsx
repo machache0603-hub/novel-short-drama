@@ -1,4 +1,6 @@
 import StoryboardFlowEditor from './components/StoryboardFlowEditor'
+import Agent from '../../components/Agent'
+import { useExampleAgent } from './logic/agent/useExampleAgent'
 import ExampleCanvasPreview from './components/ExampleCanvasPreview'
 import CanvasThemeToggle from './components/CanvasThemeToggle'
 import CanvasMenu from './components/CanvasMenu'
@@ -11,6 +13,7 @@ interface Props { userId?: number; theme: Theme; onToggleTheme: () => void }
 
 export default function StoryboardFlowPage({ userId, theme, onToggleTheme }: Props) {
  const entry = useCanvasEntry(userId)
+ const agent = useExampleAgent()
  if (entry.loading) return <PageLoading label="正在打开画布…" />
  if (entry.editor) return <StoryboardFlowEditor initialWorkflowId={entry.initialWorkflowId} userId={userId} theme={theme} onToggleTheme={onToggleTheme} onUnavailable={entry.onUnavailable} />
  return <section className={styles.page}>
@@ -24,5 +27,5 @@ export default function StoryboardFlowPage({ userId, theme, onToggleTheme }: Pro
   <p className={styles.notice}>{entry.used ? '打开“我的画布”新建画布，或从回收站恢复已有画布。' : '浏览管理员配置的示例。打开“我的画布”，点击“新建画布”开始创作。'}</p>
   {entry.error && <div className={styles.notice} role="alert">{entry.error}<button onClick={entry.retry}>重新加载</button></div>}
   {entry.example ? <ExampleCanvasPreview example={entry.example} /> : <div className={styles.loading}>{entry.used ? '暂无可打开的画布，请新建画布。' : '管理员尚未发布示例画布。你可以新建画布，或打开自己的已有画布。'}</div>}
- </section>
+ <Agent registration={agent} /></section>
 }

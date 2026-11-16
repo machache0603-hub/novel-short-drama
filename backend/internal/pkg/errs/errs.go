@@ -17,6 +17,7 @@
 //	12xxxx preset 模块(锦囊:预设提示词与角色卡)
 //	14xxxx wallet 模块（用户余额与流水）
 //	13xxxx mailsettings 模块（平台邮件配置）
+//	15xxxx agent 模块（智能助手）
 package errs
 
 import "net/http"

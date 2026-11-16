@@ -1,0 +1,15 @@
+-- 每位用户一个隔离聚合，消息为 JSONB；整份原子替换避免删除/限额半写入。
+CREATE TABLE agent_threads (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ user_id BIGINT NOT NULL UNIQUE,
+ data JSONB NOT NULL DEFAULT '{"threads":[]}'::jsonb,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE agent_settings (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ name TEXT NOT NULL UNIQUE,
+ data JSONB NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

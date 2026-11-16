@@ -9,6 +9,7 @@ import (
 
 // Decimal strings are stored without floating-point conversion. Token rates are yuan / million tokens.
 type Price struct {
+	SupportsTools        *bool             `json:"supportsTools,omitempty"`
 	ResolutionPrices     map[string]string `json:"resolutionPrices,omitempty"`
 	Mode                 string            `json:"mode"`
 	UnitPrice            string            `json:"unitPrice,omitempty"`

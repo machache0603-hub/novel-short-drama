@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"backend/internal/modules/workflow/providers/ai"
+	"backend/internal/pkg/chat"
 	"backend/internal/pkg/meter"
 )
 
@@ -62,6 +63,9 @@ func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(c
 	quote, err := textPriceQuote(price, inputTokens, ai.MaxOutputTokens(ctx, target.Base))
 	if err != nil {
 		return "", 0, err
+	}
+	if ceiling, limited := chat.CostCeiling(ctx); limited && !textCostWithinQuote(quote.EstimatedCost, new(big.Rat).SetFrac(big.NewInt(ceiling), big.NewInt(1000000)).FloatString(6)) {
+		return "", 0, fmt.Errorf("reserve agent request: %w", chat.ErrCostLimit)
 	}
 	billing, ok := p.s.billing.(interface {
 		BeginText(context.Context, int64, string, string, meter.Usage) error
@@ -205,6 +209,11 @@ func (s *service) reserveTextTarget(ctx context.Context, target routeTarget) (co
 		return ctx, routeNotSubmitted(ctx, err)
 	}
 	quote, err := textPriceQuote(target.Price, reservation.inputTokens, ai.MaxOutputTokens(configured, target.Base))
+	if err == nil {
+		if ceiling, limited := chat.CostCeiling(ctx); limited && !textCostWithinQuote(quote.EstimatedCost, new(big.Rat).SetFrac(big.NewInt(ceiling), big.NewInt(1000000)).FloatString(6)) {
+			err = fmt.Errorf("reserve agent candidate: %w", chat.ErrCostLimit)
+		}
+	}
 	if err == nil {
 		err = s.reserveImageBilling(ctx, reservation.owner, reservation.id, quote)
 	}
