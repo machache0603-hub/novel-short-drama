@@ -15,6 +15,8 @@ const SHAPES: Record<string, ReactNode> = {
   check: <path d="m5 10.5 3.2 3L15 6.5" />,
   chat: <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3h0A1.5 1.5 0 0 1 4 11.5z" />,
   grip: <path d="M15.5 9.5l-6 6M15.5 13.5l-2 2" />,
+  retry: <><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9" /><path d="M14.4 3v3.3h-3.3" /></>,
+  alert: <><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4M10 13.4h.01" /></>,
   history: <><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7" /><path d="M3.5 3.5v3h3M10 6.5V10l2.5 1.5" /></>,
   trash: <path d="M4.5 6h11M8 6V4h4v2M6 6l.8 10h6.4L14 6" />,
   undo: <path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4 4 0 0 1 0 8H9" />,

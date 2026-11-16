@@ -3,9 +3,10 @@ import AgentIcon from './AgentIcons'
 import AgentThreads from './AgentThreads'
 import styles from '../styles/agent.module.css'
 
-// 头部：浮动时按住空白处拖动窗口；窄面板时标题即对话历史入口。右侧为新对话、停靠/浮动、更多和收起。
+// 头部：浮动时按住空白处拖动窗口（键盘用户 Tab 到“移动窗口”后用方向键）；窄面板时标题即对话历史入口。右侧为新对话、停靠/浮动、更多和收起。
 export default function AgentHeader({ ui }: { ui: AgentSession }) {
   return <header className={styles.header} onPointerDown={ui.startDrag} data-drag-handle={!ui.docked}>
+    {!ui.docked && <button type="button" className={styles.moveKey} onKeyDown={ui.moveByKey} aria-label="移动窗口（方向键，Shift 加大步长）">方向键移动窗口 · Shift 加大步长</button>}
     <div className={styles.titleArea} data-agent-history>
       <div className={styles.titleStatic}>
         <span className={styles.titleMark}><AgentIcon name="spark" /></span>
@@ -29,7 +30,6 @@ export default function AgentHeader({ ui }: { ui: AgentSession }) {
         <button type="button" className={styles.iconButton} onClick={() => ui.setMenuOpen(!ui.menuOpen)} aria-label="助手更多选项" aria-expanded={ui.menuOpen} title="更多"><AgentIcon name="more" /></button>
         {ui.menuOpen && <div className={styles.moreMenu}>
           {!ui.docked && <div className={styles.floatOnly}>
-            <div className={styles.ratioRow} role="group" aria-label="窗口比例"><span>窗口比例</span>{ui.ratios.map(ratio => <button type="button" key={ratio} aria-pressed={ui.ratio === ratio} onClick={() => ui.setRatio(ratio)}>{ratio}</button>)}</div>
             <button type="button" onClick={ui.resetPlace}>恢复默认位置和大小</button>
             <hr />
           </div>}

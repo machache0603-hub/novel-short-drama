@@ -20,6 +20,7 @@ const steps = load(resolve(root, 'components/Agent/logic/steps.ts'))
 const agentTypes = load(resolve(root, 'components/Agent/logic/types.ts'))
 const geometry = load(resolve(root, 'components/Agent/logic/panelGeometry.ts'))
 const freeRegion = load(resolve(root, 'pages/storyboard-flow/logic/agent/canvasFreeRegion.ts'))
+const conversation = load(resolve(root, 'components/Agent/logic/conversation.ts'))
 
 function source(overrides = {}) {
   const calls = []
@@ -128,25 +129,50 @@ test('空对话示例按模式切换，有选中任务时第一条针对选中�
   assert.equal(agentTypes.agentExamples('ask', 1).length, 4)
 })
 
-test('助手浮动窗口按 16:9 / 21:9 计算尺寸，拖动与缩放保持在视口内', () => {
-  const view = { width: 1440, height: 900 }
+test('助手浮动窗口：四边四角自由调整宽高，拖动与键盘调整都留在视口内', () => {
+  const view = { width: 1440, height: 900 }, rect = { left: 140, top: 129, width: 880, height: 495 }
   const css = readFileSync(resolve(root, 'components/Agent/styles/agent.module.css'), 'utf8')
-  assert.equal(geometry.defaultFloatWidth('16:9'), 880); assert.match(css, /--w-default: 880px;/, '样式表默认宽度与 16:9 默认值一致')
-  assert.equal(geometry.defaultFloatWidth('21:9'), 1155); assert.match(css, /\[data-ratio='21:9'\] \{ --rw: 21; --w-default: 1155px; \}/, '21:9 默认宽度保持同一高度')
-  assert.equal(geometry.floatHeight(880, '16:9'), 495)
-  assert.equal(geometry.clampFloatWidth(3000, '16:9', view), 1416)
-  assert.equal(geometry.clampFloatWidth(200, '16:9', view), 640, '最小高度 360')
-  assert.equal(geometry.clampFloatWidth(200, '21:9', view), 840)
-  assert.equal(geometry.clampFloatWidth(3000, '21:9', { width: 1440, height: 400 }), Math.round(376 * 21 / 9), '高度不够时按高度换算宽度')
+  assert.deepEqual(geometry.DEFAULT_FLOAT, { width: 880, height: 495 })
+  assert.match(css, /var\(--agent-w, 880px\)/); assert.match(css, /var\(--agent-h, 495px\)/, '样式表默认大小与计算一致')
+  assert.ok(!/ratio|aspect-ratio/.test(css), '不再固定宽高比')
+  assert.deepEqual(geometry.FLOAT_EDGES, ['n', 's', 'e', 'w', 'ne', 'nw', 'sw'], '右下角由可聚焦把手负责')
+  assert.deepEqual(geometry.resizeFloat(rect, 'se', 160, 65, view), { x: 140, y: 129, width: 1040, height: 560 }, '右下角：宽高各自变化，不按比例')
+  assert.deepEqual(geometry.resizeFloat(rect, 'w', -100, 40, view), { x: 40, y: 129, width: 980, height: 495 }, '左边：只动左边，忽略纵向')
+  assert.deepEqual(geometry.resizeFloat(rect, 'n', 30, -60, view), { x: 140, y: 69, width: 880, height: 555 }, '上边：只动上边')
+  assert.deepEqual(geometry.resizeFloat(rect, 'nw', 2000, 2000, view), { x: 640, y: 264, width: 380, height: 360 }, '不小于最小尺寸，对边不动')
+  assert.deepEqual(geometry.resizeFloat(rect, 'se', 2000, 2000, view), { x: 140, y: 129, width: 1288, height: 759 }, '不越出视口')
+  assert.deepEqual(geometry.resizeFloat(rect, 'ne', 0, -500, view), { x: 140, y: 12, width: 880, height: 612 })
   assert.deepEqual(geometry.clampFloatPosition(-50, 2000, { width: 880, height: 495 }, view), { x: 12, y: 393 })
-  assert.deepEqual(geometry.resizeFloat({ left: 540, top: 329, width: 880 }, 160, '16:9', view), { x: 388, y: 303, width: 1040 }, '贴边放不下时向左上让位')
-  assert.deepEqual(geometry.resizeFloat({ left: 140, top: 129, width: 880 }, 160, '16:9', view), { x: 140, y: 129, width: 1040 }, '有空间时左上角不动')
-  assert.equal(geometry.switchRatioWidth(1040, '16:9', '21:9', view), 1365, '切换比例保持高度')
-  assert.equal(geometry.resizeDelta(10, 90, '16:9'), 160); assert.equal(geometry.resizeDelta(-50, 9, '16:9'), -50)
-  assert.deepEqual(geometry.parseFloatPlace('{"x":10.4,"y":20,"width":900}'), { x: 10, y: 20, width: 900 })
-  assert.equal(geometry.parseFloatPlace('{"x":"1"}'), null); assert.equal(geometry.parseFloatPlace('坏数据'), null); assert.equal(geometry.parseFloatPlace(null), null)
-  assert.equal(geometry.parseRatio('21:9'), '21:9'); assert.equal(geometry.parseRatio('4:3'), '16:9')
+  assert.deepEqual(geometry.arrowDelta('ArrowLeft', false), { dx: -16, dy: 0 }); assert.deepEqual(geometry.arrowDelta('ArrowDown', true), { dx: 0, dy: 64 }); assert.equal(geometry.arrowDelta('Enter', false), null)
+  assert.deepEqual(geometry.parseFloatPlace('{"x":10.4,"y":20,"width":900,"height":500}'), { x: 10, y: 20, width: 900, height: 500 })
+  assert.deepEqual(geometry.parseFloatPlace('{"x":0,"y":0,"width":100,"height":100}'), { x: 0, y: 0, width: 380, height: 360 }, '读取时补足最小尺寸')
+  assert.equal(geometry.parseFloatPlace('{"x":1,"y":2,"width":900}'), null, '缺少高度时用默认值'); assert.equal(geometry.parseFloatPlace('坏数据'), null); assert.equal(geometry.parseFloatPlace(null), null)
   assert.equal(geometry.parseDockWidth('900'), 560); assert.equal(geometry.parseDockWidth(null), 420); assert.equal(geometry.parseDockWidth('abc'), 420)
+})
+
+test('对话行：继续提示缩成小字，同一轮只保留最后的中断说明，重复失败合并计数', () => {
+  const C = conversation.CONTINUE_PROMPT, fail = '本轮未完成，请核对模型、余额和费用上限后继续；结果不明的请求不会自动重发'
+  const rows = conversation.conversationRows([
+    { id: 'u1', role: 'user', content: '检查失败任务' },
+    { id: 'a1', role: 'assistant', content: '我先读取画布。', calls: [{ id: 'c1', name: 'canvas.summary', arguments: {} }], status: 'interrupted' },
+    { id: 't1', role: 'tool', content: '{}', callId: 'c1' },
+    { id: 'a2', role: 'assistant', content: fail, status: 'interrupted' },
+    { id: 'u2', role: 'user', content: C }, { id: 'a3', role: 'assistant', content: '', status: 'interrupted' }, { id: 'a4', role: 'assistant', content: fail, status: 'interrupted' },
+    { id: 'u3', role: 'user', content: C }, { id: 'a5', role: 'assistant', content: fail, status: 'interrupted' },
+    { id: 'u4', role: 'user', content: C }, { id: 'a6', role: 'assistant', content: '', status: 'interrupted' },
+    { id: 'u5', role: 'user', content: '换个问题' }, { id: 'a7', role: 'assistant', content: '', calls: [{ id: 'c2', name: 'docs.search', arguments: {} }] }, { id: 'a8', role: 'assistant', content: '答案' },
+    { id: 'u6', role: 'user', content: C },
+  ])
+  assert.deepEqual(rows.map(row => [row.kind, row.key]), [['user', 'u1'], ['assistant', 'a1'], ['notice', 'a2'], ['continue', 'u4'], ['notice', 'a6'], ['user', 'u5'], ['assistant', 'a7'], ['assistant', 'a8'], ['continue', 'u6']])
+  assert.deepEqual([rows[1].hasText, rows[1].interrupted], [true, false], '未完成的回答保留正文，不再单独追加中断小字')
+  assert.deepEqual([rows[2].text, rows[2].retries, rows[2].meta], [fail, 2, '又继续 2 次，结果相同'], '“继续”后同样失败并入上一条')
+  assert.deepEqual([rows[4].text, rows[4].meta], [conversation.INTERRUPTED_TEXT, ''], '没有正文的中断给出默认说明')
+  assert.deepEqual([rows[6].hasText, rows[7].hasText], [false, true], '只有工具调用的消息保留，用来显示步骤')
+  const stop = conversation.conversationRows([{ id: 'u', role: 'user', content: 'x' }, { id: 'a', role: 'assistant', content: '本轮运行超时，已中断', status: 'interrupted' }])
+  assert.equal(stop[1].meta, '不会自动重发')
+  assert.deepEqual(conversation.conversationRows([{ id: 'u', role: 'user', content: C }, { id: 'v', role: 'user', content: C }]).map(row => [row.kind, row.count]), [['continue', 2]])
+  assert.equal(conversation.endsInterrupted([{ role: 'user' }, { role: 'assistant', status: 'interrupted' }, { role: 'tool' }]), true, '停在中断上才提示继续')
+  assert.equal(conversation.endsInterrupted([{ role: 'assistant', status: 'interrupted' }, { role: 'user' }, { role: 'assistant', status: 'done' }]), false, '之后已完成的对话不再提示')
 })
 
 test('定位任务时避开覆盖在画布上的助手面板', () => {

@@ -50,16 +50,13 @@
 .busy svg { animation: glow 1.6s ease-in-out infinite; }
 .dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border: 2px solid var(--a-bg); border-radius: 50%; background: var(--amber); }
 
-/* 面板：浮动时是 16:9 / 21:9 的横向窗口。
-   宽度取保存值，但不超出视口（高度方向按比例换算）；位置用 clamp 保证缩小浏览器后仍完整可见。
+/* 面板：浮动时是可拖动的窗口，默认 880×495，四边四角可自由调整宽高。
+   宽高取保存值，但不超出视口；位置用 clamp 保证缩小浏览器后仍完整可见。
    没有保存位置时贴在悬浮按钮上方。 */
 .panel {
   --edge: 12px;
-  --rw: 16;
-  --rh: 9;
-  --w-default: 880px;
-  --w: min(var(--agent-w, var(--w-default)), calc(100vw - 2 * var(--edge)), calc((100dvh - 2 * var(--edge)) * var(--rw) / var(--rh)));
-  --h: calc(var(--w) * var(--rh) / var(--rw));
+  --w: min(var(--agent-w, 880px), calc(100vw - 2 * var(--edge)));
+  --h: min(var(--agent-h, 495px), calc(100dvh - 2 * var(--edge)));
   position: fixed;
   top: clamp(var(--edge), var(--agent-y, calc(100dvh - var(--h) - 76px)), calc(100dvh - var(--h) - var(--edge)));
   left: clamp(var(--edge), var(--agent-x, calc(100vw - var(--w) - 20px)), calc(100vw - var(--w) - var(--edge)));
@@ -76,7 +73,7 @@
   box-shadow: 0 28px 72px rgb(0 0 0 / 26%), 0 2px 8px rgb(0 0 0 / 8%);
   animation: panelIn .18s cubic-bezier(.2, .8, .2, 1);
 }
-.panel[data-ratio='21:9'] { --rw: 21; --w-default: 1155px; }
+.panel[data-resizing] { user-select: none; }
 .panel[data-dragging=true] { user-select: none; box-shadow: 0 36px 90px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 10%); }
 /* 停靠：覆盖在画布右侧（不挤占画布），上下右各留边距，只调宽度 */
 .panel[data-mode=docked] {
@@ -88,16 +85,33 @@
   height: auto;
   animation: dockIn .2s cubic-bezier(.2, .8, .2, 1);
 }
-.resize { position: absolute; right: 3px; bottom: 3px; z-index: 4; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--a-ink-3); cursor: nwse-resize !important; opacity: .6; }
-.resize:hover { color: var(--a-ink); opacity: 1; }
-.resize svg { width: 16px; height: 16px; }
-.dockResize { position: absolute; top: 0; bottom: 0; left: 0; z-index: 4; width: 8px; padding: 0; border: 0; background: transparent; cursor: ew-resize !important; }
+/* 调整大小：四边 5px、三个角 12px 只响应指针；右下角把手可聚焦，方向键调整 */
+.edge { position: absolute; z-index: 5; touch-action: none; }
+.edge[data-edge=n], .edge[data-edge=s] { left: 12px; right: 12px; height: 5px; cursor: ns-resize; }
+.edge[data-edge=n] { top: 0; }
+.edge[data-edge=s] { bottom: 0; }
+.edge[data-edge=e], .edge[data-edge=w] { top: 12px; bottom: 12px; width: 5px; cursor: ew-resize; }
+.edge[data-edge=e] { right: 0; }
+.edge[data-edge=w] { left: 0; }
+.edge[data-edge=nw], .edge[data-edge=ne], .edge[data-edge=sw] { width: 12px; height: 12px; }
+.edge[data-edge=nw] { top: 0; left: 0; cursor: nwse-resize; }
+.edge[data-edge=ne] { top: 0; right: 0; cursor: nesw-resize; }
+.edge[data-edge=sw] { bottom: 0; left: 0; cursor: nesw-resize; }
+.grip { position: absolute; right: 2px; bottom: 2px; z-index: 6; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--a-ink-3); cursor: nwse-resize !important; opacity: .6; touch-action: none; }
+.grip:hover, .grip:focus-visible { color: var(--a-ink); opacity: 1; }
+.root .grip:focus-visible { outline-offset: -2px; }
+.grip svg { width: 16px; height: 16px; }
+.dockResize { position: absolute; top: 0; bottom: 0; left: 0; z-index: 5; width: 8px; padding: 0; border: 0; background: transparent; cursor: ew-resize !important; touch-action: none; }
 .dockResize::after { content: ''; position: absolute; top: 50%; left: 2px; width: 4px; height: 44px; border-radius: 4px; background: var(--a-ink-3); opacity: 0; transform: translateY(-50%); transition: opacity .15s; }
-.dockResize:hover::after { opacity: .7; }
+.dockResize:hover::after, .dockResize:focus-visible::after { opacity: .7; }
+.root .dockResize:focus-visible { outline: none; }
 
 /* 头部：浮动时按住空白处拖动 */
 .header { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: 50px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--a-line); user-select: none; }
-.header[data-drag-handle=true] { cursor: grab; }
+.header[data-drag-handle=true] { cursor: grab; touch-action: none; }
+/* 键盘移动窗口：平时隐藏，Tab 聚焦时在头部中间显示提示 */
+.moveKey { position: absolute; top: 50%; left: 50%; z-index: 7; height: 28px; padding: 0 12px; border: 1px solid var(--a-line); border-radius: 99px; background: var(--a-bg); color: var(--a-ink-2); font-size: 12px; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / 16%); transform: translate(-50%, -50%); }
+.moveKey:not(:focus-visible) { width: 1px; height: 1px; padding: 0; overflow: hidden; border: 0; clip-path: inset(50%); }
 .panel[data-dragging=true] .header { cursor: grabbing; }
 .titleArea { position: relative; flex: 1; min-width: 0; }
 .titleMark { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 9px; color: var(--a-on-primary); background: var(--a-primary); }
@@ -152,11 +166,6 @@
 .moreMenu > button:hover, .floatOnly > button:hover { background: var(--a-soft); }
 .moreMenu small { display: block; padding: 4px 10px 6px; color: var(--a-ink-3); font-size: 11px; }
 .moreMenu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--a-line); }
-.ratioRow { display: flex; align-items: center; gap: 4px; padding: 4px 4px 6px 10px; }
-.ratioRow span { flex: 1; color: var(--a-ink-2); }
-.ratioRow button { height: 26px; padding: 0 9px; border: 1px solid var(--a-line); border-radius: 7px; background: transparent; color: var(--a-ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
-.ratioRow button:hover { color: var(--a-ink); background: var(--a-soft); }
-.ratioRow button[aria-pressed=true] { color: var(--a-on-primary); background: var(--a-primary); border-color: transparent; }
 
 /* 主体：浮动窗口左栏为对话列表，右侧为对话；窄面板只显示对话 */
 .body { display: flex; flex: 1; min-height: 0; }
@@ -187,6 +196,13 @@
 .userMessage { align-self: flex-end; max-width: 86%; padding: 9px 13px; border-radius: 15px 15px 4px 15px; background: var(--a-strong); overflow-wrap: anywhere; }
 .assistantMessage { display: flex; flex-direction: column; gap: 10px; align-self: stretch; overflow-wrap: anywhere; }
 .interrupted { color: var(--a-ink-3); font-size: 11.5px; }
+/* “继续”自动发送的提示只显示为一行小字；同一原因的中断合并为一条提示并计数 */
+.continueRow { display: inline-flex; align-items: center; gap: 5px; align-self: flex-end; margin: -6px 0; padding: 2px 9px; border-radius: 99px; color: var(--a-ink-3); background: var(--a-soft); font-size: 11.5px; }
+.continueRow svg { width: 13px; height: 13px; }
+.turnNotice { display: flex; align-items: flex-start; gap: 9px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.turnNotice > svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--amber); }
+.turnNotice p { margin: 0; color: var(--a-ink-2); font-size: 12.5px; }
+.turnNotice small { display: block; margin-top: 2px; color: var(--a-ink-3); font-size: 11.5px; }
 .stepsBlock { display: flex; flex-direction: column; gap: 6px; }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .step { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 6px 0 7px; border: 1px solid transparent; border-radius: 99px; background: var(--a-soft); color: var(--a-ink-2); font-size: 11.5px; }
@@ -287,9 +303,9 @@
 .send:disabled { color: var(--a-ink-3); background: var(--a-strong); cursor: default; }
 .footer { display: flex; justify-content: space-between; gap: 4px 10px; flex: none; flex-wrap: wrap; padding: 7px 16px 10px; color: var(--a-ink-3); font-size: 10.5px; }
 
-/* 窄面板（停靠、手机）：标题即对话历史入口，不显示左栏与浮动窗口专用选项 */
+/* 窄面板（停靠、手机，或浮动窗口拉窄到 600px 以下）：标题即对话历史入口，不显示左栏 */
 @container agent (max-width: 599px) {
-  .titleStatic, .sidebar, .floatOnly { display: none; }
+  .titleStatic, .sidebar { display: none; }
 }
 /* 宽窗口：对话、输入区与底部说明对齐到同一阅读宽度 */
 @container agent (min-width: 600px) {
@@ -317,7 +333,7 @@
 /* 手机：全屏抽屉，不能拖动和缩放 */
 @media (max-width: 719px) {
   .panel, .panel[data-mode=docked] { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
-  .header[data-drag-handle=true] { cursor: default; }
-  .resize, .dockResize { display: none; }
+  .header[data-drag-handle=true] { cursor: default; touch-action: auto; }
+  .edge, .grip, .dockResize, .moveKey, .floatOnly { display: none; }
   .footer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 }
