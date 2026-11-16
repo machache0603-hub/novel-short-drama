@@ -1,0 +1,10 @@
+.page {
+  min-width: 0;
+}
+
+.panel {
+  min-width: 0;
+}
+.panel:focus {
+  outline: none;
+}

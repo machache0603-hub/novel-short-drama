@@ -1,18 +1,26 @@
-.page { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-.header, .panelHeader, .dialogHeader { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.header small, .eyebrow { color: var(--accent-ink); font-size: 11px; font-weight: 600; letter-spacing: .14em; }
-.header h1 { margin: 4px 0; font-size: 24px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; }
-.header p, .panelHeader p, .intro p, .help, .guide p { color: var(--ink-2); font-size: 13px; line-height: 1.7; margin: 0; }
-.page button, .dialog button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid var(--btn-line); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--btn-ink); font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s; }
-.page button:hover:not(:disabled), .dialog button:hover:not(:disabled) { color: var(--btn-hover-ink); border-color: var(--btn-hover-line); background: var(--btn-hover-bg); }
-.page button:active:not(:disabled), .dialog button:active:not(:disabled) { color: var(--ink); border-color: var(--ink-3); }
-.page button:disabled, .dialog button:disabled { color: var(--ink-3); background: var(--surface-2); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
-.page .primary, .dialog .primary { color: var(--on-accent); border-color: var(--accent); background: var(--accent); box-shadow: var(--primary-shadow); }
-.page .primary:hover:not(:disabled), .dialog .primary:hover:not(:disabled) { color: var(--on-accent); border-color: var(--accent-hover); background: var(--accent-hover); }
-.page .primary:active:not(:disabled), .dialog .primary:active:not(:disabled) { color: var(--on-accent); border-color: var(--accent-active); background: var(--accent-active); }
-.page .primary:disabled, .dialog .primary:disabled { color: var(--on-accent); border-color: var(--accent); background: var(--accent); opacity: .45; }
-.page .danger { color: var(--red-ink); border-color: color-mix(in srgb, var(--red) 40%, var(--line-strong)); }
-.page .danger:hover:not(:disabled) { color: var(--red-ink); border-color: var(--red); background: var(--red-weak); }
+/* 开放 API：接口地址卡 + 模型映射 / 密钥两张表 + 调用示例 */
+.page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.page > section + section { margin-top: 0; }
+.page > header { margin-bottom: 0; }
+.eyebrow { color: var(--accent-ink); font-size: 11px; font-weight: 600; letter-spacing: .14em; }
+.intro p, .help, .guide p { color: var(--ink-2); font-size: 13px; line-height: 1.7; margin: 0; }
+.dialogHeader { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.dialog button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid var(--btn-line); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--btn-ink); font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s; }
+.dialog button:hover:not(:disabled) { color: var(--btn-hover-ink); border-color: var(--btn-hover-line); background: var(--btn-hover-bg); }
+.dialog button:disabled { color: var(--ink-3); background: var(--surface-2); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
+.dialog .primary { color: var(--on-accent); border-color: var(--accent); background: var(--accent); box-shadow: var(--primary-shadow); }
+.dialog .primary:hover:not(:disabled) { color: var(--on-accent); border-color: var(--accent-hover); background: var(--accent-hover); }
+.dialog .primary:disabled { color: var(--on-accent); border-color: var(--accent); background: var(--accent); opacity: .45; }
+.count { padding: 0 8px; border-radius: 999px; background: var(--accent-weak); color: var(--accent-ink); font-size: 12px; font-weight: 600; line-height: 20px; }
+.table td { vertical-align: top; }
+.table strong { display: block; min-width: 130px; font-weight: 500; }
+.table code, .table small { display: block; min-width: 140px; margin-top: 4px; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+.table time { color: var(--ink-2); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table .unavailable { color: var(--red-ink); }
+.upstreamButton { display: inline-flex; align-items: center; min-height: 26px; margin-top: 8px; padding: 0 10px; border: 1px solid var(--accent-soft); border-radius: 7px; color: var(--accent-ink); font-size: 12px; }
+.upstreamButton:hover:not(:disabled) { background: var(--accent-weak); }
+.upstreamButton:disabled { opacity: .5; cursor: not-allowed; }
+.rowActions { display: flex; gap: 6px; }
 .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 32px; padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(120deg, var(--accent-weak), var(--surface) 55%); box-shadow: var(--shadow-xs); }
 .intro > div > code { display: inline-block; margin: 8px 0 14px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--accent-soft); font: 500 16px var(--mono); color: var(--accent-ink); overflow-wrap: anywhere; }
 .endpointList { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
@@ -20,31 +28,6 @@
 .endpointList b { flex: none; width: 46px; padding: 1px 0; border-radius: 4px; background: var(--accent-weak); color: var(--accent-ink); font-size: 11px; text-align: center; }
 .endpointList code { font: 12px var(--mono); overflow-wrap: anywhere; }
 .endpointList small { margin-left: auto; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
-.panelHeader { padding: 16px 20px; border-bottom: 1px solid var(--line); }
-.panelHeader h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
-.panelHeader h2 span { margin-left: 6px; padding: 1px 8px; font-size: 12px; font-weight: 500; background: var(--accent-weak); color: var(--accent-ink); border-radius: 4px; }
-.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.docLink { color: var(--accent-ink); font-size: 13px; text-decoration: none; padding: 6px 4px; white-space: nowrap; }
-.docLink:hover { text-decoration: underline; }
-.tableScroll { overflow-x: auto; scrollbar-width: thin; }
-.tableScroll table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
-.tableScroll th { padding: 11px 20px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.tableScroll td { padding: 14px 20px; border-top: 1px solid var(--line); vertical-align: top; }
-.tableScroll strong { display: block; font-weight: 500; min-width: 130px; }
-.tableScroll code, .tableScroll small { display: block; color: var(--ink-2); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; min-width: 140px; }
-.tableScroll code { font-family: var(--mono); }
-.tableScroll time { color: var(--ink-2); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tableScroll tr { transition: background-color .12s; }
-.tableScroll tbody tr:hover td { background: var(--row-hover); }
-.page .upstreamButton { min-height: 26px; margin-top: 8px; padding: 0 10px; font-size: 12px; color: var(--accent-ink); border-color: var(--accent-soft); box-shadow: none; }
-.status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; font-size: 12px; line-height: 1.5; white-space: nowrap; color: var(--ink-2); background: var(--surface-2); }
-.status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.status[data-state='active'] { color: var(--green-ink); background: var(--green-weak); }
-.status[data-state='unavailable'], .tableScroll .unavailable { color: var(--red-ink); }
-.status[data-state='unavailable'] { background: var(--red-weak); }
-.panelNote { border-top: 1px solid var(--line); padding: 12px 20px; color: var(--ink-3); font-size: 12px; line-height: 1.8; }
-.empty { padding: 42px 24px; color: var(--ink-3); text-align: center; font-size: 13px; line-height: 1.8; margin: 0; }
 .error, .success, .warning, .selection { margin: 0; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .error { color: var(--red-ink); background: var(--red-weak); }
 .success { color: var(--green-ink); background: var(--green-weak); }
@@ -75,12 +58,6 @@
 .capabilities p { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.8; }
 .dialogFooter { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--surface); }
 .formBody input.secret { font-family: var(--mono); font-size: 12px; }
-@media (max-width: 1100px) { .panelHeader { align-items: flex-start; flex-direction: column; } .intro { grid-template-columns: 1fr; gap: 24px; } }
-@media (max-width: 640px) { .page { gap: 14px; } .header { align-items: flex-start; } .intro, .panelHeader, .guide { padding: 16px; } .intro > div > code { font-size: 14px; } .endpointList { gap: 8px; } .endpointList span { gap: 8px; } .endpointList small { font-size: 11px; } .dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); } .dialogHeader, .formBody { padding: 18px; } .dialogFooter { padding: 14px 18px; } .panelNote { padding: 12px 16px; } }
-/* 表格内操作：带边框的小按钮 */
-.tableScroll .actions { gap: 6px; flex-wrap: nowrap; }
-.page .tableScroll button { min-height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
-.page .tableScroll button:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--accent-soft); background: var(--accent-weak); }
-.page .tableScroll .danger:hover:not(:disabled) { color: #fff; border-color: var(--red); background: var(--red); }
-.docLink { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--accent-soft); border-radius: var(--radius-sm); background: var(--accent-weak); }
-.docLink:hover { text-decoration: none; border-color: var(--accent); }
+
+@media (max-width: 1100px) { .intro { grid-template-columns: 1fr; gap: 24px; } }
+@media (max-width: 640px) { .intro, .guide { padding: 16px; } .intro > div > code { font-size: 14px; } .endpointList small { font-size: 11px; } .dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); } .dialogHeader, .formBody { padding: 18px; } .dialogFooter { padding: 14px 18px; } }

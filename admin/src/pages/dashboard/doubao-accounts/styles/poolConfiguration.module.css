@@ -1,9 +1,14 @@
-.dialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--ink); background: var(--surface); font: inherit; box-shadow: var(--shadow-lg); }
+/* 账号池设置 / 设置账号：右侧抽屉，保留原生模态对话框与 revision 冲突处理 */
+.dialog { width: min(600px, 100vw); height: 100dvh; max-width: 100vw; max-height: 100dvh; margin: 0 0 0 auto; overflow: auto; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: var(--radius-lg) 0 0 var(--radius-lg); color: var(--ink); background: var(--surface); font: inherit; box-shadow: var(--shadow-lg); }
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.dialog .content { flex: 1; overflow-y: auto; align-content: start; }
 .dialog::backdrop { background: var(--backdrop); }
 .dialog header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
-.dialog h2 { margin: 0 0 8px; font-size: 21px; }
+.dialog h2 { margin: 0 0 6px; font-size: 17px; font-weight: 650; }
 .dialog header p, .hint { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.7; }
-.dialog header > button { flex: none; min-width: 32px; min-height: 32px; padding: 0; font-size: 22px; }
+.dialog header > button { flex: none; min-width: 32px; min-height: 32px; padding: 0; font-size: 22px; border-color: transparent; background: transparent; box-shadow: none; color: var(--ink-3); }
+.dialog header > button:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); border-color: transparent; }
 .content { padding: 22px 24px; display: grid; gap: 16px; }
 .dialog fieldset { display: grid; gap: 20px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .dialog fieldset:disabled { opacity: .7; }
@@ -27,6 +32,7 @@
 .error { color: var(--red-ink); background: var(--red-weak); }
 .message { color: var(--green-ink); background: var(--green-weak); }
 @media (max-width: 520px) {
+  .dialog { border-radius: 0; border-left: 0; }
   .fields { grid-template-columns: 1fr; }
   .dialog header, .content, .dialog footer { padding: 16px; }
   .dialog footer > div { margin-left: auto; }

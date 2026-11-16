@@ -1,4 +1,5 @@
 import type { ApiAuthResp } from '../../api/user'
+import Icon from '../../components/Icon'
 import { useLogin } from './logic/useLogin'
 import styles from './styles/login.module.css'
 
@@ -10,20 +11,30 @@ export default function LoginPage({ onAuthed }: LoginPageProps) {
   const lg = useLogin(onAuthed)
   return (
     <div className={styles.portal}>
+      <aside className={styles.hero} aria-hidden="true">
+        <span className={styles.logo}>梦</span>
+        <b className={styles.heroName}>漫剧造梦场</b>
+        <p className={styles.heroText}>管理工作站</p>
+        <ul className={styles.points}>
+          <li>用户、余额与使用记录集中管理</li>
+          <li>服务商、模型分组与开放 API 一处配置</li>
+          <li>豆包账号池与系统状态实时掌握</li>
+        </ul>
+      </aside>
       <div className={styles.card}>
         <div className={styles.brandRow}>
           <h1 className={styles.brandName}>漫剧造梦场</h1>
-          <span className={styles.brandTag}>ADMIN GATE</span>
+          <span className={styles.brandTag}>管理后台</span>
         </div>
         <p className={styles.sub}>管理工作站 · 仅限管理员进入</p>
 
         <div className={`${styles.field} ${lg.errAccount ? styles.err : ''}`}>
-          <label className={styles.label}>
+          <label className={styles.label} htmlFor="admin-login-account">
             <span>管理员账号</span>
-            <small>ACCOUNT</small>
           </label>
           <div className={styles.ctl}>
             <input
+              id="admin-login-account"
               className={styles.input}
               value={lg.account}
               onChange={(e) => lg.setAccount(e.target.value)}
@@ -35,12 +46,12 @@ export default function LoginPage({ onAuthed }: LoginPageProps) {
         </div>
 
         <div className={`${styles.field} ${lg.errPassword ? styles.err : ''}`}>
-          <label className={styles.label}>
+          <label className={styles.label} htmlFor="admin-login-password">
             <span>密码</span>
-            <small>PASSKEY</small>
           </label>
           <div className={styles.ctl}>
             <input
+              id="admin-login-password"
               className={styles.input}
               type={lg.showPwd ? 'text' : 'password'}
               value={lg.password}
@@ -52,9 +63,10 @@ export default function LoginPage({ onAuthed }: LoginPageProps) {
             <button
               className={styles.eye}
               onClick={lg.toggleShowPwd}
+              type="button"
               aria-label={lg.showPwd ? '隐藏密码' : '显示密码'}
             >
-              👁
+              <Icon name={lg.showPwd ? 'eyeOff' : 'eye'} size={16} />
             </button>
           </div>
           {lg.errPassword && <p className={styles.hint}>{lg.errPassword}</p>}

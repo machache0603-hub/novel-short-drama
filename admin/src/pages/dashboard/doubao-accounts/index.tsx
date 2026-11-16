@@ -6,18 +6,23 @@ import AccountTable from './components/AccountTable'
 import AccountPagination from './components/AccountPagination'
 import PoolConfigurationDialog from './components/PoolConfigurationDialog'
 import { useDoubaoAccounts } from './logic/useDoubaoAccounts'
+import PageHeader from '../../../components/PageHeader'
+import { usePermissions } from '../../../hooks/usePermissions'
 import styles from './styles/doubaoAccounts.module.css'
 
 export default function DoubaoAccountsPage() {
   const { accounts, list, loading, refreshing, error, reload, host, cookies, setEditorEl, setTableEl, validCount, enabledCount, showHelp, toggleHelp, deletion, setDialogEl, statisticsNote, configuration, setConfigurationDialogEl, poolEnabled } = useDoubaoAccounts()
   const busy = configuration.busy || cookies.busy || host.busy || deletion.busy
+  const { can } = usePermissions()
   const configurationError = !configuration.form && configuration.error
   const configurationMessage = !configuration.form && configuration.message
-  return <section className={styles.page} aria-label="豆包账号管理">
-    <header className={styles.header}>
-      <div><h1>豆包账号管理</h1><p>统一管理网站豆包号池的账号、启停、型号、额度及收费设置。</p></div>
-      <div className={styles.addActions}><button disabled={!configuration.ready || busy} onClick={configuration.openPool}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h8M15 6h2M3 14h8" /><circle cx="13" cy="6" r="2" /><circle cx="7" cy="14" r="2" /></svg>账号池设置</button><button disabled={loading || refreshing || busy} onClick={reload}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M16.8 7A7 7 0 1 0 17 12M17 3v4h-4" /></svg>{refreshing ? '正在刷新…' : '刷新'}</button></div>
-    </header>
+  return <section className={styles.page} aria-label="豆包账号池">
+    <PageHeader
+      eyebrow="豆包渠道"
+      title="豆包账号池"
+      description="统一管理网站豆包号池（DB1）的服务器账号、启停、型号、额度及收费设置。"
+      actions={<div className={styles.addActions}><button disabled={!configuration.ready || busy || !can('doubao.pool')} onClick={configuration.openPool}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h8M15 6h2M3 14h8" /><circle cx="13" cy="6" r="2" /><circle cx="7" cy="14" r="2" /></svg>账号池设置</button><button disabled={loading || refreshing || busy} onClick={reload}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M16.8 7A7 7 0 1 0 17 12M17 3v4h-4" /></svg>{refreshing ? '正在刷新…' : '刷新'}</button></div>}
+    />
     <div className={styles.summary}>
       <span className={styles.service} data-ready={Boolean(host.status?.ready)} title={host.serviceLabel} role="status">{host.status?.ready ? '云端浏览器服务已就绪' : host.serviceLabel}</span>
       <div className={styles.counts}><span>{poolEnabled ? '网站号池已开放' : '网站号池未开放'}</span><span>服务器账号：<strong>{accounts.length}</strong></span><span>登录可用：<strong>{validCount}</strong></span><span>已启用：<strong>{enabledCount}</strong></span></div>
@@ -36,10 +41,10 @@ export default function DoubaoAccountsPage() {
       <div className={styles.controls} role="region" aria-label="账号操作与筛选">
         <div className={styles.toolbar}>
           <div className={styles.addActions}>
-            <button className={styles.primary} disabled={busy || !host.status?.ready} onClick={() => cookies.begin('single')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13V2m-4 4 4-4 4 4M3 12v5h14v-5" /></svg>导入 Cookie</button>
-            <button disabled={busy || !host.status?.ready} onClick={() => cookies.begin('batch')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l3 3v9H7zM14 3v3h3M4 6v11h9" /></svg>批量导入</button>
-            <button disabled={busy || !host.status?.ready} onClick={host.beginAdd}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="3.5" width="15" height="10" rx="1.5" /><path d="M7 17h6M10 13.5V17" /></svg>远程登录添加</button>
-            <button disabled={loading || busy || !host.status?.ready || !accounts.length} onClick={() => cookies.check(accounts)}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="m7 10 2 2 4-4" /></svg>检查全部账号</button>
+            <button className={styles.primary} disabled={busy || !host.status?.ready || !can('doubao.import')} onClick={() => cookies.begin('single')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13V2m-4 4 4-4 4 4M3 12v5h14v-5" /></svg>导入 Cookie</button>
+            <button disabled={busy || !host.status?.ready || !can('doubao.import')} onClick={() => cookies.begin('batch')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l3 3v9H7zM14 3v3h3M4 6v11h9" /></svg>批量导入</button>
+            <button disabled={busy || !host.status?.ready || !can('doubao.remote')} onClick={host.beginAdd}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="3.5" width="15" height="10" rx="1.5" /><path d="M7 17h6M10 13.5V17" /></svg>远程登录添加</button>
+            <button disabled={loading || busy || !host.status?.ready || !accounts.length || !can('doubao.check')} onClick={() => cookies.check(accounts)}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="m7 10 2 2 4-4" /></svg>检查全部账号</button>
           </div>
           <button className={styles.textButton} aria-expanded={showHelp} aria-controls="doubao-import-help" onClick={toggleHelp}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7" /><path d="M8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2v.4M10 14h.01" /></svg>导入说明</button>
         </div>

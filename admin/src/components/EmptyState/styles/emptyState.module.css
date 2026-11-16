@@ -1,0 +1,76 @@
+.state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 44px 20px;
+  color: var(--ink-2);
+  text-align: center;
+}
+.compact {
+  padding: 24px 16px;
+}
+
+.badge {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.compact .badge {
+  width: 36px;
+  height: 36px;
+}
+.state[data-kind='error'] .badge {
+  background: var(--red-weak);
+  color: var(--red-ink);
+}
+.state[data-kind='plug'] .badge,
+.state[data-kind='loading'] .badge {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+.state[data-kind='lock'] .badge {
+  background: var(--amber-weak);
+  color: var(--amber-ink);
+}
+
+.title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.description {
+  max-width: 520px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.action {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -105,5 +105,10 @@ export function useTextProviders() {
     }
   }
 
-  return { items, availableModels, form, modelsText, setModelsText, editing, open, loading, busy, error, message, change, create, edit, close, save, toggle }
+  // 点击常用型号时追加到逗号分隔的模型列表，已存在则不重复添加。
+  function addModel(model: string) {
+    setModelsText((value) => value.split(',').map((part) => part.trim()).filter(Boolean).includes(model) ? value : `${value.trim()}${value.trim() ? ', ' : ''}${model}`)
+  }
+
+  return { items, availableModels, form, modelsText, setModelsText, addModel, editing, open, loading, busy, error, message, change, create, edit, close, save, toggle }
 }

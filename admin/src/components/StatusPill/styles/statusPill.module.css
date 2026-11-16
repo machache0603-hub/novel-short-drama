@@ -1,0 +1,51 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.pill::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.pill[data-tone='accent'] {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+.pill[data-tone='accent']::before {
+  background: var(--accent);
+}
+.pill[data-tone='success'] {
+  background: var(--green-weak);
+  color: var(--green-ink);
+}
+.pill[data-tone='success']::before {
+  background: var(--green);
+}
+.pill[data-tone='warning'] {
+  background: var(--amber-weak);
+  color: var(--amber-ink);
+}
+.pill[data-tone='warning']::before {
+  background: var(--amber);
+}
+.pill[data-tone='danger'] {
+  background: var(--red-weak);
+  color: var(--red-ink);
+}
+.pill[data-tone='danger']::before {
+  background: var(--red);
+}

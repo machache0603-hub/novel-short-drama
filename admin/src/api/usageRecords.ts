@@ -97,8 +97,8 @@ export interface UsagePage {
   pageSize: number
 }
 
-export function fetchUsageRecords(filters: UsageFilters, page: number, signal: AbortSignal) {
-  const params = new URLSearchParams({ page: String(page), pageSize: '20' })
+export function fetchUsageRecords(filters: UsageFilters, page: number, signal: AbortSignal, pageSize = 20) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (filters.query.trim()) params.set('q', filters.query.trim())
   if (filters.userId) params.set('userId', filters.userId)
   if (filters.kind) params.set('kind', filters.kind)

@@ -75,3 +75,7 @@ export function keyRows(keys: VideoApiKey[]) {
 export function quickStart(origin: string, model: string) {
   return `curl "${origin}/v1/models" \\\n  -H "Authorization: Bearer $VIDEO_API_KEY"\n\ncurl "${origin}/v1/videos" \\\n  -H "Authorization: Bearer $VIDEO_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -H "Idempotency-Key: 每个新任务的唯一标识" \\\n  -d '${JSON.stringify({ model, prompt: '一只橘猫在窗边伸懒腰' })}'`
 }
+
+export function mappingTone(model: { enabled: boolean; ready: boolean }): 'neutral' | 'success' | 'danger' {
+  return !model.enabled ? 'neutral' : model.ready ? 'success' : 'danger'
+}

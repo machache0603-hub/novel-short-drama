@@ -1,0 +1,160 @@
+.bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+}
+.bell:hover,
+.bell[aria-expanded='true'] {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.badge {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
+.panel {
+  position: fixed;
+  inset: var(--menu-top, 0px) auto auto var(--menu-left, 0px);
+  width: 380px;
+  max-width: calc(100vw - 16px);
+  max-height: min(560px, calc(100dvh - 80px));
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.head b {
+  display: block;
+  font-size: 14px;
+}
+.head small {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--btn-line);
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.refresh:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.refresh:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+}
+.alert:hover {
+  background: var(--row-hover);
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.alert[data-tone='danger'] .dot {
+  background: var(--red);
+}
+.alert[data-tone='warning'] .dot {
+  background: var(--amber);
+}
+.text {
+  flex: 1;
+  min-width: 0;
+}
+.text b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.text small {
+  display: block;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.go {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ink-3);
+}
+
+.empty {
+  margin: 0;
+  padding: 26px 18px;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: center;
+}
+
+.foot {
+  margin: 0;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.6;
+}

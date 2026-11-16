@@ -1,0 +1,111 @@
+.frame {
+  min-width: 0;
+}
+
+.scroll {
+  max-height: max(360px, calc(100dvh - 330px));
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  overscroll-behavior-x: contain;
+  transition: opacity 0.15s;
+}
+.fit {
+  max-height: none;
+}
+.busy {
+  opacity: 0.6;
+}
+.scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.scroll table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.scroll tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  vertical-align: middle;
+  transition: background-color 0.12s;
+}
+.scroll tbody tr:last-child td {
+  border-bottom: 0;
+}
+.scroll tbody tr:hover td {
+  background: var(--row-hover);
+}
+
+.scroll td small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.scroll td code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+/* 固定在右侧的操作列 */
+.scroll [data-sticky='end'] {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  box-shadow: inset 1px 0 0 var(--line);
+}
+.scroll thead [data-sticky='end'] {
+  z-index: 3;
+}
+.scroll tbody td[data-sticky='end'] {
+  white-space: nowrap;
+}
+.scroll [data-align='end'] {
+  text-align: right;
+}
+.scroll [data-nowrap] {
+  white-space: nowrap;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .scroll {
+    max-height: max(320px, calc(100dvh - 240px));
+  }
+  .footer {
+    padding: 12px;
+  }
+}

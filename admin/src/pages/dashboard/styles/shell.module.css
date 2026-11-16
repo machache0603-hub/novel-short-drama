@@ -1,0 +1,57 @@
+/* 后台外框：左侧深色侧栏 + 右侧（顶栏 + 可滚动工作区） */
+.shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--paper);
+}
+
+.column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 28px 40px;
+  scroll-padding-top: 16px;
+}
+.main:focus {
+  outline: none;
+}
+
+.content {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+}
+
+/* 豆包账号池页面自己分配表格剩余高度，工作区不整体滚动 */
+.main[data-layout='fixed'] {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+}
+.main[data-layout='fixed'] .content {
+  max-width: none;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 900px) {
+  .main {
+    padding: 20px 20px 32px;
+  }
+}
+
+@media (max-width: 640px) {
+  .main {
+    padding: 16px 16px 28px;
+  }
+}

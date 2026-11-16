@@ -58,11 +58,17 @@
     'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
   --serif: var(--sans);
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* 外框尺寸：侧栏、图标栏、顶栏与内容最大宽度 */
+  --sidebar-w: 216px;
+  --rail-w: 64px;
+  --topbar-h: 52px;
+  --content-max: 1480px;
   color-scheme: light dark;
 }
 
+/* 暗色令牌：跟随系统时由媒体查询启用；手动选择浅色/深色时以 data-theme 覆盖（见 utils/theme.ts）。 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --paper: #0e1120;
     --surface: #161a2b;
     --surface-2: #1e2337;
@@ -105,6 +111,53 @@
   }
 }
 
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #0e1120;
+  --surface: #161a2b;
+  --surface-2: #1e2337;
+  --row-hover: #1b2033;
+  --ink: #e6e8f1;
+  --ink-2: #a2a9bf;
+  --ink-3: #7c849c;
+  --line: #262c43;
+  --line-strong: #343b57;
+  --accent: #6366f1;
+  --accent-ink: #a5b4fc;
+  --accent-hover: #7a7df5;
+  --accent-active: #5254e0;
+  --accent-weak: #22264a;
+  --accent-soft: #3a3f7c;
+  --on-accent: #ffffff;
+  --amber: #f2b03d;
+  --amber-ink: #f6c56d;
+  --amber-weak: #35290f;
+  --green: #3fc274;
+  --green-ink: #6fd897;
+  --green-weak: #15301f;
+  --red: #f06a6e;
+  --red-ink: #f79396;
+  --red-weak: #3a1d22;
+  --ch1: #818cf8;
+  --ch2: #e9a04a;
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px rgb(0 0 0 / 25%);
+  --shadow: 0 12px 32px rgb(0 0 0 / 45%);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%);
+  --ring: 0 0 0 3px rgb(99 102 241 / 30%);
+  --backdrop: rgb(0 0 0 / 60%);
+  --btn-hover-line: #465074;
+  --primary-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -2px rgb(99 102 241 / 45%);
+  --danger-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -2px rgb(240 106 110 / 40%);
+  --side-bg: #0b0e1a;
+  --side-line: #1c2135;
+  --side-hover: #161b2e;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -137,6 +190,14 @@ button {
 input {
   font: inherit;
   color: inherit;
+}
+
+a {
+  color: var(--accent-ink);
+}
+
+dialog {
+  color: var(--ink);
 }
 
 /* 后台内容区与弹窗中的表单控件统一外观；零优先级，页面模块可按需覆盖尺寸。 */

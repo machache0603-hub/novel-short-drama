@@ -236,3 +236,9 @@
   .rowActions { display: grid; grid-template-columns: max-content max-content; gap: 6px; }
   .page .rowActions > button { padding-inline: 6px; font-size: 12px; }
 }
+
+/* 外壳统一页头 + 操作列固定在右侧 */
+.page > header { flex: none; margin-bottom: 0; }
+.table th:last-child, .table td:last-child { position: sticky; right: 0; box-shadow: inset 1px 0 0 var(--line); }
+.table td:last-child { z-index: 1; }
+.table th:last-child { z-index: 2; }

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { filtersFromQuery } from './filters'
 import { fetchUsageDetail, fetchUsageRecords, reviewImageDelivery, type UsageFilters, type UsagePage, type UsageRecord } from '../../../../api/usageRecords'
 
 const emptyFilters: UsageFilters = { query: '', userId: '', kind: '', status: '', from: '', to: '' }
 
-export function useUsageRecords() {
-  const [filters, setFilters] = useState<UsageFilters>(emptyFilters)
+export function useUsageRecords(query = '') {
+  const [initialFilters] = useState(() => filtersFromQuery(query))
+  const [filters, setFilters] = useState<UsageFilters>(initialFilters)
   const [data, setData] = useState<UsagePage | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -16,7 +18,7 @@ export function useUsageRecords() {
   const [copied, setCopied] = useState('')
   const [updated, setUpdated] = useState('')
   const [checkedAt, setCheckedAt] = useState(0)
-  const applied = useRef({ filters: emptyFilters, page: 1 })
+  const applied = useRef({ filters: initialFilters, page: 1 })
   const listController = useRef<AbortController | null>(null)
   const detailController = useRef<AbortController | null>(null)
   const detailID = useRef<string | null>(null)
@@ -71,7 +73,7 @@ export function useUsageRecords() {
 
   useEffect(() => {
     let alive = true
-    void Promise.resolve().then(() => { if (alive) void load(emptyFilters, 1) })
+    void Promise.resolve().then(() => { if (alive) void load(applied.current.filters, 1) })
     const interval = window.setInterval(() => {
       if (!automaticRef.current || document.hidden || listPending.current) return
       void load(applied.current.filters, applied.current.page)
@@ -116,7 +118,8 @@ export function useUsageRecords() {
 	function retryDelivery() { void deliveryAction('retry') }
 	function refundDelivery() { void deliveryAction('refund') }
 	function cancelRefund() { setRefundConfirm(false) }
-  return { filters, data, busy, error, automatic, updated, checkedAt, selected, detail, detailBusy, detailError, copied,
+  const filtered = Object.values(filters).some(Boolean)
+  return { filtered, filters, data, busy, error, automatic, updated, checkedAt, selected, detail, detailBusy, detailError, copied,
 		actionBusy, refundConfirm, retryDelivery, refundDelivery, cancelRefund,
     totalPages: Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 20))),
     changeFilter, search, reset, refresh, goPage, toggleAutomatic, openDetail, closeDetail, refreshDetail, setDialogEl, copyID }

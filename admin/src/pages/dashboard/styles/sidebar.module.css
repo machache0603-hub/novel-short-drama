@@ -1,0 +1,331 @@
+/* 深色侧栏：品牌 / 可折叠分组导航 / 账号区。≤900px 收为图标栏，≤640px 改为抽屉。 */
+.sidebar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-w);
+  height: 100%;
+  padding: 14px 12px 12px;
+  border-right: 1px solid var(--side-line);
+  background: var(--side-bg);
+  color: var(--side-ink);
+  overflow: hidden;
+}
+
+.scrim {
+  display: none;
+}
+
+.brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 14px;
+  border-bottom: 1px solid var(--side-line);
+}
+.logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(140deg, #8b7cf8, #4f46e5 70%);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px -4px rgb(99 102 241 / 70%);
+}
+.brandText {
+  min-width: 0;
+}
+.brandText b {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.brandText small {
+  color: var(--side-ink-3);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}
+.closeDrawer {
+  display: none;
+}
+
+.nav {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 6px 6px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--side-line) transparent;
+}
+
+.group {
+  margin-top: 6px;
+}
+
+.groupToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 6px;
+  color: var(--side-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.groupToggle:hover:not([aria-disabled='true']) {
+  color: var(--side-ink-2);
+  background: var(--side-hover);
+}
+.groupToggle[aria-disabled='true'] {
+  cursor: default;
+}
+.chevron {
+  transition: transform 0.18s;
+}
+.groupToggle[aria-expanded='false'] .chevron {
+  transform: rotate(-90deg);
+}
+.groupToggle[aria-disabled='true'] .chevron {
+  opacity: 0.35;
+}
+
+.items {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.group[data-collapsed='true'] .items {
+  display: none;
+}
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--side-ink-2);
+  font-size: 13px;
+  text-decoration: none;
+  transition: background-color 0.15s, color 0.15s;
+}
+.item:hover {
+  background: var(--side-hover);
+  color: var(--side-ink);
+}
+.item[aria-current='page'] {
+  background: var(--side-active);
+  color: #fff;
+  font-weight: 600;
+}
+.item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #818cf8;
+}
+.itemIcon {
+  flex: none;
+}
+.item[aria-current='page'] .itemIcon {
+  color: #a5b4fc;
+}
+.itemLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--side-line);
+  border-radius: 999px;
+  color: var(--side-ink-3);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.account {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 6px 2px;
+  border-top: 1px solid var(--side-line);
+}
+.account i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--side-hover);
+  color: var(--side-ink);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+}
+.accountText {
+  flex: 1;
+  min-width: 0;
+}
+.accountText b {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accountText small {
+  color: var(--side-ink-3);
+  font-size: 11px;
+}
+.logout {
+  flex: none;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--side-line);
+  border-radius: 7px;
+  color: var(--side-ink-2);
+  font-size: 12px;
+}
+.logout:hover {
+  border-color: var(--side-ink-3);
+  color: var(--side-ink);
+}
+
+.sidebar :focus-visible {
+  outline-color: #a5b4fc;
+}
+
+/* ≤900px：图标栏 */
+@media (max-width: 900px) and (min-width: 641px) {
+  .sidebar {
+    width: var(--rail-w);
+    padding: 12px 8px 10px;
+  }
+  .brand {
+    justify-content: center;
+    padding: 2px 0 12px;
+  }
+  .brandText {
+    display: none;
+  }
+  .nav {
+    margin: 0 -4px;
+    padding: 4px 4px 10px;
+  }
+  .group {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--side-line);
+  }
+  .group:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .groupToggle {
+    display: none;
+  }
+  .group[data-collapsed='true'] .items {
+    display: grid;
+  }
+  .item {
+    justify-content: center;
+    min-height: 40px;
+    padding: 0;
+  }
+  .item[aria-current='page']::before {
+    left: -4px;
+  }
+  .itemLabel,
+  .preview {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .account {
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 0 0;
+  }
+  .accountText {
+    display: none;
+  }
+  .logout {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+}
+
+/* ≤640px：抽屉 */
+@media (max-width: 640px) {
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 70;
+    width: min(300px, 86vw);
+    box-shadow: var(--shadow-lg);
+    transform: translateX(-104%);
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s linear 0.22s;
+  }
+  .sidebar[data-open='true'] {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.22s ease;
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 69;
+    display: block;
+    background: var(--backdrop);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .scrim[data-open='true'] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .closeDrawer {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin-left: auto;
+    border-radius: 8px;
+    color: var(--side-ink-2);
+  }
+  .closeDrawer:hover {
+    background: var(--side-hover);
+    color: var(--side-ink);
+  }
+}

@@ -52,5 +52,8 @@ export function useSystemMonitor() {
     if (next) reload.current()
   }
   function refresh() { reload.current() }
-  return { ...monitorView(data), busy, error, automatic, toggleAutomatic, refresh, hasData: data !== null, warnings: data?.warnings ?? [] }
+  const warnings = data?.warnings ?? []
+  const statusText = error ? '刷新失败' : data ? warnings.length ? '部分指标不可用' : '监控正常' : '等待采集'
+  const statusTone: 'warning' | 'success' | 'neutral' = error || warnings.length ? 'warning' : data ? 'success' : 'neutral'
+  return { ...monitorView(data), busy, error, automatic, toggleAutomatic, refresh, hasData: data !== null, warnings, statusText, statusTone }
 }

@@ -1,0 +1,91 @@
+/* 用户管理：工具栏 + 用户表 */
+.toolbar {
+  padding: 0 16px 2px;
+}
+
+.note {
+  margin-bottom: 14px;
+}
+
+.chips {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.chips button {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.chips button:hover:not(:disabled) {
+  color: var(--ink);
+}
+.chips button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs), 0 0 0 1px var(--line);
+}
+.chips button:disabled {
+  cursor: wait;
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.user i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+}
+.name {
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+.self {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--amber-weak);
+  color: var(--amber-ink);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.acc {
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.ops {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

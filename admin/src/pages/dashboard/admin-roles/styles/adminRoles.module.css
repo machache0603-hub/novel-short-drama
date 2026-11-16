@@ -1,0 +1,31 @@
+.page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.page > header, .page > [role='tablist'] { margin-bottom: 0; }
+.panel:focus { outline: none; }
+
+.layout { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.layout > section + section { margin-top: 0; }
+
+.roleList { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.roleList button { display: grid; gap: 3px; width: 100%; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); text-align: left; }
+.roleList button:hover { background: var(--row-hover); }
+.roleList button[aria-pressed='true'] { border-color: var(--accent-soft); background: var(--accent-weak); }
+.roleName { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; font-weight: 600; }
+.roleList small { color: var(--ink-3); font-size: 12px; }
+
+.matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.group { position: relative; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.group[data-none='true'] { background: color-mix(in srgb, var(--surface-2) 50%, var(--surface)); }
+.group legend { display: flex; align-items: baseline; gap: 6px; float: left; width: 100%; margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
+.group legend small { color: var(--ink-3); font-size: 11px; font-weight: 500; }
+.groupToggle { position: absolute; top: 9px; right: 10px; min-height: 24px; padding: 0 8px; border-radius: 6px; color: var(--accent-ink); font-size: 12px; }
+.groupToggle:hover { background: var(--accent-weak); }
+.items { display: grid; gap: 4px; clear: both; }
+.item { display: flex; align-items: flex-start; gap: 8px; padding: 4px 2px; font-size: 13px; cursor: pointer; }
+.item input { margin-top: 3px; accent-color: var(--accent); }
+.item span { display: grid; min-width: 0; }
+.item code { color: var(--ink-3); font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+.item[data-view] span { font-weight: 500; }
+
+.self { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--amber-weak); color: var(--amber-ink); font-size: 11px; }
+
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }

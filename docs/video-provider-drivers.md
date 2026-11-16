@@ -8,8 +8,8 @@
 | `unified-video-tasks` | `backend/internal/modules/workflow/internal/task/video/nocannobb_com/` | `https://nocannobb.com/api/v1/video-tasks` | Seedance K/C/Z、Grok、MiniMax H3、HappyHorse、Wan 3.0 共 13 个型号 |
 
 两个目录各自负责请求体、提交、轮询、下载、错误处理和参数校验；公共调度层只依赖
-`internal/task/video/Generator` 接口。管理员在「账号设置 → 视频服务商」选择接入协议后，
-页面只展示该协议的模型。保存后再到「管理分组」绑定模型、配置优先级和故障阈值。
+`internal/task/video/Generator` 接口。管理员在「服务商与价格 → 视频服务商」选择接入协议后，
+页面只展示该协议的模型。保存后再到「模型分组」绑定模型、配置优先级和故障阈值。
 
 以后移除某个上游时，删除对应驱动目录，并在
 `internal/task/video/generator.go`、`workflow/video_provider_admin.go`、

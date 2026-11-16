@@ -1,11 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { DashboardTab } from '../pages/dashboard/logic/types'
-
-export type AccountSettingsTab = 'text' | 'image' | 'video'
-
-const dashboardTabs: readonly DashboardTab[] = [
-  'overview', 'users', 'settings', 'account-settings', 'model-routes', 'system-monitor', 'usage-records', 'video-api', 'doubao-accounts',
-]
+import { resolveHash, routeHash, type PageId } from '../utils/adminRoutes'
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange)
@@ -16,30 +10,19 @@ function getHash() {
   return window.location.hash
 }
 
-function parseRoute(hash: string): { tab: DashboardTab; accountTab: AccountSettingsTab } {
-  const [page, child] = hash.replace(/^#\/?/, '').split('?')[0].split('/')
-  const target = page === 'cookie-management' || (page === 'account-settings' && child === 'doubao-pool') ? 'doubao-accounts' : page
-  const tab = dashboardTabs.find(item => item === target) ?? 'overview'
-  const accountTab = child === 'text' || child === 'video' ? child : 'image'
-  return { tab, accountTab }
+export function navigate(page: PageId, tab?: string | null, query?: string) {
+  window.location.hash = routeHash(page, tab, query).slice(1)
 }
 
-function navigate(tab: DashboardTab) {
-  window.location.hash = '/' + tab
-}
-
-function navigateAccount(tab: AccountSettingsTab) {
-  window.location.hash = '/account-settings/' + tab
-}
-
-// Keep navigation in the URL so refreshing, history navigation and signing back in
-// all restore the requested admin page without introducing a separate router.
+// 页面保存在 hash 地址中，刷新、浏览器前进后退和重新登录都会恢复所请求的页面；
+// 旧地址和缺省子页立即按新地址渲染，并用 replaceState 改写地址栏，不新增历史记录。
 export function useAdminRoute() {
   const hash = useSyncExternalStore(subscribe, getHash)
+  const { route, canonical, redirect } = resolveHash(hash)
   useEffect(() => {
-    if (!/^#\/?account-settings\/doubao-pool(?:[/?]|$)/.test(hash)) return
-    window.history.replaceState(window.history.state, '', '#/doubao-accounts')
+    if (!redirect) return
+    window.history.replaceState(window.history.state, '', canonical)
     window.dispatchEvent(new Event('hashchange'))
-  }, [hash])
-  return { ...parseRoute(hash), navigate, navigateAccount }
+  }, [redirect, canonical])
+  return { route, navigate }
 }

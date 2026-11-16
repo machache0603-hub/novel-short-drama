@@ -1,0 +1,149 @@
+.note {
+  margin-bottom: 14px;
+}
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.top > section + section {
+  margin-top: 0;
+}
+
+.created {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px dashed var(--accent-soft);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent-weak) 45%, var(--surface));
+}
+.createdHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.created ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.created li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 12px;
+}
+.created code {
+  font-family: var(--mono);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.stats div {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.stats dt {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.stats dd {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.stats small {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.subhead {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.batches {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.batches button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+.batches button:hover {
+  background: var(--row-hover);
+}
+.batchName {
+  display: grid;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.batchName small {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.batchCounts {
+  flex: none;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.batchCounts b {
+  color: var(--green-ink);
+}
+
+.count {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.toolbar {
+  padding: 0 16px 2px;
+}
+
+@media (max-width: 1080px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

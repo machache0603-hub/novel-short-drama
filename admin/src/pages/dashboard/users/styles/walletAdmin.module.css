@@ -1,0 +1,90 @@
+.balance {
+  display: grid;
+  gap: 2px;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--accent-weak), var(--surface) 80%);
+  border: 1px solid var(--accent-soft);
+}
+.balance span {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.balance strong {
+  font-size: 28px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.balance small {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.adjust {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.message {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.block {
+  display: grid;
+  gap: 8px;
+}
+.block h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.list {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.list article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.list article:last-child {
+  border-bottom: 0;
+}
+.list article > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.list small {
+  color: var(--ink-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.list article > span {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: center;
+}

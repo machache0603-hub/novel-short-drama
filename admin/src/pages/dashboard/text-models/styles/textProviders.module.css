@@ -1,52 +1,39 @@
-/* 服务商列表：嵌在账号设置内容区，标题作为分区标题；按钮与卡片沿用后台统一风格。 */
-.page { color: var(--ink); }
-.page > header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-.page > header p { margin: 0; color: var(--accent-ink); font-size: 11px; font-weight: 600; letter-spacing: .12em; }
-.page > header h1 { margin: 4px 0; font-size: 18px; font-weight: 650; line-height: 1.35; }
-.page > header span { color: var(--ink-2); font-size: 13px; }
-.page button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid var(--btn-line); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--btn-ink); font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap; box-shadow: var(--shadow-xs); cursor: pointer; transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s; }
-.page button:hover:not(:disabled) { color: var(--btn-hover-ink); border-color: var(--btn-hover-line); background: var(--btn-hover-bg); }
-.page button:active:not(:disabled) { color: var(--ink); border-color: var(--ink-3); }
-.page button:disabled { color: var(--ink-3); background: var(--surface-2); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
-/* 添加服务商与弹窗保存为主操作 */
-.page > header > button, .dialog footer button:last-child { color: var(--on-accent); border-color: var(--accent); background: var(--accent); box-shadow: var(--primary-shadow); }
-.page > header > button:hover:not(:disabled), .dialog footer button:last-child:hover:not(:disabled) { color: var(--on-accent); border-color: var(--accent-hover); background: var(--accent-hover); }
-.page > header > button:active:not(:disabled), .dialog footer button:last-child:active:not(:disabled) { color: var(--on-accent); border-color: var(--accent-active); background: var(--accent-active); }
-.page > header > button:disabled, .dialog footer button:last-child:disabled { color: var(--on-accent); border-color: var(--accent); background: var(--accent); opacity: .45; }
-.notice { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--accent-soft); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--accent-weak); color: var(--ink-2); font-size: 13px; line-height: 1.7; }
-.empty { padding: 40px 20px; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink-2); text-align: center; line-height: 1.7; }
-.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+/* 服务商子页：分区标题 + 服务商卡片网格 + 右侧抽屉表单（.form）。 */
+.page { display: grid; gap: 16px; min-width: 0; color: var(--ink); }
+.head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; }
+.head h2 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.4; }
+.head p { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; }
+.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 16px; }
 .list article { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); overflow-wrap: anywhere; transition: border-color .15s, box-shadow .15s; }
-.list article:hover { border-color: var(--accent-soft); box-shadow: var(--shadow-sm); }
-.list article > p { margin: 10px 0 4px; color: var(--ink-2); font-family: var(--mono); font-size: 12px; line-height: 1.6; }
+.list article:hover { border-color: var(--accent-soft); }
+.list article > p { margin: 10px 0 4px; color: var(--ink-2); font-size: 12px; line-height: 1.6; }
+.base { font-family: var(--mono); }
 .list article > small { color: var(--ink-3); font-size: 12px; line-height: 1.6; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.row h2 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
-.row > span { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; color: var(--ink-2); background: var(--surface-2); font-size: 12px; line-height: 1.5; }
-.row > span::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.row > span[data-enabled=true] { color: var(--green-ink); background: var(--green-weak); }
+.row h3 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; }
-.tags span { padding: 3px 8px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); font-family: var(--mono); font-size: 12px; line-height: 1.5; }
-.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
-.error, .success { margin: 0 0 14px; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.tags span { padding: 3px 8px; border-radius: 6px; background: var(--surface-2); color: var(--ink-2); font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
+.actions small { color: var(--ink-3); font-size: 12px; }
+/* 卡片与表单内按钮：次按钮皮肤（模型价格按钮由共享组件渲染，同样适用） */
+.actions button, .form button, .syncInfo button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid var(--btn-line); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--btn-ink); font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap; box-shadow: var(--shadow-xs); transition: color .15s, background-color .15s, border-color .15s; }
+.actions button:hover:not(:disabled), .form button:hover:not(:disabled), .syncInfo button:hover:not(:disabled) { color: var(--btn-hover-ink); border-color: var(--btn-hover-line); background: var(--btn-hover-bg); }
+.actions button:disabled, .form button:disabled, .syncInfo button:disabled { color: var(--ink-3); background: var(--surface-2); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
+.error, .success { margin: 0; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .error { color: var(--red-ink); background: var(--red-weak); }
 .success { color: var(--green-ink); background: var(--green-weak); }
-.backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: var(--backdrop); }
-.dialog { width: min(640px, 100%); max-height: 90vh; overflow: auto; padding: 24px 28px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); scrollbar-width: thin; }
-.dialog h2 { margin: 0 0 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); font-size: 18px; font-weight: 650; }
-.dialog h3 { margin: 22px 0 8px; font-size: 14px; font-weight: 600; }
-.dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.dialog label { display: grid; gap: 6px; margin: 14px 0; color: var(--ink-2); font-size: 13px; }
-.dialog input:not([type=checkbox]), .dialog select { width: 100%; height: 36px; padding: 0 11px; }
-.dialog small { display: block; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
-.dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-.dialog .error { margin: 16px 0 0; }
+/* 抽屉表单 */
+.form { display: grid; gap: 4px; min-width: 0; }
+.form h3 { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
+.form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.form fieldset:disabled { opacity: .72; }
+.form label { display: grid; gap: 6px; margin: 12px 0; color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.form input:not([type=checkbox]), .form select { width: 100%; height: 36px; padding: 0 11px; font-weight: 400; }
+.form small { display: block; color: var(--ink-3); font-size: 12px; font-weight: 400; line-height: 1.6; }
+.form .error { margin-top: 12px; }
+@media (max-width: 600px) {
+  .list article { padding: 16px; }
+}
 
 .suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.page .suggestions button { min-height: 26px; padding: 0 10px; border-style: dashed; font-family: var(--mono); font-size: 12px; box-shadow: none; }
-@media (max-width: 600px) {
-  .page > header { align-items: flex-start; flex-direction: column; gap: 12px; }
-  .list article { padding: 16px; }
-  .dialog { padding: 20px; }
-  .actions { gap: 8px; }
-}
+.form .suggestions button { min-height: 26px; padding: 0 10px; border-style: dashed; font-family: var(--mono); font-size: 12px; box-shadow: none; }

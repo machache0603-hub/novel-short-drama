@@ -1,0 +1,227 @@
+/* 数据概览：KPI 行 + 运营状态卡片 + 左图右列 */
+.kpis {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.kpi {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px 16px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+.kpi:hover {
+  border-color: var(--accent-soft);
+  box-shadow: var(--shadow-sm);
+}
+.primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, #6d5ff2, #4f46e5 60%, #3f37c9);
+  color: #fff;
+  box-shadow: var(--primary-shadow);
+}
+.kpi.primary small,
+.kpi.primary .delta,
+.kpi.primary .flat {
+  color: rgb(255 255 255 / 82%);
+}
+.primary:hover {
+  border-color: transparent;
+}
+.primary svg path {
+  stroke: rgb(255 255 255 / 85%);
+}
+.primary svg circle {
+  fill: #fff;
+  stroke: #4f46e5;
+}
+.kpi small {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.val {
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.15;
+  margin: 2px 0 1px;
+}
+.primary .val {
+  font-size: 40px;
+}
+.delta {
+  font-size: 12px;
+  color: var(--green);
+}
+.flat {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.spark {
+  margin-top: 6px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 12px;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+}
+.panelHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.panelHead h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.panelHead small {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.legend {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--ink-2);
+  margin: 2px 0 6px;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.emailKey {
+  background: var(--ch1);
+}
+.phoneKey {
+  background: var(--ch2);
+}
+
+.recent {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.recent li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+.recent li:hover {
+  background: var(--surface-2);
+}
+.recent i {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-style: normal;
+  flex: none;
+}
+.recent b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.acc {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.recent time {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.recentEmpty {
+  color: var(--ink-3);
+  justify-content: center;
+}
+
+/* 今日建议:左侧主色肩线 */
+.insight {
+  border-left: 3px solid var(--accent);
+  background: linear-gradient(90deg, var(--accent-weak), var(--surface) 70%);
+}
+.insight p {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.enter {
+  display: inline-flex;
+  gap: 4px;
+  text-decoration: none;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-ink);
+  border: 1px solid var(--accent-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.enter:hover {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+@media (max-width: 1100px) {
+  .kpis {
+    grid-template-columns: 1fr 1fr;
+  }
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .kpis {
+    grid-template-columns: 1fr;
+  }
+  .primary .val {
+    font-size: 34px;
+  }
+}

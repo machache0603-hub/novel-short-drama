@@ -95,6 +95,11 @@ await page.route('**/api/**', async route => {
     else pool.accounts = pool.accounts.filter(a => a.id !== id)
     pool.revision++; data = pool
   } else if (url.pathname === '/api/admin/browser-video-pool/pairing') data = { code: 'pool.fixture-not-a-real-token', expiresAt: new Date(Date.now() + 300000).toISOString() }
+  // 后台外壳的只读接口（权限、告警铃铛快照）：超级管理员、空分组、空监控、当日无记录。
+  else if (url.pathname === '/api/admin/me/permissions') data = { roleId: 'super', roleName: '管理员', superAdmin: true, permissions: [] }
+  else if (url.pathname === '/api/admin/model-routes' && method === 'GET') data = { groups: [], providers: [], textModels: [], imageModels: [], videoModels: [] }
+  else if (url.pathname === '/api/admin/system-monitor') data = { collectedAt: new Date().toISOString(), os: 'linux', architecture: 'amd64', hostname: 'qa', uptimeSeconds: 1, cpu: { cores: 2, usagePercent: 5, sampleSeconds: 1 }, load: null, memory: null, swap: null, disks: [], process: { uptimeSeconds: 1, rss: 1, heapAllocated: 1, heapReserved: 1, goroutines: 1, gcCount: 0 }, warnings: [] }
+  else if (url.pathname === '/api/admin/usage-records' && method === 'GET') data = { list: [], total: 0, page: 1, pageSize: 1 }
   else { errors.push(`unexpected API ${method} ${url.pathname}`); return route.fulfill({ status: 404, json: { code: 1, message: 'unexpected fixture request' } }) }
   // 与真实服务一致：配置写入只返回池摘要，历史统计由列表读取补齐。
   if (method === 'PUT' || url.pathname.endsWith('/resume')) {
@@ -107,7 +112,7 @@ await page.route('**/api/**', async route => {
 try {
   await page.goto(`${testURL}#/account-settings/doubao-pool`)
   assert.equal(await page.title(), '漫剧造梦场 · 管理工作站')
-  await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
+  await page.getByRole('heading', { name: '豆包账号池', exact: true }).waitFor()
   assert.ok(page.url().endsWith('#/doubao-accounts'), '旧账号设置链接重定向到统一页面')
   const out = path.resolve(process.env.QA_SCREENSHOTS || path.join(os.tmpdir(), 'doubao-cookie-qa'))
   await mkdir(out, { recursive: true })
@@ -202,19 +207,19 @@ try {
   assert.equal(await page.getByRole('button', { name: '导入 Cookie', exact: true }).count(), 1, '配置与 Cookie 导入同页管理')
   // 后续导入回归使用独立的空号池夹具。
   pool.accounts = []; pool.revision++
-  await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).click()
-  await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
+  await page.getByRole('complementary').getByRole('link', { name: '豆包账号池', exact: true }).click()
+  await page.getByRole('heading', { name: '豆包账号池', exact: true }).waitFor()
   assert.ok(page.url().endsWith('#/doubao-accounts'))
-  assert.equal(await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).getAttribute('aria-current'), 'true')
+  assert.equal(await page.getByRole('complementary').getByRole('link', { name: '豆包账号池', exact: true }).getAttribute('aria-current'), 'page')
   assert.equal(await page.getByLabel('Seedance 2.0 · 元 / 次', { exact: true }).count(), 0)
   await page.reload()
-  await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
+  await page.getByRole('heading', { name: '豆包账号池', exact: true }).waitFor()
   assert.ok(page.url().endsWith('#/doubao-accounts'), '刷新保留独立管理页面')
   assert.equal(cookieReads, 0, '打开独立页面不读取 Cookie 原文')
   await page.goto(`${testURL}#/cookie-management`)
-  await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
-  assert.equal(await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).getAttribute('aria-current'), 'true', '旧地址仍打开同一账号页')
-  await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).click()
+  await page.getByRole('heading', { name: '豆包账号池', exact: true }).waitFor()
+  assert.equal(await page.getByRole('complementary').getByRole('link', { name: '豆包账号池', exact: true }).getAttribute('aria-current'), 'page', '旧地址仍打开同一账号页')
+  await page.getByRole('complementary').getByRole('link', { name: '豆包账号池', exact: true }).click()
   assert.ok(page.url().endsWith('#/doubao-accounts'))
   assert.equal(await page.getByRole('button', { name: '设置账号', exact: true }).count(), 0, '空列表没有账号行操作')
   await page.getByRole('button', { name: '导入 Cookie', exact: true }).click()
@@ -257,9 +262,9 @@ try {
   assert.ok(page.url().endsWith('#/doubao-accounts'), '打开设置不离开账号管理')
   await poolDialog.getByRole('button', { name: '取消', exact: true }).click()
   assert.equal(await form.getByLabel('Cookie 内容', { exact: true }).inputValue(), 'sessionid=qa-unsaved-navigation', '同页设置不丢失 Cookie 草稿')
-  await page.getByRole('complementary').getByRole('button', { name: '用户管理', exact: true }).click()
-  await page.getByRole('complementary').getByRole('button', { name: '豆包账号管理', exact: true }).click()
-  await page.getByRole('heading', { name: '豆包账号管理', exact: true }).waitFor()
+  await page.getByRole('complementary').getByRole('link', { name: '用户管理', exact: true }).click()
+  await page.getByRole('complementary').getByRole('link', { name: '豆包账号池', exact: true }).click()
+  await page.getByRole('heading', { name: '豆包账号池', exact: true }).waitFor()
   assert.equal(await form.count(), 0, '切页卸载 Cookie 编辑内容')
   await page.getByRole('button', { name: '远程登录添加', exact: true }).click()
   await page.getByLabel('云端账号名称', { exact: true }).fill('云端测试账号')
@@ -459,7 +464,7 @@ try {
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await page.getByText('100 个服务器账号，按账号名称排序', { exact: true }).waitFor({ state: 'attached' })
   const fixedLayout = async () => Promise.all([
-    page.getByRole('region', { name: '豆包账号管理', exact: true }),
+    page.getByRole('region', { name: '豆包账号池', exact: true }),
     page.getByRole('region', { name: '网站号池账号管理', exact: true }),
     page.getByRole('search', { name: '筛选豆包账号', exact: true }),
     scrollArea,
@@ -559,8 +564,8 @@ try {
     }
   }
   assert.equal(settingsWrites + accountWrites, writesBeforeDialogs)
-  await page.getByRole('complementary').getByRole('button', { name: '账号设置', exact: true }).click()
-  assert.deepEqual(await page.getByRole('navigation', { name: '账号设置分类' }).getByRole('button').allTextContents(), ['文本服务商', '图片服务商', '视频服务商'], '账号设置不再提供豆包号池分类')
+  await page.getByRole('complementary').getByRole('link', { name: '服务商与价格', exact: true }).click()
+  assert.deepEqual(await page.getByRole('tablist', { name: '服务商类型' }).getByRole('tab').allTextContents(), ['文本服务商', '图片服务商', '视频服务商'], '账号设置不再提供豆包号池分类')
   assert.equal(await page.getByRole('button', { name: '账号池设置', exact: true }).count(), 0)
   assert.equal(await page.locator('vite-error-overlay').count(), 0)
   assert.deepEqual(errors, [])

@@ -1,0 +1,36 @@
+.field {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 360px;
+}
+.wide {
+  max-width: 480px;
+}
+
+.label {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.control {
+  position: relative;
+  display: block;
+}
+
+.icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+.control input {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 10px 5px 32px;
+}

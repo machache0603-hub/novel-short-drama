@@ -86,6 +86,7 @@
 | `docs/task-state-preview.md` | 任务块样式测试画布 |
 | `docs/image-task-errors.md` | 图片错误提示、保存校验与取回诊断 |
 | `docs/admin-usage-records.md` | 后台使用记录 |
+| `docs/admin-console-contracts.md` | 后台预留功能（权限、审计、收支、公告）接口契约 |
 | `docs/admin-model-pricing.md` | 模型价格与上游参考价 |
 | `docs/model-routing.md` | 管理分组路由 |
 | `docs/doubao-browser.md` | 豆包原生扩展与网站账号池（DB1/DB2） |
@@ -212,6 +213,22 @@ src/
 - 组件归属判断:只被一个页面用 → 放该页面的 `components/`;被多个页面用 → 提升到 `src/components/`。
 - 请求不要在页面里直接写 `fetch`,统一走 `src/api/` 封装;`logic/` 里的 hook 调 `src/api/`,
   组件不直接碰网络层。
+
+## 管理后台入口与路由
+
+侧栏分组（hash 路由，`admin/src/utils/adminRoutes.ts` 为唯一路由表，`useAdminRoute` 用 replaceState 改写旧地址）：
+
+| 分组 | 页面与地址 |
+|---|---|
+| 概览 | 数据概览 `#/overview`、收入与消费 `#/finance` |
+| 用户与运营 | 用户管理 `#/users`、余额与兑换码 `#/wallet`、使用记录 `#/usage-records`（可带 `?status&from&to&userId` 初始筛选）、站内公告 `#/announcements` |
+| 模型与渠道 | 服务商与价格 `#/providers/{text,image,video}`（缺省 image）、模型分组 `#/model-routes`、开放 API `#/video-api` |
+| 豆包渠道 | 豆包账号池 `#/doubao-accounts` |
+| 系统 | 系统设置 `#/settings/{concurrency,example,mail,registration}`、系统监控 `#/system-monitor`、操作审计 `#/audit-logs`、管理员与权限 `#/admin-roles/{roles,members}` |
+
+- 旧地址长期兼容：`#/account-settings[/text|image|video]` → `#/providers/…`；`#/account-settings/doubao-pool`、`#/cookie-management` → `#/doubao-accounts`；`#/settings` → `#/settings/concurrency`；未知地址 → `#/overview`。
+- 页面统一用 `admin/src/components/` 的 PageHeader / SectionCard / SubTabs / Toolbar / DataTable / EmptyState / ErrorBanner / Drawer；长表单用右侧抽屉，确认类保持居中 ConfirmDialog。主题三态存 `admin-theme`，侧栏折叠存 `admin-nav-collapsed`。
+- 收入与消费、站内公告、操作审计、管理员与权限为「预览」：前端与契约已就绪，后端未实现时显示「后端未接入」；`GET /api/admin/me/permissions` 未实现时按全部权限。契约见 `docs/admin-console-contracts.md`。
 
 ## 后端架构规范(backend/)
 

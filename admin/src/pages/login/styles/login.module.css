@@ -1,24 +1,87 @@
-/* 管理端登录(ADMIN GATE):漫剧造梦场令牌体系,纸面 + 顶部黛青辉光,素净卡片,明暗自动 */
+/* 管理端登录：左侧深色品牌区（与后台侧栏同色）+ 右侧表单卡片；窄屏只保留卡片。令牌见 index.css，自动明暗。 */
 .portal {
   min-height: 100vh;
+  min-height: 100dvh;
   overflow: auto;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  place-items: center;
-  padding: 48px 24px;
+  grid-template-columns: minmax(360px, 0.9fr) minmax(0, 1.1fr);
   background:
-    radial-gradient(640px 300px at 50% -80px, var(--accent-weak), transparent 70%),
+    radial-gradient(640px 300px at 70% -80px, var(--accent-weak), transparent 70%),
     var(--paper);
 }
 
+.hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 56px clamp(32px, 6vw, 88px);
+  overflow: hidden;
+  background:
+    radial-gradient(520px 360px at 0% 100%, rgb(99 102 241 / 28%), transparent 70%),
+    radial-gradient(420px 300px at 100% 0%, rgb(139 124 248 / 18%), transparent 70%),
+    var(--side-bg);
+  color: var(--side-ink);
+}
+.logo {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: linear-gradient(140deg, #8b7cf8, #4f46e5 70%);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  box-shadow: 0 10px 26px -6px rgb(99 102 241 / 70%);
+}
+.heroName {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.heroText {
+  margin: 0 0 18px;
+  color: var(--side-ink-2);
+  font-size: 15px;
+}
+.points {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--side-ink-2);
+  font-size: 14px;
+}
+.points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.points li::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #818cf8;
+  box-shadow: 0 0 0 4px rgb(129 140 248 / 18%);
+}
+
 .card {
-  width: 372px;
-  max-width: 100%;
+  align-self: center;
+  justify-self: center;
+  width: 380px;
+  max-width: calc(100% - 48px);
   min-width: 0;
+  margin: 48px 0;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 30px 30px 24px;
+  border-radius: var(--radius-lg);
+  padding: 32px 32px 24px;
   box-shadow: var(--shadow);
   animation: rise 0.4s ease-out both;
 }
@@ -38,25 +101,39 @@
 .brandName {
   margin: 0;
   white-space: nowrap;
-  font-family: var(--serif);
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 .brandTag {
   white-space: nowrap;
-  font-size: 10px;
-  letter-spacing: 0.24em;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--accent-ink);
-  border: 1px solid var(--line);
+  background: var(--accent-weak);
   border-radius: 999px;
   padding: 2px 9px;
 }
 
 .sub {
-  margin: 6px 0 22px;
-  font-size: 12px;
+  margin: 6px 0 24px;
+  font-size: 13px;
   color: var(--ink-3);
+}
+
+@media (max-width: 900px) {
+  .portal {
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    padding: 32px 16px;
+  }
+  .hero {
+    display: none;
+  }
+  .card {
+    max-width: 100%;
+    margin: 0;
+  }
 }
 
 .field {

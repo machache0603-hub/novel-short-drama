@@ -1,0 +1,48 @@
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 28%, transparent);
+  border-radius: var(--radius);
+  background: var(--red-weak);
+  color: var(--red-ink);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.banner[data-tone='warning'] {
+  border-color: color-mix(in srgb, var(--amber) 32%, transparent);
+  background: var(--amber-weak);
+  color: var(--amber-ink);
+}
+
+.icon {
+  flex: none;
+  margin-top: 3px;
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.retry {
+  flex: none;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.retry:hover:not(:disabled) {
+  background: var(--surface);
+}
+.retry:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

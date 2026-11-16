@@ -1,0 +1,32 @@
+/* 收支折线：系列色只来自 --ch1 / --ch2；文字用墨色令牌 */
+.wrap { display: grid; gap: 10px; min-width: 0; }
+.legendRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--ink-2); font-size: 12px; }
+.legend span, .tooltip span { display: inline-flex; align-items: center; gap: 6px; }
+.incomeKey, .consumptionKey { flex: none; width: 10px; height: 3px; border-radius: 2px; }
+.incomeKey { background: var(--ch1); }
+.consumptionKey { background: var(--ch2); }
+.tableToggle { min-height: 28px; padding: 0 10px; border: 1px solid var(--btn-line); border-radius: 7px; color: var(--ink-2); font-size: 12px; }
+.tableToggle:hover, .tableToggle[aria-pressed='true'] { background: var(--surface-2); color: var(--ink); }
+.plot { position: relative; }
+.svg { display: block; width: 100%; height: auto; overflow: visible; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.tick { fill: var(--ink-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.income, .consumption { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.income { stroke: var(--ch1); }
+.consumption { stroke: var(--ch2); }
+.incomeDot, .consumptionDot { stroke: var(--surface); stroke-width: 2; }
+.incomeDot { fill: var(--ch1); }
+.consumptionDot { fill: var(--ch2); }
+.crosshair { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.endLabel { fill: var(--ink-2); font-size: 11px; font-weight: 600; }
+.hit { fill: transparent; cursor: crosshair; }
+.hit:focus { outline: none; }
+.hit:focus-visible { fill: color-mix(in srgb, var(--accent) 8%, transparent); }
+.tooltip { position: absolute; top: 8px; left: var(--tip-left, 0); transform: translateX(-50%); display: grid; gap: 3px; min-width: 150px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 12px; box-shadow: var(--shadow); pointer-events: none; }
+.tooltip strong { margin-left: auto; padding-left: 10px; font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+.tableWrap { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.tableWrap table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tableWrap th { position: sticky; top: 0; padding: 8px 12px; background: var(--surface-2); color: var(--ink-3); text-align: left; }
+.tableWrap td { padding: 7px 12px; border-top: 1px solid var(--line); }

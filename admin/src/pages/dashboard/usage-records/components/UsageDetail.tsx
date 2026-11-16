@@ -27,7 +27,7 @@ export default function UsageDetail({ record, busy, error, copied, checkedAt, se
   return (
     <dialog className={styles.dialog} ref={setDialogEl} onCancel={onClose} aria-labelledby="usage-detail-title">
       <header className={styles.detailHeader}>
-        <div><small>REQUEST DETAIL</small><h2 id="usage-detail-title">请求详情</h2></div>
+        <div><small>使用记录</small><h2 id="usage-detail-title">请求详情</h2></div>
         <div className={styles.actions}><button onClick={onRefresh} disabled={busy}>刷新详情</button><button autoFocus onClick={onClose} aria-label="关闭请求详情">关闭</button></div>
       </header>
       <div className={styles.detailBody}>

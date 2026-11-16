@@ -1,6 +1,7 @@
 .control { position: relative; flex: 1; min-width: 0; }
 .control .trigger, .control .option { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 38px; text-align: left; font-size: 13px; font-weight: 400; box-shadow: none; }
-.control .trigger { padding: 7px 10px; border-radius: var(--radius-sm); }
+.control .trigger { padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs); }
+.control .trigger:hover:not(:disabled) { border-color: var(--btn-hover-line); }
 .control .trigger[aria-expanded=true] { border-color: var(--accent); box-shadow: var(--ring); }
 .control .trigger:disabled { opacity: 1; color: var(--ink-2); cursor: default; }
 .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
