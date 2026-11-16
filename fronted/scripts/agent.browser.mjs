@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '../../services/doubao-host/node_modules/playwright/index.mjs'
 const root = fileURLToPath(new URL('../dist', import.meta.url)), artifacts = resolve(tmpdir(), 'novel-agent-qa')
 mkdirSync(artifacts, { recursive: true })
-const owner = 99897, workflowId = 'wf_agent_fixture', errors = [], consoleErrors = [], results = [], threads = new Map(), waits = new Map()
+const owner = 99897, workflowId = 'wf_agent_fixture', errors = [], consoleErrors = [], results = [], threads = new Map(), waits = new Map(), saves = []
 const graph = { id: workflowId, name: '智能助手验收', updatedAt: '2026-11-16T00:00:00Z', nodes: [{ id: 'text-fixture', title: '原任务', role: 'work', io: false, icon: 'custom', x: 600, y: 350, model: 'test', input: '本地正文', instructions: '', reads: [], writes: [] }], edges: [], groups: [] }
 const server = createServer(async (req, res) => {
   try {
@@ -31,19 +31,23 @@ const server = createServer(async (req, res) => {
         assert.equal(body.page, 'storyboard-flow'); assert.ok(!JSON.stringify(body.context).includes('本地正文'), 'prompt leaked in context')
         const callId = 'call-' + thread.messages.length
         const promise = new Promise(resolve => waits.set(callId, resolve))
-        const analyze = body.content.includes('分析')
-        event({ type: 'tool_call', runId: 'fixture-run', call: { id: callId, name: analyze ? 'canvas.summary' : 'docs.search', arguments: analyze ? {} : { query: '连接任务和断开连线' } }, risk: 'read' })
+        const analyze = body.content.includes('分析'), edit = body.content.includes('修改画布')
+        if (edit) assert.equal(body.mode, 'operate')
+        const commands = [{ type: 'update_node', id: 'text-fixture', title: '助手修改', input: '助手正文' }, { type: 'create_node', kind: 'work', id: 'new-task', title: '助手新任务', input: '新正文' }, { type: 'connect', from: 'text-fixture', to: 'new-task' }, { type: 'group', ids: ['text-fixture','new-task'], name: '助手分组' }, { type: 'arrange' }]
+        event({ type: 'tool_call', runId: 'fixture-run', call: { id: callId, name: edit ? 'canvas.apply_commands' : analyze ? 'canvas.summary' : 'docs.search', arguments: edit ? { commands } : analyze ? {} : { query: '连接任务和断开连线' } }, risk: edit ? 'edit' : 'read' })
         const tool = await promise
-        if (analyze) { assert.equal(tool.total, 1); assert.equal(tool.counts.work, 1); assert.ok(!JSON.stringify(tool).includes('本地正文')); results.push('canvas.summary reads metadata without prompts') }
+        if (edit) { assert.ok(tool.undoId); results.push('confirmed command group returns undoId') }
+        else if (analyze) { assert.equal(tool.total, 1); assert.equal(tool.counts.work, 1); assert.ok(!JSON.stringify(tool).includes('本地正文')); results.push('canvas.summary reads metadata without prompts') }
         else { assert.ok(tool.sections?.some(item => item.section === 'ports')); results.push('docs.search returns live guide sections') }
         event({ type: 'tool_result', text: callId })
-        const text = analyze ? '当前画布共有 1 个任务。' : '从连接点拖到目标任务即可连线。查看[连接任务](#/docs?topic=workflow&section=ports)。'
+        const text = edit ? '已按确认修改画布。' : analyze ? '当前画布共有 1 个任务。' : '从连接点拖到目标任务即可连线。查看[连接任务](#/docs?topic=workflow&section=ports)。'
         for (const part of [text.slice(0, 12), text.slice(12)]) event({ type: 'text_delta', text: part })
         thread.messages.push({ id: 'a-' + thread.messages.length, role: 'assistant', content: text }); thread.costMicros += 12
         event({ type: 'done', thread }); return res.end()
       }
     }
     if (path.startsWith('/api/')) {
+      if ((path === `/api/workflows/${workflowId}` || path === `/api/workflows/${workflowId}/canvas`) && req.method === 'PUT') { saves.push(body); Object.assign(graph, body); return json(null) }
       if (req.method !== 'GET' && !path.endsWith('/media-manifest')) throw Error('Unexpected mutation ' + path)
       if (path === '/api/users/me') return json({ id: owner, nickname: '验收用户', role: 'user' })
       if (path === '/api/workflows') return json([{ id: workflowId, name: graph.name, nodeCount: 1 }])
@@ -73,6 +77,17 @@ try {
   await page.screenshot({ path: resolve(artifacts, 'agent-dark-floating-1440.png') })
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('分析当前画布'); await page.getByRole('button', { name: '发送 ↑', exact: true }).click()
   await panel.getByText('当前画布共有 1 个任务。', { exact: true }).waitFor()
+  await panel.getByRole('button', { name: '操作画布', exact: true }).click()
+  await page.getByRole('textbox', { name: '向智能助手提问' }).fill('请修改画布'); await page.getByRole('button', { name: '发送 ↑', exact: true }).click()
+  await panel.getByText('操作预览', { exact: true }).waitFor(); assert.equal(graph.nodes[0].title, '原任务'); assert.equal(graph.nodes.length, 1); assert.equal(saves.length, 0)
+  await page.screenshot({ path: resolve(artifacts, 'agent-command-preview.png') })
+  await panel.getByRole('button', { name: '应用', exact: true }).click(); await panel.getByText('已按确认修改画布。', { exact: true }).waitFor()
+  await page.waitForFunction(() => !!document.querySelector('[data-node-title]') && document.body.textContent.includes('助手修改'))
+  assert.equal(graph.nodes.length, 2); assert.equal(graph.nodes.find(node => node.id === 'text-fixture').input, '助手正文'); assert.equal(graph.edges.length, 1); assert.equal(graph.groups.length, 1)
+  await panel.getByRole('button', { name: '撤销', exact: true }).click()
+  await page.waitForFunction(() => !document.querySelector('[data-node-title]')?.textContent.includes('助手修改'))
+  for (let i = 0; i < 100 && graph.nodes[0].title !== '原任务'; i++) await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(graph.nodes.length, 1); assert.equal(graph.nodes[0].title, '原任务'); assert.equal(graph.nodes[0].input, '本地正文'); assert.equal(graph.edges.length, 0); assert.equal(graph.groups.length, 0); assert.ok(saves.length >= 2)
   await panel.getByRole('button', { name: '停靠', exact: true }).click(); const dock = await panel.boundingBox(); assert.equal(dock.x, 1020); assert.equal(dock.height, 900)
   assert.ok(await page.locator('[data-node-id="text-fixture"]').count()); await page.screenshot({ path: resolve(artifacts, 'agent-dark-docked-1440.png') })
   await page.keyboard.press('Escape'); assert.equal(await panel.count(), 0); await page.keyboard.press('Control+j'); await panel.waitFor()

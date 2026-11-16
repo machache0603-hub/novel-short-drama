@@ -508,7 +508,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		seen := map[string]bool{}
 		for _, c := range result.Message.Calls {
 			tool, ok := available[c.Name]
-			if !ok || seen[c.ID] || c.ID == "" || validateJSON(tool.Input, c.Arguments) != nil {
+			if !ok || seen[c.ID] || c.ID == "" || s.registry.validateCall(tool, c.Arguments) != nil {
 				return ErrTool
 			}
 			seen[c.ID] = true

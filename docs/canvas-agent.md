@@ -22,6 +22,16 @@ agent 模块按页面和模式选择代码中的技能，工具具有 side/risk/
 
 阶段 2 验证：agent Go 定向测试和 vet 通过，前端 3 项 agent 测试、lint/build 通过。隔离浏览器新增“分析当前画布 → canvas.summary → 回答”通过，确认上下文及摘要无提示词全文。尚未完成最终 Linux 全量/race/迁移检查。
 
+## 第三阶段：预览与编辑
+
+canvas-edit 仅在 operate 注册 canvas.apply_commands（edit / client / always），没有任何 generate 工具。支持 create_node/update_node/connect/disconnect/delete_nodes/group/arrange/focus/select；新任务的临时 id 可供同组后续命令引用。字段白名单禁止素材/凭据/账务字段和未知操作，服务器与浏览器均校验。
+
+命令总线只通过页面宿主调用原有创建、改标题/正文/参数、连线/断线、分组与整理函数。预校验复用 connectCanvasNodes、disconnectReferenceSource、editableInputPatch、videoParameterError 和 imageParameterView。应用前提交编辑器草稿；预览后图或草稿有变化则拒绝，必须重新预览。只读、样式示例、运行/上传阶段和只读展示块禁止修改；超过十个任务的删除需再点确认。较保守地在当前画布有生成时暂停整组修改，避免运行中结构变化。
+
+useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 view edit）只记录一个带标识的 EditStep，异常整组回退；原来的 Ctrl+Z/重做逻辑不变。卡片撤销只允许回退自己的最近一步，后续用户编辑不被误撤销；保存仍调用原 doSave 队列，失败保留未保存提示。生成和账务不属于编辑历史。
+
+阶段 3 验证：命令校验、预览无副作用、真实历史一步撤销/重做、事务失败回退、编辑器草稿冲突、只读/运行锁、删除二次确认通过；原编辑历史六项回归通过。隔离浏览器实际运行“更新正文和标题＋新建任务＋连接＋分组＋整理 → 预览 → 应用 → 卡片撤销 → 两次自动保存”，整组恢复原图和原正文。类型检查、lint/build、agent Go 定向测试通过。
+
 ## 本地验收
 
 - `go test ./internal/modules/agent ./internal/modules/workflow/providers/ai`：协议、工具上限、超时、停止、断线、存储限制、权限、参数和设置 revision。

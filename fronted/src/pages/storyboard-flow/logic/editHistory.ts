@@ -1,7 +1,7 @@
 import type { EditableGraph, FlowEdge } from './types'
 import type { SavedCanvasViewport } from './canvasViewport'
 
-export interface EditStep { before: EditableGraph; after: EditableGraph; beforeView?: SavedCanvasViewport; afterView?: SavedCanvasViewport }
+export interface EditStep { id?: string; before: EditableGraph; after: EditableGraph; beforeView?: SavedCanvasViewport; afterView?: SavedCanvasViewport }
 export interface EditHistory { past: EditStep[]; future: EditStep[] }
 export const EDIT_HISTORY_LIMIT = 100
 

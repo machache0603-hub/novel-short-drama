@@ -1,6 +1,9 @@
 import { TASK_STATE_PREVIEW, taskStatePreviewViews } from './taskStatePreview'
 import { summarizeCanvas } from './agent/canvasContext'
 import { executeCanvasRead } from './agent/canvasTools'
+import { createCanvasCommandBus, type CanvasCommand, type CommandHost } from './agent/canvasCommandBus'
+import { validateCanvasParameters } from './agent/canvasParameters'
+import { listImageModels } from '../../../api/workflow'
 import type { AgentRegistration } from '../../../components/Agent/logic/types'
 import { useCanvasImageRatios } from './useCanvasImageRatios'
 import { resumeCanvasVideo, retryCanvasVideo } from '../../../api/canvasVideo'
@@ -411,7 +414,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
 
   /* ---------- 画布几何(命令式) ---------- */
 
-  const travelGraph = useStableEvent((redo: boolean) => {
+  const travelGraph = useStableEvent((redo: boolean, expectedId?: string) => {
     if (!loaded || !wfId || statePreview || isAdminView()) return
     if (runStarting || runStartPendingRef.current || runStatus === 'running' || workflowGraph.readGraph().nodes.some(imageRunActive) || referenceUploadRef.current || taskImageUploadsRef.current) {
       showToast('请等待任务提交、生成或素材上传完成后再撤销 / 重做')
@@ -422,9 +425,9 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     flushFrame()
     clearAlignmentGuides()
     flushEditorDrafts()
-    const result = workflowGraph.travel(redo)
-    if (!result) { showToast(redo ? '没有可重做的操作' : '没有可撤销的操作'); return }
-    if (result.conflict) { showToast('任务已收到新的修改，无法撤销 / 重做这一步；当前内容已保留'); return }
+    const result = workflowGraph.travel(redo, expectedId)
+    if (!result) { if (expectedId) throw new Error('此操作已撤销或不是最近一步，请使用画布撤销快捷键'); showToast(redo ? '没有可重做的操作' : '没有可撤销的操作'); return }
+    if (result.conflict) { if (expectedId) throw new Error('此操作之后已有新的编辑，请先使用 Ctrl+Z 撤销较新的编辑'); showToast('任务已收到新的修改，无法撤销 / 重做这一步；当前内容已保留'); return }
     openingRef.current++
     inspectionSequence.current++
     graphRef.current = { nodes: result.graph.nodes, edges: result.graph.edges }
@@ -488,9 +491,13 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const ids = ctxMenu?.kind === 'selection' ? new Set(ctxMenu.nodeIds) : multiSelected.size ? multiSelected : new Set(selected ? [selected] : [])
     setCtxMenu(null)
     if (!ids.size) { showToast('请先 Ctrl / ⌘ 点选或框选任务'); return }
+    createGroupFor([...ids])
+  }
+  function createGroupFor(ids: string[], title?: string) {
+    const selectedIds = new Set(ids)
     const existing = workflowGraph.readGraph().groups
-    if (existing.some(group => group.nodeIds.some(id => ids.has(id)))) { showToast('选中的任务已属于分组，请先解散原分组'); return }
-    const name = `分组 ${existing.length + 1}`
+    if (existing.some(group => group.nodeIds.some(id => selectedIds.has(id)))) { showToast('选中的任务已属于分组，请先解散原分组'); return }
+    const name = title || `分组 ${existing.length + 1}`
     setGroups([...existing, { id: `group_${newNodeId()}`, name, nodeIds: [...ids], collapsed: false }])
     showToast(`已创建「${name}」，拖动组标题可整体移动`)
   }
@@ -3545,6 +3552,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     } else {
       showToast(io ? `已添加「${seed.title}」直通块,单击可粘贴/查看内容` : `已添加节点「${seed.title}」，请连接上游任务或填写输入`)
     }
+    return node.id
   }
 
   function addNode(seed: NodeSeed, initialize = false, imagePresetId?: string | null) {
@@ -4577,7 +4585,60 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     visible: workflowGraph.readGraph().nodes.filter(node => { const box = nodeGeometry(node.id); if (!box) return false; const z = zoomRef.current, p = panRef.current, size = viewportRef.current.size; return box.x*z+p.x < size.width && (box.x+box.width)*z+p.x > 0 && box.y*z+p.y < size.height && (box.y+box.height)*z+p.y > 0 }).slice(0,50).map(node => node.id),
   }))
   const agentSummarize = useStableEvent(() => summarizeCanvas(agentSnapshot()))
-  const agentExecute = useStableEvent((call: import('../../../api/agent').AgentCall) => executeCanvasRead(call, { snapshot: agentSnapshot, scope: agentScope, searchIndex: loadCanvasSearchDetails }))
+  const agentBlocked = useStableEvent(() => !loaded || !wfId || isAdminView() || statePreview ? '当前画布只读或尚未打开，不能应用操作' : runStarting || runStartPendingRef.current || runStatus === 'running' || referenceUploadRef.current || taskImageUploadsRef.current || canvasUploads.isBusy() ? '请等待当前提交、生成或上传结束后再修改画布' : '')
+  const agentSeed = useStableEvent((kind: NodeRole, id: string): FlowNode => {
+    const seed = ROLE_SEEDS[kind]
+    return { id, role: kind, title: seed.title, icon: seed.icon ?? 'custom', io: seed.io ?? false, x:0, y:0, ...settingsForNewTask(seed), instructions: seed.instructions ?? '', instr: seed.instr ?? '', input:'', reads:[], writes:[] }
+  })
+  const agentValidateNode = useStableEvent((node: FlowNode, command: Extract<CanvasCommand, {type:'create_node'|'update_node'}>) => validateCanvasParameters(node, command, { text:models, video:videoModels, image:userId ? imageModelCatalogs.current.get(userId) ?? [] : [] }))
+  const agentExecuteCommand = useStableEvent((command: CanvasCommand, aliases: Map<string,string>) => {
+    const resolve = (id: string) => aliases.get(id) ?? id
+    const graph = workflowGraph.readGraph(); graphRef.current = { nodes:graph.nodes, edges:graph.edges }
+    switch(command.type) {
+      case 'create_node': {
+        const kind = command.kind === 'text' ? 'work' : command.kind, center = canvasCenterPosition(), position = command.position ?? {x:center.worldX,y:center.worldY}
+        const id = addNodeAt(ROLE_SEEDS[kind],position.x,position.y)
+        if (!id) throw new Error('创建任务失败')
+        if (command.id) aliases.set(command.id,id)
+        graphRef.current = { nodes:workflowGraph.readGraph().nodes, edges:workflowGraph.readGraph().edges }
+        agentExecuteCommand({ type:'update_node',id,title:command.title,input:command.input,model:command.model,params:command.params },aliases)
+        break
+      }
+      case 'update_node': {
+        const id = resolve(command.id), node = graph.nodes.find(item=>item.id===id); if (!node) throw new Error('任务已不存在')
+        if (command.title !== undefined) updateTitle(id,command.title)
+        if (command.model !== undefined) { if (node.role==='video') updateVideoModelRef(id,command.model); else if (node.role==='image') updateImageModel(id,command.model); else updateModel(id,command.model) }
+        if (command.input !== undefined) { if (node.role==='image') updateImageConfig(id,{prompt:command.input}); else updateInput(id,command.input) }
+        if (command.params) { if (node.role==='video') updateVideoParams(id,command.params); else if (node.role==='image') updateImageConfig(id,command.params) }
+        break
+      }
+      case 'connect': { const connected=connectCanvasNodes(graph.nodes,graph.edges,resolve(command.from),resolve(command.to),'right','left'); if (!connected.nodes || !connected.edges) throw new Error(connected.error); setNodes(connected.nodes); setEdges(connected.edges); break }
+      case 'disconnect': disconnectReference(resolve(command.to),resolve(command.from)); break
+      case 'delete_nodes': performRemoveNodes(new Set(command.ids.map(resolve))); break
+      case 'group': createGroupFor(command.ids.map(resolve),command.name); break
+      case 'arrange': arrangeNodes(); break
+      case 'focus': focusTask(resolve(command.id)); break
+      case 'select': setSelected(null);setSelectedEdge(null);setMultiSelected(new Set(command.ids.map(resolve))); break
+    }
+  })
+  const agentTransaction = useStableEvent((apply:()=>void) => {
+    workflowGraph.flush()
+    try { return workflowGraph.transact(apply) } finally {
+      const graph = workflowGraph.readGraph(); graphRef.current={nodes:graph.nodes,edges:graph.edges}; edgesRef.current=graph.edges
+      posRef.current=new Map(graph.nodes.map(node=>[node.id,{x:node.x,y:node.y}]))
+      for (const node of graph.nodes) positionNode(node.id)
+      redrawCanvasEdges(); setSettingsOpen(false);setInputNodeId(null);setInstrNodeId(null);setMention(null)
+    }
+  })
+  const agentUndo = useStableEvent((id:string) => { const blocked=agentBlocked();if(blocked)throw new Error(blocked); if(!id)throw new Error('此组只包含视图操作，没有可撤销的内容修改');travelGraph(false,id) })
+  const agentExecute = useStableEvent(async (call: import('../../../api/agent').AgentCall) => {
+    if (call.name !== 'canvas.apply_commands') return executeCanvasRead(call, { snapshot: agentSnapshot, scope: agentScope, searchIndex: loadCanvasSearchDetails })
+    const scope=agentScope()
+    if (userId && !imageModelCatalogs.current.has(userId)) { const models=await listImageModels(); if(scope!==agentScope())throw new Error('画布已切换'); imageModelCatalogs.current.set(userId,models.list) }
+    flushEditorDrafts(); workflowGraph.flush()
+    const host:CommandHost={scope:agentScope,graph:workflowGraph.readGraph,blocked:agentBlocked,locked:resultVersionLocked,seed:agentSeed,validateNode:agentValidateNode,flushDrafts:flushEditorDrafts,transact:agentTransaction,execute:agentExecuteCommand,undo:agentUndo,save:()=>doSave()}
+    return createCanvasCommandBus(host).preview(call.arguments.commands)
+  })
   const scopedVideoHint = runActivityReason(nodes, { status: legacyRunStatus, states: workflowRunStates })
   const baseNodeViews = useMemo(() => buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns: videoRuns.runs, videoSubmitting: videoRuns.submitting, exclusiveRunStatus: legacyRunStatus, videoActivityHint: scopedVideoHint, referenceUploadingNodeId: referenceUploading ? referenceUploadNodeId : '', selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges }), [nodes, nodeById, upstreamIdsByNode, runStates, runStatus, runId, videoRuns.runs, videoRuns.submitting, legacyRunStatus, scopedVideoHint, referenceUploading, referenceUploadNodeId, selected, multiSelected, settingsOpen, instrNodeId, inputNodeId, renamingNodeId, modelNames, videoModelNames, imageSizes, edges])
   const liveNodeViews = useMemo(() => baseNodeViews.map(node => withVideoSubmissionFeedback({...node,resultCount:resultHistory.ready || node.role === 'image' || node.role === 'video' ? (resultHistory.results.get(node.id)?.length ?? 0) : undefined}, videoRuns.feedback.get(node.id) ?? (runFeedback?.workflowId === wfId && runFeedback.nodeId === node.id ? runFeedback.message : undefined))), [baseNodeViews,resultHistory.results,resultHistory.ready,runFeedback,wfId,videoRuns.feedback])

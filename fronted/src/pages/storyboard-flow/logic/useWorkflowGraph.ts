@@ -10,7 +10,10 @@ export function useWorkflowGraph() {
   const current = useRef(graph)
   const history = useRef<EditHistory>({ past: [], future: [] })
   const pending = useRef<EditStep | null>(null)
+  const transactionDepth = useRef(0)
+  const transactionSequence = useRef(0)
   const flush = useCallback(() => {
+    if (transactionDepth.current) return
     if (!pending.current) return
     history.current = recordEdit(history.current, { ...pending.current, after: current.current })
     pending.current = null
@@ -47,8 +50,9 @@ export function useWorkflowGraph() {
     history.current = { past: [], future: [] }
     change(next, false)
   }, [change])
-  const travel = useCallback((redo: boolean) => {
+  const travel = useCallback((redo: boolean, expectedId?: string) => {
     flush()
+    if (expectedId && history.current.past.at(-1)?.id !== expectedId) return { conflict: true as const }
     const result = travelEdit(history.current, current.current, redo)
     if (result && !result.conflict) {
       history.current = result.history
@@ -58,9 +62,19 @@ export function useWorkflowGraph() {
   }, [change, flush])
   const beginViewEdit = useCallback((view: SavedCanvasViewport) => {
     flush()
+    if (transactionDepth.current && pending.current) { pending.current.beforeView ??= view; return }
     pending.current = { before: current.current, after: current.current, beforeView: view }
     queueMicrotask(flush)
   }, [flush])
   const endViewEdit = useCallback((view: SavedCanvasViewport) => { if (pending.current) pending.current.afterView = view }, [])
-  return { ...graph, setNodes, syncNodes, setEdges, setGroups, resetGraph, readGraph, travel, flush, beginViewEdit, endViewEdit }
+  const transact = useCallback((apply: () => void) => {
+    if (transactionDepth.current) throw new Error('不能嵌套画布事务')
+    flush()
+    const before = current.current, id = `agent-edit-${++transactionSequence.current}`
+    pending.current = { id, before, after: before }; transactionDepth.current++
+    try { apply() } catch (error) { pending.current = null; current.current = before; publish(before); throw error }
+    finally { transactionDepth.current--; flush() }
+    return history.current.past.at(-1)?.id === id ? id : ''
+  }, [flush])
+  return { ...graph, setNodes, syncNodes, setEdges, setGroups, resetGraph, readGraph, travel, flush, beginViewEdit, endViewEdit, transact }
 }
