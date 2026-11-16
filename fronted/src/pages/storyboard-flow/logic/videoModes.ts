@@ -22,6 +22,13 @@ export function currentVideoMode(model: ApiVideoModel | undefined, params: Video
   return modes.find((mode) => mode.id === id)
 }
 
+// 提交预检、批次及参考图匹配共用既有规则；画布协议按 core.js 的 UTF-16 长度校验。
+export function videoPromptLengthError(text: string, model: ApiVideoModel | undefined, params: VideoParams) {
+  if (isCanvasVideoModel(model) && text.length > 4000) return '画布协议提示词最多 4000 字符。'
+  const mode = currentVideoMode(model, params)
+  return mode?.promptMax && Array.from(text).length > mode.promptMax ? `提示词超过 ${mode.promptMax} 字` : ''
+}
+
 export function videoModeOptions(modes: ApiVideoMode[], value: string) {
   // Mode ids determine both the request contract and the input layout. Keep
   // these labels stable when an older provider returns a stale display name.

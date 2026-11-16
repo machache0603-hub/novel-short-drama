@@ -3,7 +3,7 @@ import type { FlowEdge, FlowNode, NodeRun } from './types'
 import type { RunCheck, RunIssue } from './runPreflight'
 import { assembleEffectiveInput } from './nodeViews'
 import { hasVideoInputOverride } from './taskInput'
-import { collectVideoReferences, currentVideoMode, videoParameterError, videoReferenceError } from './videoModes'
+import { collectVideoReferences, currentVideoMode, videoParameterError, videoReferenceError, videoPromptLengthError } from './videoModes'
 import type { VideoReference } from './videoModes'
 import { composerMedia } from './composerMedia'
 import { isCanvasVideoModel } from './videoExecutionAdapters'
@@ -144,7 +144,7 @@ export function checkIndependentVideo(input: IndependentVideoInput, models: ApiV
       if (known) {
         const text = assembleEffectiveInput(node, byId, upstream, input.states), referenceText = effectiveVideoReferenceText(input)
         if (!text.trim()) add('视频提示词为空，请填写输入内容。', '输入')
-        if (isCanvasVideoModel(model) && text.length > 4000) add('画布协议提示词最多 4000 字符。', '输入')
+        if (isCanvasVideoModel(model)) add(videoPromptLengthError(text, model, node.video ?? {}), '输入')
         for (const match of referenceText.matchAll(/\{\{参考图:([^}]+)\}\}/g)) if (!refs.some(ref => ref.assetId === match[1] || ref.previousAssetIds?.includes(match[1]))) add('输入引用的参考图已不在本次素材中，请重新选择图片。', '引用')
         for (const match of referenceText.matchAll(/\{\{图片:([^:}]+):([^}]+)\}\}/g)) {
           const source = byId.get(match[1])

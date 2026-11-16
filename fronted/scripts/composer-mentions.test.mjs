@@ -18,7 +18,7 @@ const { mentionReferencePatch } = load(resolve(root, 'mentionReferencePatch.ts')
 const image = (id, size = 100) => ({ assetId: id, name: id + '.png', kind: 'img', mime: 'image/png', size })
 const model = { protocol: 'doubao-browser', modes: [{ id: 'omni', imageMax: 9 }] }
 const video = { id: 'video', role: 'video', input: '保留正文', attachments: [image('own')] }
-const source = { id: 'source', role: 'image', attachments: [image('linked')] }
+const source = { id: 'source', title: '连线图片', role: 'image', attachments: [image('linked')] }
 const edges = [{ from: 'source', to: 'video' }]
 test('linked, existing and duplicate assets stay deduplicated; source graph is untouched', () => {
   const before = structuredClone([video, source, edges])

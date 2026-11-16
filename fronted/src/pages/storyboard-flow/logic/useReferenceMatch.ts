@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react'
 import type { FlowController } from './useStoryboardFlow'
 import type { MatchCandidate, MatchRow, ReferenceMatchPlan } from './referenceMatch'
-import { chooseReferenceCandidate, previewReferenceReplacement, referenceRowPending, stagedReferenceCandidate } from './referenceMatch'
+import { chooseReferenceCandidate, previewReferenceMatch, referenceMatchLengthError, referenceRowKind, referenceRowPending, stagedReferenceCandidate } from './referenceMatch'
+import { REFERENCE_MAPPING_GROUPS, type ReferenceMappingKind } from './referenceMappingBlock'
 import { assetPreviewUrl, assetRawUrl, prepareAssetDownload } from '../../../api/asset'
 
 function candidateView(candidate: MatchCandidate, i: number) {
@@ -23,7 +24,9 @@ export function useReferenceMatch(flow: FlowController, nodeId: string) {
   useEffect(() => { currentFlow.current = flow }, [flow])
   const closeOwnedPicker = useRef<(() => void) | null>(null)
   useEffect(() => () => { validation.current?.abort(); closeOwnedPicker.current?.() }, [flow.wfId, nodeId])
-  const replacement = useMemo(() => plan ? previewReferenceReplacement(plan) : null, [plan])
+  const replacement = useMemo(() => plan ? previewReferenceMatch(plan) : null, [plan])
+  const target = flow.nodes.find(node => node.id === nodeId)
+  const lengthError = replacement?.hasMappings ? referenceMatchLengthError(replacement.text, target, flow.videoModels.find(model => model.ref === target?.model)) : ''
   const previewSegments = useMemo(() => {
     const names = new Map(plan?.rows.flatMap(row => row.candidates.map(candidate => [candidate.assetId, candidate.title] as const)))
     return replacement?.segments.map(segment => ({ ...segment, text: segment.text.replace(/\{\{图片:[^:{}]+:([^{}]*)\}\}/g, '@$1')
@@ -40,6 +43,9 @@ export function useReferenceMatch(flow: FlowController, nodeId: string) {
     const decision = patch.enabled === false ? { skipped: true } : patch.enabled === true || patch.selected ? { skipped: false, enabled: true } : {}
     setPlan(previous => previous && ({ ...previous, rows: previous.rows.map((row, i) => i === index ? { ...row, ...patch, ...decision } : row) }))
     setError('')
+  }
+  function changeKind(index: number, value: string) {
+    if (REFERENCE_MAPPING_GROUPS.some(group => group.kind === value)) update(index, { kind: value as ReferenceMappingKind })
   }
   function choose(index: number, candidate: MatchCandidate) {
     if (!plan || busy) return
@@ -63,6 +69,7 @@ export function useReferenceMatch(flow: FlowController, nodeId: string) {
   }
   async function confirm() {
     if (!plan || validation.current) return
+    if (lengthError) { setError(lengthError); return }
     const controller = new AbortController(); validation.current = controller; setBusy(true); setError('')
     try {
       // 只做有时限的权限/类型 HEAD 核验，不下载或上传图片正文。
@@ -83,7 +90,7 @@ export function useReferenceMatch(flow: FlowController, nodeId: string) {
     const chosen = candidates.find(candidate => candidate.key === row.selected)
     const pending = referenceRowPending(row)
     const status = row.skipped ? '本条不引用图片' : row.manualSelection && chosen ? '已选图 · 待确认' : row.manualOnly ? chosen ? '已选图 · 待确认' : '待指定图片' : row.fuzzy ? chosen ? '已选图 · 待确认' : candidates.length ? '模糊匹配 · 待选图' : '未找到图片' : row.matched ? chosen ? '名称匹配' : candidates.length ? '同名图片 · 待选图' : '未找到图片' : '手动添加'
-    return { ...row, index, candidates, status, pending, replacementCount: replacement?.fileCounts.get(row.selected) ?? 0, insertionCount: replacement?.nameCounts.get(row.selected) ?? 0, chosen }
+    return { ...row, kind: referenceRowKind(row, plan!.prompt), index, candidates, status, pending, replacementCount: replacement?.fileCounts.get(row.selected) ?? 0, insertionCount: replacement?.nameCounts.get(row.selected) ?? 0, chosen }
   }) ?? []
   const terms = query.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const visibleRows = terms.length ? rows.filter(row => {
@@ -95,6 +102,6 @@ export function useReferenceMatch(flow: FlowController, nodeId: string) {
   const pickerTerms = pickerQuery.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const pickerItems = (plan?.available ?? []).filter(candidate => pickerTerms.every(term => [candidate.title, candidate.fileName, candidate.name].some(name => name.normalize('NFKC').toLocaleLowerCase().includes(term))))
   return { plan, assetPicking, busy, selecting, selectedRow: selecting === null ? null : rows[selecting], openManual, choose, openAssets, back: () => setSelecting(null), pickerQuery, searchPicker: (q: string) => { setPickerQuery(q); setPickerLimit(40) }, pickerItems: pickerItems.slice(0, pickerLimit).map(candidateView), pickerTotal: pickerItems.length, morePicker: () => setPickerLimit(limit => limit + 40), previewSegments, pendingCount, showAll, toggleShowAll: () => setShowAll(value => !value), replacementCount: replacement?.fileCount ?? 0, insertionCount: replacement?.nameCount ?? 0, changeCount: replacement?.count ?? 0, conflict: replacement?.conflicts[0], rows: visibleRows, total: rows.length, query, setQuery, clearSearch: () => setQuery(''), hiddenSelectedCount, error, open, close, update, confirm, setDialogEl, onKeyDown, onCancel,
-    count: rows.filter(row => row.enabled).length,
+    count: rows.filter(row => row.enabled).length, kindOptions: REFERENCE_MAPPING_GROUPS.map(group => ({ value: group.kind, label: group.kind === 'other' ? '其他' : group.label })), changeKind, lengthError,
     stopPropagation: (event: SyntheticEvent) => event.stopPropagation() }
 }

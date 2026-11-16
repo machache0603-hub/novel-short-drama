@@ -1,6 +1,6 @@
 import type { ApiVideoModel } from '../../../api/workflow'
 import type { FlowNode, FlowGroup, NodeAttachment, VideoParams } from './types'
-import { videoParameterError, currentVideoMode, collectVideoReferences, videoReferenceError } from './videoModes'
+import { videoParameterError, currentVideoMode, collectVideoReferences, videoReferenceError, videoPromptLengthError } from './videoModes'
 import type { FlowEdge } from './types'
 
 export const DEFAULT_BATCH_SEPARATOR = '===任务==='
@@ -46,7 +46,8 @@ export function batchNodeIssue(node: FlowNode, model: ApiVideoModel | undefined,
   const text = node.videoInputOverride ?? node.input ?? node.instr
   if (!text.trim()) return '尚未填写提示词'
   const mode = currentVideoMode(model,node.video??{})
-  if (mode?.promptMax && Array.from(text).length > mode.promptMax) return `提示词超过 ${mode.promptMax} 字`
+  const lengthError = videoPromptLengthError(text, model, node.video ?? {})
+  if (lengthError) return lengthError
   return videoParameterError(model,node.video??{}) || videoReferenceError(mode,node.video??{},collectVideoReferences(node.id,nodes,edges))
 }
 export function mergeBatchReferences(node: FlowNode, references: NodeAttachment[]) {

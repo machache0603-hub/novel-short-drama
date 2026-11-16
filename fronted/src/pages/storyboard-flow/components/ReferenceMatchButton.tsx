@@ -43,6 +43,7 @@ export default function ReferenceMatchButton({ flow, nodeId, disabled }: Props) 
             {row.originalName && <small className={styles.originalName}>原文：{row.originalName}</small>}
             {row.basis && <small className={styles.originalName}>造型依据：{row.basis}</small>}
             <label>对应名称<input aria-label={`对应名称 ${row.index + 1}`} value={row.name} maxLength={80} onChange={event => ui.update(row.index, { name: event.target.value })} /></label>
+            <label>参考类型<select className={styles.kindSelect} aria-label={`参考类型 ${row.index + 1}`} value={row.kind} onChange={event => ui.changeKind(row.index, event.target.value)}>{ui.kindOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
             <label>参考图片<select aria-label={`参考图片 ${row.index + 1}`} value={row.selected} onChange={event => ui.update(row.index, { selected: event.target.value })}><option value="">{row.fuzzy ? '核对下方候选后选择' : '请选择参考图'}</option>{row.candidates.map(candidate => <option key={candidate.key} value={candidate.key} disabled={!!candidate.blocked}>{candidate.label}</option>)}</select></label>
             {(row.fuzzy || row.candidates.length > 1) && <div className={styles.choices}>{row.candidates.map(candidate => <button type="button" key={candidate.key} aria-label={`选择 ${candidate.label}`} aria-pressed={candidate.key === row.selected} title={`${candidate.label}\n${candidate.fileName}\n${candidate.matchReason ?? ''}`} disabled={!!candidate.blocked} onClick={() => ui.update(row.index, { selected: candidate.key })}><img src={candidate.thumb} alt="" loading="lazy" /><span>{candidate.title}</span><small>{candidate.matchReason || '核对后选择'}</small></button>)}</div>}
             <div className={styles.rowActions}><button type="button" aria-label={`为 ${row.name} 选择图片`} disabled={!!row.stableKeys?.length} title={row.stableKeys?.length ? '已有稳定引用不改绑，请在正文中修正失效引用' : '搜索全部画布图片，或从资产库选择'} onClick={() => ui.openManual(row.index)}>选择图片…</button><button type="button" aria-label={`本条不引用图片 ${row.name}`} aria-pressed={!!row.skipped} onClick={() => ui.update(row.index, { enabled: false })}>本条不引用图片</button></div>
@@ -54,11 +55,12 @@ export default function ReferenceMatchButton({ flow, nodeId, disabled }: Props) 
         </section>)}
       </div>
       {ui.error && <p role="alert" className={styles.error}>{ui.error}</p>}
+      {ui.lengthError && <p role="alert" className={styles.error}>{ui.lengthError}</p>}
       {ui.conflict && <p role="alert" className={styles.error}>“{ui.conflict}”对应多张参考图，请只勾选其中一项。</p>}
       {ui.pendingCount > 0 && <p role="status" className={styles.pending}>还有 {ui.pendingCount} 项待指定图片（含搜索隐藏项）。请选择图片，或明确选择“本条不引用图片”。</p>}
-      {ui.changeCount > 0 && <details className={styles.replacementPreview}><summary>查看替换后的正文（{ui.changeCount} 处）</summary><pre>{ui.previewSegments.map((segment, index) => segment.kind ? <mark key={index} title={segment.kind === 'name' ? '保留原名，在此插入参考图' : '完整文件名替换为参考图'}>{segment.text}</mark> : segment.text)}</pre></details>}
-      <p className={styles.note}>确认后替换 {ui.replacementCount} 处文件名，在 {ui.insertionCount} 处介绍名称后插入 @ 引用，并保留开头的参考图对应说明。普通叙述、仅声音角色及已有引用不改；图片数量与大小仍受模型限制。</p>
-      <footer><span>已勾选 {ui.count} 项<small className={styles.hiddenCount}>{ui.hiddenSelectedCount > 0 ? `含搜索隐藏的 ${ui.hiddenSelectedCount} 项` : ''}</small></span><button type="button" onClick={ui.close}>取消</button><button type="button" disabled={ui.busy || !ui.total || !!ui.pendingCount || !!ui.conflict || disabled || !flow.canDisconnectReferences} onClick={ui.confirm}>{ui.busy ? '正在核验图片…' : '确认匹配并替换'}</button></footer>
+      {ui.count > 0 && <details className={styles.replacementPreview}><summary>查看替换后的正文（{ui.changeCount} 处）</summary><pre>{ui.previewSegments.map((segment, index) => segment.kind ? <mark key={index} title={segment.kind === 'name' ? '保留原名，在此插入参考图' : '完整文件名替换为参考图'}>{segment.text}</mark> : segment.text)}</pre></details>}
+      <p className={styles.note}>确认后替换 {ui.replacementCount} 处文件名，在 {ui.insertionCount} 处介绍名称后插入 @ 引用，开头按人物、场景、道具和其他参考分组说明。可手动调整类型；普通叙述、仅声音角色及已有引用不改，附件顺序和模型限制保持。</p>
+      <footer><span>已勾选 {ui.count} 项<small className={styles.hiddenCount}>{ui.hiddenSelectedCount > 0 ? `含搜索隐藏的 ${ui.hiddenSelectedCount} 项` : ''}</small></span><button type="button" onClick={ui.close}>取消</button><button type="button" disabled={ui.busy || !ui.total || !!ui.pendingCount || !!ui.conflict || !!ui.lengthError || disabled || !flow.canDisconnectReferences} onClick={ui.confirm}>{ui.busy ? '正在核验图片…' : '确认匹配并替换'}</button></footer>
       </>}
     </dialog>}
   </>

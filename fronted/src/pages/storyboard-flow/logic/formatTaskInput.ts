@@ -1,5 +1,10 @@
+import { referenceMappingPrefix } from './referenceMappingBlock'
+
 // Format prose only. References, links and fenced code remain byte-for-byte intact.
 export function formatTaskInput(text: string): string {
+  const mapping = referenceMappingPrefix(text)
+  // 对应块的固定说明包含分号；连同用户手改块一起保留，避免格式化后失去识别边界。
+  if (mapping) return mapping.prefix + formatTaskInput(mapping.body)
   const trimmed = text.trim()
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try { JSON.parse(trimmed); return indentJson(trimmed) } catch { return text }

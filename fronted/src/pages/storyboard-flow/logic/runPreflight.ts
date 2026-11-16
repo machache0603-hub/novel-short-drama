@@ -4,7 +4,7 @@ import type { FlowEdge, FlowNode, NodeRun } from './types'
 import { executionNodeIds } from './runScope'
 import { upstreamNodeIndex } from './nodePorts'
 import { assembleEffectiveInput } from './nodeViews'
-import { currentVideoMode, collectVideoReferences, videoParameterError, videoReferenceError } from './videoModes'
+import { currentVideoMode, collectVideoReferences, videoParameterError, videoReferenceError, videoPromptLengthError } from './videoModes'
 import { videoRunIssue } from './videoModels'
 import { selectedResultState } from './nodeResultSelection'
 import { isCanvasVideoModel } from './videoExecutionAdapters'
@@ -53,7 +53,10 @@ export function checkWorkflow(nodes: FlowNode[], edges: FlowEdge[], states: Reco
           const media = composerMedia(node.id, nodes, edges, refs, 'all')
           const mediaError = canvasVideoMediaError(model, currentVideoMode(model, node.video ?? {}), [...refs, ...media.extras])
           if (mediaError) add(node.id, mediaError, '参考素材')
-          if (knownInput && input.length > 4000) add(node.id, '画布协议提示词最多 4000 字符。', '输入')
+          if (knownInput) {
+            const lengthError = videoPromptLengthError(input, model, node.video ?? {})
+            if (lengthError) add(node.id, lengthError, '输入')
+          }
         }
         const parameterError = videoParameterError(model, node.video ?? {})
         if (parameterError) add(node.id, parameterError, '参数')

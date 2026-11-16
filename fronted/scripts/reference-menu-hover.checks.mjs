@@ -36,7 +36,8 @@ export async function verifyReferenceHover({ page, menu, editor, mention, picker
   assert.equal(requests.length, before)
   await shot('hover-canvas-dark')
   await sub().getByRole('option', { name: /画布场景/ }).click()
-  assert.match(await editor().innerText(), /场景.png/)
+  assert.match(await editor().innerText(), /画布场景/)
+  assert.equal(await editor().locator('[data-token="{{图片:scene:画布场景}}"]', {}).count(), 1)
   checks.push('hover opens a right-hand canvas panel; diagonal travel preserves it and inserts the original image')
 
   await mention('资产引用 @'); await source('从资产库选择').hover()

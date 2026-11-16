@@ -6,11 +6,14 @@ import { currentImage } from './imageTask'
 import { connectCanvasNodes } from './canvasConnections'
 import { editableInputPatch, hasTextUpstream } from './taskInput'
 import { explicitReferenceFilenames, findReferenceFilenames, replaceReferenceText, type ReferenceNameAnchor } from './referenceMatchText'
-import { scriptReferences } from './referenceMatchScope'
+import { referenceSubjectKind, scriptReferences, type ReferenceSubjectKind } from './referenceMatchScope'
 import { referenceSuggestions } from './referenceMatchSuggestions'
+import { parseReferenceMappingBlock, referenceMappingPrompt, referenceMappingPrefix, validReferenceMappingName, type PreviousReferenceMapping, type ReferenceMappingEntry, type ReferenceMappingKind } from './referenceMappingBlock'
+import { videoPromptLengthError } from './videoModes'
 
 export interface MatchCandidate { key: string; assetId: string; sourceId?: string; title: string; name: string; fileName: string; connected: boolean; blocked?: string; matchReason?: string; staged?: NodeAttachment }
-export interface MatchRow { name: string; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string; fuzzy?: boolean; originalName?: string; nameAnchors?: ReferenceNameAnchor[]; skipped?: boolean; stableKeys?: string[]; manualOnly?: boolean; manualSelection?: boolean; basis?: string }
+// kind 是本次核对的手动覆盖；自动类型从原对应块、介绍及当前候选按优先级推导。
+export interface MatchRow { name: string; kind?: ReferenceMappingKind; scriptKind?: ReferenceSubjectKind; candidates: MatchCandidate[]; selected: string; enabled: boolean; matched: boolean; retained: boolean; filenames?: string[]; reason?: string; fuzzy?: boolean; originalName?: string; nameAnchors?: ReferenceNameAnchor[]; skipped?: boolean; stableKeys?: string[]; manualOnly?: boolean; manualSelection?: boolean; basis?: string }
 export interface ReferenceMatchPlan { targetId: string; prompt: string; rows: MatchRow[]; structured?: boolean; available?: MatchCandidate[]; workflowId?: string; opening?: number }
 
 export function referenceRowPending(row: MatchRow) {
@@ -34,19 +37,34 @@ export function referenceName(title: string) {
   return title.trim().replace(/\.(png|jpe?g|webp|gif|avif)$/i, '').replace(/^(?:人物|角色|场景|道具|参考图)(?:\s*[:：_-]\s*|\s+)/, '').trim()
 }
 
-function bodyWithoutMapping(prompt: string) {
-  const first = prompt.split('\n', 1)[0]
+export function bodyWithoutMapping(prompt: string) {
+  const block = parseReferenceMappingBlock(prompt)
+  if (block) return block.body
+  const first = prompt.split(/\r?\n/, 1)[0]
   // 只替换本功能生成的完整对应行；用户正文中的普通说明不动。
-  return /^参考图对应：(?:\{\{(?:图片:[^{}]+|参考图:[^{}]+)\}\} [^，\r\n{}]+，)+$/.test(first) ? prompt.slice(first.length).replace(/^\n/, '') : prompt
+  return /^参考图对应：(?:\{\{(?:图片:[^{}]+|参考图:[^{}]+)\}\} [^，\r\n{}]+，)+$/.test(first) ? prompt.slice(first.length).replace(/^\r?\n/, '') : prompt
 }
 
-function previousMappings(prompt: string) {
-  if (bodyWithoutMapping(prompt) === prompt) return new Map<string, string>()
-  const mappings = new Map<string, string>()
-  for (const match of prompt.split('\n', 1)[0].matchAll(/\{\{(?:图片:([^:{}]+):[^{}]*|参考图:([^{}]+))\}\} ([^，\r\n{}]+)，/g)) {
-    mappings.set(match[1] ? `node:${match[1]}` : `asset:${match[2]}`, match[3])
+export function previousMappings(prompt: string) {
+  const block = parseReferenceMappingBlock(prompt)
+  if (block) return block.mappings
+  const mappings = new Map<string, PreviousReferenceMapping>()
+  if (bodyWithoutMapping(prompt) === prompt) return mappings
+  for (const match of prompt.split(/\r?\n/, 1)[0].matchAll(/\{\{(?:图片:([^:{}]+):[^{}]*|参考图:([^{}]+))\}\} ([^，\r\n{}]+)，/g)) {
+    mappings.set(match[1] ? `node:${match[1]}` : `asset:${match[2]}`, { name: match[3] })
   }
   return mappings
+}
+
+export function referenceRowKind(row: MatchRow, prompt: string): ReferenceMappingKind {
+  const candidate = row.candidates.find(item => item.key === row.selected) ?? row.candidates[0]
+  return row.kind ?? previousMappings(prompt).get(row.selected)?.kind ?? row.scriptKind
+    ?? (candidate && (referenceSubjectKind(candidate.title) ?? referenceSubjectKind(candidate.fileName))) ?? 'other'
+}
+
+function searchableMappingBody(prompt: string) {
+  const body = bodyWithoutMapping(prompt), preserved = referenceMappingPrefix(body)
+  return preserved ? preserved.prefix.replace(/[^\r\n]/g, ' ') + preserved.body : body
 }
 
 function filenameBinding(candidate: MatchCandidate, name = candidate.name) {
@@ -63,7 +81,25 @@ export function previewReferenceReplacement(plan: ReferenceMatchPlan) {
     for (const anchor of row.nameAnchors ?? []) names.push({ ...anchor, key: binding.key, token: binding.token })
     return [{ ...binding, names: [...binding.names, ...row.filenames ?? []] }]
   })
-  return replaceReferenceText(bodyWithoutMapping(plan.prompt), bindings, names)
+  const body = bodyWithoutMapping(plan.prompt), preserved = referenceMappingPrefix(body)
+  const length = preserved?.length ?? 0
+  const replacement = replaceReferenceText(body.slice(length), bindings, names.filter(anchor => anchor.start >= length).map(anchor => ({ ...anchor, start: anchor.start - length, end: anchor.end - length })))
+  return preserved ? { ...replacement, text: preserved.prefix + replacement.text, segments: [{ text: preserved.prefix }, ...replacement.segments] } : replacement
+}
+
+export function previewReferenceMatch(plan: ReferenceMatchPlan) {
+  const replacement = previewReferenceReplacement(plan)
+  const entries = plan.rows.filter(row => row.enabled && !row.skipped).flatMap(row => {
+    const candidate = row.candidates.find(item => item.key === row.selected)
+    return candidate ? [{ name: row.name.trim(), token: filenameBinding(candidate).token, kind: referenceRowKind(row, plan.prompt) }] : []
+  })
+  const text = referenceMappingPrompt(entries, replacement.text, plan.prompt), prefix = text.slice(0, text.length - replacement.text.length)
+  return { ...replacement, text, hasMappings: entries.length > 0, segments: [{ text: prefix }, ...replacement.segments] }
+}
+
+export function referenceMatchLengthError(prompt: string, target?: FlowNode, model?: ApiVideoModel) {
+  const error = target?.role === 'video' ? videoPromptLengthError(prompt, model, target.video ?? {}) : ''
+  return error ? `加入对应说明后超出长度上限：${error}` : ''
 }
 
 export function referenceCandidates(graph: EditableGraph, targetId: string): MatchCandidate[] {
@@ -87,7 +123,7 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
   const previousOrder = new Map([...previous.keys()].map((key, index) => [key, index]))
   const groups = new Map<string, MatchCandidate[]>()
   const candidates = referenceCandidates(graph, targetId)
-  const scope = scriptReferences(bodyWithoutMapping(prompt))
+  const scope = scriptReferences(searchableMappingBody(prompt))
   if (scope.structured) {
     const used = new Set<string>()
     const rows: MatchRow[] = scope.references.map(reference => {
@@ -97,7 +133,7 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
       choices.forEach(candidate => used.add(candidate.key))
       const available = choices.filter(candidate => !candidate.blocked)
       const saved = suggestion.exact && !reference.manualOnly ? available.find(candidate => previous.has(candidate.key)) : undefined
-      return { name: saved ? previous.get(saved.key)! : referenceName(reference.name) || choices[0]?.name || '参考图', candidates: choices,
+      return { name: saved ? previous.get(saved.key)!.name : referenceName(reference.name) || choices[0]?.name || '参考图', scriptKind: reference.kind, candidates: choices,
         filenames: reference.filenames, nameAnchors: reference.nameAnchors, matched: true, retained: !!saved, enabled: available.length > 0 && !reference.manualOnly,
         selected: saved?.key ?? (suggestion.exact && !reference.manualOnly && available.length === 1 ? available[0].key : ''),
         stableKeys: reference.keys, manualOnly: reference.manualOnly, basis: reference.basis,
@@ -121,7 +157,7 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
     const key = candidate.name.normalize('NFKC').toLocaleLowerCase()
     groups.set(key, [...groups.get(key) ?? [], candidate])
   }
-  const body = bodyWithoutMapping(prompt).normalize('NFKC').toLocaleLowerCase()
+  const body = searchableMappingBody(prompt).normalize('NFKC').toLocaleLowerCase()
   const filenames = explicitReferenceFilenames(body)
   let searchable = body.replace(/\{\{[^{}]*\}\}|\b[a-z][a-z\d+.-]*:\/\/[^\s<>"“”]+/gi, match => ' '.repeat(match.length))
   for (const filename of filenames) searchable = searchable.slice(0, filename.start) + ' '.repeat(filename.end - filename.start) + searchable.slice(filename.end)
@@ -155,12 +191,12 @@ export function prepareReferenceMatch(graph: EditableGraph, targetId: string, pr
     const matched = positions.has(key)
     const available = candidates.filter(candidate => !candidate.blocked)
     const saved = available.find(candidate => previous.has(candidate.key))
-    return { name: saved ? previous.get(saved.key)! : candidates[0].name, candidates, matched, retained: !!saved, enabled: !!saved || matched && available.length > 0, selected: saved?.key ?? (available.length === 1 ? available[0].key : '') }
+    return { name: saved ? previous.get(saved.key)!.name : candidates[0].name, candidates, matched, retained: !!saved, enabled: !!saved || matched && available.length > 0, selected: saved?.key ?? (available.length === 1 ? available[0].key : '') }
   }).sort((a, b) => Number(b.enabled) - Number(a.enabled) || (previousOrder.get(a.selected) ?? Infinity) - (previousOrder.get(b.selected) ?? Infinity) || (positions.get(a.candidates[0].name.normalize('NFKC').toLocaleLowerCase()) ?? Infinity) - (positions.get(b.candidates[0].name.normalize('NFKC').toLocaleLowerCase()) ?? Infinity))
   const used = new Set(rows.filter(row => row.matched || row.retained).flatMap(row => row.candidates.map(candidate => candidate.key)))
   const fuzzyRows: MatchRow[] = []
   // 使用原文字面文件名替换，NFKC 仅用于比较，不改写用户正文。
-  for (const filename of explicitReferenceFilenames(bodyWithoutMapping(prompt))) {
+  for (const filename of explicitReferenceFilenames(searchableMappingBody(prompt))) {
     if (findReferenceFilenames(filename.text, candidates.map(candidate => filenameBinding(candidate))).length) continue
     const suggestion = referenceSuggestions({ name: filename.text, filenames: [filename.text], keys: [], start: filename.start }, candidates.filter(candidate => !used.has(candidate.key)))
     const identity = filename.text.normalize('NFKC').toLowerCase()
@@ -184,11 +220,11 @@ export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPl
   const latest = new Map(referenceCandidates(graph, target.id).map(candidate => [candidate.key, candidate]))
   const names = new Set<string>(), assets = new Set<string>()
   let next = graph
-  const mappings: string[] = []
+  const mappings: ReferenceMappingEntry[] = []
   const selectedImages: NodeAttachment[] = [], stagedImages: NodeAttachment[] = []
   for (const row of rows) {
     const name = row.name.trim()
-    if (!name || /[，\r\n{}]/.test(name) || name.length > 80) throw new Error('请填写 1～80 字的对应名称，不含换行、中文逗号或花括号。')
+    if (!validReferenceMappingName(name)) throw new Error('请填写 1～80 字的对应名称，不含换行、等号或花括号。')
     const key = name.normalize('NFKC').toLocaleLowerCase()
     if (names.has(key)) throw new Error(`“${name}”重复，请只保留一项或修改名称。`)
     names.add(key)
@@ -208,7 +244,7 @@ export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPl
       if (!result.nodes || !result.edges) throw new Error(result.error)
       next = { ...next, nodes: result.nodes, edges: result.edges }
     }
-    mappings.push(`${filenameBinding(fresh).token} ${name}，`)
+    mappings.push({ name, token: filenameBinding(fresh).token, kind: referenceRowKind(row, plan.prompt) })
   }
   // 所有校验在提交图之前完成，失败不留下部分连线或附件。
   if (limits && selectedImages.length && (target.role === 'image' || target.role === 'video')) mentionReferencePatch(target, graph.nodes, graph.edges, selectedImages, limits.model, limits.imageMax)
@@ -219,7 +255,9 @@ export function applyReferenceMatch(graph: EditableGraph, plan: ReferenceMatchPl
   }
   const replacement = previewReferenceReplacement(plan)
   if (replacement.conflicts.length) throw new Error(`“${replacement.conflicts[0]}”对应多张参考图，请只勾选其中一项后重试。`)
-  const prompt = `参考图对应：${mappings.join('')}\n${replacement.text}`
+  const prompt = referenceMappingPrompt(mappings, replacement.text, plan.prompt)
+  const lengthError = referenceMatchLengthError(prompt, target, limits?.model)
+  if (lengthError) throw new Error(lengthError)
   const updated = next.nodes.find(node => node.id === target.id)!
   const patch: Partial<FlowNode> | null = target.role === 'image' ? { image: { ...updated.image, prompt } } : editableInputPatch(updated, hasTextUpstream(target.id, next.nodes, next.edges), prompt)
   if (!patch) throw new Error('当前任务的正文不可编辑。')
