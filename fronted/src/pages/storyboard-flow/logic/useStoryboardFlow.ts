@@ -3,6 +3,7 @@ import { summarizeCanvas } from './agent/canvasContext'
 import { executeCanvasRead } from './agent/canvasTools'
 import { createCanvasCommandBus, type CanvasCommand, type CommandHost } from './agent/canvasCommandBus'
 import { highlightCanvasNodes } from './agent/canvasHighlight'
+import { freeCanvasRegion, type ScreenRect } from './agent/canvasFreeRegion'
 import { validateCanvasParameters } from './agent/canvasParameters'
 import { listImageModels } from '../../../api/workflow'
 import type { AgentRegistration } from '../../../components/Agent/logic/types'
@@ -4641,14 +4642,16 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   })
   const agentUndo = useStableEvent((id:string) => { const blocked=agentBlocked();if(blocked)throw new Error(blocked); if(!id)throw new Error('此组只包含视图操作，没有可撤销的内容修改');travelGraph(false,id) })
   // 助手预览“在画布上定位”：只移动视图到这些任务，不改选中、分组折叠和画布内容。
-  const agentLocate = useStableEvent((ids: string[]) => {
+  // 助手面板覆盖在画布上层，任务放进未被面板遮住的最大空白区域。
+  const agentLocate = useStableEvent((ids: string[], avoid?: ScreenRect) => {
     const wrap = wrapElRef.current, wanted = new Set(ids)
     const targets = graphRef.current.nodes.filter(node => wanted.has(node.id))
     if (!wrap || !targets.length) return
     cancelPanAnimation()
     viewportRef.current.autoFit = false
-    const fitted = fitViewportNodes(targets, { width: wrap.clientWidth, height: wrap.clientHeight }, [], [])
-    panRef.current = fitted.pan
+    const region = freeCanvasRegion(wrap.getBoundingClientRect(), avoid)
+    const fitted = fitViewportNodes(targets, { width: region.width, height: region.height }, [], [])
+    panRef.current = { x: fitted.pan.x + region.x, y: fitted.pan.y + region.y }
     zoomRef.current = fitted.zoom
     applyView()
   })

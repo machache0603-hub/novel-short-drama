@@ -1,6 +1,7 @@
 import type { AgentCall } from '../../../api/agent'
 // nodeIds：预览涉及的已有任务（不含新建），用于悬停高亮和“在画布上定位”。
 export interface AgentPreview { lines: string[]; destructiveCount: number; nodeIds?: string[]; apply: (confirmedLargeDelete: boolean) => Promise<{ undoId: string }>; undo: (id: string) => void }
+export interface AgentScreenRect { left: number; top: number; right: number; bottom: number }
 export interface AgentRegistration {
   page: string
   scope: string
@@ -13,8 +14,8 @@ export interface AgentRegistration {
   mentions?: () => { id: string; title: string }[]
   /** 当前选中的任务数，用于空对话示例。 */
   selectionCount?: number
-  /** 只改视图：把这些任务移入视野，不改选中和画布内容。 */
-  locate?: (ids: string[]) => void
+  /** 只改视图：把这些任务移入视野，不改选中和画布内容；avoid 为助手面板的屏幕位置，任务放到未被它遮住的区域。 */
+  locate?: (ids: string[], avoid?: AgentScreenRect) => void
   /** 只改视图：描边这些任务，null 清除。 */
   highlight?: (ids: string[] | null) => void
 }

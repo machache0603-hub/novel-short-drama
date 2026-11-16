@@ -18,6 +18,8 @@ const text = load(resolve(root, 'components/Agent/logic/text.ts'))
 const preview = load(resolve(root, 'components/Agent/logic/preview.ts'))
 const steps = load(resolve(root, 'components/Agent/logic/steps.ts'))
 const agentTypes = load(resolve(root, 'components/Agent/logic/types.ts'))
+const geometry = load(resolve(root, 'components/Agent/logic/panelGeometry.ts'))
+const freeRegion = load(resolve(root, 'pages/storyboard-flow/logic/agent/canvasFreeRegion.ts'))
 
 function source(overrides = {}) {
   const calls = []
@@ -124,4 +126,36 @@ test('空对话示例按模式切换，有选中任务时第一条针对选中�
   assert.deepEqual(agentTypes.agentExamples('operate', 3), ['把选中的 3 个任务整理并分组', ...agentTypes.OPERATE_EXAMPLES.slice(0, 3)])
   assert.equal(agentTypes.agentExamples('ask', 1)[0], '分析选中的 1 个任务')
   assert.equal(agentTypes.agentExamples('ask', 1).length, 4)
+})
+
+test('助手浮动窗口按 16:9 / 21:9 计算尺寸，拖动与缩放保持在视口内', () => {
+  const view = { width: 1440, height: 900 }
+  const css = readFileSync(resolve(root, 'components/Agent/styles/agent.module.css'), 'utf8')
+  assert.equal(geometry.defaultFloatWidth('16:9'), 880); assert.match(css, /--w-default: 880px;/, '样式表默认宽度与 16:9 默认值一致')
+  assert.equal(geometry.defaultFloatWidth('21:9'), 1155); assert.match(css, /\[data-ratio='21:9'\] \{ --rw: 21; --w-default: 1155px; \}/, '21:9 默认宽度保持同一高度')
+  assert.equal(geometry.floatHeight(880, '16:9'), 495)
+  assert.equal(geometry.clampFloatWidth(3000, '16:9', view), 1416)
+  assert.equal(geometry.clampFloatWidth(200, '16:9', view), 640, '最小高度 360')
+  assert.equal(geometry.clampFloatWidth(200, '21:9', view), 840)
+  assert.equal(geometry.clampFloatWidth(3000, '21:9', { width: 1440, height: 400 }), Math.round(376 * 21 / 9), '高度不够时按高度换算宽度')
+  assert.deepEqual(geometry.clampFloatPosition(-50, 2000, { width: 880, height: 495 }, view), { x: 12, y: 393 })
+  assert.deepEqual(geometry.resizeFloat({ left: 540, top: 329, width: 880 }, 160, '16:9', view), { x: 388, y: 303, width: 1040 }, '贴边放不下时向左上让位')
+  assert.deepEqual(geometry.resizeFloat({ left: 140, top: 129, width: 880 }, 160, '16:9', view), { x: 140, y: 129, width: 1040 }, '有空间时左上角不动')
+  assert.equal(geometry.switchRatioWidth(1040, '16:9', '21:9', view), 1365, '切换比例保持高度')
+  assert.equal(geometry.resizeDelta(10, 90, '16:9'), 160); assert.equal(geometry.resizeDelta(-50, 9, '16:9'), -50)
+  assert.deepEqual(geometry.parseFloatPlace('{"x":10.4,"y":20,"width":900}'), { x: 10, y: 20, width: 900 })
+  assert.equal(geometry.parseFloatPlace('{"x":"1"}'), null); assert.equal(geometry.parseFloatPlace('坏数据'), null); assert.equal(geometry.parseFloatPlace(null), null)
+  assert.equal(geometry.parseRatio('21:9'), '21:9'); assert.equal(geometry.parseRatio('4:3'), '16:9')
+  assert.equal(geometry.parseDockWidth('900'), 560); assert.equal(geometry.parseDockWidth(null), 420); assert.equal(geometry.parseDockWidth('abc'), 420)
+})
+
+test('定位任务时避开覆盖在画布上的助手面板', () => {
+  const wrap = { left: 0, top: 0, right: 1440, bottom: 900 }
+  assert.deepEqual(freeRegion.freeCanvasRegion(wrap), { x: 0, y: 0, width: 1440, height: 900 })
+  assert.deepEqual(freeRegion.freeCanvasRegion(wrap, { left: 1008, top: 12, right: 1428, bottom: 888 }), { x: 0, y: 0, width: 1008, height: 900 }, '停靠在右侧：取左侧')
+  assert.deepEqual(freeRegion.freeCanvasRegion(wrap, { left: 540, top: 329, right: 1420, bottom: 824 }), { x: 0, y: 0, width: 540, height: 900 }, '默认浮动窗口：左侧面积更大')
+  assert.deepEqual(freeRegion.freeCanvasRegion(wrap, { left: 100, top: 500, right: 1300, bottom: 880 }), { x: 0, y: 0, width: 1440, height: 500 }, '横跨底部：取上方')
+  assert.deepEqual(freeRegion.freeCanvasRegion(wrap, { left: 1500, top: 0, right: 1700, bottom: 900 }), { x: 0, y: 0, width: 1440, height: 900 }, '不重叠')
+  assert.deepEqual(freeRegion.freeCanvasRegion({ left: 0, top: 0, right: 440, bottom: 860 }, { left: 0, top: 0, right: 440, bottom: 860 }), { x: 0, y: 0, width: 440, height: 860 }, '全屏时退回整个画布')
+  assert.deepEqual(freeRegion.freeCanvasRegion({ left: 60, top: 0, right: 1440, bottom: 900 }, { left: 60, top: 0, right: 700, bottom: 900 }), { x: 640, y: 0, width: 740, height: 900 }, '画布有偏移时坐标相对画布')
 })

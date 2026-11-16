@@ -5,18 +5,28 @@ import { agentExamples, isPreview, modelLabel, type AgentRegistration, type Tool
 import { stepView, toolResultSummary } from './steps'
 import { AGENT_OPEN_EVENT } from './agentEvents'
 import { cardStatusText, summarizePreview } from './preview'
+import { clampDock, clampFloatPosition, parseDockWidth, parseFloatPlace, parseRatio, resizeDelta, resizeFloat, switchRatioWidth, PANEL_RATIOS, type FloatPlace, type PanelRatio } from './panelGeometry'
 
-const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width'
-const clampDock = (value: number) => Math.round(Math.max(360, Math.min(560, value)))
+const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width', FLOAT_KEY = 'mojian-agent-float', RATIO_KEY = 'mojian-agent-ratio'
+const viewport = () => ({ width: window.innerWidth, height: window.innerHeight })
+const narrowScreen = () => window.matchMedia('(max-width:719px)').matches
+// 拖动期间直接改 CSS 变量，不触发重渲染；松开（或取消）时调用 done。
+function track(move: (event: globalThis.PointerEvent) => void, done: (event: globalThis.PointerEvent) => void) {
+  const finish = (event: globalThis.PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', finish); window.removeEventListener('pointercancel', finish); done(event) }
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', finish); window.addEventListener('pointercancel', finish)
+}
 function readPreference(key: string) { try { return typeof window === 'undefined' ? null : localStorage.getItem(key) } catch { return null } }
 function writePreference(key: string, value: string | null) { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value) } catch { /* 偏好保存失败不影响对话 */ } }
 
 export function useAgentSession(registration: AgentRegistration) {
   const [opened, setOpened] = useState(false), [docked, setDockedState] = useState(() => readPreference(DOCKED_KEY) === '1')
-  const [dockWidth, setDockWidth] = useState(() => { const saved = Number(readPreference(DOCK_WIDTH_KEY)); return Number.isFinite(saved) && saved > 0 ? clampDock(saved) : 420 })
+  // 浮动窗口位置/宽度与停靠宽度只在拖动结束时保存；拖动中直接写到面板的 CSS 变量上。
+  const [ratio, setRatioState] = useState<PanelRatio>(() => parseRatio(readPreference(RATIO_KEY)))
+  const [savedGeometry] = useState(() => ({ place: parseFloatPlace(readPreference(FLOAT_KEY)), dock: parseDockWidth(readPreference(DOCK_WIDTH_KEY)) }))
+  const place = useRef<FloatPlace | null>(savedGeometry.place), dockWidth = useRef(savedGeometry.dock)
   const [launcherHidden,setLauncherHidden]=useState(()=>{try{return typeof window!=='undefined'&&localStorage.getItem('mojian-agent-launcher-hidden')==='1'}catch{return false}}),[menuOpen,setMenuOpen]=useState(false)
   const [catalog, setCatalog] = useState<AgentCatalog | null>(null), [model, setModel] = useState('')
-  const [thread, setThread] = useState<AgentThread | null>(null), [threads, setThreads] = useState<AgentThread[] | null>(null)
+  const [thread, setThread] = useState<AgentThread | null>(null), [threads, setThreads] = useState<AgentThread[] | null>(null), [historyOpen, setHistoryOpen] = useState(false)
   const [input, setInput] = useState(''), [answer, setAnswer] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [mode, setMode] = useState('ask'), [context, setContext] = useState(true), [cards, setCards] = useState<ToolCard[]>([])
   const [available, setAvailable] = useState<number | null>(null), [mentionActive, setMentionActive] = useState(0), [openStep, setOpenStep] = useState<string | null>(null)
@@ -45,32 +55,28 @@ export function useAgentSession(registration: AgentRegistration) {
     window.addEventListener(AGENT_OPEN_EVENT, open)
     return () => { window.removeEventListener('keydown', key); window.removeEventListener(AGENT_OPEN_EVENT, open); active.current?.controller.abort() }
   }, [toggle, open])
-  // 停靠宽度写到根节点，画布区域据此让出右侧空间。
-  useEffect(() => {
-    const root = document.documentElement
-    root.style.setProperty('--agent-dock-width', `${dockWidth}px`)
-    return () => { root.style.removeProperty('--agent-dock-width') }
-  }, [dockWidth])
   useEffect(() => { if (opened) inputEl.current?.focus(); else source.current.highlight?.(null) }, [opened])
   useEffect(()=>{
     if(!opened)return
     let alive=true,fetching=false
     const controller=new AbortController()
+    // 打开时刷新对话列表（浮动窗口左侧常驻显示）；读取失败保留旧列表。
+    void listAgentThreads().then(list=>{if(alive)setThreads(list)}).catch(()=>{/* 历史入口可重试 */})
     const refresh=async()=>{if(!alive||fetching||document.hidden)return;fetching=true;try{const next=await agentCatalog(source.current.page,'ask',controller.signal);if(alive)setAvailable(next.available===undefined?null:Number(next.available))}catch{/* 暂时读不到余额时由服务端预留门闸继续保护 */}finally{fetching=false}}
     const timer=window.setInterval(()=>{void refresh()},4000);window.addEventListener('focus',refresh)
     return()=>{alive=false;controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh)}
   },[opened])
   useEffect(()=>{if(!menuOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-menu]'))setMenuOpen(false)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[menuOpen])
-  const historyOpen = threads !== null
-  useEffect(()=>{if(!historyOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-history]'))setThreads(null)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[historyOpen])
+  useEffect(()=>{if(!historyOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-history]'))setHistoryOpen(false)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[historyOpen])
   useEffect(() => { messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'instant' }) }, [answer, cards, thread])
   // 画布切换撤销未执行的浏览器调用，保留服务器已保存的消息。
   useEffect(() => { const current = active.current; if (current && current.scope !== registration.scope) current.controller.abort() }, [registration.scope])
-  const reset = () => { if (busy) return; source.current.highlight?.(null); setThread(null); setCards([]); setAnswer(''); setError(''); setThreads(null); setContext(true) }
+  const reset = () => { if (busy) return; source.current.highlight?.(null); setThread(null); setCards([]); setAnswer(''); setError(''); setHistoryOpen(false); setContext(true) }
   async function history() { try { setThreads(await listAgentThreads()) } catch (e) { setError(String(e)) } }
-  function toggleHistory() { if (historyOpen) setThreads(null); else void history() }
-  function closeHistory() { setThreads(null) }
-  async function openThread(id: string) { if (busy) return; try { const thread=await getAgentThread(id);setThread(thread);setError(thread.messages.some(message=>message.status==='interrupted')?'上一轮已中断，可点击继续':'' ); setCards([]); setThreads(null) } catch (e) { setError(String(e)) } }
+  async function refreshThreads() { try { setThreads(await listAgentThreads()) } catch { /* 列表刷新失败不影响对话 */ } }
+  function toggleHistory() { if (historyOpen) setHistoryOpen(false); else { setHistoryOpen(true); void history() } }
+  function closeHistory() { setHistoryOpen(false) }
+  async function openThread(id: string) { if (busy) return; try { const thread=await getAgentThread(id);setThread(thread);setError(thread.messages.some(message=>message.status==='interrupted')?'上一轮已中断，可点击继续':'' ); setCards([]); setHistoryOpen(false) } catch (e) { setError(String(e)) } }
   async function removeThread(id: string) { if (busy) return; try { await deleteAgentThread(id); if (thread?.id === id) reset(); await history() } catch (e) { setError(String(e)) } }
   async function receive(event: AgentEvent, session: NonNullable<typeof active.current>) {
     if (active.current !== session || session.controller.signal.aborted) return
@@ -104,7 +110,7 @@ export function useAgentSession(registration: AgentRegistration) {
   async function send(content = input) {
     if (busy || active.current || !model || !content.trim() || noBalance) return
     source.current.highlight?.(null)
-    setBusy(true); setError(''); setAnswer(''); setInput(''); setCards([]); setThreads(null); setOpenStep(null)
+    setBusy(true); setError(''); setAnswer(''); setInput(''); setCards([]); setHistoryOpen(false); setOpenStep(null)
     const target = source.current, session = { controller: new AbortController(), threadId: '', scope: target.scope }
     active.current = session
     try {
@@ -116,7 +122,7 @@ export function useAgentSession(registration: AgentRegistration) {
       if (session.controller.signal.aborted || source.current.scope !== session.scope) throw new Error('对话已停止或画布已切换')
       await streamAgent(current.id, { content, model, page: target.page, mode: target.readOnlyReason ? 'ask' : mode, canvasId: isAdminView() ? '' : target.canvasId, readOnly: !!target.readOnlyReason, context: context ? target.summarize() : undefined, docs }, session.controller.signal, event => { void receive(event, session) })
     } catch (e) { setError(session.controller.signal.aborted ? '本轮已中断，未执行的工具已作废；已应用的修改保留' : e instanceof Error ? e.message : '本轮已中断，可以继续') }
-    finally { if (active.current === session) active.current = null; setBusy(false); setCards(value => value.map(card => card.status === 'preview' || card.status === 'running' ? { ...card, status: 'expired' } : card)); void load() }
+    finally { if (active.current === session) active.current = null; setBusy(false); setCards(value => value.map(card => card.status === 'preview' || card.status === 'running' ? { ...card, status: 'expired' } : card)); void load(); void refreshThreads() }
   }
   async function stop() { const current = active.current; if (!current) return; current.controller.abort();setCards(value=>value.map(card=>card.status==='preview'||card.status==='running'?{...card,status:'expired'}:card));if(!current.threadId)return;try { await stopAgent(current.threadId) } catch { setError('本轮已停止等待，请重新加载核对已保存的消息') } }
   async function decide(callId: string, apply: boolean) {
@@ -144,25 +150,47 @@ export function useAgentSession(registration: AgentRegistration) {
     if (mentions.length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) { event.preventDefault(); if (event.key === 'Enter') pickMention(mentionActive % mentions.length); else setMentionActive(value => (value + (event.key === 'ArrowDown' ? 1 : mentions.length - 1)) % mentions.length); return }
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() }
   }
+  function applyGeometry(el: HTMLElement) {
+    const current = place.current
+    if (current) { el.style.setProperty('--agent-x', `${current.x}px`); el.style.setProperty('--agent-y', `${current.y}px`); el.style.setProperty('--agent-w', `${current.width}px`) }
+    else for (const name of ['--agent-x', '--agent-y', '--agent-w']) el.style.removeProperty(name)
+    el.style.setProperty('--agent-dock-width', `${dockWidth.current}px`)
+  }
+  function savePlace() { writePreference(FLOAT_KEY, place.current ? JSON.stringify(place.current) : null) }
+  // 浮动窗口：按住头部空白处拖动，整体保持在视口内。
+  function startDrag(event: PointerEvent<HTMLElement>) {
+    const el = panel.current
+    if (!el || docked || event.button !== 0 || narrowScreen() || (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, [role=dialog]'))) return
+    event.preventDefault()
+    const rect = el.getBoundingClientRect(), start = { x: event.clientX, y: event.clientY }, size = { width: rect.width, height: rect.height }
+    const moveTo = (e: globalThis.PointerEvent) => { place.current = { ...clampFloatPosition(rect.left + e.clientX - start.x, rect.top + e.clientY - start.y, size, viewport()), width: Math.round(rect.width) }; applyGeometry(el) }
+    el.dataset.dragging = 'true'
+    track(moveTo, e => { moveTo(e); delete el.dataset.dragging; savePlace() })
+  }
+  // 缩放把手：浮动时拖右下角按比例缩放（贴边时窗口向左上让位）；停靠时拖左边缘只调宽度。
   function resize(event: PointerEvent<HTMLButtonElement>) {
-    event.preventDefault(); const el = panel.current; if (!el) return; const rect = el.getBoundingClientRect(), start = { x: event.clientX, y: event.clientY }
+    event.preventDefault(); const el = panel.current; if (!el) return
+    const rect = el.getBoundingClientRect(), start = { x: event.clientX, y: event.clientY }
     if (docked) {
-      // 停靠时只调宽度：拖动中直接写变量，松开后保存。
-      const root = document.documentElement
-      const width = (e: globalThis.PointerEvent) => clampDock(rect.width + start.x - e.clientX)
-      const dockMove = (e: globalThis.PointerEvent) => { root.style.setProperty('--agent-dock-width', `${width(e)}px`) }
-      const dockEnd = (e: globalThis.PointerEvent) => { window.removeEventListener('pointermove', dockMove); const next = width(e); setDockWidth(next); writePreference(DOCK_WIDTH_KEY, String(next)) }
-      window.addEventListener('pointermove', dockMove); window.addEventListener('pointerup', dockEnd, { once: true })
+      const dockTo = (e: globalThis.PointerEvent) => { dockWidth.current = clampDock(rect.width + start.x - e.clientX); applyGeometry(el) }
+      track(dockTo, e => { dockTo(e); writePreference(DOCK_WIDTH_KEY, String(dockWidth.current)) })
       return
     }
-    function move(e: globalThis.PointerEvent) { el!.style.setProperty('--agent-width', `${Math.max(340, Math.min(window.innerWidth - 32, rect.width + start.x - e.clientX))}px`); el!.style.setProperty('--agent-height', `${Math.max(380, Math.min(window.innerHeight - 80, rect.height + start.y - e.clientY))}px`) }
-    function end() { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end) }
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end, { once: true })
+    const sizeTo = (e: globalThis.PointerEvent) => { place.current = resizeFloat(rect, resizeDelta(e.clientX - start.x, e.clientY - start.y, ratio), ratio, viewport()); applyGeometry(el) }
+    track(sizeTo, e => { sizeTo(e); savePlace() })
   }
+  // 切换窗口比例时保持高度，只改宽度。
+  function setRatio(next: PanelRatio) {
+    setMenuOpen(false)
+    if (next === ratio) return
+    if (place.current) { place.current = { ...place.current, width: switchRatioWidth(place.current.width, ratio, next, viewport()) }; savePlace(); if (panel.current) applyGeometry(panel.current) }
+    setRatioState(next); writePreference(RATIO_KEY, next === '16:9' ? null : next)
+  }
+  function resetPlace() { setMenuOpen(false); place.current = null; savePlace(); if (panel.current) applyGeometry(panel.current) }
   function onPanelKey(event:KeyboardEvent<HTMLElement>){
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='j'){event.preventDefault();event.stopPropagation();toggle();return}
-    if(event.key!=='Tab'||!window.matchMedia('(max-width:719px)').matches)return
+    if(event.key!=='Tab'||!narrowScreen())return
     const items=Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(item=>item.getClientRects().length>0),first=items[0],last=items.at(-1)
     if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
   }
@@ -180,9 +208,9 @@ export function useAgentSession(registration: AgentRegistration) {
   const previews = cards.filter(card => card.preview).map(card => ({ card, status: cardStatusText(card), summary: summarizePreview(card.preview?.lines ?? []), targets: card.preview?.nodeIds ?? [] }))
   const canLocate = !!registration.locate
   function hoverPreview(ids: string[] | null) { source.current.highlight?.(ids?.length ? ids : null) }
-  function locatePreview(ids: string[]) { if (ids.length) source.current.locate?.(ids) }
+  function locatePreview(ids: string[]) { if (ids.length) source.current.locate?.(ids, panel.current?.getBoundingClientRect()) }
   const threadTitle = thread?.title?.trim() || (thread?.messages.length ? '当前对话' : '新对话')
-  return { opened, docked, setDocked, dockWidth, toggle, close, examples, steps, previews, messageViews, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
-    setPanel: (el: HTMLElement | null) => { panel.current = el }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
+  return { opened, docked, setDocked, ratio, ratios: PANEL_RATIOS, setRatio, resetPlace, startDrag, toggle, close, examples, steps, previews, messageViews, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+    setPanel: (el: HTMLElement | null) => { panel.current = el; if (el) applyGeometry(el) }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }
 export type AgentSession = ReturnType<typeof useAgentSession>

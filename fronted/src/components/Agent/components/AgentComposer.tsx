@@ -7,10 +7,10 @@ import styles from '../styles/agent.module.css'
 
 interface Props { ui: AgentSession; label: string; readOnlyReason: string }
 
-// 输入区：页面上下文、@ 引用、输入框，以及模式、模型和发送合成的一行。
+// 输入区：页面上下文、@ 引用、输入框，以及模式、模型和发送合成的一行；宽窗口时上下文标签移到底栏左侧。
 export default function AgentComposer({ ui, label, readOnlyReason }: Props) {
   return <div className={styles.composer} data-busy={ui.busy}>
-    {ui.mentions.length > 0 && <ReferenceMentionMenu inline items={ui.mentionItems} active={ui.mentionActive % ui.mentions.length} onPick={ui.pickMention} onHover={ui.setMentionActive} hint="@ 引用画布任务 · ↑↓ 选择 · Enter 确认" />}
+    {ui.mentions.length > 0 && <div className={styles.mentionSlot}><ReferenceMentionMenu inline items={ui.mentionItems} active={ui.mentionActive % ui.mentions.length} onPick={ui.pickMention} onHover={ui.setMentionActive} hint="@ 引用画布任务 · ↑↓ 选择 · Enter 确认" /></div>}
     <div className={styles.contextRow}>
       {ui.context
         ? <span className={styles.contextChip} title={label}><AgentIcon name="canvas" /><span>{label}</span><button type="button" onClick={() => ui.setContext(false)} aria-label="移除页面上下文" title="不附带当前页面"><AgentIcon name="close" /></button></span>
