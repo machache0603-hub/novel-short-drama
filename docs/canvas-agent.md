@@ -53,7 +53,7 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 | 3 | `agent/canvas_edit*.go` 与注册/参数验证；`logic/agent/canvasCommandBus.ts`、`canvasParameters.ts`、`useWorkflowGraph.ts`、`editHistory.ts`、`useStoryboardFlow.ts`；使用文档与命令/历史/浏览器测试 |
 | 4 | `admin/src/pages/dashboard/settings/agent/`、`api/agent.ts`、后台路由/权限目录、ModelPricing 与使用记录标签；代看 actor 的 ctxutil/admin/agent 适配及只读余额门面；共享 @/文本模型菜单、AiPromptDialog 纯视图复用、交互收尾、测试与验收文档、AGENTS 长期工具规则 |
 
-没有修改、提交或回退 canvas_video*、EXE 或扩展文件。没有新增环境变量，没有连接生产或发起真实模型/媒体生成。
+没有修改、提交或回退 canvas_video*、EXE 或扩展文件，没有新增环境变量。实现及本地验收阶段没有连接生产；后续经用户明确授权完成发布，见部署回执。自动验收始终没有发起真实模型/媒体生成。
 
 ## 本地验收
 
@@ -117,10 +117,10 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 - 五分钟限制计算模型累计运行时间；十分钟浏览器等待另计，避免确认卡片使模型计算时间耗尽。历史按最近六个用户轮次保留，当前最多十二次工具往返不会从中截断，早期内容用受限摘录摘要。
 - 管理员代看采用用户本轮确认的例外：问答、计费和聊天写入管理员本人，目标画布仍只读；普通只读上下文继续拒绝写接口。
 
-四阶段功能无待实现项。生产发布、线上 nginx 核对与新迁移执行尚未进行，等待另行发布授权；没有 EXE/扩展更新。
+四阶段已于 2026-11-16 22:04（UTC+8）发布至 `releases/20261116-canvas-agent`。按用户「不要过度测试，部署后人工测试」要求，只复用已有验收证据并检查 39 份公网产物摘要、健康与三处未登录鉴权；没有在生产调用模型。5 个 DB3/DB4 原排队任务经用户明确授权保留后重启后端，切换窗口核对原队列、检查点和业务元数据一致。没有 EXE/扩展更新。详细回执见 [deployment-aivideo.md](deployment-aivideo.md)。
 
 ## 部署边界
 
-发布需单独批准。0042 随后端部署纳入 migrations，由现有启动迁移器幂等执行 up；down 只用于隔离测试，不应用于已有对话的生产库。备份纳入 agent_threads/agent_settings 或 agent 文件目录，并逐份读回。没有生产发布，因此本次不编造 `deployment-aivideo.md` 发布回执。
+发布需单独批准。0042 随后端部署纳入 migrations；配置 PostgreSQL 时由现有启动迁移器幂等执行 up。此次线上未配置 DATABASE_URL，继续文件存储，助手使用 `WORKFLOW_DATA/agent`，没有为验收新建聊天或执行生产 SQL。down 只用于隔离测试，不应用于已有对话的生产库。备份纳入 agent_threads/agent_settings 或 agent 文件目录，并逐份读回；本轮文件目录已由 workflow 全目录覆盖。
 
 SSE 响应设置 `X-Accel-Buffering: no`，每十五秒发送保活。仓库 `deploy/nginx.conf`、`deploy/dreamfactory/nginx-https.conf` 已在 `/api/`（覆盖 `/api/agent/` 及代看路径）设置 `proxy_buffering off`、read/send timeout 660s，可覆盖十分钟工具等待，无需新增 nginx 配置。正式发布时须读回实际生效配置，确认没有更具体的 location 开启缓冲或缓存；若有则对 agent 路径关闭。不能在中断后自动重发模型或工具操作。
