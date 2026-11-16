@@ -105,10 +105,25 @@ test('corner presentation preserves upload identity, errors, queue numbers and p
   assert.deepEqual(value.lines,['原任务待核对','SHA256 已核对'])
   assert.equal(value.label,'上传素材 0/4')
   assert.equal(value.progressVisible,false)
+  assert.equal(value.compactCounter,'0/4')
   assert.ok(value.accessibleLabel.includes('人物 林昭.png'))
   assert.equal(taskNoticePresentation({label:'排队中',queue:'3/12'}).accessibleLabel,'排队中 3/12')
+  assert.equal(taskNoticePresentation({label:'排队中',queue:'3/12'}).compactCounter,'3/12')
   assert.equal(taskNoticePresentation({label:'生成中'},65).progressVisible,true)
   assert.equal(taskNoticePresentation({label:'生成中'},65).progressRing,'65 100')
+})
+
+test('fixed error corner is icon-only while its accessible reason and original actions stay intact',()=>{
+  const Notice=load(resolve(root,'src/pages/storyboard-flow/components/TaskCardNotice.tsx')).default
+  const reason='任务已受理，生成过程中失败（任务错误码 219，节点状态 3）。'
+  const html=renderToString(React.createElement(Notice,{label:'视频生成失败',message:reason,tone:'error',actionLabel:'选择重试方式'}))
+  assert.match(html,/data-task-failure-icon="true"/)
+  assert.ok(html.includes(reason))
+  assert.match(html,/<span class="visuallyHidden">视频生成失败<\/span>/)
+  assert.doesNotMatch(html,/class="label"|>选择重试方式<\/button>/)
+  const expanded=content({label:'视频生成失败',message:reason,actionLabel:'选择重试方式'})
+  assert.ok(expanded.includes(reason))
+  assert.match(expanded,/>选择重试方式<\/button>/)
 })
 
 test('hover reason stays inside desktop and narrow viewports even when the card is zoomed or near an edge',()=>{

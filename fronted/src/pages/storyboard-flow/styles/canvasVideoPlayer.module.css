@@ -1,6 +1,8 @@
 .player { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: #171717; }
 .video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .controls { position: absolute; inset: auto 0 0; z-index: 4; padding: 0 7px 4px; background: linear-gradient(transparent, #000c 30%); color: white; opacity: 0; pointer-events: none; touch-action: manipulation; transition: opacity .15s ease; }
+/* 缩短整个控制区及其命中区域，给最多 44px 的状态角标留出空间。全屏沿用完整控制条。 */
+[data-node-id]:has([data-task-corner-notice]:not([data-tone=done])) .player:not(:fullscreen) .controls { right: 56px; }
 [data-node-id]:hover .controls, [data-node-id]:focus-visible .controls, [data-node-id]:has(:focus-visible) .controls,
 .player:fullscreen:hover .controls, .player:fullscreen:has(:focus-visible) .controls { opacity: 1; pointer-events: auto; }
 .buttons { display: flex; align-items: center; gap: 3px; height: 24px; }

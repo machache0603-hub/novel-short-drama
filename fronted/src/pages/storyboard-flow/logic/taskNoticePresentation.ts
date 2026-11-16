@@ -13,11 +13,13 @@ export function taskNoticePresentation(notice: TaskCardMessage, progress?: numbe
   const lines = [...new Set([notice.message, ...(notice.details?.lines ?? [])].filter((line): line is string => !!line))]
   const label = notice.queue ? `${notice.label} ${notice.queue}` : notice.label
   const progressVisible = progress != null && !(notice.compactProgress && notice.progressKind === 'upload')
+  const uploadCount = notice.progressKind === 'upload' ? /^上传素材 (\d+\/\d+)$/.exec(notice.label)?.[1] : undefined
   return {
     lines,
     label,
     accessibleLabel: [label, progressVisible ? `${progress}%` : undefined, notice.subject, ...lines].filter(Boolean).join('：'),
     progressVisible,
+    compactCounter: notice.queue || uploadCount,
     progressRing: progress == null ? undefined : `${Math.max(0, Math.min(100, progress))} 100`,
   }
 }
