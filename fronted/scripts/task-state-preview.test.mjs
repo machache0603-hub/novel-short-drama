@@ -140,6 +140,28 @@ test('hover reason stays inside desktop and narrow viewports even when the card 
   }
 })
 
+test('notice panels stay inside the visible task card and leave the fixed corner trigger free',()=>{
+  for (const viewport of [{width:1440,height:1000},{width:440,height:900}]) {
+    for (const card of [
+      {left:110,right:582,top:180,bottom:446},
+      {left:110,right:346,top:180,bottom:313},
+      {left:-90,right:330,top:-40,bottom:220},
+      {left:viewport.width-260,right:viewport.width+80,top:viewport.height-250,bottom:viewport.height+20},
+    ]) {
+      const anchor={left:card.right-70,right:card.right-14,top:card.bottom-70,bottom:card.bottom-14}
+      for (const panel of [{width:340,height:80},{width:340,height:480}]) {
+        const point=taskNoticePosition(anchor,panel,viewport,card)
+        const height=Math.min(panel.height,point.maxHeight)
+        assert.ok(point.width>0&&height>0)
+        assert.ok(point.x>=Math.max(10,card.left+8)&&point.y>=Math.max(10,card.top+8))
+        assert.ok(point.x+point.width<=Math.min(viewport.width-10,card.right-8))
+        assert.ok(point.y+height<=Math.min(viewport.height-10,card.bottom-8))
+        assert.ok(point.x+point.width<=anchor.left||point.y+height<=anchor.top,'panel must leave its trigger free')
+      }
+    }
+  }
+})
+
 test('background browser pauses hide progress and retain the server recovery instructions', () => {
   for (const reason of ['execution_window', 'window_minimized', 'editor_not_ready', 'controls_not_ready']) {
     const label = '请在扩展打开执行窗口后继续检查，原任务已保留'

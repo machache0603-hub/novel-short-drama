@@ -24,9 +24,27 @@ export function taskNoticePresentation(notice: TaskCardMessage, progress?: numbe
   }
 }
 
-// 仅浮层打开时测量一次；视口像素不受画布缩放或卡片 contain 裁切影响。
-export function taskNoticePosition(anchor: { left: number; right: number; top: number; bottom: number }, panel: { width: number; height: number }, viewport: { width: number; height: number }) {
+type NoticeBounds = { left: number; right: number; top: number; bottom: number }
+
+// 浮层仍挂在视口，按任务块的可见边界定位，避免 contain 裁切和画布缩放文字。
+export function taskNoticePosition(anchor: NoticeBounds, panel: { width: number; height: number }, viewport: { width: number; height: number }, card?: NoticeBounds) {
   const gap = 10
+  if (card) {
+    const left = Math.max(gap, card.left + 8)
+    const right = Math.min(viewport.width - gap, card.right - 8)
+    const top = Math.max(gap, card.top + 8)
+    const bottom = Math.min(viewport.height - gap, card.bottom - 8)
+    const above = Math.max(0, Math.min(bottom, anchor.top - gap) - top)
+    const beside = Math.max(0, Math.min(right, anchor.left - gap) - left)
+    if (right > left && bottom > top && (above > 0 || beside > 0)) {
+      // 小卡片上方空间不足时改放图标左侧，操作按钮仍留在块内。
+      const useSide = above < 96 && anchor.top < bottom && beside >= 160
+      const width = Math.min(340, useSide ? beside : right - left)
+      const maxHeight = Math.min(480, useSide ? bottom - top : above)
+      const height = Math.min(panel.height, maxHeight)
+      return { x: (useSide ? Math.min(right, anchor.left - gap) : right) - width, y: (useSide ? bottom : top + above) - height, width, maxHeight }
+    }
+  }
   const width = Math.min(panel.width, Math.max(0, viewport.width - gap * 2))
   const viewportRoom = Math.max(0, Math.min(480, viewport.height - gap * 2))
   const rightFits = anchor.right + gap + width <= viewport.width - gap
@@ -42,6 +60,7 @@ export function taskNoticePosition(anchor: { left: number; right: number; top: n
   return {
     x: Math.max(gap, Math.min(point.x, viewport.width - width - gap)),
     y: Math.max(gap, Math.min(point.y, viewport.height - height - gap)),
+    width,
     maxHeight,
   }
 }

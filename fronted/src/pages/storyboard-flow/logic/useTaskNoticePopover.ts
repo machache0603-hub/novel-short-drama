@@ -27,12 +27,16 @@ export function useTaskNoticePopover(onDetails: () => void) {
     if (!element || !anchor.current) return
     const bounds = anchor.current.getBoundingClientRect()
     if (!bounds.width || !bounds.height) { close(); return }
-    const card = anchor.current.closest('[data-node-id]')?.getBoundingClientRect()
-    const avoid = card && Math.max(card.top, window.innerHeight - card.bottom) >= 180 ? card : bounds
-    const point = taskNoticePosition(avoid, element.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight })
+    const node = anchor.current.closest('[data-node-id]')
+    const card = node?.getBoundingClientRect()
+    const controls = node?.querySelector('[data-canvas-video-player] [role="toolbar"]')?.getBoundingClientRect()
+    const area = card && { left: card.left, right: card.right, top: card.top, bottom: Math.min(card.bottom, controls?.top ?? card.bottom) }
+    const point = taskNoticePosition(bounds, element.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, area)
     element.style.setProperty('--task-notice-x', `${Math.round(point.x)}px`)
     element.style.setProperty('--task-notice-y', `${Math.round(point.y)}px`)
+    element.style.setProperty('--task-notice-width', `${Math.floor(point.width)}px`)
     element.style.setProperty('--task-notice-height', `${Math.floor(point.maxHeight)}px`)
+    element.dataset.compact = point.maxHeight < 120 ? 'true' : 'false'
   }, [close])
   const setPanelEl = useCallback((element: HTMLElement | null) => {
     panel.current = element
