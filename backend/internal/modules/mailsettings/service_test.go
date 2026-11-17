@@ -31,10 +31,8 @@ func TestSaveReloadAndSecret(t *testing.T) {
 	if strings.Contains(string(b), "old-secret") {
 		t.Fatal("secret disclosed")
 	}
-	st, err := os.Stat(filepath.Join(root, "smtp-settings.json"))
-	if err != nil || st.Mode().Perm() != 0600 {
-		t.Fatal("private file required")
-	}
+	// 私密性按平台检查：Unix 为 0600，Windows 为仅当前用户的受保护 DACL（见 private_*_test.go）。
+	assertOwnerOnly(t, filepath.Join(root, "smtp-settings.json"))
 	m2, err := New(root, mailer.Config{})
 	if err != nil {
 		t.Fatal(err)

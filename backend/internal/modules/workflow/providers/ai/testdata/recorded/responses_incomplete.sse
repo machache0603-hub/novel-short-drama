@@ -1,0 +1,6 @@
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_2","output_index":0,"content_index":0,"delta":"你"}
+
+event: response.incomplete
+data: {"type":"response.incomplete","response":{"id":"resp_3","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","id":"msg_3","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"你"}]}],"usage":{"input_tokens":10,"output_tokens":16,"total_tokens":26}}}
+

@@ -49,6 +49,8 @@ type Result struct {
 	Usage      meter.TokenUsage `json:"usage"`
 	CostMicros int64            `json:"costMicros"`
 	Pending    bool             `json:"pending"`
+	// UsageID 是本次调用的使用记录编号（网站模型的钱包扣费编号为 "text_" + UsageID），只用于关联与诊断。
+	UsageID string `json:"usageId,omitempty"`
 }
 type Model interface {
 	Name() string
@@ -73,4 +75,20 @@ func WithCostCeiling(ctx context.Context, micros int64) context.Context {
 func CostCeiling(ctx context.Context) (int64, bool) {
 	v, ok := ctx.Value(ceilingKey{}).(int64)
 	return v, ok
+}
+
+// Trace 标识一次模型调用所属的智能助手对话、助手消息与本轮第几次调用，只写入使用记录供关联与诊断。
+type Trace struct {
+	ThreadID  string
+	MessageID string
+	Round     int
+}
+type traceKey struct{}
+
+func WithTrace(ctx context.Context, t Trace) context.Context {
+	return context.WithValue(ctx, traceKey{}, t)
+}
+func TraceFrom(ctx context.Context) (Trace, bool) {
+	t, ok := ctx.Value(traceKey{}).(Trace)
+	return t, ok
 }

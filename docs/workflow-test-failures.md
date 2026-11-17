@@ -170,3 +170,22 @@ Windows 全量后端另复现 `workflow/repository/TestConnectorStatusConcurrent
 本机 QEMU/WHPX、Linux 6.12.51、Go 1.26.3，`GOMAXPROCS=2`、包并行 2。首轮完整测试为 2216 通过、21 条件跳过、1 失败，失败名为 `workflow/app/TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart`：`node_submission_test.go:256` 的“画布未按原资产恢复结果显示”，读取仍得到 running 状态。该测试和单节点提交实现本次均未改动；未修改的 HEAD 基线 `aadf1a2` 与当前冻结源码，各按原断言 `-count=30` 复现 18 次、21 次同名失败。命令为 `CGO_ENABLED=0 go test -p 2 -count=30 -json ./internal/modules/workflow/app -run '^TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart$'`。由此确认基线也存在该失败，具体原因仍待独立排查，不将其算作通过，也未放宽断言或顺带修改任务恢复流程。
 
 本机初次引导脚本缺少 httpd applet、网卡尚未就绪时下载失败，均在产品测试前修正；首轮离线依赖校验因缺少传递版本的 `.mod` 元数据失败，改用 Go 官方代理补齐后原命令通过，`go.mod/go.sum` 保持原字节。原始日志、冻结清单及最终检查在 `D:/Temp/novel-agent-followup-20261117/`，本轮发布回执另记最终检查结果。
+
+## 六项遗留处理后的基线变化（2026-11-17，本地）
+
+- **用户端 `test:workflow`**：372 项中 349 通过、23 失败，失败名与 [canvas-agent.md](canvas-agent.md#如实保留的失败与基线) 登记的 23 项逐名一致。新增的 3 项都是助手相关单测。
+- **Windows `mailsettings/TestSaveReloadAndSecret`**：原先把 POSIX 0600 直接用于 Windows。实测发现 Windows 上新建的文件确实会继承过宽的父目录权限，现在保存时改为仅当前用户的受保护 DACL。测试按平台拆分：Unix 检查 0600 / 0700，Windows 读取实际 DACL。Windows 与 Linux 两边都通过，不再作为既有失败登记。
+- **`fronted/scripts/security.browser.mjs`**：修改前在后台权限接口 404 处失败，退出码 1，文本模型发布前的基线 `a4cbfb4` 同样复现。权限接口、文案来源和代理清理修复后，原脚本退出码为 0。
+- **`admin/scripts/admin-console.browser.mjs`**：基线 `a4cbfb4` 因夹具缺少 `/api/admin/agent/settings` 失败。补齐只读夹具数据后通过，原有断言没有放宽。
+- **新登记的 Linux race 偶发失败 `workflow/app/TestRouteUpstreamConcurrencyBoundAndCancellation`**：
+  - 现象：`model_routes_upstream_test.go:274` 报“cancelled request fetched additional channels 5/6”，无 DATA RACE。
+  - 复现条件：在 `-race` 下按 `Agent|Text|Route|Model|Billing|Protocol|Usage|Capabilit|Audit|Permission` 筛选运行 `workflow/app`。
+  - 对照：当前代码 14 次中失败 2 次；未修改的 HEAD 基线 13 次中失败 1 次；单独运行该用例时两边各 20 次全部通过。
+  - 原因：两个并发请求共用父 context，取消逐个传到子 context；先被取消的请求释放的名额，可能被另一请求尚未收到取消的等待者取走，从而多发一次查询。
+  - 处理：相关代码和测试本次未改动，断言没有放宽，留待单独修复。
+
+## 复核后最终验证补充（2026-11-17，Go 1.26.3）
+
+- **Linux 全量**：冻结源码在 Go 1.26.3 下运行 `go test -json ./...`，2305 通过、5 跳过、0 失败。跳过项与原因见 [canvas-agent.md](canvas-agent.md)「复核后最终验证」，原始 JSON 与退出码保存在本机证据目录。
+- **`TestRouteUpstreamConcurrencyBoundAndCancellation`**：本轮 race 中当前代码 6 轮、HEAD 基线 5 轮都没有复现。此前 Go 1.26.4 下的对照（当前代码 14 次失败 2 次、基线 13 次失败 1 次）仍然有效，继续作为既有偶发失败登记，不视为已修复；断言和相关代码未改动。
+- **用户端 `test:workflow`**：373 项中 350 通过、23 失败，失败名与基线逐名一致。

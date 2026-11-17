@@ -18,7 +18,7 @@ threads.set('e'.repeat(32), { id: 'e'.repeat(32), title: '中断示例', canvasI
   { id: 's10', role: 'user', content: CONTINUE }, { id: 's11', role: 'assistant', content: '已读取画布，任务均正常。', status: 'done' }] })
 let createGate = null, createStarted = () => {}, failAppliedReceipt = false, nextThreadId = 1
 // 余额推送（与后端一致：连上先发当前余额，之后由 pushWallet 模拟余额变动）、可控闸门、按服务器格式保存的工具结果、改名 / 删除 / 撤销记录。
-const walletStreams = new Set(), requestLog = [], undoneMarks = [], renames = [], deletes = []
+const walletStreams = new Set(), requestLog = [], undoneMarks = [], renames = [], deletes = [], billingReads = []
 // 我的模型：与后端用户模型接口一致（每个模型一条，connectionId 归组；Key 只在服务器，返回时打码；编辑留空沿用；同连接同步地址/Key/网关）。
 const myModels = [], modelBodies = [], modelResponses = []
 const maskKey = key => key ? `${key.slice(0, 4)}****${key.slice(-3)}` : ''
@@ -52,6 +52,14 @@ const server = createServer(async (req, res) => {
     if (match) {
       const thread = threads.get(match[1]); assert.ok(thread)
       if (!match[2] && req.method === 'GET') return json(thread)
+      // 费用明细（只读诊断）：与后端字段一致；金额以钱包为准。
+      if (match[2] === 'billing' && req.method === 'GET') {
+        billingReads.push(match[1])
+        return json({ threadId: match[1], recorded: { costMicros: 1000000, settledMicros: 0, pendingMicros: 1000000, unsplitMicros: 0 }, wallet: { balance: '9.000000', available: '8.000000', held: '1.000000' }, untrackedCalls: 1, issues: ['有 1 条早期回答没有调用编号，只能核对对话总额'],
+          calls: [{ messageId: 'l2', turn: 1, round: 1, at: '2026-11-17T06:00:00Z', model: 'test', source: 'site', usageId: 'ur_fixture', recordedMicros: 1000000, recordedPending: true,
+            billing: { chargeId: 'text_ur_fixture', chargeStatus: 'refunded', refundedMicros: 0, recordFound: true, inputTokens: 1200, outputTokens: 300, pricingMode: 'per_token', inputPrice: '1', outputPrice: '2' },
+            issues: ['钱包已退款或未扣费，对话仍记入了金额（重新打开对话或继续发送时更新）'] }] })
+      }
       if (!match[2] && req.method === 'PATCH') { thread.title = body.title; thread.titleSet = true; renames.push(body.title); return json(null) }
       if (!match[2] && req.method === 'DELETE') { threads.delete(match[1]); deletes.push(match[1]); return json(null) }
       if (match[2] === 'undone') { const tool = thread.messages.find(m => m.role === 'tool' && m.callId === body.callId); assert.ok(tool, 'undo mark for a saved receipt'); tool.status = 'undone'; undoneMarks.push(body.callId); return json(null) }
@@ -242,6 +250,22 @@ try {
   await alertBar.getByText('本对话已达到费用上限，请新建对话继续', { exact: true }).waitFor(); await panel.getByText('本对话已达费用上限，请新建对话', { exact: true }).waitFor()
   await question.fill('还想继续'); assert.equal(await sendButton.isDisabled(), true)
   assert.match(await panel.locator('footer [data-warn="true"]').first().innerText(), /本次对话 已结算 ¥1\.000000 \/ 上限 ¥1\.00/)
+  // 费用明细：逐次调用的对话记入与钱包状态、诊断发现；复制的反馈模板带编号且不含正文；Esc 先关闭这一层。
+  assert.equal(billingReads.length, 0, '只在打开时读取')
+  await panel.getByRole('button', { name: '助手更多选项' }).click(); await panel.getByRole('button', { name: '费用明细', exact: true }).click()
+  const billingDialog = panel.getByRole('dialog', { name: '费用明细' })
+  await billingDialog.getByText('第 1 次提问 · 第 1 次模型调用', { exact: true }).waitFor()
+  await billingDialog.getByText('已退款 ¥0.000000', { exact: true }).waitFor()
+  await billingDialog.getByText('¥1.000000（待核对）', { exact: true }).waitFor()
+  await billingDialog.getByText('钱包已退款或未扣费，对话仍记入了金额（重新打开对话或继续发送时更新）', { exact: true }).waitFor()
+  await billingDialog.getByText(/钱包当前：余额 ¥9\.000000 · 可用 ¥8\.000000 · 预留（含待核对）¥1\.000000/).waitFor()
+  await page.screenshot({ path: resolve(artifacts, 'agent-billing.png') })
+  await billingDialog.getByRole('button', { name: '复制费用问题反馈模板' }).click(); await billingDialog.getByRole('button', { name: '已复制' }).waitFor()
+  const template = await page.evaluate(() => navigator.clipboard.readText())
+  for (const part of ['对话 ID：' + 'd'.repeat(32), '使用记录 ur_fixture，扣费 text_ur_fixture', '预期金额：（请填写）', '是否经过工具续轮：否']) assert.ok(template.includes(part), part)
+  assert.ok(!template.includes('很长的分析') && !template.includes('分析完成。'), '模板不含对话正文')
+  await page.keyboard.press('Escape'); assert.equal(await billingDialog.count(), 0); assert.equal(await panel.count(), 1, 'Esc 先关闭费用明细')
+  results.push('cost details list each model call with the recorded amount, the live wallet state and diagnostic findings; the copied report template carries ids but no conversation text')
   await alertBar.getByRole('button', { name: '新建对话', exact: true }).click(); assert.equal(await question.inputValue(), '还想继续'); await question.fill('')
   results.push('a conversation at its cost limit shows usage against the limit and a new-conversation action that keeps the unsent text')
   // 3、10. 工具出错：原因显示在步骤上并回给模型，不弹提示条；实时内容按文字、步骤、文字分段，中间显示“正在思考”。
@@ -420,6 +444,7 @@ try {
   await page.goto(base+`/?adminView=${owner}#/storyboard-flow`);await page.locator('[data-node-id="text-fixture"]').waitFor();await page.keyboard.press('Control+j');await panel.waitFor()
   assert.equal(await panel.getByRole('button',{name:'操作画布',exact:true}).isDisabled(),true)
   assert.equal(await panel.locator('option[value="__manage_my_models__"]').count(),0,'代看时不提供我的模型管理（被查看用户的数据只读）')
+  await panel.getByRole('button',{name:'助手更多选项'}).click();assert.equal(await panel.getByRole('button',{name:'费用明细',exact:true}).count(),0,'代看时不提供费用明细（该路径不对代看开放）');await panel.getByRole('button',{name:'助手更多选项'}).click()
   await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('连接任务和断开连线');await panel.getByRole('button',{name:'发送',exact:true}).click();await panel.getByRole('link',{name:'连接任务',exact:true}).waitFor()
   assert.ok(agentRequests.length>previousAgentRequests);assert.equal(saves.length,previousSaves,'readonly preview must not save target canvas');assert.match(await panel.innerText(),/管理员本人费用/)
   results.push('readonly full Q&A uses ask-only owner-scoped APIs and does not modify target canvas')

@@ -7,6 +7,7 @@ import (
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/netguard"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"net"
@@ -163,6 +164,17 @@ func (p *EndpointProvider) newCall(ctx context.Context, req chat.Request, images
 	return call, nil
 }
 
+// Check 不发网络请求：按实际调用同样的系列适配与协议编码，生成一次最小请求体（模型声明支持工具时附带一个示例工具），
+// 用于后台展示“配置是否可用”。系列与协议不兼容、思考参数不被该型号接受等问题与真实调用在同一处报错。
+func (p *EndpointProvider) Check() error {
+	req := chat.Request{System: "check", Messages: []chat.Message{{Role: "user", Content: "check"}}, MaxOutput: 16}
+	if p.Capabilities().Tools {
+		req.Tools = []chat.Tool{{Name: "check.probe", Description: "check", Input: json.RawMessage(`{"type":"object","properties":{}}`)}}
+	}
+	_, err := p.Encode(context.Background(), req, true)
+	return err
+}
+
 // Encode 返回本次调用实际会发送的请求体（供报价按真实序列化大小估算输入）。
 func (p *EndpointProvider) Encode(ctx context.Context, req chat.Request, stream bool) ([]byte, error) {
 	call, err := p.newCall(ctx, req, nil, stream)
@@ -199,6 +211,8 @@ func (p *EndpointProvider) invoke(ctx context.Context, req chat.Request, images 
 	if err != nil {
 		return chat.Result{}, err
 	}
+	// 记录实际协议，供使用记录与钱包对账；不从上游响应读取。
+	result.Usage.Protocol = string(p.protocol)
 	if err = meter.Report(ctx, "", "succeeded", meter.Billing{}, result.Usage); err != nil {
 		return chat.Result{}, err
 	}

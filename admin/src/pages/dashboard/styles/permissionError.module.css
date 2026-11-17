@@ -1,0 +1,6 @@
+/* 权限读取失败页：居中面板，沿用后台主题令牌 */
+.wrap { display: grid; place-items: center; min-height: 100%; padding: 24px 16px; background: var(--paper); color: var(--ink); }
+.panel { display: grid; gap: 14px; width: min(100%, 460px); padding: 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
+.panel h1 { margin: 0; font-size: 16px; font-weight: 650; }
+.logout { justify-self: start; min-height: 32px; padding: 0 14px; border: 1px solid var(--btn-line); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--btn-ink); font-size: 13px; }
+.logout:hover { border-color: var(--btn-hover-line); background: var(--btn-hover-bg); color: var(--btn-hover-ink); }

@@ -162,8 +162,15 @@ func (m *Module) registerRouteAdmin(mux *http.ServeMux) {
 			return
 		}
 		videoModels := m.svc.videoRouteModels()
-		response.OK(w, map[string]any{"groups": m.svc.routes.AdminList(), "providers": m.svc.routeProviders(), "imageModels": imageModelNames, "videoModels": videoModels, "textModels": m.svc.textRouteModels()})
+		groups := m.svc.routes.AdminList()
+		saved := make([]modelRoute, 0, len(groups))
+		for _, g := range groups {
+			saved = append(saved, g.Route)
+		}
+		// textCapabilities：文本分组按运行时规则得到的候选与能力交集（与智能助手同一实现）。
+		response.OK(w, map[string]any{"groups": groups, "providers": m.svc.routeProviders(), "imageModels": imageModelNames, "videoModels": videoModels, "textModels": m.svc.textRouteModels(), "textCapabilities": m.svc.textRouteCapabilityMap(saved)})
 	})
+	m.registerRouteCapabilities(mux, guard)
 	save := func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
 			return

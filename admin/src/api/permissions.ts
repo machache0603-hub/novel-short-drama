@@ -1,5 +1,6 @@
-// 【接口契约，后端未实现】管理员角色与动作级权限。说明见 docs/admin-console-contracts.md。
-// 未接入时（纯文本 404/405 或 501）前端按全部权限处理，与当前所有管理员同权的行为一致。
+// 管理员角色与动作级权限。说明见 docs/admin-console-contracts.md。
+// GET /api/admin/me/permissions 已由后端实现（mode=uniform：尚无角色系统，所有管理员同权）；角色与成员管理仍为契约预览。
+// 读取失败的处理边界见 utils/permissionLoad.ts：只有“接口未接入”沿用全部权限显示，其他失败不授予权限。
 import { request } from './http'
 
 export interface MyPermissions {
@@ -7,6 +8,8 @@ export interface MyPermissions {
   roleName: string
   superAdmin: boolean
   permissions: string[]
+  /** uniform：尚未建立角色系统，所有经服务端验证的管理员同权；roles：按角色逐项授权（尚未实现）。 */
+  mode?: 'uniform' | 'roles'
 }
 
 export interface AdminRole {

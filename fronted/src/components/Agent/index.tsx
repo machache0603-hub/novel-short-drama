@@ -7,6 +7,7 @@ import AgentConversation from './components/AgentConversation'
 import AgentComposer from './components/AgentComposer'
 import AgentNoticeBar from './components/AgentNoticeBar'
 import AgentMyModels from './components/AgentMyModels'
+import AgentBilling from './components/AgentBilling'
 import AgentIcon from './components/AgentIcons'
 import styles from './styles/agent.module.css'
 
@@ -33,6 +34,7 @@ export default function Agent({ registration }: Props) {
         </div>
       </div>
       <AgentMyModels ui={ui.myModels} />
+      <AgentBilling ui={ui.billing} />
       {ui.edges.map(edge => <div key={edge} className={styles.edge} data-edge={edge} onPointerDown={event => ui.resize(event, edge)} aria-hidden="true" />)}
       {ui.docked
         ? <button type="button" className={styles.dockResize} onPointerDown={event => ui.resize(event, 'w')} onKeyDown={ui.resizeByKey} aria-label="调整助手宽度（左右方向键）" title="拖动调整宽度" />

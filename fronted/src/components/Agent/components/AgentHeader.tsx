@@ -30,6 +30,7 @@ export default function AgentHeader({ ui }: { ui: AgentSession }) {
       <div className={styles.more} data-agent-menu>
         <button type="button" className={styles.iconButton} onClick={() => ui.setMenuOpen(!ui.menuOpen)} aria-label="助手更多选项" aria-expanded={ui.menuOpen} title="更多"><AgentIcon name="more" /></button>
         {ui.menuOpen && <div className={styles.moreMenu}>
+          {ui.showBilling && <><button type="button" onClick={ui.openBilling}>费用明细</button><hr /></>}
           {!ui.docked && <div className={styles.floatOnly}>
             <button type="button" onClick={ui.resetPlace}>恢复默认位置和大小</button>
             <hr />

@@ -99,7 +99,7 @@
 
 ### 缓存 Token 计费与按型号协议（2026-11-17）
 
-- Anthropic Messages 的 `input_tokens` 不含缓存部分。原先只统计 `input_tokens`，缓存写入和缓存命中的输入未计入，按 Messages 接入的网站模型会少计费。现在输入合计为 `input + cache_creation + cache_read`，按本站输入单价结算。复现见 `workflow/app/text_protocol_billing_test.go` 的 `TestMessagesProtocolBillsCachedInputTokens`：输入 100 + 缓存写入 10 + 缓存命中 50、输出 30，单价 1/2 元每百万 Token，修复后结算 160×1 + 30×2 = 220 微元；修复前只计 100 个输入，为 160 微元。此前已结算的记录不自动补扣或改写，如需核对，由管理员按使用记录逐笔处理。
+- Anthropic Messages 的 `input_tokens` 不含缓存部分。原先只统计 `input_tokens`，缓存写入和缓存命中的输入未计入，按 Messages 接入的网站模型会少计费。现在输入合计为 `input + cache_creation + cache_read`，按本站输入单价结算。复现见 `workflow/app/text_protocol_billing_test.go` 的 `TestMessagesProtocolBillsCachedInputTokens`：输入 100 + 缓存写入 10 + 缓存命中 50、输出 30，单价 1/2 元每百万 Token，修复后结算 160×1 + 30×2 = 220 微元；修复前只计 100 个输入，为 160 微元。此前已结算的记录不自动补扣或改写。只读核对报告见 [admin-usage-records.md](admin-usage-records.md)「智能助手计费关联与历史缓存核对」：旧记录没有保存协议与缓存用量，归为无法核实，不估算欠款；报告按“创建时间倒序、编号倒序”用游标分页，每页的统计与明细覆盖同一窗口，`truncated` 表示需要继续取下一页，不会静默省略明细；自本次起，使用记录与钱包回执保存协议和缓存明细，之后的记录可以逐笔核实。
 - Chat Completions 与 Responses 的输入用量本身已包含缓存部分，输出用量已包含推理 Token，不重复相加；流式统计以最后一次累计值为准。
 - 同一服务商的不同型号可以配置不同协议，报价封顶时使用的输出上限与实际请求一致，路由切换时随候选一起更换。
 

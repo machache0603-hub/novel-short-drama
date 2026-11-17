@@ -47,7 +47,14 @@ const pool = { enabled: true, concurrency: 1, revision: 3, prices: {}, timezone:
 const routes = { groups: [
   { id: 'r1', name: 'Seedance 极速', icon: '✦', kind: 'video', model: 'seedance-2.0-fast', threshold: 5, enabled: true, revision: 2, members: [{ provider: 'v1', priority: 1, failures: 5, blocked: true, lastError: '连续超时' }, { provider: 'v2', priority: 2, failures: 0, blocked: false }], activeRequests: 1 },
   { id: 'r2', name: 'GPT 图片', icon: '◆', kind: 'image', model: 'gpt-image-2', threshold: 5, enabled: true, revision: 1, members: [{ provider: 'i1', priority: 1, failures: 0, blocked: false }], activeRequests: 0 },
-], providers: [{ id: 'v1', name: '喵呜', kind: 'video', models: ['seedance-2.0-fast'], enabled: true }, { id: 'v2', name: '易红', kind: 'video', models: ['seedance-2.0-fast'], enabled: true }, { id: 'i1', name: '图片服务', kind: 'image', models: ['gpt-image-2'], enabled: true }], textModels: [], imageModels: ['gpt-image-2'], videoModels: ['seedance-2.0-fast'] }
+  { id: 'r3', name: '写作助手', icon: '✺', kind: 'text', model: 'writer-model', threshold: 5, enabled: true, revision: 1, members: [{ provider: 't1', priority: 1, failures: 0, blocked: false }, { provider: 't2', priority: 2, failures: 0, blocked: false }], activeRequests: 0 },
+], providers: [{ id: 't1', name: '官方接口', kind: 'text', models: ['writer-model'], enabled: true }, { id: 't2', name: '中转接口', kind: 'text', models: ['writer-model'], enabled: true }, { id: 't3', name: '备用接口', kind: 'text', models: ['writer-model'], enabled: true }, { id: 'v1', name: '喵呜', kind: 'video', models: ['seedance-2.0-fast'], enabled: true }, { id: 'v2', name: '易红', kind: 'video', models: ['seedance-2.0-fast'], enabled: true }, { id: 'i1', name: '图片服务', kind: 'image', models: ['gpt-image-2'], enabled: true }], textModels: ['writer-model'], imageModels: ['gpt-image-2'], videoModels: ['seedance-2.0-fast'],
+  // 文本分组有效能力由服务端计算；这里模拟其结果（中转接口在 Chat Completions 下关闭了工具）。
+  textCapabilities: { r3: { status: 'ready', tools: false, vision: true, candidates: [
+    { provider: 't1', providerName: '官方接口', priority: 1, status: 'active', family: 'openai', protocol: 'responses', tools: true, vision: true },
+    { provider: 't2', providerName: '中转接口', priority: 2, status: 'active', family: 'anthropic', protocol: 'chat_completions', tools: false, vision: true },
+  ] } } }
+const capabilityPreviews = []
 const monitor = { collectedAt: new Date().toISOString(), os: 'linux', architecture: 'amd64', hostname: 'qa-host', uptimeSeconds: 864000, cpu: { cores: 2, usagePercent: 37.5, sampleSeconds: 1 }, load: { one: 0.8, five: 0.6, fifteen: 0.5 }, memory: { total: 4e9, used: 2.6e9, available: 1.4e9, usedPercent: 65 }, swap: { total: 0, used: 0, available: 0, usedPercent: 0 }, disks: [{ mount: '/', filesystem: 'ext4', total: 8e10, used: 6.8e10, available: 1.2e10, usedPercent: 85 }], process: { uptimeSeconds: 3600, rss: 2.1e8, heapAllocated: 8e7, heapReserved: 1.2e8, goroutines: 120, gcCount: 40 }, warnings: [] }
 
 const calls = []
@@ -94,7 +101,14 @@ await page.route('**/api/**', async route => {
   else if (p === '/api/admin/text-providers') data = { list: [{ id: 't1', name: 'DeepSeek', base: 'https://api.deepseek.com/v1', models: ['deepseek-chat'], enabled: true, keyMasked: 'sk-****abcd' }], models: ['deepseek-chat', 'deepseek-reasoner'] }
   else if (p === '/api/admin/image-providers') data = { list: [{ id: 'i1', name: '图片服务', protocol: 'image-tasks', base: 'https://img.example.com', publicBase: '', models: ['gpt-image-2'], enabled: true, keyMasked: 'sk-****1234' }], models: ['gpt-image-2'] }
   else if (p === '/api/admin/video-providers') data = { list: [{ id: 'v1', name: '喵呜', protocol: 'miaowu', base: 'https://video.example.com', publicBase: '', models: ['seedance-2.0-fast'], enabled: true, keyMasked: 'sk-****9999', autoSync: true, syncedAt: new Date().toISOString(), catalog: [{ model: 'seedance-2.0-fast' }] }], protocols: ['miaowu', 'yihong'], modelsByProtocol: { miaowu: ['seedance-2.0-fast'], yihong: ['seedance-2.0'] } }
+  // 智能助手设置页（系统设置的子页）随助手功能加入；此前夹具缺少该接口，补齐只读数据。
+  else if (p === '/api/admin/agent/settings' && method === 'GET') data = { settings: { revision: 1, enabledSkills: ['canvas-help'], models: [], defaultModel: '', costLimitMicros: 1000000 }, catalog: { skills: [{ id: 'canvas-help', title: '画布使用帮助' }], models: [] } }
   else if (p === '/api/admin/model-routes' && method === 'GET') data = routes
+  else if (p === '/api/admin/model-routes/capabilities' && method === 'POST') {
+    const draft = JSON.parse(request.postData()); capabilityPreviews.push(draft)
+    const withRelay = draft.members.some(member => member.provider === 't2')
+    data = { status: 'ready', tools: !withRelay, vision: true, candidates: draft.members.map(member => ({ provider: member.provider, providerName: member.provider === 't3' ? '备用接口' : member.provider === 't2' ? '中转接口' : '官方接口', priority: member.priority, status: 'active', family: 'openai', protocol: 'responses', tools: member.provider !== 't2', vision: true })) }
+  }
   else if (p.startsWith('/api/admin/model-prices/')) data = { kind: 'image', id: 'i1', models: [] }
   else if (p === '/api/admin/video-api/models') data = { models: [{ id: 'seedance-fast', name: 'Seedance Fast', routeRef: 'route:r1', enabled: true, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-10T00:00:00Z' }], routes: [{ ref: 'route:r1', name: 'Seedance 极速', model: 'seedance-2.0-fast', capabilities: {} }] }
   else if (p === '/api/admin/video-api/keys') data = [{ id: 'k1', name: '客户 A', userId: 4, prefix: 'sk-live-ab', createdAt: '2026-11-02T00:00:00Z' }]
@@ -266,6 +280,35 @@ try {
   await routeDrawer.waitFor()
   const routeBox = await routeDrawer.boundingBox()
   assert.ok(routeBox.x + routeBox.width >= 1439 && routeBox.x > 600, '分组配置为右侧抽屉')
+  await page.keyboard.press('Escape')
+  await routeDrawer.waitFor({ state: 'hidden' })
+  // 文本分组的有效能力：卡片展示服务端结论与原因，候选明细可展开；不默认支持。
+  const textCard = page.locator('article').filter({ has: page.getByRole('heading', { name: /写作助手/ }) })
+  const caps = textCard.getByRole('region', { name: '有效能力' })
+  await caps.getByText('仅问答 · 支持图片输入', { exact: true }).waitFor()
+  await caps.getByText('中转接口 不支持工具调用，分组仅问答。', { exact: true }).waitFor()
+  await caps.getByText('按 2 个参与路由的候选计算：官方接口、中转接口。', { exact: true }).waitFor()
+  await caps.getByText('候选明细（2）').click()
+  await caps.getByText('Anthropic · Chat Completions · 工具：不支持 · 图片输入：支持', { exact: true }).waitFor()
+  assert.equal(await page.locator('article').filter({ has: page.getByRole('heading', { name: /GPT 图片/ }) }).getByRole('region', { name: '有效能力' }).count(), 0, '图片分组不显示文本能力')
+  await page.screenshot({ path: path.join(out, 'model-routes-capabilities.png'), fullPage: true })
+  // 编辑草稿：打开时直接使用已保存结果；取消中转接口、加入备用接口后由服务端只读预览，不保存。
+  await textCard.getByRole('button', { name: '编辑分组 写作助手' }).click()
+  await routeDrawer.waitFor()
+  const preview = routeDrawer.getByRole('region', { name: '预览' })
+  await preview.getByText('仅问答 · 支持图片输入', { exact: true }).waitFor()
+  assert.equal(capabilityPreviews.length, 0, '打开编辑时不重复计算')
+  await routeDrawer.getByRole('checkbox', { name: '中转接口', exact: true }).uncheck()
+  await preview.getByText('支持工具调用 · 支持图片输入', { exact: true }).waitFor()
+  await routeDrawer.getByRole('checkbox', { name: '备用接口', exact: true }).check()
+  await preview.getByText('按 2 个参与路由的候选计算：官方接口、备用接口。', { exact: true }).waitFor()
+  assert.equal(capabilityPreviews.length, 2)
+  assert.deepEqual(capabilityPreviews.at(-1), { kind: 'text', model: 'writer-model', members: [{ provider: 't1', priority: 1 }, { provider: 't3', priority: 20 }] }, '预览只提交编号与优先级，不带故障状态')
+  assert.ok(!calls.some(call => call.method !== 'GET' && call.path.startsWith('/api/admin/model-routes') && !call.path.endsWith('/capabilities')), '预览不保存分组')
+  await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ colorScheme: 'dark' })
+  await page.screenshot({ path: path.join(out, 'model-routes-capabilities-mobile-dark.png') })
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '窄屏无横向滚动')
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.emulateMedia({ colorScheme: 'light' })
   await page.keyboard.press('Escape')
   await routeDrawer.waitFor({ state: 'hidden' })
 

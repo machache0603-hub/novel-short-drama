@@ -30,6 +30,11 @@ func (r repository) save(s settings) error {
 		return err
 	}
 	defer os.Remove(f.Name())
+	// 写入授权码前先把临时文件限制为仅当前用户可访问（Windows 需显式设置 DACL）。
+	if err = restrictToOwner(f.Name()); err != nil {
+		f.Close()
+		return err
+	}
 	if _, err = f.Write(b); err != nil {
 		f.Close()
 		return err

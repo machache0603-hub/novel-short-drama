@@ -85,7 +85,10 @@ func textProviderDTO(p managedTextProvider) textProviderView {
 	for _, model := range p.Models {
 		ep := ai.Endpoint{Base: p.Base, Model: model, Settings: p.EffectiveSettings(model)}
 		effective := textModelEffective{Family: ai.ResolveFamily(ep), Protocol: ai.ResolveProtocol(ep)}
+		// 与分组能力相同：除配置字段外，再按实际系列适配与协议编码校验一次（不发网络请求）。
 		if provider, err := registry.Provider(ep); err != nil {
+			effective.Error = err.Error()
+		} else if err = provider.Check(); err != nil {
 			effective.Error = err.Error()
 		} else {
 			caps := provider.Capabilities()

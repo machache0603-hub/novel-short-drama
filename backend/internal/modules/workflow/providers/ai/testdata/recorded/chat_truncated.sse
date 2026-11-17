@@ -1,0 +1,2 @@
+data: {"id":"chatcmpl-r","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"半"},"finish_reason":null}]}
+

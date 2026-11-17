@@ -10,7 +10,7 @@
   - 功能实现细节 → `docs/` 对应专题文档（见下方「文档索引」）；
   - 每次发布的测试结果、PID、备份、回执、回滚 → `docs/deployment-aivideo.md`；
   - 需要长期遵守的新约束（禁止回退、数据保护、兼容要求）→ 在本文件「发布与数据保护」补一条短规则。
-- 2026-11-15 之前写在本文件里的全部开发记录原样归档在 `docs/agent-notes/`：`changelog-2026.md`（按日期的功能与发布记录）、`feature-notes.md`（各模块和画布功能的详细行为说明）。查某功能的来龙去脉、边界条件时先搜这两份及专题文档。
+- 2026-11-15 前的开发记录原样归档于 `docs/agent-notes/`：`changelog-2026.md` 为开发发布记录，`feature-notes.md` 为功能细节；查历史先搜归档与专题文档。
 
 ## 项目结构
 
@@ -52,6 +52,7 @@
   - 连接 `state`（paused / revoked 墓碑）；
   - DB3/DB4 原节点重试与会话保留字段。
   - 文本服务商 `settings`/`modelSettings`，用户模型连接字段与 `settings`。
+  - 助手对话 `pendingCalls` 待核对关联及 `trimmed*`/`trimCounted` 裁剪账务字段。
 - **发布准入门闸**必须覆盖 `POST video-submissions` 和 `POST image-submissions`；排空与备份覆盖上述隐藏目录/命名空间、原画布、通道任务、图片检查点及账务。
 - **静态发布保留原客户端包字节**：同版本客户端下载包不能因 prebuild 重打 ZIP 被替换；线上 Chrome 桥接 0.1.10 原包必须保留（重新构建会打入新 client.js）。
 - **项目备份仅保留最近两次发布点**：范围为 `/var/backups/dreamfactory`。清理前读回两份保留点，补齐兼容后端、业务元数据/检查点及必要恢复资料，排除运行引用、打开的文件与挂载依赖；只删除已核验的旧备份目录，不删除业务素材、客户端版本包或运行版本。旧文档中的备份路径可能已按此策略清理，以最新发布回执为准。
@@ -232,7 +233,7 @@ src/
 
 - 旧地址长期兼容：`#/account-settings[/text|image|video]` → `#/providers/…`；`#/account-settings/doubao-pool`、`#/cookie-management` → `#/doubao-accounts`；`#/settings` → `#/settings/concurrency`；未知地址 → `#/overview`。
 - 页面统一用 `admin/src/components/` 的 PageHeader / SectionCard / SubTabs / Toolbar / DataTable / EmptyState / ErrorBanner / Drawer；长表单用右侧抽屉，确认类保持居中 ConfirmDialog。主题三态存 `admin-theme`，侧栏折叠存 `admin-nav-collapsed`。
-- 收入与消费、站内公告、操作审计、管理员与权限为「预览」：前端与契约已就绪，后端未实现时显示「后端未接入」；`GET /api/admin/me/permissions` 未实现时按全部权限。契约见 `docs/admin-console-contracts.md`。
+- 收入与消费、站内公告、操作审计、管理员与权限为「预览」：前端与契约已就绪，后端未实现时显示「后端未接入」；`GET /api/admin/me/permissions` 已接入（管理员同权，读取失败不放行）。契约见 `docs/admin-console-contracts.md`。
 
 ## 后端架构规范(backend/)
 

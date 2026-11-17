@@ -1,0 +1,40 @@
+/* 文本分组有效能力：结论 + 说明 + 可展开的候选明细；颜色只用主题令牌，明暗主题自动适配 */
+.box {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.box[data-tone='success'] { border-left-color: var(--green); }
+.box[data-tone='warning'] { border-left-color: var(--amber); }
+.box[data-tone='danger'] { border-left-color: var(--red); }
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--ink-3);
+}
+.title strong { color: var(--ink); font-size: 13px; font-weight: 600; }
+.line { margin: 0; color: var(--ink-2); }
+.details summary { width: fit-content; color: var(--accent-ink); cursor: pointer; }
+.details ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.details li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.details li small { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; }
+.name { min-width: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }

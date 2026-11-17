@@ -25,6 +25,7 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/agent/threads", h.create)
 	mux.HandleFunc("GET /api/agent/threads", h.list)
 	mux.HandleFunc("GET /api/agent/threads/{id}", h.get)
+	mux.HandleFunc("GET /api/agent/threads/{id}/billing", h.billing)
 	mux.HandleFunc("DELETE /api/agent/threads/{id}", h.remove)
 	mux.HandleFunc("PATCH /api/agent/threads/{id}", h.rename)
 	mux.HandleFunc("POST /api/agent/threads/{id}/undone", h.undone)

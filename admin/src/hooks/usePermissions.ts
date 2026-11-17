@@ -2,33 +2,36 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { fetchMyPermissions } from '../api/permissions'
 import { hasPermission, legacyPermissions, type PermissionSet } from '../utils/permissionCatalog'
+import { permissionsFromFailure, permissionsFromRemote, type PermissionLoad } from '../utils/permissionLoad'
 
 export const PermissionsContext = createContext<PermissionSet>(legacyPermissions)
 
 const LOAD_TIMEOUT_MS = 8000
 
 export function usePermissionLoader() {
-  const [permissions, setPermissions] = useState<PermissionSet | null>(null)
+  const [state, setState] = useState<PermissionLoad | null>(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort('timeout'), LOAD_TIMEOUT_MS)
     fetchMyPermissions(controller.signal)
       .then(value => {
-        if (controller.signal.aborted) return
-        setPermissions({
-          source: 'remote', superAdmin: value.superAdmin, roleName: value.roleName || '管理员',
-          granted: new Set(Array.isArray(value.permissions) ? value.permissions : []),
-        })
+        if (!controller.signal.aborted) setState({ status: 'ready', permissions: permissionsFromRemote(value) })
       })
-      .catch(() => {
-        // 未接入（404/405/501）、超时或读取失败都按全部权限显示；写操作仍由后端校验。
-        if (controller.signal.aborted && controller.signal.reason !== 'timeout') return
-        setPermissions(legacyPermissions)
+      .catch(error => {
+        const timedOut = controller.signal.aborted && controller.signal.reason === 'timeout'
+        if (controller.signal.aborted && !timedOut) return
+        // 只有“接口未接入”沿用旧版显示；401/403/500、网络异常与超时不授予权限（见 permissionLoad.ts）。
+        setState(permissionsFromFailure(error, timedOut))
       })
       .finally(() => window.clearTimeout(timer))
     return () => { window.clearTimeout(timer); controller.abort() }
-  }, [])
-  return permissions
+  }, [attempt])
+  function retry() {
+    setState(null)
+    setAttempt(value => value + 1)
+  }
+  return { state, retry }
 }
 
 export function usePermissions() {

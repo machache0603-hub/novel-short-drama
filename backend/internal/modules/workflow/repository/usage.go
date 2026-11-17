@@ -88,7 +88,12 @@ func usageSearch(r domain.UsageRecord) string {
 	if r.Usage != nil {
 		taskID = r.Usage.TaskID
 	}
-	return strings.ToLower(strings.Join([]string{r.ID, r.RequestID, fmt.Sprint(r.UserID), r.UserName, r.Title, r.Model, r.Provider, r.Error, r.WorkflowID, r.RunID, taskID}, " "))
+	agent := ""
+	if r.Agent != nil {
+		// 管理员可按对话或助手消息编号检索；钱包扣费编号为 "text_" + 使用记录编号。
+		agent = r.Agent.ThreadID + " " + r.Agent.MessageID + " text_" + r.ID
+	}
+	return strings.ToLower(strings.Join([]string{r.ID, r.RequestID, fmt.Sprint(r.UserID), r.UserName, r.Title, r.Model, r.Provider, r.Error, r.WorkflowID, r.RunID, taskID, agent}, " "))
 }
 
 func (s *UsageStore) Save(ctx context.Context, r domain.UsageRecord) error {
@@ -196,6 +201,12 @@ func usageMatches(r domain.UsageRecord, f domain.UsageFilter) bool {
 			return false
 		}
 	}
+	if f.AfterCreatedAt != "" {
+		after, _ := time.Parse(time.RFC3339Nano, f.AfterCreatedAt)
+		if t.After(after) || t.Equal(after) && r.ID >= f.AfterID {
+			return false
+		}
+	}
 	return f.Query == "" || strings.Contains(usageSearch(r), strings.ToLower(f.Query))
 }
 
@@ -219,12 +230,13 @@ func (s *UsageStore) List(ctx context.Context, f domain.UsageFilter) (domain.Usa
 	}
 	sort.Slice(out.List, func(i, j int) bool {
 		a, b := out.List[i], out.List[j]
-		if a.CreatedAt == b.CreatedAt {
-			return a.ID > b.ID
-		}
 		at, _ := time.Parse(time.RFC3339Nano, a.CreatedAt)
 		bt, _ := time.Parse(time.RFC3339Nano, b.CreatedAt)
-		return at.After(bt)
+		// 全序：时间相同（含同一时刻的不同写法）时按编号倒序，与数据库的 ORDER BY created_at DESC, id DESC 一致。
+		if !at.Equal(bt) {
+			return at.After(bt)
+		}
+		return a.ID > b.ID
 	})
 	out.Total = len(out.List)
 	start := min((f.Page-1)*f.PageSize, out.Total)
@@ -253,6 +265,10 @@ func (s *UsageStore) listPG(ctx context.Context, f domain.UsageFilter, out domai
 	}
 	if f.Query != "" {
 		add("strpos(search_text,$%d)>0", strings.ToLower(f.Query))
+	}
+	if f.AfterCreatedAt != "" {
+		args = append(args, f.AfterCreatedAt, f.AfterID)
+		where = append(where, fmt.Sprintf("(created_at, id) < ($%d::timestamptz, $%d)", len(args)-1, len(args)))
 	}
 	clause := strings.Join(where, " AND ")
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM workflow_usage_records WHERE "+clause, args...).Scan(&out.Total); err != nil {

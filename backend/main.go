@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"os"
 	"os/signal"
@@ -212,6 +213,77 @@ func (a agentEngine) CanvasNames(ctx context.Context) (map[string]string, error)
 }
 func (a agentEngine) RecordTools(ctx context.Context, model string, names []string, status string) error {
 	return a.module.AgentTools(ctx, model, names, status)
+}
+
+// CallBilling 实现 agent.BillingReader：只读组合本人使用记录摘要与钱包扣费状态（扣费编号 = "text_" + 使用记录编号）。
+func (a agentEngine) CallBilling(ctx context.Context, usageIDs []string) (map[string]agent.CallBillingDTO, error) {
+	u, ok := ctxutil.CurrentUser(ctx)
+	if !ok {
+		return nil, errs.Unauthorized(10004, "未登录或会话已过期")
+	}
+	records, err := a.module.UsageSnapshots(ctx, usageIDs)
+	if err != nil {
+		return nil, err
+	}
+	chargeIDs := make([]string, 0, len(usageIDs))
+	for _, id := range usageIDs {
+		chargeIDs = append(chargeIDs, "text_"+id)
+	}
+	charges, err := a.wallet.ChargeStates(ctx, u.ID, chargeIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]agent.CallBillingDTO{}
+	for _, id := range usageIDs {
+		dto := agent.CallBillingDTO{ChargeStatus: "none"}
+		if r, found := records[id]; found {
+			dto.RecordFound, dto.RecordStatus, dto.StartedAt, dto.FinishedAt = true, r.Status, r.StartedAt, r.FinishedAt
+			if r.Usage != nil {
+				dto.InputTokens, dto.OutputTokens = r.Usage.InputTokens, r.Usage.OutputTokens
+				dto.CacheCreationTokens, dto.CacheReadTokens = r.Usage.CacheCreationTokens, r.Usage.CacheReadTokens
+				dto.Protocol, dto.PricingMode, dto.InputPrice, dto.OutputPrice = r.Usage.Protocol, r.Usage.PricingMode, r.Usage.InputPrice, r.Usage.OutputPrice
+			}
+			dto.RecomputedMicros = yuanMicros(r.RecomputedCost)
+		}
+		if c, found := charges["text_"+id]; found {
+			dto.ChargeID, dto.ChargeStatus = c.ID, c.Status
+			dto.QuoteMicros = yuanMicros(c.Usage.EstimatedCost)
+			if c.Status == "settled" {
+				dto.ActualMicros = yuanMicros(c.Usage.ActualCost)
+			}
+			dto.RefundedMicros = yuanMicros(c.Usage.RefundedCost)
+		}
+		if dto.RecordFound || dto.ChargeID != "" {
+			out[id] = dto
+		}
+	}
+	return out, nil
+}
+
+func (a agentEngine) WalletSummary(ctx context.Context) (agent.WalletSummaryDTO, error) {
+	u, ok := ctxutil.CurrentUser(ctx)
+	if !ok {
+		return agent.WalletSummaryDTO{}, errs.Unauthorized(10004, "未登录或会话已过期")
+	}
+	b, err := a.wallet.Summary(ctx, u.ID)
+	return agent.WalletSummaryDTO{Balance: b.Balance, Available: b.Available, Held: b.Held}, err
+}
+
+// yuanMicros 把钱包与使用记录中的元（十进制字符串）换算为微元；空值或无法精确换算时返回 nil。
+func yuanMicros(value string) *int64 {
+	if value == "" {
+		return nil
+	}
+	r, ok := new(big.Rat).SetString(value)
+	if !ok {
+		return nil
+	}
+	r.Mul(r, big.NewRat(1000000, 1))
+	if !r.IsInt() || !r.Num().IsInt64() {
+		return nil
+	}
+	v := r.Num().Int64()
+	return &v
 }
 
 // adminContentReader 在组装层把各业务模块的用户数据聚合给管理后台。

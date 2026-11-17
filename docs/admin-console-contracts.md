@@ -16,7 +16,7 @@
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /api/admin/me/permissions` | 当前管理员：`{ roleId, roleName, superAdmin, permissions: string[] }`。**未实现时前端按全部权限处理**（即现状：所有管理员同权）。 |
+| `GET /api/admin/me/permissions` | **已实现（只读，2026-11-17）**。当前管理员：`{ roleId, roleName, superAdmin, permissions: string[], mode }`。尚未建立角色系统，现阶段返回 `mode="uniform"`、`roleId="admin"`、`superAdmin=true`、`permissions=[]`，明确表示“所有经服务端验证的管理员同权”，不伪造角色或逐项授权。只依据后台会话判定身份：沿用 AdminBoundary 来源校验、仅认后台 Cookie 的 Auth 与 RequireAdmin；未登录 401；普通用户（含把站内会话放进后台 Cookie）403；只读代看身份 403；不读取客户端提交的角色字段。前端：只有“接口未接入”（纯文本 404/405 或 501，后端在路由匹配前已校验管理员）时沿用旧版全部权限显示；401、403、500、网络异常和超时一律不授予权限，显示“无法进入管理工作站”并可重试或退出（`admin/src/utils/permissionLoad.ts`）。前端显示不代替后端授权，各写接口仍各自校验。 |
 | `GET /api/admin/roles` | `{ list: AdminRole[] }`，`AdminRole = { id, name, description, builtin, superAdmin, permissions, memberCount, revision, updatedAt }`。 |
 | `POST /api/admin/roles` | `{ name, description, permissions, requestId }` → `AdminRole`。名称唯一。 |
 | `PUT /api/admin/roles/{id}` | `{ name, description, permissions, revision }` → `AdminRole`；内置超级管理员角色不可修改（403）。 |

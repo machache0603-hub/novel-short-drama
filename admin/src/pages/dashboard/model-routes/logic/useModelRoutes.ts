@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { listRoutes, saveRoute, restoreRoute, deleteRoute, type ModelRoute, type RouteData, type RouteMember } from '../../../../api/modelRoutes'
+import { listRoutes, previewRouteCapabilities, saveRoute, restoreRoute, deleteRoute, type ModelRoute, type RouteCapabilities, type RouteData, type RouteMember } from '../../../../api/modelRoutes'
 import { getModelPrices, type ModelPriceRow } from '../../../../api/modelPricing'
 import { initialRouteProvider, routeModelOptions } from './modelOptions'
 import { modelChangeBlock, routeActivity } from './routeEditing'
+import { capabilityView } from './routeCapabilities'
 
 const empty: RouteData = { groups: [], providers: [], textModels: [], imageModels: [], videoModels: [] }
 const icons = ['✦', '◈', '▧', '▶', '✺', '◎']
@@ -15,7 +16,8 @@ export function useModelRoutes() {
   const [priceLoading, setPriceLoading] = useState(false), [priceError, setPriceError] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ModelRoute | null>(null), [deleteError, setDeleteError] = useState('')
   const [originalModel, setOriginalModel] = useState('')
-  const alive = useRef(true), priceGeneration = useRef(0), dataGeneration = useRef(0)
+  const [draftCaps, setDraftCaps] = useState<{ caps?: RouteCapabilities; loading: boolean; error: string }>({ loading: false, error: '' })
+  const alive = useRef(true), priceGeneration = useRef(0), dataGeneration = useRef(0), capGeneration = useRef(0)
   const savedGroup = data.groups.find(group => group.id === form?.id)
   const changeBlockedReason = form?.id ? modelChangeBlock(savedGroup, form.revision) : ''
   const canChangeModel = !form?.id || !changeBlockedReason
@@ -68,6 +70,17 @@ export function useModelRoutes() {
     }
   }
 
+  // 编辑草稿时由服务端只读计算有效能力（不保存、不访问上游）；只在事件处理中触发，过期响应丢弃。
+  function previewDraft(next: ModelRoute | null, saved?: RouteCapabilities) {
+    const generation = ++capGeneration.current
+    if (!next || next.kind !== 'text' || !next.model || !next.members.length) { setDraftCaps({ loading: false, error: '' }); return }
+    if (saved) { setDraftCaps({ caps: saved, loading: false, error: '' }); return }
+    setDraftCaps({ loading: true, error: '' })
+    previewRouteCapabilities(next)
+      .then(caps => { if (alive.current && generation === capGeneration.current) setDraftCaps({ caps, loading: false, error: '' }) })
+      .catch(e => { if (alive.current && generation === capGeneration.current) setDraftCaps({ loading: false, error: e instanceof Error ? e.message : '能力预览失败' }) })
+  }
+
   async function refresh() {
     const generation = ++dataGeneration.current
     try { const result = await listRoutes(); if (alive.current && generation === dataGeneration.current) setData(result) }
@@ -81,12 +94,14 @@ export function useModelRoutes() {
     setOriginalModel('')
     resetPrices()
     setForm({ id: '', name: '', icon: defaultIcon(kind), kind, model: '', threshold: 5, enabled: true, revision: 0, members: [] })
+    previewDraft(null)
   }
 
   function edit(group: ModelRoute) {
     setError('')
     setForm(structuredClone(group))
     setOriginalModel(group.model)
+    previewDraft(group, data.textCapabilities?.[group.id])
     const id = initialRouteProvider(data, group)
     setProviderId(id)
     if (id) void loadPrices(group.kind, id)
@@ -98,27 +113,39 @@ export function useModelRoutes() {
     const provider = data.providers.find(item => item.id === id && item.kind === form.kind)
     if (!provider || (form.id && !canChangeModel && !provider.models.includes(form.model))) return
     setProviderId(id)
-    if (!form.id) setForm({ ...form, model: '', members: [] })
-    else if (canChangeModel && !provider.models.includes(form.model)) setForm({ ...form, model: '', enabled: false })
+    if (!form.id) { setForm({ ...form, model: '', members: [] }); previewDraft(null) }
+    else if (canChangeModel && !provider.models.includes(form.model)) { setForm({ ...form, model: '', enabled: false }); previewDraft(null) }
     void loadPrices(form.kind, id)
   }
 
   function change(field: 'name' | 'kind' | 'icon', value: string) {
     if (field === 'kind' && form?.id) return
-    if (field === 'kind') { setProviderId(''); resetPrices() }
+    if (field === 'kind') { setProviderId(''); resetPrices(); previewDraft(null) }
     setForm(group => group ? { ...group, [field]: value, ...(field === 'kind' ? { model: '', icon: defaultIcon(value), members: [] } : {}) } : group)
   }
 
   function chooseModel(model: string) {
     if (!form || !canChangeModel || model === form.model || !data.providers.some(provider => provider.id === providerId && provider.kind === form.kind && provider.models.includes(model))) return
-    setForm({ ...form, model, enabled: form.id ? false : form.enabled, members: [{ provider: providerId, priority: 10, failures: 0, blocked: false }] })
+    const next = { ...form, model, enabled: form.id ? false : form.enabled, members: [{ provider: providerId, priority: 10, failures: 0, blocked: false }] }
+    setForm(next)
+    previewDraft(next)
   }
 
   function threshold(value: string) { setForm(group => group ? { ...group, threshold: Number(value) } : group) }
   function enabled(value: boolean) { if (!modelChanged) setForm(group => group ? { ...group, enabled: value } : group) }
-  function select(provider: string) { setForm(group => group ? { ...group, members: group.members.some(member => member.provider === provider) ? group.members.filter(member => member.provider !== provider) : [...group.members, { provider, priority: (group.members.length + 1) * 10, failures: 0, blocked: false }] } : group) }
-  function priority(provider: string, value: string) { setForm(group => group ? { ...group, members: group.members.map(member => member.provider === provider ? { ...member, priority: Number(value) } : member) } : group) }
-  function close() { resetPrices(); setProviderId(''); setOriginalModel(''); setForm(null) }
+  function select(provider: string) {
+    if (!form) return
+    const next = { ...form, members: form.members.some(member => member.provider === provider) ? form.members.filter(member => member.provider !== provider) : [...form.members, { provider, priority: (form.members.length + 1) * 10, failures: 0, blocked: false }] }
+    setForm(next)
+    previewDraft(next)
+  }
+  function priority(provider: string, value: string) {
+    if (!form) return
+    const next = { ...form, members: form.members.map(member => member.provider === provider ? { ...member, priority: Number(value) } : member) }
+    setForm(next)
+    previewDraft(next)
+  }
+  function close() { resetPrices(); setProviderId(''); setOriginalModel(''); setForm(null); previewDraft(null) }
 
   function requestDelete(group: ModelRoute) {
     if (busy) return
@@ -184,7 +211,9 @@ export function useModelRoutes() {
   const providers = data.providers.filter(provider => provider.kind === form?.kind && provider.models.includes(form?.model ?? ''))
   const members = form?.members.map(member => ({ ...member, name: data.providers.find(provider => provider.id === member.provider)?.name ?? member.provider })).sort((a, b) => a.priority - b.priority) ?? []
   return {
-    icons, groups: data.groups.map(group => ({ ...group, activity: routeActivity(group), deleteBlocked: (group.activeRequests ?? 0) > 0 })), form, busy, error, loading, models, providers, members, sourceProviders, providerId, priceLoading, priceError, deleteTarget,
+    icons, groups: data.groups.map(group => ({ ...group, activity: routeActivity(group), deleteBlocked: (group.activeRequests ?? 0) > 0, capabilities: group.kind === 'text' ? capabilityView(data.textCapabilities?.[group.id]) : undefined })), form,
+    draftCapabilities: capabilityView(draftCaps.caps), draftCapabilitiesLoading: draftCaps.loading, draftCapabilitiesError: draftCaps.error,
+    showDraftCapabilities: form?.kind === 'text' && !!form.model && form.members.length > 0, busy, error, loading, models, providers, members, sourceProviders, providerId, priceLoading, priceError, deleteTarget,
     canChangeModel, modelChanged, changeBlockedReason, awaitingRequests,
     formActivity: savedGroup ? routeActivity(savedGroup) : '',
     modelChangeNotice: '更换型号后分组保持停用，请确认服务商和参数后再启用。已有工作流保留原型号，重新生成前需重新选择模型并确认参数；历史结果不变。',

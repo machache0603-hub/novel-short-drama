@@ -19,6 +19,7 @@ func (m *Module) Service() Service { return m.svc }
 func (m *Module) SetContentReader(reader ContentReader) { m.svc.SetContentReader(reader) }
 
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/admin/me/permissions", m.h.myPermissions)
 	mux.HandleFunc("GET /api/admin/system-monitor", m.h.systemMonitor)
 	mux.HandleFunc("GET /api/admin/registration-settings", m.h.registrationSettings)
 	mux.HandleFunc("PUT /api/admin/registration-settings", m.h.updateRegistrationSettings)

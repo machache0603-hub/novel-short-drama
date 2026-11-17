@@ -407,3 +407,48 @@ test('对话费用兼容旧记录，不将未拆分金额显示为已结算', ()
   assert.deepEqual(cost({ costMicros: 30, pending: true, settledMicros: 10, pendingMicros: 20 }), { settled: 10, pending: 20, unknown: 0 })
   assert.deepEqual(cost({ costMicros: 110, pending: false, settledMicros: 10 }), { settled: 110, pending: 0, unknown: 0 })
 })
+
+test('费用明细：逐次调用显示对话记入与钱包状态；反馈模板带编号、轮次与金额但不含正文', () => {
+  const b = load(resolve(root, 'components/Agent/logic/billingReport.ts'))
+  const report = {
+    threadId: 't-1', recorded: { costMicros: 1000220, settledMicros: 220, pendingMicros: 1000000, unsplitMicros: 0 },
+    wallet: { balance: '9.999780', available: '8.999780', held: '1.000000' }, untrackedCalls: 0, issues: [],
+    calls: [
+      { messageId: 'a1', turn: 1, round: 1, at: '2026-11-17T06:00:00Z', model: 'route-text:claude', source: 'site', usageId: 'ur_1', recordedMicros: 220, recordedPending: false,
+        billing: { chargeId: 'text_ur_1', chargeStatus: 'settled', actualMicros: 220, quoteMicros: 5000, recomputedMicros: 220, recordFound: true, inputTokens: 160, outputTokens: 30, cacheCreationTokens: 10, cacheReadTokens: 50, pricingMode: 'per_token', inputPrice: '1', outputPrice: '2' } },
+      { messageId: 'a2', turn: 1, round: 2, at: '2026-11-17T06:00:05Z', model: 'route-text:claude', source: 'site', usageId: 'ur_2', recordedMicros: 1000000, recordedPending: true,
+        billing: { chargeId: 'text_ur_2', chargeStatus: 'refunded', refundedMicros: 0, recordFound: true }, issues: ['钱包已退款或未扣费，对话仍记入了金额（重新打开对话或继续发送时更新）'] },
+      { messageId: 'a3', turn: 2, round: 1, at: '2026-11-17T06:01:00Z', model: 'user:m1', source: 'user', usageId: 'ur_3', recordedMicros: 0, recordedPending: false, billing: { chargeStatus: 'none', recordFound: true } },
+    ],
+  }
+  const models = [{ ref: 'route-text:claude', name: '写作助手' }, { ref: 'user:m1', name: '我的中转' }]
+  const rows = b.billingRows(report, models)
+  assert.deepEqual(rows.map(r => [r.title, r.recorded, r.wallet]), [
+    ['第 1 次提问 · 第 1 次模型调用', '¥0.000220', '已结算 ¥0.000220（预留 ¥0.005000）'],
+    ['第 1 次提问 · 第 2 次模型调用', '¥1.000000（待核对）', '已退款 ¥0.000000'],
+    ['第 2 次提问 · 第 1 次模型调用', '不扣本站余额', '无网站扣费'],
+  ])
+  assert.equal(rows[0].usage, '输入 160 · 输出 30 Token；其中缓存写入 10 · 读取 50；单价 输入 ¥1/M · 输出 ¥2/M；按快照重算 ¥0.000220')
+  assert.equal(rows[0].ids, '使用记录 ur_1 · 扣费 text_ur_1'); assert.equal(rows[2].model, '我的中转（我的模型）')
+  const text = b.reportTemplate(report, { messages: [{ role: 'user', content: '秘密提示词' }, { role: 'assistant', content: '回答正文', status: 'interrupted' }] }, models, 'Asia/Shanghai')
+  for (const part of ['对话 ID：t-1', '写作助手（网站模型，引用 route-text:claude）', '我的中转（我的模型，引用 user:m1）', '使用记录 ur_1，扣费 text_ur_1', '是否经过工具续轮：是', '停止或断线：有', '模型切换：是', '待核对 ¥1.000000', '可用 ¥8.999780', '钱包已退款或未扣费', 'Asia/Shanghai', '预期金额：（请填写）'])
+    assert.ok(text.includes(part), part)
+  assert.doesNotMatch(text, /秘密提示词|回答正文/)
+})
+
+test('费用明细：已裁剪消息中仍待核对的调用单独列出，并说明裁剪金额与无编号的待核对', () => {
+  const b = load(resolve(root, 'components/Agent/logic/billingReport.ts'))
+  const report = {
+    threadId: 't-2', recorded: { costMicros: 1000500, settledMicros: 0, pendingMicros: 1000500, unsplitMicros: 0, trimmedMicros: 1000000, unlinkedPendingMicros: 500 },
+    untrackedCalls: 0, trimmedCalls: 1, issues: ['有 1 条较早的消息已按 200 条上限裁剪（其中 1 次调用带编号），已结算的只计入总额核对，仍待核对的单独列出'],
+    calls: [{ messageId: 'gone', turn: 0, round: 1, at: '2026-11-17T06:00:00Z', model: 'route-text:claude', source: 'site', usageId: 'ur_old', recordedMicros: 1000000, recordedPending: true, trimmed: true,
+      billing: { chargeId: 'text_ur_old', chargeStatus: 'settled', actualMicros: 300, recordFound: true }, issues: ['钱包已结算，对话仍记为待核对（重新打开对话或继续发送时更新）'] }],
+  }
+  const rows = b.billingRows(report, [])
+  assert.equal(rows[0].title, '早期消息（已裁剪）· 第 1 次模型调用'); assert.equal(rows[0].recorded, '¥1.000000（待核对）')
+  const summary = b.billingSummary(report)
+  assert.ok(summary.some(line => line.includes('已裁剪的早期消息记入 ¥1.000000')))
+  assert.ok(summary.some(line => line.includes('无法自动核实的待核对 ¥0.000500')))
+  const text = b.reportTemplate(report, { messages: [] }, [])
+  assert.ok(text.includes('早期消息（已裁剪）· 第 1 次模型调用：使用记录 ur_old，扣费 text_ur_old')); assert.doesNotMatch(text, /第 0 次提问/)
+})

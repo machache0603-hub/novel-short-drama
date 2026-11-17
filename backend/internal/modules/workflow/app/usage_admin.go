@@ -30,6 +30,8 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 		}
 		return true
 	}
+	// 历史 Messages 缓存输入计费核对（只读）。
+	m.registerUsageAudit(mux, guard)
 	mux.HandleFunc("GET /api/admin/usage-records", func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
 			return

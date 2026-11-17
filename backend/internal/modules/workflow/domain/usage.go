@@ -31,6 +31,14 @@ type UsageRecord struct {
 	Canvas         *CanvasUsage         `json:"canvas,omitempty"`
 	InternalReason string               `json:"internalReason,omitempty"`
 	ImageDelivery  *ImageDeliveryReview `json:"imageDelivery,omitempty"`
+	Agent          *AgentUsage          `json:"agent,omitempty"`
+}
+
+// AgentUsage 把一次智能助手模型调用关联到对话、助手消息和本轮第几次调用（只含编号，不含正文）。
+type AgentUsage struct {
+	ThreadID  string `json:"threadId"`
+	MessageID string `json:"messageId,omitempty"`
+	Round     int    `json:"round,omitempty"`
 }
 
 // CanvasUsage 仅保存 DB3/DB4 的审计投影，不含凭据或媒体地址，也不是任务检查点。
@@ -88,6 +96,9 @@ type UsageFilter struct {
 	Query, Kind, Status, From, To string
 	UserID                        int64
 	Page, PageSize                int
+	// AfterCreatedAt / AfterID 是按“创建时间倒序、编号倒序”遍历时的游标：只返回排在该记录之后的记录（不含它本身），
+	// 用于只读报告的稳定分页，新写入的记录不会让后续页重复或漏项。
+	AfterCreatedAt, AfterID string
 }
 
 type UsagePage struct {

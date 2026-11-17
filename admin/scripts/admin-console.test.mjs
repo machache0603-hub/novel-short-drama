@@ -6,6 +6,8 @@ import { draftInput, draftIssue, emptyDraft, parseUserIds } from '../src/pages/d
 import { groupState, newRoleDraft, roleIssue, togglePermission } from '../src/pages/dashboard/admin-roles/logic/roleDraft.ts'
 import { filtersFromQuery } from '../src/pages/dashboard/usage-records/logic/filters.ts'
 import { allPermissions, hasPermission, legacyPermissions } from '../src/utils/permissionCatalog.ts'
+import { permissionsFromFailure, permissionsFromRemote } from '../src/utils/permissionLoad.ts'
+import { ApiError, HttpError } from '../src/api/http.ts'
 
 const account = (id, enabled, status, extra = {}) => ({ id, name: id, enabled, hosted: true, hostSession: { status }, models: [], ...extra })
 
@@ -93,6 +95,23 @@ test('权限：未接入时按全部权限；权限点不重复', () => {
   const limited = { source: 'remote', superAdmin: false, roleName: '只读', granted: new Set(['users.view']) }
   assert.ok(hasPermission(limited, 'users.view'))
   assert.ok(!hasPermission(limited, 'users.status'))
+})
+
+test('权限读取：服务端“所有管理员同权”可用；只有接口未接入沿用旧显示，其余失败不授予任何权限', () => {
+  const uniform = permissionsFromRemote({ roleId: 'admin', roleName: '管理员', superAdmin: true, permissions: [], mode: 'uniform' })
+  assert.equal(uniform.source, 'remote'); assert.ok(allPermissions.every(key => hasPermission(uniform, key)))
+  assert.equal(permissionsFromRemote({ roleId: 'x', roleName: '', superAdmin: 'true', permissions: null }).superAdmin, false, 'superAdmin 只接受严格的 true')
+  // 路由未注册（纯文本 404/405）或 501：沿用旧版全部权限显示
+  for (const error of [new HttpError(404, 'x'), new HttpError(405, 'x'), new HttpError(501, 'x'), new ApiError(1, 'x', 501)]) {
+    const result = permissionsFromFailure(error, false)
+    assert.equal(result.status, 'ready'); assert.equal(result.permissions.source, 'legacy')
+  }
+  // 未登录、无权限、服务异常、网络异常、超时：一律报错，不授予权限
+  for (const [error, timedOut] of [[new ApiError(10004, '未登录或会话已过期', 401), false], [new ApiError(10005, '无权限执行此操作', 403), false], [new ApiError(1, '服务异常', 500), false], [new HttpError(500, 'x'), false], [new HttpError(502, 'x'), false], [new ApiError(1, 'not found', 404), false], [new Error('无法连接服务器'), false], [new Error('无法连接服务器'), true], [new HttpError(404, 'x'), true]]) {
+    const result = permissionsFromFailure(error, timedOut)
+    assert.equal(result.status, 'error', `${error.message} ${timedOut}`); assert.equal('permissions' in result, false)
+  }
+  assert.equal(permissionsFromFailure(new Error('x'), true).message, '读取管理员权限超时')
 })
 
 test('使用记录地址筛选：只接受合法用户 ID 与日期', () => {

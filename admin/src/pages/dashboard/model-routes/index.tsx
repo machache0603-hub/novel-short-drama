@@ -7,6 +7,7 @@ import PageHeader from '../../../components/PageHeader'
 import StatusPill from '../../../components/StatusPill'
 import { usePermissions } from '../../../hooks/usePermissions'
 import ui from '../../../styles/ui.module.css'
+import RouteCapabilities from './components/RouteCapabilities'
 import RouteModelSelect from './components/RouteModelSelect'
 import { blockedCount, kindLabel } from './logic/routeView'
 import { useModelRoutes } from './logic/useModelRoutes'
@@ -49,6 +50,7 @@ export default function ModelRoutesPage() {
                 <span>{group.members.length} 个服务商</span>
                 <span data-tone={blocked ? 'warning' : 'normal'}>{blocked} 个故障停用</span>
               </div>
+              {group.capabilities && <RouteCapabilities view={group.capabilities} heading="有效能力" />}
               <p className={styles.activity} role="status">{group.activity}</p>
               <div className={styles.groupActions}>
                 <button type="button" className={`${ui.btn} ${ui.sm}`} onClick={() => view.edit(group)} disabled={view.busy || !canEdit} aria-label={`编辑分组 ${group.name}`}>编辑分组</button>
@@ -98,6 +100,12 @@ export default function ModelRoutesPage() {
             <h3>参与路由的服务商</h3>
             {view.providers.length === 0 && <p className={ui.hint}>选择服务商和模型后，可添加支持同型号的服务商参与路由。</p>}
             <div className={styles.providerChecks}>{view.providers.map(provider => <label key={provider.id} className={ui.check}><input type="checkbox" checked={view.form?.members.some(member => member.provider === provider.id)} onChange={() => view.select(provider.id)} />{provider.name}{!provider.enabled && '（服务商已停用）'}</label>)}</div>
+            {view.showDraftCapabilities && <>
+              <h3>有效能力（按当前编辑内容预览）</h3>
+              {view.draftCapabilitiesLoading ? <p className={ui.hint} role="status">正在计算有效能力…</p>
+                : view.draftCapabilitiesError ? <p role="alert" className={ui.error}>能力预览失败：{view.draftCapabilitiesError}</p>
+                  : view.draftCapabilities && <RouteCapabilities view={view.draftCapabilities} heading="预览" />}
+            </>}
             <h3>优先级与健康状态</h3>
             {view.members.map(member => <article key={member.provider} className={styles.member}>
               <div className={styles.memberHead}><strong>{member.name}</strong><StatusPill tone={member.blocked ? 'danger' : member.failures > 0 ? 'warning' : 'success'}>{member.blocked ? '故障停用' : '参与路由'}</StatusPill></div>

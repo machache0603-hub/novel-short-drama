@@ -199,6 +199,225 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 
 实现合并为 `3fe7407`（58 件）。交接建议的第一组在独立索引快照中因旧 `text_billing.go` 对已合并别名存在重复 type switch case 而编译失败，按交接约定合并依赖后独立快照编译通过。经用户确认，于 **2026-11-17 13:02（UTC+8）** 发布后端、用户端和后台，版本 `releases/20261117-text-model-adapters`。39 件公网静态摘要一致，health ready，原五队列和图片提交记录保留；没有创建真实模型连接、调用付费上游或修正历史账务。回执与回退边界见 `deployment-aivideo.md`。
 
+## 费用诊断与六项遗留处理（2026-11-17，本地）
+
+本轮只做本地实现与测试：没有连接生产，没有调用真实付费模型，没有修改任何历史账务。
+
+### 调用链与关联编号
+
+一次网站模型调用的完整链路：
+
+1. 对话；
+2. 助手消息，带新增的 `modelCall`；
+3. 使用记录，带新增的 `agent{threadId,messageId,round}`；
+4. 路由与价格快照；
+5. 钱包扣费，编号为 `text_` + 使用记录编号；
+6. 上游用量回执，新增 `protocol`、缓存写入 / 读取 Token；
+7. 结算或待核对；
+8. 页面费用显示。
+
+新增字段都可省略，旧后端读到会忽略，也没有迁移。具体为：
+
+- `messages[].modelCall`：使用记录编号、模型、来源、第几次调用、当时记入的金额、是否待核对。它只是引用，钱包仍是唯一账本。
+- 使用记录新增 `agent`。管理员可在使用记录里按对话编号、消息编号或扣费编号检索。
+- 计量回执与钱包扣费新增 `protocol`、`cacheCreationTokens`、`cacheReadTokens`。
+
+`GET /api/agent/threads/{id}/billing` 是只读诊断：
+
+- **数据来源**：只读本人的对话、使用记录与钱包。代看时不开放这一路径，“···”菜单也不提供入口。
+- **逐次调用列出**：第几次提问、第几次调用、对话记入的金额，以及钱包当前状态（已结算 / 待核对 / 已退款 / 未扣费 / 无网站扣费）、用量与单价，还有按价格快照重算的金额。
+- **区分展示的金额**：钱包余额、可用和预留，以及对话里的已结算、待核对和历史未拆分费用。
+- **标出的问题**：
+  - 记入金额与结算不一致；
+  - 钱包已结算或已退款，但对话仍记为待核对；
+  - 本人模型调用出现网站扣费；
+  - 网站调用没有对应扣费；
+  - 重算金额与结算不一致；
+  - 结算超过报价；
+  - 没有编号的早期回答；
+  - 拆分前的历史费用。
+- **不包含**：Key、Cookie、提示词、对话正文或签名地址。
+
+助手右上角“···”里的“费用明细”展示这些内容，并可复制“费用问题反馈模板”。模板自动填入对话 ID、模型与来源、分组引用、逐次使用记录与扣费编号、对话与钱包金额，以及是否经过工具续轮、停止或断线、模型切换；需要用户补充发生时间和时区、预期金额与实际金额。
+
+### 已确认并修复的问题：待核对不随钱包核对更新
+
+**问题**：发送后超时、中断等情况，会按报价保留待核对（这是原有规则，不估算）。之后管理员在钱包里按实际金额结算或退款，对话里保存的“待核对”金额却一直不变，费用上限也继续按报价计算，可能让对话提前“到上限”。
+
+**复现**：`agent/billing_test.go` 的 `TestStalePendingFollowsWalletAfterReview`。把刷新逻辑临时置空（即修复前的行为），钱包已按 300 微元结算后，对话仍为 1,000,000 微元待核对，测试失败；恢复修复后测试通过。
+
+**修复后的行为**：
+
+- 读取对话时，按钱包当前状态显示：已结算按实际金额，已退款或未扣费按 0。读取不写入。
+- 下次发送前，按钱包当前状态更新对话金额并保存，费用上限按更新后的金额判断。
+- 只调整带使用记录编号的调用；没有编号的旧回答和历史未拆分费用保持原值。
+- 钱包本身不被改动。
+
+### 复核修复：消息裁剪后的未决关联（2026-11-17）
+
+**问题**：对话最多保留 200 条消息，而 `modelCall` 存在助手消息里。消息被裁剪后，这次待核对调用的编号随之消失，钱包之后结算或退款，对话的金额和费用上限计数都无法更新。
+
+**复现**：Codex 提供的最小复现，对话记入 1,000,000 微元待核对，该消息随后被裁剪，模拟钱包按 300 微元结算。
+
+- 修复前，读取得到 `costMicros=1000000`、`pendingMicros=1000000`；
+- 修复后为 300 / 0。
+
+**做法**：
+
+- **独立保存未决引用**：对话新增 `pendingCalls`，记录仍待核对的网站模型调用：
+  - 只存使用记录编号、所在消息编号、模型、轮次、时间和当时记入的金额，不保留被裁剪的正文。
+  - 记入待核对时写一份。
+  - 裁剪消息前，把仍待核对的调用补存一份。这样也覆盖了修复前已经写入、只存在于消息里的 `modelCall`。
+  - 钱包结算或退款后移除，数量不设上限，不会因体积限制被丢弃。
+- **裁剪计数**：
+  - `trimmedCalls`、`trimmedCostMicros` 累计已裁剪消息中带编号的调用条数与记入金额，核对后随之更新；
+  - `trimmedUntracked` 统计没有编号的已裁剪回答；
+  - `trimCounted` 表示从首次裁剪起都已计数。
+- **换算规则**：
+  - 消息里的未决调用与 `pendingCalls` 合并，按使用记录编号去重，同一调用只换算一次；
+  - 每批最多查询 100 个编号，全部分批查完，不只处理前 200 个；
+  - 读取对话时按钱包状态换算显示，不写入存储，重复读取结果相同；
+  - 下次发送前先换算并保存，再按更新后的金额检查费用上限，重复发送不会重复扣减；
+  - 已结算按实际金额，已退款或未扣费按 0；钱包仍待核对、读取失败、找不到记录、或已结算但缺少实际金额时，保持原值不清零。
+- **隔离**：本人模型调用不进入 `pendingCalls`，也不查询网站钱包。查询使用对话所有者身份。另外，`UsageSnapshots` 超过 200 个编号时改为报错，不再静默截断。
+- **费用明细**：
+  - 所在消息已裁剪、仍待核对的调用照常逐条列出，标为“早期消息（已裁剪）”；
+  - 总额核对改为“保留消息记入 + 已裁剪消息记入”，不会把裁剪误报成账务不一致；
+  - 修复前就已裁剪过的旧对话，只有摘要、没有计数，诊断会说明“无法列全历史调用、无法逐笔核对总额”，不判定为不一致；
+  - 没有调用编号的待核对金额单独列为“无法自动核实”，保持原值，不按时间或金额猜测关联，也不自动清除。
+- **兼容**：
+  - 新字段都可省略；旧对话缺少这些字段时按原样处理，消息里的 `modelCall` 继续可用。
+  - 旧后端读到会忽略这些字段，**但旧后端改写对话时会丢弃它们**。之后再被裁剪的待核对调用会重新失去关联，已移入 `pendingCalls` 的引用也会丢失，只能在保留的消息中继续核对。
+  - 因此不建议把后端回退到不识别这些字段的版本；只回退前端静态不受影响。
+
+**测试**：
+
+| 测试 | 覆盖内容 |
+|---|---|
+| `billing_prune_test.go` | 裁剪后的结算、退款、未扣费；多次读取不写存储、不重复换算；发送后保存并按新金额判断上限；仍待核对、读取失败、记录缺失、缺少实际金额时保持原值；消息与引用重复时只算一次；本人模型与他人隔离；250 个编号分批；旧对话与无编号待核对的说明 |
+| `billing_test.go` | 原有用例 |
+| 用户端 `canvas-chrome.test.mjs` | 已裁剪调用的显示与反馈模板 |
+
+### 核查结论
+
+用户报告的那笔具体计费异常，**仍未定位**：没有拿到复现信息，不能断定就是上面这个问题。其余疑点的核查结论：
+
+| 疑点 | 结论 |
+|---|---|
+| 重复预留或结算 | 每次调用对应唯一扣费编号；预留、结算、退款按编号幂等；结算在调用结束时只做一次。未发现重复 |
+| 流式累计用量重复相加 | 三种协议都取最后一次累计值；录制夹具已覆盖 |
+| 缓存与推理 Token 重复计入 | Chat Completions 与 Responses 的输入已含缓存、输出已含推理，不另加；Messages 输入只加一次缓存。用例覆盖 |
+| 预留被误认为实际扣款 | 对话分别累计“已结算 / 待核对”；待核对不随钱包更新的问题已按上节修复 |
+| 价格单位或微元换算 | 结算按价格快照只取整一次到微元；诊断用同一实现重算并比对 |
+| 停止和断线后错误退款 | 只在请求未发出或上游明确不计费时退款，其余保留待核对；核对后对话随钱包更新 |
+| 切换模型后费用丢失或重复累计 | 每次调用独立记入；刷新只调整对应调用，不清空、也不重复之前的费用 |
+| 本人 Key 调用误走网站钱包 | 本人模型不经过计费路径；诊断会标出任何异常扣费；已有测试覆盖 |
+
+### 其余五项
+
+- **历史 Messages 缓存少计**：只读报告见 [admin-usage-records.md](admin-usage-records.md)。旧记录没有保存协议与缓存用量，归为无法核实，不估算、不追补、不改写。
+- **安全回归**：
+  - `GET /api/admin/me/permissions` 已实现（见 [admin-console-contracts.md](admin-console-contracts.md)）；
+  - “内容检查”文案统一到共享 JSON（见 [image-task-errors.md](image-task-errors.md)）；
+  - 测试代理关闭阶段不再重复写响应头，按“浏览器 → 代理 → 后端”顺序清理并核实，全部清理成功后才输出通过。
+- **协议维护与真实验收计划**：见 [text-model-adapters.md](text-model-adapters.md)。真实验收仍待授权、未执行。
+- **分组有效能力**：见 [model-routing.md](model-routing.md)。智能助手与后台页面共用同一实现。
+- **Windows 邮件设置权限**：原测试把 POSIX 0600 直接用于 Windows。实测发现 Windows 上新建的文件会继承父目录的 Authenticated Users 修改、Users 读取等权限，确实过宽。现在 Windows 保存时先改为仅当前用户的受保护 DACL，再写入授权码；Unix 行为不变。功能测试两个平台都运行；权限检查按平台拆分：Unix 检查 0600 / 0700，Windows 读取实际 DACL，并用对照文件证明目录确实会向新文件继承访问项。
+
+### 本地验收
+
+没有连接生产，自动化只用模拟服务器、录制响应和隔离夹具。
+
+**后端：Windows**
+
+- `go vet ./...`、`go build ./...` 通过；`go test ./...` 47 个包全部 ok。原先登记的 `mailsettings/TestSaveReloadAndSecret` 改为按平台检查后已通过，Windows DACL 用例也通过。
+- 本次改动或新增的 37 个 Go 文件，去掉 CRLF 后 `gofmt -l` 全部干净。
+- 临时 PostgreSQL 上以下测试通过：本人模型 0043、钱包并发兑换与退款、node-image、asset 下载状态与对象目录，以及 agent 集成测试（`-tags integration`）。
+
+**后端：Linux**
+
+环境为本机 QEMU/WHPX、Alpine 3.24.4、Go 1.26.4，依赖已 vendor 冻结。
+
+- **全量测试**：`go vet`、`go build`、`go test -v ./...` 通过，48 个包 ok，2288 通过、5 条件跳过、0 失败。本轮没有出现已登记的单节点恢复失败 `TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart`，但它是已知偶发失败，不据此认为已修复。
+- **专项**：mailsettings 的 Unix 0600 / 0700 用例通过；agent 集成测试在客机内经 socat 转发后通过。
+- **定向 race**：
+  - 根包、agent、wallet、admin、mailsettings、`workflow/providers/...`、`pkg/...` 共 18 个包，292 通过，无 DATA RACE。
+  - `workflow/app` 按 `Agent|Text|Route|Model|Billing|Protocol|Usage|Capabilit|Audit|Permission` 筛选运行，出现 `TestRouteUpstreamConcurrencyBoundAndCancellation` 偶发失败（“cancelled request fetched additional channels 5/6”），无 DATA RACE。
+- **偶发失败的定向对照**：
+  - 当前代码同条件 14 次中失败 2 次；未修改的 HEAD 基线 13 次中失败 1 次；单独运行该用例 20 次，两边都全部通过。
+  - 结论：这是既有的取消时序问题。两个并发请求共用父 context，取消逐个传到子 context，先释放的名额可能被另一请求尚未取消的等待者取走。相关文件本次未改动，断言也没有放宽，见 [workflow-test-failures.md](workflow-test-failures.md)。
+  - 最终格式化只调整了三个文件的导入顺序与字段对齐；格式化后的快照另行在 Linux 上跑过 `vet` / `build`，通过。
+
+**用户端**
+
+- `npm run lint` 通过；`npm run build --ignore-scripts` 通过。
+- `canvas-chrome.test.mjs` 26/26 通过，`site-errors` 与 `task-state-preview` 18/18 通过。
+- `test:workflow`：372 项中 349 通过、23 失败，失败名与上文基线逐名一致。
+- 浏览器验收：
+  - `agent.browser.mjs` 通过，新增“费用明细”：逐次调用、钱包状态、诊断发现、反馈模板不含正文、Esc 先关闭这一层、代看不提供入口。
+  - `canvas-chrome.browser.mjs` 通过。
+
+**后台**
+
+- `npm run lint`、`npm run build` 通过；单测 34/34 通过。
+- `admin-console.browser.mjs` 通过：新增文本分组能力展示与草稿预览、窄屏深色无横向滚动；并补齐了该夹具原先缺少的智能助手设置接口。改动前的基线 `a4cbfb4` 正是因缺这个接口而失败。
+- `agent-settings.browser.mjs` 通过。
+
+**`security.browser.mjs` 原脚本**
+
+| 时点 | 退出码 | 失败原因 |
+|---|---|---|
+| 修改前 | 1 | 权限接口 404 被控制台错误断言拦下 |
+| 文本模型发布前的基线 `a4cbfb4` | 1 | 同一原因 |
+| 修改后 | 0 | 无 |
+
+- 修改后的结果：23 项检查全部通过；浏览器、两个代理和隔离后端均已清理；输出只有结果 JSON 和退出码两行。
+- 证据保存在本机 `%TEMP%/novel-six-items-20261117/evidence/`。
+
+### 复核后最终验证（2026-11-17，冻结源码，Go 1.26.3）
+
+冻结的后端快照共 937 个文件（不含 vendor），SHA256 清单的摘要为 `ffbcb3098667c56a65660b26a14ba727ff55af4571389efc543e26e58de63a87`；本任务改动的 101 个文件另有逐个 SHA256 清单。原始日志、退出码和清单都保存在本机 `%TEMP%/novel-six-items-20261117/evidence/r2/`。
+
+**Linux**
+
+- 环境：本机 QEMU/WHPX、Alpine 3.24.4，`go version go1.26.3 linux/amd64`，`GOTOOLCHAIN=local`，依赖已 vendor 冻结。客机内 `sha256sum -c` 核对源码清单，937 个文件全部为 OK。
+- 每一步的真实退出码单独保存，任一步非 0 时外层脚本也返回非 0。本次全部为 0：vet、build、`go test -json ./...`、agent PG 集成测试、两组定向 race、当前代码与 HEAD 基线各 5 轮的对照。
+- `go test -json ./...`：48 个包 ok，2305 通过、5 跳过、0 失败。跳过项与原因：
+  - `asset/TestVideoPosterExtractionWithFFmpeg`：客机未安装 FFmpeg；
+  - `user/TestPGRegistrationSettingsRollback`：需要显式设置 `DATABASE_URL` 并预先执行迁移，验证时刻意不设置，以免误连真实数据库；
+  - `workflow/app/TestCanvasVideoGuestLiveSite`：需要用 `-guest-site-dir` 显式开启，不访问远端；
+  - `workflow/app/TestImagePerfIndependentPaths`、`TestImagePerfSharedPaths`：性能测量，需设置 `IMAGE_PERF=1`。
+- race：
+  - 根包、agent、wallet、admin、mailsettings、`workflow/repository`、`workflow/providers/...`、`pkg/...` 共 19 个包，367 通过；
+  - `workflow/app` 按 `Agent|Text|Route|Model|Billing|Protocol|Usage|Capabilit|Audit|Permission` 筛选，287 通过；
+  - 同一筛选 `-count=5`：当前代码 1435 通过，HEAD 基线 1400 通过（基线没有本次新增的用例）。
+  - 原始输出与 stderr 中都没有 DATA RACE。
+- `TestRouteUpstreamConcurrencyBoundAndCancellation` 本轮在当前代码 6 轮、基线 5 轮中都没有复现。此前在 Go 1.26.4 下当前代码 14 次失败 2 次、基线 13 次失败 1 次，仍按既有偶发失败登记，**不视为已修复**。
+
+**Windows**（本机工具链 Go 1.26.4）
+
+- `go vet`、`go build`、`go test -json ./...` 退出码均为 0：47 个包 ok，2279 通过、25 跳过（主要是未设置 `TEST_DATABASE_URL` 的 PG 用例与 Linux 专用用例）、0 失败。
+- 在临时 PostgreSQL 上另跑了 `TestUsageStoreCursorPagingPostgres`：数据库与文件模式的游标顺序一致，通过。
+- 两个复现用例：修复前均失败，Codex 的 agent 复现与适配签名后的核对报告复现在修复后均通过。
+
+**用户端**
+
+- lint 与 `build --ignore-scripts` 退出码均为 0；`canvas-chrome.test.mjs` 27/27 通过。
+- `test:workflow`：373 项中 350 通过、23 失败，失败名与基线逐名一致，退出码 1 如实保留。
+- `agent.browser.mjs` 退出码 0。
+
+**后台**：本轮没有改动，未重跑。
+
+**格式化后的定向复验**：上述全量检查完成后，用 gofmt 调整了 4 个 Go 文件的字段对齐、长行换行和空行（不改逻辑）。之后重新冻结源码，最终清单的摘要为 `3a9bdec20131f776da59d7f6b718b5579cf427548236d65519f6e17693c03de5`（937 个文件，客机内核对全部为 OK），并在 Go 1.26.3 下对受影响部分复验，各步退出码均为 0：
+
+- 全仓库 `go vet`、`go build`；
+- agent、workflow/app、workflow/repository 的 `go test -json`：1375 通过；3 跳过，即真实站点用例和两个性能测量用例；
+- agent 与 workflow/repository 的 race：107 通过；
+- workflow/app 筛选组的 race：287 通过；
+- 无 DATA RACE。
+
+原始日志保存在 `%TEMP%/novel-six-items-20261117/evidence/r3/`。
+
 ## 文件范围
 
 | 阶段 | 主要文件 |
@@ -208,6 +427,7 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 | 3 | `agent/canvas_edit*.go` 与注册/参数验证；`logic/agent/canvasCommandBus.ts`、`canvasParameters.ts`、`useWorkflowGraph.ts`、`editHistory.ts`、`useStoryboardFlow.ts`；使用文档与命令/历史/浏览器测试 |
 | 4 | `admin/src/pages/dashboard/settings/agent/`、`api/agent.ts`、后台路由/权限目录、ModelPricing 与使用记录标签；代看 actor 的 ctxutil/admin/agent 适配及只读余额门面；共享 @/文本模型菜单、AiPromptDialog 纯视图复用、交互收尾、测试与验收文档、AGENTS 长期工具规则 |
 | 我的模型与协议 | `workflow/providers/ai/{contract,transport,protocol/*,deepseek,openai,anthropic,generic}/`、`ai/registry.go`、`ai/service.go`、`ai/chat.go`；`providers/models/`、`0043_user_model_settings.*.sql`；`workflow/app/{agent_chat,text_billing,text_provider_admin,model_pricing_admin,model_routes_execute,ai_compat}.go`、`text_protocol_billing_test.go`；`agent/{service,dto}.go`、`model_billing_test.go`；`fronted/src/components/Agent/logic/{myModels,useMyModels}.ts`、`components/AgentMyModels.tsx`、`styles/myModels.module.css`、`TextModelSelect/logic/groupOptions.ts`；`admin/src/pages/dashboard/text-models/`、`admin/src/api/textProviders.ts` |
+| 六项遗留（计费诊断等） | `agent/{billing,billing_test}.go`、`agent/{dto,service,module}.go`；`workflow/app/{usage_lookup,usage_audit,model_routes_capabilities}.go` 及测试、`agent_chat.go`、`model_routes_admin.go`、`text_provider_admin.go`、`usage_admin.go`；`workflow/domain/usage.go`、`repository/usage.go`、`providers/ai/{service.go,recorded_test.go,testdata/recorded/}`、`protocol/messages/codec.go`；`wallet/charge_states.go`；`admin/permissions.go`、`admin_permissions_test.go`；`mailsettings/private_*`；`pkg/{chat,meter}`、`pkg/publicerr/{site_messages.json,message*.go,testdata}`；`main.go`；用户端 Agent `AgentBilling.tsx`、`billingReport.ts`、`useThreadBilling.ts`、`billing.module.css`、`siteErrors.ts`；后台权限加载、分组能力展示；安全 / 后台 / 助手验收脚本 |
 
 没有修改、提交或回退 canvas_video*、EXE 或扩展文件，没有新增环境变量。实现及本地验收阶段没有连接生产；后续经用户明确授权完成发布，见部署回执。自动验收始终没有发起真实模型/媒体生成。
 

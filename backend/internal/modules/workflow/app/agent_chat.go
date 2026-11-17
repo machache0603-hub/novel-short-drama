@@ -1,6 +1,7 @@
 package app
 
 import (
+	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/pkg/chat"
 	"backend/internal/pkg/meter"
@@ -19,17 +20,12 @@ func (m *Module) AgentModels(ctx context.Context) ([]chat.ModelInfo, error) {
 	for _, model := range models {
 		info := chat.ModelInfo{Ref: model.Ref, Name: model.Name, Source: model.Source, Capabilities: chat.Capabilities{Tools: true, Vision: true}}
 		if strings.HasPrefix(model.Ref, "route-text:") {
-			// 路由组能力取所有候选的交集：系列与协议给出的能力，再叠加管理员的工具开关。
-			_, targets := m.svc.routeCandidates("text", model.Model)
-			for _, t := range targets {
-				if c, e := ai.ChatFromProvider(textProvider(t, model.Model), nil); e == nil {
-					caps := c.Capabilities()
-					info.Capabilities.Tools = info.Capabilities.Tools && caps.Tools
-					info.Capabilities.Vision = info.Capabilities.Vision && caps.Vision
-				}
-				if t.Price != nil && t.Price.SupportsTools != nil && !*t.Price.SupportsTools {
-					info.Capabilities.Tools = false
-				}
+			// 路由组能力与后台分组页同一实现：参与路由的候选（含配置校验与管理员工具开关）取交集；
+			// 没有可用候选或配置都无效时不默认支持工具和图片。
+			info.Capabilities = chat.Capabilities{}
+			if g, ok := m.svc.routes.Find("text", model.Model); ok {
+				rc := m.svc.textRouteCapabilities(g)
+				info.Capabilities = chat.Capabilities{Tools: rc.Tools, Vision: rc.Vision}
 			}
 		} else if p := m.svc.rawProviderFor(ctx, model.Ref); p != nil {
 			if c, e := ai.ChatFromProvider(p, nil); e == nil {
@@ -84,6 +80,14 @@ func (m *Module) AgentStream(ctx context.Context, ref string, req chat.Request, 
 		return result, err
 	}
 	ctx = withUsage(ctx, trace)
+	if trace != nil {
+		if link, ok := chat.TraceFrom(ctx); ok && link.ThreadID != "" {
+			trace.mu.Lock()
+			trace.r.Agent = &domain.AgentUsage{ThreadID: link.ThreadID, MessageID: link.MessageID, Round: link.Round}
+			trace.mu.Unlock()
+		}
+		result.UsageID = trace.r.ID
+	}
 	trace.running()
 	defer func() { trace.finish(usageOutcome(err), nil, nil, !strings.HasPrefix(ref, "user:")) }()
 	ctx = chat.WithCostCeiling(ctx, ceiling)

@@ -1,8 +1,11 @@
 package app
 
 import (
+	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/pkg/chat"
+	"backend/internal/pkg/ctxutil"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -94,5 +97,70 @@ func TestModelSettingsChooseProtocolPerModel(t *testing.T) {
 	}
 	if err := validateTextSettings(managedTextProvider{Models: []string{"a"}, Settings: ai.Settings{Protocol: "soap"}}); err == nil {
 		t.Fatal("unknown protocol accepted")
+	}
+}
+
+// 关联与对账依据：智能助手调用的使用记录带上对话、助手消息与第几次调用；回执保存实际协议与缓存明细；
+// 钱包扣费编号为 "text_" + 使用记录编号；本人以外读不到记录；按记录价格快照重算的金额与结算一致。
+func TestAgentUsageLinksThreadAndKeepsReconciliationBasis(t *testing.T) {
+	s, g := admissionRunFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, e := range []string{
+			`{"type":"message_start","message":{"usage":{"input_tokens":100,"cache_creation_input_tokens":10,"cache_read_input_tokens":50,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"答"}}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":30}}`,
+			`{"type":"message_stop"}`,
+		} {
+			fmt.Fprintf(w, "data: %s\n\n", e)
+		}
+	})
+	s.textProviders.managed[0].Settings = ai.Settings{Family: ai.FamilyAnthropic, Protocol: ai.ProtocolMessages}
+	s.textProviders.managed[0].Prices = map[string]modelPrice{g.Model: {Mode: "per_token", InputPrice: "1", OutputPrice: "2", MaxOutputTokens: 64}}
+	s.textProviders.syncModelsLocked()
+	w, _ := textWallet(t, s, "10")
+	enableUsage(t, s)
+	m := &Module{svc: s}
+	ctx := chat.WithTrace(testWorkflowContext(), chat.Trace{ThreadID: "thread-1", MessageID: "msg-1", Round: 2})
+	result, err := m.AgentStream(ctx, "route-text:"+g.Model, chat.Request{Messages: []chat.Message{{Role: "user", Content: "q"}}}, 1000000, func(chat.Event) {})
+	if err != nil || result.UsageID == "" {
+		t.Fatal(err, result.UsageID)
+	}
+	record, err := s.usage.Get(context.Background(), result.UsageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Agent == nil || record.Agent.ThreadID != "thread-1" || record.Agent.MessageID != "msg-1" || record.Agent.Round != 2 {
+		t.Fatalf("agent link %+v", record.Agent)
+	}
+	u := record.Usage
+	if u == nil || u.Protocol != "messages" || u.CacheCreationTokens == nil || *u.CacheCreationTokens != 10 || u.CacheReadTokens == nil || *u.CacheReadTokens != 50 || *u.InputTokens != 160 {
+		t.Fatalf("usage receipt %+v", u)
+	}
+	charges, err := w.ChargeStates(context.Background(), 1, []string{"text_" + result.UsageID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	charge, ok := charges["text_"+result.UsageID]
+	if !ok || charge.Status != "settled" || charge.Usage.ActualCost != "0.000220" || charge.Usage.Protocol != "messages" || charge.Usage.CacheReadTokens == nil {
+		t.Fatalf("wallet charge %+v", charge)
+	}
+	snaps, err := m.UsageSnapshots(testWorkflowContext(), []string{result.UsageID, "missing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap, ok := snaps[result.UsageID]; !ok || snap.RecomputedCost != "0.000220" || snap.Agent == nil || snap.Usage.TaskID != "" || len(snaps) != 1 {
+		t.Fatalf("snapshots %+v", snaps)
+	}
+	other := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 2, Role: "user"})
+	if snaps, err = m.UsageSnapshots(other, []string{result.UsageID}); err != nil || len(snaps) != 0 {
+		t.Fatalf("other user must not read the record: %v %v", snaps, err)
+	}
+	// 管理员可在使用记录中按对话编号或扣费编号检索。
+	for _, q := range []string{"thread-1", "text_" + result.UsageID} {
+		page, err := s.usage.List(context.Background(), domain.UsageFilter{Query: q, Page: 1, PageSize: 20})
+		if err != nil || page.Total != 1 {
+			t.Fatalf("search %s: %+v %v", q, page.Total, err)
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 )
 
 type Service interface {
+	MyPermissions(ctx context.Context) (MyPermissionsDTO, error)
 	SystemMonitor(context.Context) (hoststats.Snapshot, error)
 	RegistrationSettings(ctx context.Context) (RegistrationSettingsDTO, error)
 	UpdateRegistrationSettings(ctx context.Context, req UpdateRegistrationSettingsReq) (RegistrationSettingsDTO, error)

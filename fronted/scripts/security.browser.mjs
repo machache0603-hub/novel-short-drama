@@ -19,8 +19,16 @@ async function host(admin){
  const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://local')
   if(u.pathname.startsWith('/api/')){
-   const proxy=http.request(backendOrigin+req.url,{method:req.method,headers:{...req.headers,host:req.headers.host,'x-real-ip':'127.0.0.1'}},response=>{res.writeHead(response.statusCode,response.headers);response.pipe(res)})
-   proxy.on('error',()=>{res.writeHead(502);res.end()});req.pipe(proxy);return
+   // 代理只在尚未发出响应头时回 502；已开始转发（如钱包 SSE 长连接）时上游中断只能断开本连接，
+   // 浏览器断开时同时中止上游请求，避免关闭阶段重复 writeHead 抛出 ERR_HTTP_HEADERS_SENT。
+   const proxy=http.request(backendOrigin+req.url,{method:req.method,headers:{...req.headers,host:req.headers.host,'x-real-ip':'127.0.0.1'}},response=>{
+    if(res.destroyed){response.destroy();return}
+    res.writeHead(response.statusCode,response.headers);response.on('error',()=>res.destroy());response.pipe(res)
+   })
+   proxy.on('error',()=>{if(res.headersSent||res.destroyed)res.destroy();else{res.writeHead(502);res.end()}})
+   res.on('close',()=>{if(!res.writableFinished)proxy.destroy()})
+   req.on('error',()=>proxy.destroy())
+   req.pipe(proxy);return
   }
   const dist=path.join(repo,admin?'admin/dist':'fronted/dist')
   const relative=admin?u.pathname.replace(/^\/admin\/?/,''):u.pathname.slice(1)
@@ -34,7 +42,7 @@ const portServer=http.createServer();await new Promise(r=>portServer.listen(0,'1
 backendOrigin=`http://127.0.0.1:${port}`
 const child=spawn(path.join(qa,'server.exe'),[],{cwd:data,windowsHide:true,env:{...process.env,BIND_HOST:'127.0.0.1',PORT:String(port),PUBLIC_ORIGIN:user.origin,ADMIN_ORIGIN:admin.origin,CORS_ORIGINS:`${user.origin},${admin.origin}`,SESSION_COOKIE_SECURE:'false',ALLOW_DEV_CODE:'true',ADMIN_INIT_EMAIL:'admin@fixture.test',ADMIN_INIT_PASSWORD:'FixtureAdmin123',DATABASE_URL:'',ASSET_STORAGE:'local',USER_DATA:path.join(data,'users'),WORKFLOW_DATA:path.join(data,'workflow'),ASSET_DATA:path.join(data,'assets'),PRESET_DATA:path.join(data,'presets'),BROWSER_HOST_SOCKET:'',BROWSER_HOST_ORIGIN:'',SMTP_HOST:'',SMTP_USER:'',SMTP_PASS:'',AI_API_KEY:''},stdio:['ignore','pipe','pipe']})
 let logs='';child.stdout.on('data',c=>logs+=c);child.stderr.on('data',c=>logs+=c)
-let browser
+let browser,result,failure
 try{
  for(let i=0;i<100;i++){try{if((await fetch(backendOrigin+'/api/health')).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
  const body=async(url,data)=>{const r=await fetch(user.origin+url,{method:'POST',headers:{'Content-Type':'application/json',Origin:user.origin},body:JSON.stringify(data)});const j=await r.json();assert.equal(j.code,0,j.message);return j.data}
@@ -165,5 +173,16 @@ try{
  await auth.screenshot({path:path.join(qa,'editor-removed-desktop.png')})
  const modelChecks=await verifyModelSettings({page,context,auth,guest,adminOrigin:admin.origin,userOrigin:user.origin,qa,workflowId:seedWorkflow})
  assert.deepEqual(errors,[]);assert.deepEqual(authErrors,[])
- console.log(JSON.stringify({passed:true,checks:['real-cookie-admin-login-no-token','cross-origin-admin-blocked','separate-origin-readonly-view','one-use-grant-scrubbed','mutation-blocked','close-revokes-view','captcha-ui-single-submit','host-prefixed-admin-cookie','admin-password-challenge','user-password-challenge','editor-removed-from-navigation-and-docs','login-and-legacy-route-open-assets','retired-apis-return-404','retired-view-denied','admin-content-excludes-workspace','viewer-switches-assets-and-canvas',...modelChecks],screenshots:[path.join(qa,'admin-view-desktop.png'),path.join(qa,'editor-removed-desktop.png'),path.join(qa,'editor-removed-mobile.png')]}))
-}finally{await browser?.close();child.kill();user.server.close();admin.server.close()}
+ result={checks:['real-cookie-admin-login-no-token','cross-origin-admin-blocked','separate-origin-readonly-view','one-use-grant-scrubbed','mutation-blocked','close-revokes-view','captcha-ui-single-submit','host-prefixed-admin-cookie','admin-password-challenge','user-password-challenge','editor-removed-from-navigation-and-docs','login-and-legacy-route-open-assets','retired-apis-return-404','retired-view-denied','admin-content-excludes-workspace','viewer-switches-assets-and-canvas',...modelChecks],screenshots:[path.join(qa,'admin-view-desktop.png'),path.join(qa,'editor-removed-desktop.png'),path.join(qa,'editor-removed-mobile.png')]}
+}catch(error){failure=error}
+// 先关浏览器，再关代理（含仍打开的长连接），最后结束隔离后端并等待退出；任一步失败都不算通过。
+const cleanup=[]
+const step=async(name,fn)=>{try{await fn()}catch(error){cleanup.push(`${name}: ${error?.message??error}`)}}
+await step('browser',async()=>{await browser?.close();if(browser?.isConnected())throw Error('browser still connected')})
+for(const [name,item] of [['user-proxy',user],['admin-proxy',admin]])await step(name,()=>new Promise((resolve,reject)=>{item.server.closeAllConnections();item.server.close(error=>error?reject(error):resolve())}))
+await step('backend',async()=>{
+ if(child.exitCode===null&&child.signalCode===null){let timer;const exited=new Promise(r=>child.once('exit',r));child.kill();try{await Promise.race([exited,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('backend did not exit')),10000)})])}finally{clearTimeout(timer)}}
+})
+if(failure){if(cleanup.length)console.error('cleanup failures:',cleanup);throw failure}
+assert.deepEqual(cleanup,[],'清理阶段失败')
+console.log(JSON.stringify({passed:true,...result,cleanup:{browser:'closed',proxies:'closed',backend:`exited ${child.exitCode??child.signalCode}`}}))

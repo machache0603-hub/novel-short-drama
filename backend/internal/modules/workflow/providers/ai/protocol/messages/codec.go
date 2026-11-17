@@ -144,7 +144,7 @@ func (u *usage) merge(next usage) {
 
 // TokenUsage 换算为计费用量：输入 = input + 缓存写入 + 缓存读取；输出按上游累计值。
 func (u usage) TokenUsage() meter.TokenUsage {
-	out := meter.TokenUsage{Output: u.Output}
+	out := meter.TokenUsage{Output: u.Output, CacheCreation: u.CacheCreation, CacheRead: u.CacheRead}
 	if u.Input != nil {
 		total := *u.Input
 		for _, part := range []*int{u.CacheCreation, u.CacheRead} {

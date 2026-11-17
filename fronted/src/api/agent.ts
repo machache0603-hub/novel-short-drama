@@ -21,6 +21,11 @@ const base = '/api/agent'
 export const agentCatalog = (page: string, mode: string, signal?:AbortSignal) => request<AgentCatalog>(`${base}/skills?page=${encodeURIComponent(page)}&mode=${mode}`,{signal})
 export const listAgentThreads = (query = '', signal?: AbortSignal) => request<AgentThread[]>(`${base}/threads${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`, { signal })
 export const getAgentThread = (id: string) => request<AgentThread>(`${base}/threads/${id}`)
+// 对话费用诊断（只读）：逐次调用在对话中记入的金额与钱包、使用记录的当前状态；不含提示词与正文。
+export interface AgentCallBilling { chargeId?: string; chargeStatus: 'settled' | 'pending' | 'refunded' | 'not_billed' | 'none'; quoteMicros?: number; actualMicros?: number; refundedMicros?: number; recomputedMicros?: number; recordFound: boolean; recordStatus?: string; startedAt?: string; finishedAt?: string; inputTokens?: number; outputTokens?: number; cacheCreationTokens?: number; cacheReadTokens?: number; protocol?: string; pricingMode?: string; inputPrice?: string; outputPrice?: string }
+export interface AgentThreadCall { messageId: string; turn: number; round: number; at: string; model: string; source: string; usageId?: string; recordedMicros: number; recordedPending: boolean; trimmed?: boolean; billing?: AgentCallBilling; issues?: string[] }
+export interface AgentThreadBilling { threadId: string; recorded: { costMicros: number; settledMicros: number; pendingMicros: number; unsplitMicros: number; trimmedMicros?: number; unlinkedPendingMicros?: number }; wallet?: { balance: string; available: string; held: string }; calls: AgentThreadCall[]; untrackedCalls: number; trimmedCalls?: number; issues: string[] }
+export const getAgentThreadBilling = (id: string) => request<AgentThreadBilling>(`${base}/threads/${id}/billing`)
 export const createAgentThread = (canvasId: string) => request<AgentThread>(`${base}/threads`, { method: 'POST', body: JSON.stringify({ canvasId }) })
 export const deleteAgentThread = (id: string) => request<void>(`${base}/threads/${id}`, { method: 'DELETE' })
 export const renameAgentThread = (id: string, title: string) => request<void>(`${base}/threads/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) })

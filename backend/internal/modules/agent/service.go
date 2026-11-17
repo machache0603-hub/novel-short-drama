@@ -37,6 +37,7 @@ type Service interface {
 	Create(context.Context, CreateReq) (ThreadDTO, error)
 	List(context.Context, string) ([]ThreadDTO, error)
 	Get(context.Context, string) (ThreadDTO, error)
+	Billing(context.Context, string) (ThreadBillingDTO, error)
 	Delete(context.Context, string) error
 	Rename(context.Context, string, RenameReq) error
 	MarkUndone(context.Context, string, UndoneReq) error
@@ -312,18 +313,50 @@ func (s *service) Get(ctx context.Context, id string) (ThreadDTO, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, err := s.get(ctx, uid, id)
+	if err == nil {
+		// 只用于显示：按钱包当前状态更新仍记为待核对的调用，不在读取时写入；下次发送时随对话保存。
+		s.refreshPending(ctx, &t)
+	}
 	return publicThread(t), err
 }
+
+// trimThread 只保留最近 200 条消息。裁剪前把仍待核对的网站模型调用编号转存到 PendingCalls（只存编号与金额，
+// 不保留被裁剪的正文），并累计裁剪掉的调用条数与记入金额，供之后按钱包结果更新和核对对话总额。
 func trimThread(t *ThreadDTO) {
-	if len(t.Messages) > 200 {
-		old := t.Messages[:len(t.Messages)-200]
-		for _, m := range old {
-			if m.Role == "user" || m.Role == "assistant" {
-				t.Summary = bounded(t.Summary+"\n"+m.Role+": "+bounded(m.Content, 250), 4000)
-			}
-		}
-		t.Messages = t.Messages[len(t.Messages)-200:]
+	if len(t.Messages) <= 200 {
+		return
 	}
+	if t.Summary == "" {
+		// 首次裁剪就开始计数，之后的裁剪统计是完整的；此前已裁剪过的旧对话无法补全。
+		t.TrimCounted = true
+	}
+	known := map[string]bool{}
+	for _, p := range t.PendingCalls {
+		known[p.UsageID] = true
+	}
+	old := t.Messages[:len(t.Messages)-200]
+	for _, m := range old {
+		if m.Role == "user" || m.Role == "assistant" {
+			t.Summary = bounded(t.Summary+"\n"+m.Role+": "+bounded(m.Content, 250), 4000)
+		}
+		if m.Role != "assistant" {
+			continue
+		}
+		c := m.ModelCall
+		if c == nil {
+			t.TrimmedUntracked++
+			continue
+		}
+		t.TrimmedCalls++
+		t.TrimmedCostMicros += c.CostMicros
+		if c.Pending && c.UsageID != "" && c.Source != "user" && !known[c.UsageID] {
+			ref := *c
+			ref.MessageID = m.ID
+			t.PendingCalls = append(t.PendingCalls, ref)
+			known[c.UsageID] = true
+		}
+	}
+	t.Messages = t.Messages[len(t.Messages)-200:]
 }
 func (s *service) put(ctx context.Context, uid int64, t ThreadDTO) error {
 	state, err := s.repo.read(ctx, uid)
@@ -709,6 +742,8 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		s.mu.Unlock()
 		return ErrBusy
 	}
+	// 先按钱包当前状态更新已核对完的调用，再判断费用上限（随本次发送一起保存）。
+	s.refreshPending(ctx, &t)
 	if !personal && t.CostMicros >= catalog.CostLimitMicros {
 		s.mu.Unlock()
 		return ErrLimit
@@ -788,7 +823,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		system += "\n" + dataText("已检索使用文档："+string(req.Docs))
 	}
 	remaining := s.computeTimeout
-	calls, invalidRounds := 0, 0
+	calls, invalidRounds, round := 0, 0, 0
 	seenCalls := map[string]bool{}
 	for {
 		if ctx.Err() != nil {
@@ -811,6 +846,9 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			return err
 		}
 		callCtx, callCancel := context.WithTimeout(ctx, remaining)
+		round++
+		// 使用记录关联到对话、这条助手消息和本轮第几次调用（只含编号）。
+		callCtx = chat.WithTrace(callCtx, chat.Trace{ThreadID: t.ID, MessageID: assistant.ID, Round: round})
 		started := time.Now()
 		result, callErr := s.engine.Stream(callCtx, req.Model, chat.Request{System: system, Messages: messages, Tools: specs}, settings.CostLimitMicros-t.CostMicros, func(ev chat.Event) {
 			if ev.Type == "text_delta" {
@@ -828,6 +866,16 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			t.SettledMicros += result.CostMicros
 		}
 		t.Pending = t.Pending || result.Pending && result.CostMicros > 0
+		source := "site"
+		if personal {
+			source = "user"
+		}
+		t.Messages[last].ModelCall = &ModelCallDTO{UsageID: result.UsageID, Model: req.Model, Source: source, Round: round, At: started.UTC(), CostMicros: result.CostMicros, Pending: result.Pending && result.CostMicros > 0}
+		if c := *t.Messages[last].ModelCall; c.Pending && c.UsageID != "" && source != "user" {
+			// 未决调用另存对话级引用，消息之后被裁剪也能按钱包结果更新。
+			c.MessageID = assistant.ID
+			t.PendingCalls = append(t.PendingCalls, c)
+		}
 		if callErr != nil {
 			return callErr
 		}

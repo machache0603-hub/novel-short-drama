@@ -12,6 +12,7 @@ import (
 )
 
 type Module = app.Module
+type UsageSnapshot = app.UsageSnapshot
 type Service = app.Service
 type AssetFile = app.AssetFile
 type AssetReader = app.AssetReader
