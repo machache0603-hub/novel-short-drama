@@ -197,7 +197,7 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 
 提交前复核补齐了三处边界：旧 Anthropic 连接编辑保留原协议，OpenAI 已知 GPT-6 系列允许官方支持的 `max` 强度，旧对话的未拆分费用不再标成已结算。对应测试保留原断言并新增覆盖。两端 lint/build、Windows 编译及模型/计费专项通过，用户端纯逻辑专项为 35/35。上方交接中的浏览器、PG 与全量工作流结果没有重跑，不算提交前重新执行。本机 QEMU/WHPX、Go 1.26.3 Linux 的依赖校验、vet/build 通过；全量 2233 通过、22 跳过，另有已登记的 `TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart` 同名失败，原断言不变，前次基线对照证据见 `workflow-test-failures.md`；两组 race 共 399 通过、4 条件跳过，无 DATA RACE。首次离线依赖校验缺少传递版本 `.mod`，通过 Go 官方代理补齐后校验通过，未修改 go.mod/go.sum。发布状态另见部署记录。
 
-实现合并为 `3fe7407`（58 件）。交接建议的第一组在独立索引快照中因旧 `text_billing.go` 对已合并别名存在重复 type switch case 而编译失败，按交接约定合并依赖后独立快照编译通过。发布包和候选版本已准备，生产仍运行前一版，等待本次发布确认；没有创建真实模型连接、调用付费上游或修正历史账务。
+实现合并为 `3fe7407`（58 件）。交接建议的第一组在独立索引快照中因旧 `text_billing.go` 对已合并别名存在重复 type switch case 而编译失败，按交接约定合并依赖后独立快照编译通过。经用户确认，于 **2026-11-17 13:02（UTC+8）** 发布后端、用户端和后台，版本 `releases/20261117-text-model-adapters`。39 件公网静态摘要一致，health ready，原五队列和图片提交记录保留；没有创建真实模型连接、调用付费上游或修正历史账务。回执与回退边界见 `deployment-aivideo.md`。
 
 ## 文件范围
 

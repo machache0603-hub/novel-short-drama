@@ -1,6 +1,6 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-17：文本模型适配、个人连接与计费分离（已准备，待用户确认发布）
+## 2026-11-17：文本模型适配、个人连接与计费分离（已发布）
 
 实现提交 **`3fe740737d37ec0f27bbf3b48efbd07fbb446fcd`**（58 件）。包含四个系列/三个协议适配、服务商默认与按型号配置、助手“我的模型”连接管理、本人 Key 不扣本站余额，以及 Messages 缓存输入和费用状态修复。并发的 `005520b` 助手修复保持。发布复核补齐旧 Anthropic 连接编辑协议、OpenAI `max` 强度与旧对话费用未拆分展示；没有更改历史账务、EXE、扩展、canvas_video* 或 DB1～DB4。AGENTS 为 **32723 字节**，只有长期回退规则和文档索引变化。
 
@@ -10,9 +10,17 @@
 
 冻结源码 **2208 件**；后端 Linux/amd64 静态 ELF **27806049 字节**，CGO_ENABLED=0、无 INTERP，SHA256 **`c35c05ab19c85a2e47a1c83a31873fb9b5f3eba5e5af9343dc316ade5ce0e812`**。用户端 **33 件**、后台 **6 件**，静态合计 **3252610 字节**。正式输入包 **142 个成员、19074125 字节**，SHA256 **`064932a5512975d234cf55a4f3a1cf87fd5c1ff3e971cf71f38bb9d0fc9e5e38`**，本机和服务器逐件读回一致。两端 index 摘要和所有产物清单位于 staging 的 `inputs/verification.json`、`inputs/web-manifest.json`、`inputs/payload.json`。
 
-服务器 staging 为 **`/var/tmp/dreamfactory-20261117-text-model-adapters/`**，候选为 **`releases/20261117-text-model-adapters`**，尚未切换。候选保留 **2383 件**无关文件的原 inode/字节，包括客户端下载包和桥接 0.1.10 原包。准备快照 **2247 件、385928523 原始字节**，SHA256 **`a5f51ba82e33d6fe90b04f0b47872b6e4e28d336ba573961e1880284ebbbcf19`**；完整成员已读回，另有兼容后端、两端旧 index、迁移和控制配置恢复包。快照包含 workflow 全目录及隐藏命名空间、文本服务商、用户模型、agent 对话、用户/钱包、workspace、presets 和必要配置，不包含全量原媒体。
+服务器 staging 为 **`/var/tmp/dreamfactory-20261117-text-model-adapters/`**，发布版本为 **`releases/20261117-text-model-adapters`**。准备时保留 **2383 件**无关文件的原 inode/字节，包括客户端下载包和桥接 0.1.10 原包。准备快照 **2247 件、385928523 原始字节**，SHA256 **`a5f51ba82e33d6fe90b04f0b47872b6e4e28d336ba573961e1880284ebbbcf19`**；完整成员已读回，另有兼容后端、两端旧 index、迁移和控制配置恢复包。快照包含 workflow 全目录及隐藏命名空间、文本服务商、用户模型、agent 对话、用户/钱包、workspace、presets 和必要配置，不包含全量原媒体。
 
-只读预检仍有 **5 个原排队任务、0 个其他活动/未知提交阻塞项**。生产仍为 **`releases/20261117-agent-followup-balance`**，API **3020964**、原生托管 **2991371**、nginx **2957516**；health ready，未 restart/reload、加门闸、改任务或切换 current。线上仍为文件模式，0043 的 up/down 已随候选部署，**没有执行生产数据库迁移**。本次新增持久化配置禁止裸退旧后端，只能前滚兼容版本或单独回退静态。经用户确认后才能关闭准入、最终排空/备份读回、保留授权原队列并正常重启 API；发布后再完成最近两点保留。当前两个正式备份点仍为 `20261117-agent-followup-balance` 与 `20261117-agent-sidebar-markdown`，未清理或覆盖。
+只读预检仍有 **5 个原排队任务、0 个其他活动/未知提交阻塞项**。准备回执后，用户明确回复 **“部署到服务器啊”**，确认所汇报的后端、两端静态及保留原五队列正常重启范围。发布门闸覆盖 workflow、agent、v1 新请求及 video-submissions/image-submissions，排空旧请求后冻结业务写入，正常停止 API、最终备份读回并切换。重启前后五项原队列完整 SHA、图片提交计数和最终快照中的业务元数据摘要一致，没有取消、新建、恢复或重提原任务。
+
+于 **2026-11-17 13:02:01（UTC+8，05:02:01.006345 UTC）** 从 `releases/20261117-agent-followup-balance` 切换到新版本，准入、排空、最终备份和切换总计 **60.66 秒**；未单独测量 API 停机时长，不把总耗时当作停机时间。新 API PID **3022798**、active、NRestarts=0、health ready。原生托管 PID **2991371**、`releases/20261116-image-naming-merge-0142` 和 nginx master **2957516** 保持；nginx 仅为临时门闸 reload，最终恢复原 uid/gid/mode 及 SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`**。实际 API 关闭缓冲、read timeout 660s，未作永久配置调整。线上仍为文件模式，0043 up/down 随包部署，**没有执行生产数据库迁移**。
+
+最终在 API 写入停止后捕获 **2247 件、385929105 原始字节**，捕获 **0.856 秒**，归档 **207247488 字节**、SHA256 **`2333f8a8b42b99dab851c2f52b5a52887d62e51740d99a54724191011b9b99ca`**，逐成员读回，保留原 uid/gid/mode。正式发布点为 `/var/backups/dreamfactory/20261117-text-model-adapters`，含 `metadata-final.tar.gz`、成员清单、`release-before.tar.gz` 和任务状态前后依据。上线后仅 GET 核验 **39 件公网静态摘要全部一致**，health ready；agent skills、threads 和 wallet events 未登录均为 **401**。没有追加功能测试或调用真实付费模型。
+
+本次新增持久化配置禁止裸退旧后端，只能前滚兼容版本或单独回退静态。静态回退须从当刻兼容 current 克隆，只恢复旧 index 并保留现行后端、后台/用户端未回退部分、客户端包、哈希资源和业务数据，不能用快照覆盖上线后的任务或账务。
+
+**13:02:45（UTC+8）** 完成最近两次备份保留：仅保留 `20261117-text-model-adapters` 与 `20261117-agent-followup-balance`，删除逐项核验的 `20261117-agent-sidebar-markdown` 旧备份目录。两份保留点全部归档读回，业务快照另按成员 SHA 核验；各补充 `compatible-backend-3fe7407.tar.gz`，包含识别新配置的现行后端与全部迁移，摘要与线上二进制一致。检查运行引用、进程打开文件及挂载依赖后，仅清理明确的一项旧目录；备份占用从 **754311168 降至 521408512 字节**，随后仅追加小型文档与回执。旧业务快照不改写，未删除业务素材、客户端包或运行/历史 release。正式依据在新点 `release-result.json`、`public-verification.json`、`retention-plan.json`、`retention-result.json` 和 `release-inputs/`。
 
 用户所述具体扣费错误仍缺少模型、对话/扣费编号、时间及预期/实际金额，不能宣称已完整定位。DeepSeek 专用适配当前明确支持 Chat Completions 和 Messages，尚不接受 Responses；其他协议组合和配置边界见 [text-model-adapters.md](text-model-adapters.md)。本次没有真实模型调用、生成、素材上传或历史账务修改。本机证据在 **`%TEMP%/novel-text-model-adapters-20261117/`**。
 

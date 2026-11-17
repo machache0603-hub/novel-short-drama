@@ -86,6 +86,8 @@
 
 ## 测试
 
+实现提交 `3fe7407` 已于 2026-11-17 13:02（UTC+8）发布后端、用户端和后台，版本 `releases/20261117-text-model-adapters`。线上仍用文件存储，0043 仅随包部署；未连接真实付费模型验证。发布核验、测试失败与兼容回退边界见 [deployment-aivideo.md](deployment-aivideo.md)。
+
 提交前补充 `TestOpenAIKnownModelsAcceptMaxEffort`，确认已知 GPT-6 系列在 Responses 中发送 `reasoning.effort=max`，不被本地参数表提前拒绝。旧个人连接编辑继续保留按地址确定的旧协议，显式设置优先；仅打开表单不会改变原连接的调用方式。
 
 - `go test ./internal/modules/workflow/providers/ai/...` 覆盖：
