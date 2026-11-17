@@ -9,6 +9,7 @@ import { chromium } from '../../services/doubao-host/node_modules/playwright/ind
 const root = fileURLToPath(new URL('../dist', import.meta.url)), artifacts = resolve(tmpdir(), 'novel-agent-qa')
 mkdirSync(artifacts, { recursive: true })
 const owner = 99897, workflowId = 'wf_agent_fixture', errors = [], consoleErrors = [], results = [], threads = new Map(), waits = new Map(), saves = [], agentRequests = []
+const FORMAT_SAMPLE = ['## 结果概览', '下面是**加粗**、*斜体*、~~删除线~~和 `行内代码`。', '', '1. 第一步', '   - 子项 A', '   - [x] 已完成的子任务', '2. 第二步', '', '> 提示：引用内容', '', '| 任务 | 状态 | 耗时 |', '| :--- | :---: | ---: |', '| 镜头 1 | 完成 | 12s |', '| 镜头 2 | 失败 | 3s |', '', '```json', '{"ok": true}', '```', '', '---', '参考[外部文档](https://example.com/guide)'].join('\n')
 const CONTINUE = '请继续上一轮未完成的问题，先核对已有结果，不重复已应用的操作。', FAIL = '本轮未完成，请核对模型、余额和费用上限后继续；结果不明的请求不会自动重发'
 threads.set('e'.repeat(32), { id: 'e'.repeat(32), title: '中断示例', canvasId: workflowId, costMicros: 0, messages: [
   { id: 's1', role: 'user', content: '检查失败任务' }, { id: 's2', role: 'assistant', content: '我先读取画布。', calls: [{ id: 'seed-call', name: 'canvas.summary', arguments: {} }], status: 'interrupted' }, { id: 's3', role: 'tool', content: '{}', callId: 'seed-call' }, { id: 's4', role: 'assistant', content: FAIL, status: 'interrupted' },
@@ -39,6 +40,7 @@ const server = createServer(async (req, res) => {
         assert.equal(body.page, 'storyboard-flow'); assert.ok(!JSON.stringify(body.context).includes('本地正文'), 'prompt leaked in context')
         if(req.url.includes('/view/agent/')){assert.equal(body.mode,'ask');assert.equal(body.canvasId,'');assert.equal(body.readOnly,true)}
         if(body.model==='test-qa'){assert.equal(body.mode,'ask');assert.ok(body.docs?.sections.some(item=>item.section==='ports'));assert.ok(body.docs.sections.length<=5);const content='仅问答模型文档检索完成。';event({type:'text_delta',text:content});thread.messages.push({id:'a-'+thread.messages.length,role:'assistant',content});thread.costMicros+=12;event({type:'done',thread});results.push('Q&A-only model receives document excerpts before model call');return res.end()}
+        if(body.content.includes('格式示例')){event({type:'text_delta',text:FORMAT_SAMPLE});thread.messages.push({id:'a-'+thread.messages.length,role:'assistant',content:FORMAT_SAMPLE});thread.costMicros+=12;event({type:'done',thread});return res.end()}
         const callId = 'call-' + thread.messages.length
         const promise = new Promise(resolve => waits.set(callId, resolve))
         const analyze = body.content.includes('分析'), locate = body.content.includes('定位任务'), edit = body.content.includes('修改画布') || locate
@@ -78,6 +80,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const base = `http://127.0.0.1:${server.address().port}`, browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
   await context.addInitScript(({ owner, workflowId }) => { localStorage.setItem('mojian-flow-last-wf:user:' + owner, workflowId); localStorage.setItem('mojian-theme', 'dark') }, { owner, workflowId })
   const page = await context.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()) })
   await page.goto(base + '/#/storyboard-flow'); await page.locator('[data-node-id="text-fixture"]').waitFor()
@@ -104,6 +107,18 @@ try {
   await panel.getByRole('button', { name: '助手更多选项' }).click(); assert.equal(await panel.getByRole('button', { name: /^(16|21):9$/ }).count(), 0, '不再提供比例切换')
   await panel.getByRole('button', { name: '恢复默认位置和大小', exact: true }).click(); assert.deepEqual(await rect(), [540, 329, 880, 495])
   results.push('floating window drags by header, resizes freely from edges and corners, supports keyboard move/resize, remembers place and size, and resets')
+  const nav = panel.getByRole('navigation', { name: '对话列表', exact: true }), splitter = panel.getByRole('separator', { name: /^调整对话列表宽度/ })
+  const navWidth = async () => Math.round((await nav.boundingBox()).width), navBefore = await navWidth(), split = await splitter.boundingBox()
+  await page.mouse.move(split.x + split.width / 2, split.y + 200); await page.mouse.down(); await page.mouse.move(split.x + split.width / 2 + 60, split.y + 200, { steps: 4 }); await page.mouse.up()
+  assert.equal(await navWidth(), navBefore + 60, '拖分隔条调宽对话列表')
+  await splitter.focus(); await page.keyboard.press('ArrowLeft'); assert.equal(await navWidth(), navBefore + 44, '方向键调整'); assert.equal(await splitter.getAttribute('aria-valuenow'), '256')
+  await panel.getByRole('button', { name: '隐藏对话列表', exact: true }).click(); assert.equal(await nav.count(), 0); assert.equal(await splitter.count(), 0)
+  await panel.getByRole('button', { name: '对话历史', exact: true }).waitFor(); await panel.getByRole('button', { name: '新对话', exact: true }).waitFor(); await page.screenshot({ path: resolve(artifacts, 'agent-sidebar-hidden.png') })
+  await panel.getByRole('button', { name: '收起助手' }).click(); await page.keyboard.press('Control+j'); await panel.waitFor(); await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  assert.equal(await nav.count(), 0, '隐藏状态被记住')
+  await panel.getByRole('button', { name: '显示对话列表', exact: true }).click(); await nav.waitFor(); assert.equal(await navWidth(), navBefore + 44, '宽度被记住')
+  await splitter.dblclick(); assert.equal(await navWidth(), navBefore, '双击恢复默认宽度')
+  results.push('conversation list can be hidden and shown (remembered) and resized by dragging or arrow keys; double-click resets')
   await panel.getByRole('navigation', { name: '对话列表', exact: true }).getByRole('button', { name: '中断示例', exact: true }).click()
   const turnNotice = panel.getByRole('note', { name: '本轮中断' }); await turnNotice.waitFor(); assert.equal(await turnNotice.count(), 1, '同一原因的反复中断只显示一条')
   assert.match(await turnNotice.innerText(), /本轮未完成[\s\S]*又继续 2 次，结果相同/)
@@ -113,6 +128,20 @@ try {
   await page.screenshot({ path: resolve(artifacts, 'agent-interrupted-thread.png') })
   await panel.getByRole('button', { name: '新对话', exact: true }).click()
   results.push('repeated interruptions collapse into one notice with a retry count; continue prompts render as a compact line')
+  await panel.getByRole('textbox', { name: '向智能助手提问' }).fill('格式示例'); await panel.getByRole('button', { name: '发送', exact: true }).click()
+  const formatted = panel.getByRole('article', { name: '助手回答' }).last(); await formatted.locator('table').waitFor()
+  assert.equal(await formatted.locator('h4[data-level="2"]').innerText(), '结果概览')
+  for (const [selector, label] of [['[data-bold]', '加粗'], ['[data-italic]', '斜体'], ['[data-strike]', '删除线'], ['code', '行内代码']]) assert.equal(await formatted.locator(selector, { hasText: label }).count(), 1, label)
+  assert.deepEqual(await formatted.locator('th').allInnerTexts(), ['任务', '状态', '耗时']); assert.equal(await formatted.locator('tbody tr').count(), 2); assert.equal(await formatted.locator('th[data-align="center"]').innerText(), '状态'); assert.equal(await formatted.locator('td[data-align="right"]').first().innerText(), '12s')
+  assert.equal(await formatted.locator('ol > li > ul > li').count(), 2, '有序列表内嵌无序列表'); assert.equal(await formatted.locator('li[data-task="done"]').count(), 1)
+  assert.match(await formatted.locator('blockquote').innerText(), /提示：引用内容/); assert.equal(await formatted.locator('hr').count(), 1)
+  assert.equal(await formatted.locator('a[href^="http"]').count(), 0, '外部链接不可点击'); await formatted.getByText('https://example.com/guide', { exact: true }).waitFor()
+  await formatted.getByText('json', { exact: true }).waitFor(); await formatted.getByRole('button', { name: '复制代码' }).click(); await formatted.getByRole('button', { name: '已复制' }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '{"ok": true}')
+  await formatted.hover(); await formatted.getByRole('button', { name: '复制回答' }).click(); assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n'), FORMAT_SAMPLE, 'Windows 剪贴板读回为 CRLF，按换行归一后逐字相同')
+  await page.screenshot({ path: resolve(artifacts, 'agent-markdown.png') })
+  await panel.getByRole('button', { name: '新对话', exact: true }).click()
+  results.push('answers render headings, emphasis, nested and task lists, quotes, aligned tables, rules and copyable code blocks; the whole answer can be copied; external links stay non-clickable')
   await page.getByRole('textbox',{name:'向智能助手提问'}).fill('@原');await panel.getByRole('option',{name:/原任务/}).click();assert.match(await page.getByRole('textbox',{name:'向智能助手提问'}).inputValue(),/@原任务\(text-fixture\)/)
   await page.keyboard.press('Escape');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor();await page.getByRole('textbox',{name:'向智能助手提问'}).focus();await page.keyboard.press('Control+j');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor()
   let releaseCreation

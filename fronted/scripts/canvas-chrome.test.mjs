@@ -78,19 +78,62 @@ test('命令筛选按空格分词匹配标签、分组和关键词，键盘移�
   assert.equal(commands.shortcutLabel('⌘', 'K'), '⌘K')
 })
 
-test('助手正文排版：段落、列表、标题、代码块与站内文档链接', () => {
+test('助手正文 Markdown：标题、段落、列表、代码块与站内文档链接', () => {
   const blocks = text.agentBlocks('## 连接任务\n先选中图片。\n再拖到视频。\n\n- 第一步 **拖动** 连接点\n- 第二步用 `Ctrl+Z` 撤销\n\n1. 打开\n2、关闭\n1.5 秒不是列表\n\n```\nconst a = 1\n```\n查看[连接任务](#/docs?topic=workflow&section=ports)，外链[x](https://example.com)不渲染')
-  assert.deepEqual(blocks.map(block => block.type), ['h', 'p', 'ul', 'ol', 'p', 'code', 'p'])
-  assert.equal(blocks[1].lines.length, 2)
-  assert.deepEqual(blocks[2].items[0], [{ text: '第一步 ' }, { text: '拖动', bold: true }, { text: ' 连接点' }])
-  assert.deepEqual(blocks[2].items[1][1], { text: 'Ctrl+Z', code: true })
-  assert.equal(blocks[3].items.length, 2)
+  assert.deepEqual(blocks.map(block => block.type), ['h', 'p', 'list', 'list', 'p', 'code', 'p'])
+  assert.equal(blocks[0].level, 2)
+  assert.equal(blocks[1].lines.length, 2, '单个换行保留为行')
+  assert.deepEqual(blocks[2].items[0].blocks[0].lines[0], [{ text: '第一步 ' }, { text: '拖动', bold: true }, { text: ' 连接点' }])
+  assert.deepEqual(blocks[2].items[1].blocks[0].lines[0][1], { text: 'Ctrl+Z', code: true })
+  assert.deepEqual([blocks[2].ordered, blocks[3].ordered, blocks[3].start, blocks[3].items.length], [false, true, 1, 2], '1. 与 2、 都是有序列表')
   assert.equal(blocks[4].lines[0][0].text, '1.5 秒不是列表')
-  assert.equal(blocks[5].text, 'const a = 1')
-  const link = blocks[6].lines[0].find(part => part.href)
-  assert.deepEqual(link, { text: '连接任务', href: '#/docs?topic=workflow&section=ports' })
-  assert.ok(!blocks[6].lines[0].some(part => part.href?.startsWith('http')), '外部链接保持纯文本')
+  assert.deepEqual(blocks[5], { type: 'code', lang: '', text: 'const a = 1' })
+  const last = blocks[6].lines[0]
+  assert.deepEqual(last.find(part => part.href), { text: '连接任务', href: '#/docs?topic=workflow&section=ports' })
+  assert.ok(!last.some(part => part.href?.startsWith('http')), '外部链接不可点击')
+  assert.deepEqual(last.filter(part => part.url), [{ text: 'https://example.com', url: 'https://example.com' }], '外部链接显示文字和地址')
+  assert.ok(last.some(part => part.text === '，外链x'), '链接文字按普通文字显示')
   assert.deepEqual(text.agentBlocks('未闭合 **加粗'), [{ type: 'p', lines: [[{ text: '未闭合 **加粗' }]] }])
+})
+
+test('助手正文 Markdown：嵌套与任务列表、引用、表格对齐、分隔线、代码块语言与未闭合代码块', () => {
+  const blocks = text.agentBlocks(['# 一级', '###### 六级 ##', '',
+    '1. 第一步', '   - 子项 A', '   - [x] 已完成', '   - [ ] 待办', '', '   补充说明', '3) 第三步', '',
+    '> 引用第一行', '> - 引用里的列表', '>> 嵌套引用', '',
+    '| 任务 | 状态 | 耗时 |', '| :--- | :---: | ---: |', '| 镜头 1 | **完成** | 12s |', '| 镜头 `a|b` | 失败<br>重试 | 3s |', '| 缺列 |', '',
+    '---', '', '~~~python', 'print(1)', '', '~~~', '', '```json', '{"ok": true}'].join('\n'))
+  assert.deepEqual(blocks.map(block => block.type), ['h', 'h', 'list', 'quote', 'table', 'hr', 'code', 'code'])
+  assert.deepEqual([blocks[0].level, blocks[1].level, blocks[1].inline], [1, 6, [{ text: '六级' }]])
+  const list = blocks[2]
+  assert.deepEqual([list.ordered, list.start, list.items.length], [true, 1, 2])
+  assert.deepEqual(list.items[0].blocks.map(block => block.type), ['p', 'list', 'p'], '缩进的子列表与空行后的续段属于第一项')
+  assert.deepEqual(list.items[0].blocks[1].items.map(item => item.checked), [undefined, true, false], '任务列表勾选状态')
+  assert.deepEqual(list.items[0].blocks[1].items[1].blocks[0].lines[0], [{ text: '已完成' }])
+  assert.equal(list.items[0].blocks[2].lines[0][0].text, '补充说明')
+  assert.deepEqual(blocks[3].blocks.map(block => block.type), ['p', 'list', 'quote'], '引用内可含列表与嵌套引用')
+  const table = blocks[4]
+  assert.deepEqual(table.align, ['left', 'center', 'right'])
+  assert.deepEqual(table.head.map(cell => cell[0].text), ['任务', '状态', '耗时'])
+  assert.deepEqual(table.rows[0][1], [{ text: '完成', bold: true }])
+  assert.deepEqual(table.rows[1][0], [{ text: '镜头 ' }, { text: 'a|b', code: true }], '行内代码里的 | 不拆列')
+  assert.deepEqual(table.rows[1][1], [{ text: '失败\n重试' }], '<br> 变为换行')
+  assert.deepEqual(table.rows[2], [[{ text: '缺列' }], [], []], '缺少的列补空')
+  assert.deepEqual(blocks[6], { type: 'code', lang: 'python', text: 'print(1)\n' })
+  assert.deepEqual(blocks[7], { type: 'code', lang: 'json', text: '{"ok": true}' }, '回答还在输出时未闭合的代码块延续到末尾')
+  assert.deepEqual(text.agentBlocks('| 只有表头 |').map(block => block.type), ['p'], '缺少分隔行时不是表格')
+})
+
+test('助手正文行内样式：加粗斜体、删除线、嵌套、转义、图片与外部链接', () => {
+  assert.deepEqual(text.agentInline('***重点*** 与 *斜体*、_下划线斜体_、~~删除~~，snake_case_name 不变，2 * 3 * 4 不变'), [
+    { text: '重点', bold: true, italic: true }, { text: ' 与 ' }, { text: '斜体', italic: true }, { text: '、' }, { text: '下划线斜体', italic: true }, { text: '、' }, { text: '删除', strike: true }, { text: '，snake_case_name 不变，2 * 3 * 4 不变' }])
+  assert.deepEqual(text.agentInline('**粗体里有 *斜体* 和 `代码`**'), [{ text: '粗体里有 ', bold: true }, { text: '斜体', bold: true, italic: true }, { text: ' 和 ', bold: true }, { text: '代码', code: true }])
+  assert.deepEqual(text.agentInline(String.raw`\*不是斜体\* 和 a\_b`), [{ text: '*不是斜体* 和 a_b' }], '反斜杠转义')
+  assert.deepEqual(text.agentInline('*斜体* 和 a_b'), [{ text: '斜体', italic: true }, { text: ' 和 a_b' }])
+  assert.deepEqual(text.agentInline('``a`b`` 与 `x`'), [{ text: 'a`b', code: true }, { text: ' 与 ' }, { text: 'x', code: true }])
+  assert.deepEqual(text.agentInline('![示意图](https://x.test/a.png) 与 ![](x.png)'), [{ text: '[图片：示意图]', muted: true }, { text: ' 与 ' }, { text: '[图片]', muted: true }], '图片只显示说明文字，不加载')
+  assert.deepEqual(text.agentInline('[https://a.test](https://a.test)'), [{ text: 'https://a.test', url: 'https://a.test' }])
+  assert.deepEqual(text.agentInline('[**文档**](https://a.test/d "标题")'), [{ text: '文档', bold: true }, { text: 'https://a.test/d', url: 'https://a.test/d' }])
+  assert.deepEqual(text.agentInline('[未闭合](https://a.test'), [{ text: '[未闭合](https://a.test' }])
 })
 
 test('修改预览按新增、修改、删除分类计数，状态文字与原卡片一致', () => {
@@ -173,6 +216,18 @@ test('对话行：继续提示缩成小字，同一轮只保留最后的中断�
   assert.deepEqual(conversation.conversationRows([{ id: 'u', role: 'user', content: C }, { id: 'v', role: 'user', content: C }]).map(row => [row.kind, row.count]), [['continue', 2]])
   assert.equal(conversation.endsInterrupted([{ role: 'user' }, { role: 'assistant', status: 'interrupted' }, { role: 'tool' }]), true, '停在中断上才提示继续')
   assert.equal(conversation.endsInterrupted([{ role: 'assistant', status: 'interrupted' }, { role: 'user' }, { role: 'assistant', status: 'done' }]), false, '之后已完成的对话不再提示')
+})
+
+test('对话列表宽度：可拖动调整，对话区至少保留 420px，保存值越界时收回', () => {
+  assert.equal(geometry.clampSidebar(300, 880), 300)
+  assert.equal(geometry.clampSidebar(500, 880), 360, '最宽 360')
+  assert.equal(geometry.clampSidebar(500, 700), 280, '对话区至少 420')
+  assert.equal(geometry.clampSidebar(100, 880), 160, '最窄 160')
+  assert.equal(geometry.clampSidebar(300, 500), 160, '窗口很窄时保持最窄')
+  assert.equal(geometry.parseSidebarWidth('900'), 360); assert.equal(geometry.parseSidebarWidth('100'), 160)
+  assert.equal(geometry.parseSidebarWidth(null), 212); assert.equal(geometry.parseSidebarWidth('abc'), 212)
+  const css = readFileSync(resolve(root, 'components/Agent/styles/agent.module.css'), 'utf8')
+  assert.match(css, /var\(--agent-side-w, 212px\)/, '样式表默认宽度与计算一致')
 })
 
 test('定位任务时避开覆盖在画布上的助手面板', () => {

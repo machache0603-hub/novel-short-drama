@@ -9,15 +9,16 @@ import AgentIcon from './components/AgentIcons'
 import styles from './styles/agent.module.css'
 
 interface Props { registration: AgentRegistration }
-// 浮动时为可拖动、四边四角可调大小的窗口（左侧对话列表、右侧对话），停靠时是覆盖在画布右侧的面板；两种方式都不挤占画布。
+// 浮动时为可拖动、四边四角可调大小的窗口（左侧对话列表可隐藏、可拖动调宽，右侧对话），停靠时是覆盖在画布右侧的面板；两种方式都不挤占画布。
 export default function Agent({ registration }: Props) {
   const ui = useAgentSession(registration)
   return <div className={styles.root}>
     {!ui.launcherHidden && <button type="button" className={`${styles.launcher} ${registration.raised ? styles.raised : ''} ${ui.busy ? styles.busy : ''}`} data-canvas-chrome="true" data-open={ui.opened} onClick={ui.toggle} aria-label="智能助手（Ctrl+J）" title="智能助手（Ctrl / ⌘ + J）" aria-expanded={ui.opened}><AgentIcon name="spark" />{ui.pendingConfirmation && <span className={styles.dot} />}</button>}
-    {ui.opened && <AgentSurface setEl={ui.setPanel} onKey={ui.onPanelKey} className={styles.panel} mode={ui.docked ? 'docked' : 'floating'}>
+    {ui.opened && <AgentSurface setEl={ui.setPanel} onKey={ui.onPanelKey} className={styles.panel} mode={ui.docked ? 'docked' : 'floating'} sidebar={ui.sidebarOpen}>
       <AgentHeader ui={ui} />
       <div className={styles.body}>
-        <AgentSidebar ui={ui} />
+        {ui.sidebarOpen && <AgentSidebar ui={ui} />}
+        {ui.sidebarOpen && <div className={styles.sideResize} role="separator" aria-orientation="vertical" aria-label="调整对话列表宽度（左右方向键，双击恢复）" aria-valuenow={ui.sidebar.width} aria-valuemin={ui.sidebar.min} aria-valuemax={ui.sidebar.max} tabIndex={0} title="拖动调整对话列表宽度，双击恢复默认" onPointerDown={ui.resizeSidebar} onKeyDown={ui.sidebarByKey} onDoubleClick={ui.resetSidebarWidth} />}
         <div className={styles.main}>
           <AgentMessages setEl={ui.setMessages} className={styles.messages} busy={ui.busy}><div className={styles.thread}><AgentConversation ui={ui} /></div></AgentMessages>
           {ui.error && <div className={styles.error} role="alert"><span>{ui.error}</span>{!ui.busy && <button type="button" onClick={ui.continueTurn}>继续</button>}</div>}

@@ -3,10 +3,11 @@ import AgentIcon from './AgentIcons'
 import AgentThreads from './AgentThreads'
 import styles from '../styles/agent.module.css'
 
-// 头部：浮动时按住空白处拖动窗口（键盘用户 Tab 到“移动窗口”后用方向键）；窄面板时标题即对话历史入口。右侧为新对话、停靠/浮动、更多和收起。
+// 头部：宽窗口最左侧切换对话列表；浮动时按住空白处拖动窗口（键盘用户 Tab 到“移动窗口”后用方向键）；窄面板时标题即对话历史入口。右侧为新对话、停靠/浮动、更多和收起。
 export default function AgentHeader({ ui }: { ui: AgentSession }) {
   return <header className={styles.header} onPointerDown={ui.startDrag} data-drag-handle={!ui.docked}>
     {!ui.docked && <button type="button" className={styles.moveKey} onKeyDown={ui.moveByKey} aria-label="移动窗口（方向键，Shift 加大步长）">方向键移动窗口 · Shift 加大步长</button>}
+    <button type="button" className={`${styles.iconButton} ${styles.sideToggle}`} onClick={ui.toggleSidebar} aria-label={ui.sidebarOpen ? '隐藏对话列表' : '显示对话列表'} aria-pressed={ui.sidebarOpen} title={ui.sidebarOpen ? '隐藏对话列表' : '显示对话列表'}><AgentIcon name="sidebar" /></button>
     <div className={styles.titleArea} data-agent-history>
       <div className={styles.titleStatic}>
         <span className={styles.titleMark}><AgentIcon name="spark" /></span>

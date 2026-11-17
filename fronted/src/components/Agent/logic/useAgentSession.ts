@@ -5,10 +5,10 @@ import { agentExamples, isPreview, modelLabel, type AgentRegistration, type Tool
 import { stepView, toolResultSummary } from './steps'
 import { AGENT_OPEN_EVENT } from './agentEvents'
 import { cardStatusText, summarizePreview } from './preview'
-import { arrowDelta, clampDock, clampFloatPosition, parseDockWidth, parseFloatPlace, resizeFloat, FLOAT_EDGES, type FloatPlace, type ResizeEdge } from './panelGeometry'
+import { arrowDelta, clampDock, clampFloatPosition, clampSidebar, parseDockWidth, parseFloatPlace, parseSidebarWidth, resizeFloat, FLOAT_EDGES, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, type FloatPlace, type ResizeEdge } from './panelGeometry'
 import { conversationRows, endsInterrupted, CONTINUE_PROMPT } from './conversation'
 
-const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width', FLOAT_KEY = 'mojian-agent-float'
+const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width', FLOAT_KEY = 'mojian-agent-float', SIDEBAR_KEY = 'mojian-agent-sidebar', SIDEBAR_WIDTH_KEY = 'mojian-agent-sidebar-width'
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight })
 const narrowScreen = () => window.matchMedia('(max-width:719px)').matches
 // 拖动期间直接改 CSS 变量，不触发重渲染；松开（或取消）时调用 done。
@@ -22,8 +22,10 @@ function writePreference(key: string, value: string | null) { try { if (value ==
 export function useAgentSession(registration: AgentRegistration) {
   const [opened, setOpened] = useState(false), [docked, setDockedState] = useState(() => readPreference(DOCKED_KEY) === '1')
   // 浮动窗口位置/大小与停靠宽度在拖动结束时保存；拖动中直接写到面板的 CSS 变量上。
-  const [savedGeometry] = useState(() => ({ place: parseFloatPlace(readPreference(FLOAT_KEY)), dock: parseDockWidth(readPreference(DOCK_WIDTH_KEY)) }))
-  const place = useRef<FloatPlace | null>(savedGeometry.place), dockWidth = useRef(savedGeometry.dock)
+  const [savedGeometry] = useState(() => ({ place: parseFloatPlace(readPreference(FLOAT_KEY)), dock: parseDockWidth(readPreference(DOCK_WIDTH_KEY)), side: parseSidebarWidth(readPreference(SIDEBAR_WIDTH_KEY)) }))
+  const place = useRef<FloatPlace | null>(savedGeometry.place), dockWidth = useRef(savedGeometry.dock), sideWidth = useRef(savedGeometry.side)
+  // 对话列表：显示 / 隐藏与宽度都记住；拖动中只改 CSS 变量，松开后更新状态（供分隔条的 aria-valuenow）。
+  const [sidebarOpen, setSidebarOpen] = useState(() => readPreference(SIDEBAR_KEY) !== '0'), [sidebarWidth, setSidebarWidth] = useState(savedGeometry.side)
   const [launcherHidden,setLauncherHidden]=useState(()=>{try{return typeof window!=='undefined'&&localStorage.getItem('mojian-agent-launcher-hidden')==='1'}catch{return false}}),[menuOpen,setMenuOpen]=useState(false)
   const [catalog, setCatalog] = useState<AgentCatalog | null>(null), [model, setModel] = useState('')
   const [thread, setThread] = useState<AgentThread | null>(null), [threads, setThreads] = useState<AgentThread[] | null>(null), [historyOpen, setHistoryOpen] = useState(false)
@@ -155,6 +157,7 @@ export function useAgentSession(registration: AgentRegistration) {
     if (current) { el.style.setProperty('--agent-x', `${current.x}px`); el.style.setProperty('--agent-y', `${current.y}px`); el.style.setProperty('--agent-w', `${current.width}px`); el.style.setProperty('--agent-h', `${current.height}px`) }
     else for (const name of ['--agent-x', '--agent-y', '--agent-w', '--agent-h']) el.style.removeProperty(name)
     el.style.setProperty('--agent-dock-width', `${dockWidth.current}px`)
+    el.style.setProperty('--agent-side-w', `${sideWidth.current}px`)
   }
   function savePlace() { writePreference(FLOAT_KEY, place.current ? JSON.stringify(place.current) : null) }
   const rectOf = (el: HTMLElement) => { const rect = el.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height } }
@@ -201,6 +204,25 @@ export function useAgentSession(registration: AgentRegistration) {
     place.current = resizeFloat(rect, 'se', delta.dx, delta.dy, viewport()); applyGeometry(el); savePlace()
   }
   function resetPlace() { setMenuOpen(false); place.current = null; savePlace(); if (panel.current) applyGeometry(panel.current) }
+  function toggleSidebar() { const next = !sidebarOpen; setSidebarOpen(next); writePreference(SIDEBAR_KEY, next ? null : '0') }
+  function commitSidebar(el: HTMLElement, width: number) { sideWidth.current = width; applyGeometry(el); setSidebarWidth(width); writePreference(SIDEBAR_WIDTH_KEY, width === SIDEBAR_DEFAULT ? null : String(width)) }
+  // 拖对话列表右侧的分隔条调宽；聚焦分隔条后左右方向键调整，双击恢复默认宽度。
+  function resizeSidebar(event: PointerEvent<HTMLElement>) {
+    const el = panel.current
+    if (!el || event.button !== 0) return
+    event.preventDefault()
+    const start = event.clientX, from = sideWidth.current, panelWidth = el.getBoundingClientRect().width
+    const widthAt = (e: globalThis.PointerEvent) => clampSidebar(from + e.clientX - start, panelWidth)
+    el.dataset.resizing = 'sidebar'
+    track(e => { sideWidth.current = widthAt(e); applyGeometry(el) }, e => { delete el.dataset.resizing; commitSidebar(el, widthAt(e)) })
+  }
+  function sidebarByKey(event: KeyboardEvent<HTMLElement>) {
+    const el = panel.current, delta = arrowDelta(event.key, event.shiftKey)
+    if (!el || !delta?.dx) return
+    event.preventDefault(); event.stopPropagation()
+    commitSidebar(el, clampSidebar(sideWidth.current + delta.dx, el.getBoundingClientRect().width))
+  }
+  function resetSidebarWidth() { if (panel.current) commitSidebar(panel.current, SIDEBAR_DEFAULT) }
   function continueTurn() { void send(CONTINUE_PROMPT) }
   function onPanelKey(event:KeyboardEvent<HTMLElement>){
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
@@ -233,7 +255,7 @@ export function useAgentSession(registration: AgentRegistration) {
   function hoverPreview(ids: string[] | null) { source.current.highlight?.(ids?.length ? ids : null) }
   function locatePreview(ids: string[]) { if (ids.length) source.current.locate?.(ids, panel.current?.getBoundingClientRect()) }
   const threadTitle = thread?.title?.trim() || (thread?.messages.length ? '当前对话' : '新对话')
-  return { opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, steps, previews, rows, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+  return { opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, steps, previews, rows, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
     setPanel: (el: HTMLElement | null) => { panel.current = el; if (el) applyGeometry(el) }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }
 export type AgentSession = ReturnType<typeof useAgentSession>

@@ -55,3 +55,10 @@ export function parseFloatPlace(value: string | null): FloatPlace | null {
 export const DOCK_MIN = 360, DOCK_MAX = 560, DOCK_DEFAULT = 420
 export function clampDock(value: number) { return Math.round(clamp(value, DOCK_MIN, DOCK_MAX)) }
 export function parseDockWidth(value: string | null) { const saved = Number(value); return value && Number.isFinite(saved) && saved > 0 ? clampDock(saved) : DOCK_DEFAULT }
+
+/** 浮动窗口左侧对话列表：可隐藏，拖分隔条调宽；对话区至少保留 SIDEBAR_MAIN_MIN */
+export const SIDEBAR_MIN = 160, SIDEBAR_MAX = 360, SIDEBAR_DEFAULT = 212, SIDEBAR_MAIN_MIN = 420
+export function clampSidebar(width: number, panelWidth: number) {
+  return Math.round(clamp(width, SIDEBAR_MIN, Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, panelWidth - SIDEBAR_MAIN_MIN))))
+}
+export function parseSidebarWidth(value: string | null) { const saved = Number(value); return value && Number.isFinite(saved) && saved > 0 ? Math.round(clamp(saved, SIDEBAR_MIN, SIDEBAR_MAX)) : SIDEBAR_DEFAULT }

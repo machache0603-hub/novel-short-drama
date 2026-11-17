@@ -17,6 +17,8 @@ const SHAPES: Record<string, ReactNode> = {
   grip: <path d="M15.5 9.5l-6 6M15.5 13.5l-2 2" />,
   retry: <><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9" /><path d="M14.4 3v3.3h-3.3" /></>,
   alert: <><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4M10 13.4h.01" /></>,
+  copy: <><rect x="7" y="7" width="9" height="9" rx="2" /><path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7" /></>,
+  sidebar: <><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M8 4v12M4.9 7.2h1.3M4.9 9.6h1.3" /></>,
   history: <><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7" /><path d="M3.5 3.5v3h3M10 6.5V10l2.5 1.5" /></>,
   trash: <path d="M4.5 6h11M8 6V4h4v2M6 6l.8 10h6.4L14 6" />,
   undo: <path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4 4 0 0 1 0 8H9" />,
