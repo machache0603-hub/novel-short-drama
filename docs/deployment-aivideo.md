@@ -1,6 +1,6 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-17：助手费用对账与后台安全（发布准备）
+## 2026-11-17：助手费用对账与后台安全（已发布）
 
 实现提交 **`9dd8d1f9cefeab3e9d9cb3cac0bdd9767ca58289`**（101 件）。合并交接的六项修复及两项边界修复：待核对费用随钱包状态更新，独立 `pendingCalls` 保留已裁剪消息的关联；费用明细和反馈模板；历史缓存输入只读核对及稳定游标分页；后台权限读取与安全脚本；文本分组有效能力；协议录制夹具；Windows 邮件配置私有 ACL。没有更改历史钱包金额、生产任务、EXE、扩展、canvas_video* 或 DB1～DB4。无新迁移、环境变量。补充助手账务关联禁止裸退旧后端的短规则，精简既有归档说明后 AGENTS 为 **32731 字节**。
 
@@ -10,7 +10,13 @@
 
 已冻结源码 **2257 件**；后端 Linux/amd64 静态 ELF **27929255 字节**、CGO_ENABLED=0、无 INTERP，SHA256 **`bc2445083b71f27ac2e24ed1dd827ba744ac18ae4facd279385147db7b4799ce`**。用户端与后台静态共 **39 件、3272503 字节**，客户端包不在替换白名单。正式输入包 **144 个成员、21083001 字节**，SHA256 **`6d5e80d6d19f0001974f568378e43940ef7aec83ec22ec51dd8464e5b0af56c6`**，本机逐件读回一致；携带现有全部 **90 件迁移 SQL**，新增为零。
 
-只读预检：线上仍是 `releases/20261117-text-model-adapters`，API PID **3022798**、health ready、文件存储；**5 个原排队任务、0 个其他阻塞项**，图片提交 accepted **5**。用户明确要求“部署到服务器以及提交到github”，沿用保留原队列并正常重启后端的范围，不取消或重提原任务。计划版本 `releases/20261117-billing-diagnostics`，服务器 staging `/var/tmp/dreamfactory-20261117-billing-diagnostics/`；切换前仍须门闸、排空、停止写入后的最终备份逐件读回及任务原字节核对。发布成功与备份保留结果另补实测回执。
+只读预检：发布前为 `releases/20261117-text-model-adapters`，API PID **3022798**、health ready、文件存储；**5 个原排队任务、0 个其他阻塞项**，图片提交 accepted **5**。用户明确要求“部署到服务器以及提交到github”，沿用保留原队列并正常重启后端的范围，不取消或重提原任务。服务器 staging 为 `/var/tmp/dreamfactory-20261117-billing-diagnostics/`。候选从原版本同 inode 克隆，准备时保留 **2401 件**原文件的 inode/字节，包含客户端下载包和桥接 0.1.10 原包；发布回执标记随后单独写入。准备快照 **2304 件、389966936 原始字节**，SHA256 **`1ddf30854d74788ede279c73e6911f16f99f5af0106ee55a64d684f5bea7e51f`**，完整读回。
+
+于 **2026-11-17 18:16:55（UTC+8，10:16:55.322969 UTC）** 原子切换至 **`releases/20261117-billing-diagnostics`**。准入门闸覆盖 workflow、agent、v1 新请求及 video-submissions/image-submissions，排空旧请求后冻结 API 写入，正常停止后端、最终备份读回并切换。门闸、排空、备份和切换总计 **61.91 秒**，没有单独量测 API 停机时间。重启前后五项原队列完整 SHA、图片提交计数、最终快照中的业务元数据摘要一致；没有新建、取消、恢复或重提生产任务。新 API PID **3026128**、active、NRestarts=0、health ready。托管浏览器 PID **2991371**、`releases/20261116-image-naming-merge-0142` 和 nginx master **2957516** 保持；nginx 仅临时门闸 reload，最终恢复原 uid/gid/mode 及 SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`**。SSE 缓冲关闭、read timeout 660s 保持，无永久配置变化。线上仍为文件模式，没有执行数据库迁移。
+
+最终在 API 写入停止后捕获 **2304 件、389967518 原始字节**，捕获 **0.877 秒**，归档 **207936712 字节**、SHA256 **`5a2e4b9d3efdc528ddbc1651dd22c36a7125663f06861ab62df77e4582fc1642`**，逐成员读回，保留原 uid/gid/mode。覆盖 workflow 全目录及隐藏节点命名空间、原任务与图片检查点、文本服务商、用户模型、agent 对话、users/钱包、workspace、presets、OSS 索引及必要配置，不宣称复制全部媒体。正式备份点为 `/var/backups/dreamfactory/20261117-billing-diagnostics`。上线后仅 GET 核验 **39 件公网静态摘要全部一致**，health ready；agent skills、threads、wallet events 未登录均为 **401**，没有真实付费调用或线上功能测试。
+
+**18:18:04（UTC+8）** 完成最近两次备份保留：只保留 `20261117-billing-diagnostics` 与 `20261117-text-model-adapters`，删除已核验的 `20261117-agent-followup-balance` 备份目录。两点所有归档完整读回、元数据按成员 SHA 核验，均补充 **`compatible-backend-billing-diagnostics.tar.gz`**，内含识别本次账务关联的现行后端及全部迁移。检查运行链接、进程打开文件和挂载依赖后仅删除明确旧目录；备份占用从 **796143616 降至 531439616 字节**，随后仅追加小型文档和回执。业务素材、客户端版本包及运行/历史 release 均未删除。正式依据为 staging 和新备份点的 `release-result.json`、`public-verification.json`、`retention-plan.json`、`retention-result.json` 与 `release-inputs/`。
 
 新字段只有助手统计和诊断关联，钱包仍是唯一账本；不允许切回会删掉 `pendingCalls`、`trimmed*`、`trimCounted` 的旧后端。异常前滚兼容修复，静态可单独回退，不用快照覆盖发布后的任务或账务。具体那笔用户报告的计费异常仍待复现；真实上游验证与历史核对/调整未执行，不作已验证或已修复声明。本机材料位于 **`%TEMP%/novel-billing-diagnostics-20261117/`**，原交接证据位于 **`%TEMP%/novel-six-items-20261117/evidence/`**。
 
