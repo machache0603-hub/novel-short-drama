@@ -1,5 +1,25 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-17：智能助手 13 项修复与余额推送（含后端，已发布）
+
+实现提交 **`005520bc759dbdb3f0aadda4a9594093d5451295`**（51 件），范围为交接中的智能助手交互、对话管理、工具参数纠错、撤销记录、所属画布及余额 SSE 推送。发布核对时补齐已受理费用失败的错误码：事件和保存消息均带 `code`，150013 在实时和重新打开时提供“新建对话”，不再显示无效“继续”。新增的 `code` 与 `canvasName/titleSet/undone` 均为旧后端可忽略的显示信息；无新增环境变量或迁移。详细行为及兼容说明见 [canvas-agent.md](canvas-agent.md)。未改管理后台静态、EXE、扩展或原生托管。
+
+全部构建在本机执行。最终冻结后端在 **QEMU/WHPX、Linux 6.12.51、Go 1.26.3** 完成依赖校验、vet、全量 test/build：**2217 通过、21 条件跳过、0 失败**；agent/wallet/admin race **95 通过、3 个 PostgreSQL 条件跳过、无 DATA RACE**。首轮单节点结果恢复测试曾失败，未修改的 `aadf1a2` 基线与当前源码各 30 次对照均复现同名断言，原始日志完整保留，见 [workflow-test-failures.md](workflow-test-failures.md)。本轮未重跑真实 PostgreSQL，交接中的 Windows 隔离库、跨进程推送和全量工作流 366/343/23 仅作为既有证据，不算重新执行结果。
+
+用户端最终 lint、`npm.cmd --ignore-scripts run build` 通过，保留既有大 chunk 提示，不执行 prebuild、不重打客户端包；专项 **31/31**（canvas-chrome 21、agent 10）。既有 Playwright 助手脚本覆盖桌面 1440×900、手机 440×860、明暗、推送、工具纠错、改名/搜索、撤销拒绝等并通过，补测已受理费用不足的实时/重开提示，以及实际点击“打开原画布”后加载对应任务并解除其他画布只读提示。Browser plugin not available；第二画布夹具曾缺少列表时间字段、停靠场景曾未先打开对话历史，修正夹具和操作步骤后按原断言通过。截图已查看，原页面无框架覆盖或意外控制台错误。图片生成中拒绝撤销这一具体条件仍未在浏览器复现，共用拒绝路径已有验证；没有生产模型调用或测试素材上传。
+
+冻结源码 **2184 件**；后端 Linux/amd64 静态 ELF **27618271 字节**，CGO_ENABLED=0、无 INTERP，SHA256 **`e35cf3d12eb9f6fb85b5f83c0f17002abcb0c9f31bb50c45fa64a855408f55c2`**。用户端静态 **33 件、2189442 字节**。正式输入包 **134 个成员、18799568 字节**，SHA256 **`2b0a6dbc6fa9dc8e642f175bfdd8c5e677f983a55c73f8e6a0586b379df63a42`**；本机、服务器逐件读回一致。候选从原版本同 inode 克隆，保留 **2381 件**无关文件，包含管理后台、旧哈希静态、客户端下载包及桥接 0.1.10 原包。
+
+只读预检发现 **5 个原排队任务、无其他活动生成或未知提交阻塞项**。候选和备份准备完成后，用户明确确认 **“保留原队列，允许重启后端部署”**。临时准入覆盖 workflow、agent、v1 新请求，含 `POST video-submissions` 与 `POST image-submissions`；排空旧请求，最终冻结后正常停止/启动 API。没有取消、新建、恢复或重提任务。重启前后五项原队列完整 SHA、3 项图片提交计数及最终业务元数据摘要一致。
+
+于 **2026-11-17 11:27:26（UTC+8，03:27:26.385918 UTC）** 从 `releases/20261117-agent-sidebar-markdown` 切换至 **`releases/20261117-agent-followup-balance`**。准入、排空核对、最终备份读回及切换共 **62.14 秒**；未单独量测 API 停机时间，不把总耗时当停机时间。新 API PID **3020964**、active、NRestarts=0、health ready；原生托管 PID **2991371** 和 `releases/20261116-image-naming-merge-0142` 保持。nginx master PID **2957516** 保持，仅为临时门闸 reload；最终配置 uid/gid/mode 与 SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`** 恢复一致。已核对实际 API 关闭缓冲、read timeout 660s；线上未配置 HTTP/2，本次不作永久 nginx 调整。线上仍为文件存储，钱包推送仅进程内，无数据库迁移执行。
+
+发布前的在线元数据快照因捕获期间变化自动重取，没有停止任务；最终在 API 写入停止后捕获 **2247 件、385929105 原始字节**，捕获 **0.895 秒**，归档 **207247555 字节**、SHA256 **`b89c371d77fc7ab7e1671f84141ecc8cc11d11d7c443382126a111019530f74d`**。覆盖 workflow 全目录及四个隐藏节点命名空间/agent、原通道任务、图片检查点、users/钱包、workspace、presets、OSS 索引与必要配置，逐成员读回并保留原 uid/gid/mode。另有 **96 个文件成员**的 `release-before.tar.gz`，含原兼容后端、迁移、两端 index 和控制配置，已读回。此为业务元数据与检查点备份，不宣称复制全部原图/视频。
+
+部署后仅 GET 核验 **33 件公网静态产物摘要全部一致**，health ready；`/api/agent/skills`、`/api/agent/threads`、`/api/wallet/events` 未登录均为 **401**。没有生产生成、模型/钱包设置写入、任务操作或全套公网浏览器重跑，后续由用户人工验收。回退不自动切旧后端或覆盖新任务/账务；异常前滚兼容修复，静态需要回退时从当刻兼容 current 克隆、只恢复旧网站 index。
+
+**11:28:30（UTC+8）** 完成最近两次备份保留：仅保留 `/var/backups/dreamfactory/20261117-agent-followup-balance` 与 `20261117-agent-sidebar-markdown`，删除逐项核验的旧点 `20261117-agent-free-resize`。两份保留点全部归档读回，业务快照另按成员 SHA 核验，并各补充本次兼容后端/迁移恢复包；检查运行链接、进程打开文件与挂载依赖后，只删除明确的一项旧目录。备份占用从 **701280256 降至 482799616 字节**，随后仅追加小型文档与回执；没有删除业务素材、客户端包或运行/历史 release。正式回执为新点的 `release-result.json`、`public-verification.json`、`retention-plan.json`、`retention-result.json` 及 `release-inputs/`。本机材料位于 **`D:/Temp/novel-agent-followup-20261117/`**，截图在系统临时目录 `novel-agent-qa/`，服务器 staging 为 `/var/tmp/dreamfactory-20261117-agent-followup-balance/`。
+
 ## 2026-11-17：智能助手对话列表与 Markdown 排版（仅用户端静态，已发布）
 
 沿用连续交接的用户端静态发布授权，将本次交接整理为 `b23bf3473cd0843c8d4980a5f48dae30b96098bb`（17 件）。对话列表可隐藏、拖动或用键盘调宽，新增本机偏好 `mojian-agent-sidebar`、`mojian-agent-sidebar-width`；助手回答改为结构化 Markdown 渲染，支持表格、嵌套列表、引用、代码块等，新增复制代码与复制回答。用户消息保留原文，外部链接不可点击、图片不加载。仅用户端与对应专题文档、脚本变化，未改后端、管理后台、EXE、扩展、接口或业务数据格式。详见 [canvas-agent.md](canvas-agent.md)，其中旧的宽屏固定 236px 说明已按实际默认 212px、可调宽更正。
