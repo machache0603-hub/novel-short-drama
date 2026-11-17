@@ -1,5 +1,21 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-17：文本模型适配、个人连接与计费分离（已准备，待用户确认发布）
+
+实现提交 **`3fe740737d37ec0f27bbf3b48efbd07fbb446fcd`**（58 件）。包含四个系列/三个协议适配、服务商默认与按型号配置、助手“我的模型”连接管理、本人 Key 不扣本站余额，以及 Messages 缓存输入和费用状态修复。并发的 `005520b` 助手修复保持。发布复核补齐旧 Anthropic 连接编辑协议、OpenAI `max` 强度与旧对话费用未拆分展示；没有更改历史账务、EXE、扩展、canvas_video* 或 DB1～DB4。AGENTS 为 **32723 字节**，只有长期回退规则和文档索引变化。
+
+按交接建议验证中间提交：第一组的独立索引快照因旧文本计费 type switch 对新的执行器别名出现重复 case 而失败，合并三组依赖后独立快照编译通过。源码快照初次 VCS 标记失败和本地 VM 启动脚本 BOM 编码问题均已在准备阶段修正，不属于产品测试通过结果。最终两端 lint/build、Windows Go 1.26.4 编译及模型/计费专项通过，用户端专项 **35/35**；用户端使用 `npm.cmd --ignore-scripts run build`，不执行 prebuild 或重打客户端包。
+
+最终冻结后端在本机 **QEMU/WHPX、Linux 6.12.51、Go 1.26.3** 完成依赖校验、vet/build。完整测试 **2233 通过、22 条件跳过、1 失败**，失败为已登记的 `workflow/app/TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart`；此前未修改基线对照已复现，见 [workflow-test-failures.md](workflow-test-failures.md)。本次没有改断言或恢复流程，也不把此项计为通过。providers/agent/wallet/admin race **171 通过、4 条件跳过**，app 定向 race **228 通过、无跳过**，均无 DATA RACE。初次离线依赖校验缺少传递版本 `.mod`，通过 Go 官方代理补齐后原校验通过，go.mod/go.sum 未变。交接中的 PostgreSQL、工作流 369/346/23 和浏览器结果未重跑；security 原脚本失败、修改副本退出 1 均继续登记，不计为通过，基线归属未重新核定。
+
+冻结源码 **2208 件**；后端 Linux/amd64 静态 ELF **27806049 字节**，CGO_ENABLED=0、无 INTERP，SHA256 **`c35c05ab19c85a2e47a1c83a31873fb9b5f3eba5e5af9343dc316ade5ce0e812`**。用户端 **33 件**、后台 **6 件**，静态合计 **3252610 字节**。正式输入包 **142 个成员、19074125 字节**，SHA256 **`064932a5512975d234cf55a4f3a1cf87fd5c1ff3e971cf71f38bb9d0fc9e5e38`**，本机和服务器逐件读回一致。两端 index 摘要和所有产物清单位于 staging 的 `inputs/verification.json`、`inputs/web-manifest.json`、`inputs/payload.json`。
+
+服务器 staging 为 **`/var/tmp/dreamfactory-20261117-text-model-adapters/`**，候选为 **`releases/20261117-text-model-adapters`**，尚未切换。候选保留 **2383 件**无关文件的原 inode/字节，包括客户端下载包和桥接 0.1.10 原包。准备快照 **2247 件、385928523 原始字节**，SHA256 **`a5f51ba82e33d6fe90b04f0b47872b6e4e28d336ba573961e1880284ebbbcf19`**；完整成员已读回，另有兼容后端、两端旧 index、迁移和控制配置恢复包。快照包含 workflow 全目录及隐藏命名空间、文本服务商、用户模型、agent 对话、用户/钱包、workspace、presets 和必要配置，不包含全量原媒体。
+
+只读预检仍有 **5 个原排队任务、0 个其他活动/未知提交阻塞项**。生产仍为 **`releases/20261117-agent-followup-balance`**，API **3020964**、原生托管 **2991371**、nginx **2957516**；health ready，未 restart/reload、加门闸、改任务或切换 current。线上仍为文件模式，0043 的 up/down 已随候选部署，**没有执行生产数据库迁移**。本次新增持久化配置禁止裸退旧后端，只能前滚兼容版本或单独回退静态。经用户确认后才能关闭准入、最终排空/备份读回、保留授权原队列并正常重启 API；发布后再完成最近两点保留。当前两个正式备份点仍为 `20261117-agent-followup-balance` 与 `20261117-agent-sidebar-markdown`，未清理或覆盖。
+
+用户所述具体扣费错误仍缺少模型、对话/扣费编号、时间及预期/实际金额，不能宣称已完整定位。DeepSeek 专用适配当前明确支持 Chat Completions 和 Messages，尚不接受 Responses；其他协议组合和配置边界见 [text-model-adapters.md](text-model-adapters.md)。本次没有真实模型调用、生成、素材上传或历史账务修改。本机证据在 **`%TEMP%/novel-text-model-adapters-20261117/`**。
+
 ## 2026-11-17：智能助手 13 项修复与余额推送（含后端，已发布）
 
 实现提交 **`005520bc759dbdb3f0aadda4a9594093d5451295`**（51 件），范围为交接中的智能助手交互、对话管理、工具参数纠错、撤销记录、所属画布及余额 SSE 推送。发布核对时补齐已受理费用失败的错误码：事件和保存消息均带 `code`，150013 在实时和重新打开时提供“新建对话”，不再显示无效“继续”。新增的 `code` 与 `canvasName/titleSet/undone` 均为旧后端可忽略的显示信息；无新增环境变量或迁移。详细行为及兼容说明见 [canvas-agent.md](canvas-agent.md)。未改管理后台静态、EXE、扩展或原生托管。

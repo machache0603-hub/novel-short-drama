@@ -55,6 +55,8 @@
 
 ## 续轮状态
 
+当前 DeepSeek 专用适配支持 Chat Completions 与 Messages，Responses 组合会在外呼前明确拒绝；通用适配可以使用 Responses，但不提供 DeepSeek 专属参数规则。新增系列除了实现适配器并注册，还需声明契约中的系列枚举和配置选项，智能助手运行时无需新增系列分支。
+
 协议要求的续接信息作为 `State` 随助手消息保存在服务器（智能助手对话的 `messages[].state`），包括：
 
 - DeepSeek 的 `reasoning_content`；
