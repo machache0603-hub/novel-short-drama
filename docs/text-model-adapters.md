@@ -1,5 +1,7 @@
 # 文本模型接入：系列、协议与网关
 
+2026-11-18 01:03（UTC+8）已随 `releases/20261118-agent-update` 更新助手提示词缓存接入：OpenAI 标准网关按对话发送 `prompt_cache_key`，Messages 在多轮请求中标注缓存断点，普通单次请求保持原行为。四份新增缓存回归测试纳入最终 Linux/Windows 检查；真实上游命中、计价与节省未验证，不能据此承诺费用降低。实现提交 `2095af3`，发布与条件跳过见 [部署回执](deployment-aivideo.md)。
+
 ## 后台模型目录查询（2026-11-17 已发布）
 
 新增 `POST /api/admin/text-providers/models`，请求为 providerId（可省略）、base、key、protocol、gateway，返回 models（id/name）、truncated、notice。HTTP 层严格解码，应用层校验管理员与代看边界、地址和旧密钥复用规则，`providers/ai/catalog.go` 只读取目录。采用 [OpenAI Models API](https://developers.openai.com/api/reference/resources/models/methods/list) 的 Bearer `GET /v1/models` 和 [Anthropic Models API](https://platform.claude.com/docs/en/api/typescript/models/list) 的 `after_id` / `has_more` 分页；Messages 复用既有 x-api-key、anthropic-version，Sub2API 复用既有 Bearer 规则，不探测另一种协议，也不发推理请求。

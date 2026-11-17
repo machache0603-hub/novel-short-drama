@@ -1,5 +1,27 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-18：助手菜单、用量与提示词缓存更新（已发布）
+
+用户明确要求“前后端更新内容了，开始部署到服务器，提交代码”。本轮发布用户端、管理后台与后端；新增重点为输入区上下文卡片、“+”/模式/对话行菜单、按时段问候、头部费用标签、Token 用量圆环，以及稳定系统前缀、分段历史窗口、OpenAI 缓存标识和 Messages 缓存断点。没有开放助手生图，没有修改商业价格、历史钱包金额或真实上游任务。EXE、扩展、托管浏览器和客户端下载包不在更新范围。
+
+实现提交 **`2095af389e67076b6b5b6acefb6e8d6637e237d9`**（265 件），同时纳入此前已经部署但尚未提交的统一计价、服务商配置与个人目录等工作。基线 `e347add7d12f00d536c33c4380db9e97c59582e0`；无关 `Temp/`、`docs/canvas-redesign-prompts.md` 未提交、未覆盖。本地最终冻结 **2383 件源码**，清单内容版本 SHA256 **`31539498052598e9e6ae85863f5cc3044b5331eeaeca565de413080f3b211d2e`**，源码归档 SHA256 **`33558fb6dc907f2b442ad45959e11d2fd6042d11f27200a30b9150ab87e91706`**。构建字节与提交工作树一致；Git 的文本换行归一化不改变受测源码含义。部署回执作为后续文档提交，不改冻结代码。
+
+用户端与后台 lint/TypeScript/build 通过，专项单测 **46/46、27/27**；用户端以 `npm.cmd --ignore-scripts run build` 跳过 prebuild，客户端包未重打。最终 Windows Go 1.26.4 vet/test/build 退出 0，**2487 通过、30 条件跳过**；本机 QEMU Linux Go 1.26.3 vet/test/build 退出 0，**2495 通过、28 条件跳过**；agent 与 AI 协议相关 race **119 通过**、无数据竞争。首次 Windows 全量的 `TestConnectorStatusConcurrentSaveAndReadNeverSharesMutableObjects` 因临时文件 rename Access is denied 失败，与 `workflow-test-failures.md` 已登记基线同名，原始日志保留；没有修改该用例或 canvas_video 代码。首轮冻结后又写入四份缓存测试与两份文档，重新冻结并完整复验后才提交，不以旧快照代替最终检查。
+
+Browser plugin not available，使用仓库已有 Playwright、最终本地静态和 loopback 模拟 API，agent、canvas-chrome、后台 provider-setup 与计价工作台四脚本退出 0；覆盖新菜单、Token 用量、上下文/费用入口及明暗、桌面/窄屏，相关截图已查看。PG、FFmpeg、显式真实/性能测试与 Windows Unix 专项按实际条件跳过；本轮未重跑隔离 PG 和全量前端工作流套件，既有 23 项工作流失败未计为通过。实际提示词缓存命中、节省和真实付费上游未验，不把协议夹具当成真实账单验证。
+
+正式后端在本机 Linux 构建，Go 1.26.3、amd64、CGO_ENABLED=0 静态 ELF、无 INTERP，**20492450 字节**，SHA256 **`e68580f21d6dd8f145e13dce1aeaec028851a67796e64f89be89cb0d6480b225`**。最终后端源码 1016 件、含冻结 vendor 1942 件，清单 SHA256 **`3ee2592a4a84781e81cb002dded7c7b53f11fb9d5857ee098402801382cc053b`**。三端输入包 **148 成员、20766106 字节**，SHA256 **`9fb3774f16749c29453f00e4d09b7a58c3c2402c468419c097a083678873857d`**；静态 **40 件、3457134 字节**，用户端 34/后台 6，本机与服务器逐件校验。携带原有 **92 件 SQL**，没有新增迁移或环境变量；生产仍为文件模式，未执行 SQL。候选保留 **2439 件**原文件 inode/元数据，含原客户端包、桥接 0.1.10 原包及旧哈希资源。
+
+原五个 DB3/DB4 排队任务摘要、图片 `img_a089e10d381f11b1c8b64f26` 的原状态与 accepted 文件，均与既有明确授权证据相同；只复用保留原队列及接受该图片可能因重启中断的授权，新任务或不同证据仍阻止重启。获准驱动 SHA256 **`5a2059fb09b5df018c568723ca6abdce68ebe2afd9bd0387e60c3071ba554041`**，授权与驱动均随恢复输入保留。
+
+于 **2026-11-18 01:03:14（UTC+8，2026-11-17 17:03:14.615378 UTC）** 切换到 **`releases/20261118-agent-update`**。准入门闸覆盖 workflow（含 video-submissions/image-submissions）、agent、billing、v1；排空后冻结 API、正常停止后端，最终备份逐份读回后启动新版。发布阶段 **61.48 秒**，未独立测量停机时间。新 API PID **3034113**、active、NRestarts=0、health ready；托管浏览器 **2991371** / `releases/20261116-image-naming-merge-0142`、nginx master **2957516** 保持。nginx 原 uid/gid/mode 与 SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`** 恢复读回，nginx -t 通过，门闸撤除；SSE 不缓冲和 660 秒超时保持。
+
+最终元数据快照 **2334 件**，SHA256 **`e84e40fbfa016a87d5a6cb9a86fa089681d38e4bf60555c8e5146f963cad10f4`**，逐成员读回并保留原 uid/gid/mode。范围为 workflow 全目录及隐藏命名空间、服务商/个人模型、助手、原任务/检查点、users/钱包、workspace、presets、OSS 索引与必要配置，不宣称备份全部媒体。另存前版后端/SQL/两端 index 与原控制配置；nginx 恢复用 `release-before.tar.gz` 中的原配置，最终快照中的临时门闸只作审计。切换后 API 仍冻结时核对原 **2329 份业务文件字节相同**，原五队列和图片 accepted 计数保持，无新增兼容价、自动发布价或启动资金动作。公网只读 GET 核验 **40 件静态摘要一致**，五项未登录保护均为 401，health ready，未执行生产生成、上传或付费验收。
+
+**01:03:50（UTC+8）** 完成最近两份备份保留：`20261118-agent-update`、`20261117-latest-full`。两点所有归档逐份读回，并补充当前兼容后端及 SQL；检查运行链接、打开文件、挂载依赖后，仅删除 `20261117-provider-setup` 旧备份目录，占用 **750493696 → 501608448 字节**，随后仅追加小型文档/回执。没有删除业务素材、客户端版本包或运行/历史 release。
+
+本机材料 `%TEMP%/novel-agent-update-release-20261118/`，staging `/var/tmp/dreamfactory-20261118-agent-update/`，备份 `/var/backups/dreamfactory/20261118-agent-update/`。源码、测试原始日志、首轮失败、产物摘要、授权、最终备份和上线核验均单独保留。既有禁止裸回退规则继续有效，异常前滚兼容后端；静态回退从当前版本克隆，不以旧快照覆盖新任务或账务。
+
 ## 2026-11-18：最新三端统一发布（已发布）
 
 用户明确要求“部署最新的”，本轮按当前工作树统一发布**用户端、管理后台和后端**，包含上一轮未纳入的个人模型目录、智能助手模型菜单/账户设置/暖色布局、画布入口及余额入口。没有按旧任务清单筛掉现有应用改动；无关 `Temp/`、`docs/canvas-redesign-prompts.md` 和 `.env` 不在源码包内。未发布 EXE、扩展或托管浏览器，未调用真实付费模型、生产生成或素材上传，没有提交或推送 GitHub。
