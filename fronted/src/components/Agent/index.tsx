@@ -8,6 +8,9 @@ import AgentComposer from './components/AgentComposer'
 import AgentNoticeBar from './components/AgentNoticeBar'
 import AgentMyModels from './components/AgentMyModels'
 import AgentBilling from './components/AgentBilling'
+import AgentAccount from './components/AgentAccount'
+import AgentAccountPanel from './components/AgentAccountPanel'
+import WalletPanel from '../Wallet/components/WalletPanel'
 import AgentIcon from './components/AgentIcons'
 import styles from './styles/agent.module.css'
 
@@ -18,6 +21,7 @@ export default function Agent({ registration }: Props) {
   return <div className={styles.root}>
     {!ui.launcherHidden && <button type="button" className={`${styles.launcher} ${registration.raised ? styles.raised : ''} ${ui.busy ? styles.busy : ''}`} data-canvas-chrome="true" data-open={ui.opened} onClick={ui.toggle} aria-label="智能助手（Ctrl+J）" title="智能助手（Ctrl / ⌘ + J）" aria-expanded={ui.opened}><AgentIcon name="spark" />{ui.pendingConfirmation && <span className={styles.dot} />}</button>}
     {ui.opened && <AgentSurface setEl={ui.setPanel} onKey={ui.onPanelKey} className={styles.panel} mode={ui.docked ? 'docked' : 'floating'} sidebar={ui.sidebarOpen}>
+      <div className={styles.workspace} inert={!!ui.account.page || ui.account.wallet.open}>
       <AgentHeader ui={ui} />
       <div className={styles.body}>
         {ui.sidebarOpen && <AgentSidebar ui={ui} />}
@@ -32,9 +36,13 @@ export default function Agent({ registration }: Props) {
           <AgentComposer ui={ui} label={registration.label} readOnlyReason={registration.readOnlyReason} />
           <footer className={styles.footer}><span data-warn={ui.costWarn}>{ui.costLabel}</span><span data-warn={ui.hintWarn} aria-live="polite">{ui.composerHint}</span></footer>
         </div>
+        <AgentAccount ui={ui.account} sidebar={ui.sidebarOpen} />
+      </div>
       </div>
       <AgentMyModels ui={ui.myModels} />
       <AgentBilling ui={ui.billing} />
+      <AgentAccountPanel ui={ui} />
+      <WalletPanel ui={ui.account.wallet} />
       {ui.edges.map(edge => <div key={edge} className={styles.edge} data-edge={edge} onPointerDown={event => ui.resize(event, edge)} aria-hidden="true" />)}
       {ui.docked
         ? <button type="button" className={styles.dockResize} onPointerDown={event => ui.resize(event, 'w')} onKeyDown={ui.resizeByKey} aria-label="调整助手宽度（左右方向键）" title="拖动调整宽度" />

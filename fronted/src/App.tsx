@@ -5,6 +5,7 @@ import PageLoading from './components/PageLoading'
 import { useHashRoute } from './hooks/useHashRoute'
 import { useSession } from './hooks/useSession'
 import { useTheme } from './hooks/useTheme'
+import { AgentAccountContext } from './components/Agent/logic/accountContext'
 import AuthPage from './pages/auth'
 import { ApiAccessPage, AssetsPage, CharactersPage, DocsPage, PresetsPage, StoryboardFlowPage } from './utils/lazyPages'
 
@@ -23,7 +24,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <AgentAccountContext value={{ user: session.user, theme, onToggleTheme: toggleTheme, onLogout: session.logout }}><div className="app-shell">
       {route !== 'storyboard-flow' && <NavRail
         active={route}
         onNavigate={navigate}
@@ -49,7 +50,7 @@ function App() {
           )}
         </Suspense>
       </div>
-    </div>
+    </div></AgentAccountContext>
   )
 }
 

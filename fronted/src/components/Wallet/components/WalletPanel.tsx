@@ -6,7 +6,7 @@ import styles from '../styles/wallet.module.css'
 export default function WalletPanel({ ui }: { ui: WalletController }) {
  const { setPanelEl } = ui
  if (!ui.open) return null
- return createPortal(<div className={styles.backdrop} onKeyDown={ui.onKeyDown}><section ref={setPanelEl} className={styles.panel} role="dialog" aria-modal="true" aria-label="我的余额"><header><h2>我的余额</h2><button disabled={ui.busy} onClick={ui.close} aria-label="关闭余额面板">×</button></header>
+ return createPortal(<div className={styles.backdrop} onKeyDown={ui.onKeyDown}><section ref={setPanelEl} tabIndex={-1} className={styles.panel} role="dialog" aria-modal="true" aria-label="我的余额"><header><h2>我的余额</h2><button disabled={ui.busy} onClick={ui.close} aria-label="关闭余额面板">×</button></header>
  <div className={styles.balance}><div><small>可用余额</small>{ui.account ? displayMoney(ui.account.available) : '加载中…'}</div><button disabled={ui.busy} onClick={ui.load}>刷新</button></div>
  {ui.account && <p>账户余额 {displayMoney(ui.account.balance)}{ui.account.held != null && <> · 已预留 {displayMoney(ui.account.held)}</>}</p>}
  {ui.reviewNotice && <p className={styles.notice}>{ui.reviewNotice}</p>}

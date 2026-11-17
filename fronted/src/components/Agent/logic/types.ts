@@ -20,6 +20,8 @@ export interface AgentRegistration {
   highlight?: (ids: string[] | null) => void
   /** 切换到指定画布（打开其他画布的对话时使用）；只读或示例页面不提供。 */
   openCanvas?: (id: string) => void
+  /** 账户退出等离开操作先走页面现有保存保护。 */
+  requestLeave?: (action: () => void) => void
 }
 // failed：工具未执行或修改未应用，failure 为原因（同时回给模型）。
 export interface ToolCard { call: AgentCall; runId: string; status: 'running' | 'preview' | 'applied' | 'cancelled' | 'done' | 'undone' | 'expired' | 'failed'; preview?: AgentPreview; undoId?: string; secondConfirm?: boolean; result?: string; failure?: string }

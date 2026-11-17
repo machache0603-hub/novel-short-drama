@@ -35,13 +35,15 @@ export function useWallet() {
  // 余额数字以推送为准，明细来自最近一次读取。
  const account: WalletAccount | null = feed.balance ? { entries: [], charges: [], ...detail, ...feed.balance } : detail
  const syncError = feed.error && !feed.live
- const setPanelEl = useCallback((el: HTMLElement | null) => { el?.querySelector<HTMLButtonElement>('button')?.focus() }, [])
+ // 加载时关闭按钮可能禁用，先聚焦弹层本身，避免 Esc 落到下层助手。
+ const setPanelEl = useCallback((el: HTMLElement | null) => { (el?.querySelector<HTMLElement>('button:not(:disabled)') ?? el)?.focus() }, [])
  const onKeyDown = (e: KeyboardEvent) => {
   e.stopPropagation()
   if (e.key === 'Escape') { close(); return }
   if (e.key === 'Tab') {
    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),[tabindex="0"]'))
    const first = items[0], last = items.at(-1)
+   if (!first) { e.preventDefault(); return }
    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus() }
    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus() }
   }

@@ -14,6 +14,7 @@ import { budgetHint, inputBudget } from './inputBudget'
 import { useMyModels } from './useMyModels'
 import { PERSONAL_HINT } from './myModels'
 import { useThreadBilling } from './useThreadBilling'
+import { useAgentAccount } from './useAgentAccount'
 
 // 模型菜单里打开“我的模型”管理的特殊选项（不是模型引用）。
 export const MANAGE_MODELS = '__manage_my_models__'
@@ -68,6 +69,8 @@ export function useAgentSession(registration: AgentRegistration) {
   const myModels = useMyModels(ref => { if (ref) setModel(ref); void load() })
   // 费用明细（只读诊断）：代看时接口不对管理员开放该路径，不提供入口。
   const billing = useThreadBilling(thread, catalog?.models ?? [])
+  const account = useAgentAccount({ modelsOpen: myModels.open, showModels: myModels.show,
+    closeOtherMenus: () => { setMenuOpen(false); setHistoryOpen(false) }, requestLeave: registration.requestLeave })
   const toggle = useCallback(() => { setOpened(value => !value); void load() }, [load])
   const open = useCallback(() => { setOpened(true); void load() }, [load])
   function setDocked(value: boolean) { setDockedState(value); writePreference(DOCKED_KEY, value ? '1' : null) }
@@ -307,6 +310,7 @@ export function useAgentSession(registration: AgentRegistration) {
   // Esc 一次只关最上面的一层：删除确认 → @ 引用菜单 → 对话历史 / 更多菜单 → 展开的步骤 → 面板。
   function escape() {
     if (!opened) return
+    if (account.escape()) return
     if (billing.open) { billing.hide(); return }
     if (myModels.open) { if (myModels.form) myModels.cancelForm(); else myModels.hide(); return }
     if (confirmDelete) { cancelDelete(); return }
@@ -378,6 +382,7 @@ export function useAgentSession(registration: AgentRegistration) {
     place.current = resizeFloat(rect, 'se', delta.dx, delta.dy, viewport()); applyGeometry(el); savePlace()
   }
   function resetPlace() { setMenuOpen(false); place.current = null; savePlace(); if (panel.current) applyGeometry(panel.current) }
+  function resetAccountLayout() { resetPlace(); resetSidebarWidth() }
   function toggleSidebar() { const next = !sidebarOpen; setSidebarOpen(next); writePreference(SIDEBAR_KEY, next ? null : '0') }
   function commitSidebar(el: HTMLElement, width: number) { sideWidth.current = width; applyGeometry(el); setSidebarWidth(width); writePreference(SIDEBAR_WIDTH_KEY, width === SIDEBAR_DEFAULT ? null : String(width)) }
   // 拖对话列表右侧的分隔条调宽；聚焦分隔条后左右方向键调整，双击恢复默认宽度。
@@ -468,7 +473,7 @@ export function useAgentSession(registration: AgentRegistration) {
     current: groups.current, other: groups.other, count: allThreads.length, limit: threadLimit, nearLimit: allThreads.length >= threadLimit - 10, currentCanvas }
   // 费用明细从“···”菜单打开：先收起菜单，再只读读取诊断。
   function openBilling() { setMenuOpen(false); billing.show() }
-  return { billing, showBilling: !!thread && !isAdminView(), openBilling, opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, liveView, rows, thinking, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? `${modelLabel(chosenModel)}${personalModel ? `。${PERSONAL_HINT}` : ''}` : '请选择文本模型', myModels, personalModel, historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, reset, input, setInput, busy, notice: shownNotice, noticeContinue, noticeNew, noticeDismissible, dismissNotice, foreignInfo, openOriginCanvas, mode, setMode, context, setContext, cards, canSend, noBalance, composerHint, hintWarn, costWarn, send, stop, decide, undo, repreview, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+  return { account, resetAccountLayout, billing, showBilling: !!thread && !isAdminView(), openBilling, opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, liveView, rows, thinking, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? `${modelLabel(chosenModel)}${personalModel ? `。${PERSONAL_HINT}` : ''}` : '请选择文本模型', myModels, personalModel, historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, reset, input, setInput, busy, notice: shownNotice, noticeContinue, noticeNew, noticeDismissible, dismissNotice, foreignInfo, openOriginCanvas, mode, setMode, context, setContext, cards, canSend, noBalance, composerHint, hintWarn, costWarn, send, stop, decide, undo, repreview, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
     showJump, jumpToLatest, onMessagesScroll, threadView, threadQuery, changeThreadQuery, searchKey, renaming, startRename, setRenameTitle, commitRename, renameKey, confirmDelete, askDelete, cancelDelete, removeThread, canvasLabel: threadCanvasLabel,
     setPanel: (el: HTMLElement | null) => { panel.current = el; if (el) applyGeometry(el) }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }

@@ -25,6 +25,13 @@ const SHAPES: Record<string, ReactNode> = {
   pencil: <path d="M12.3 4.7a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8 15H5v-3z" />,
   search: <><circle cx="9" cy="9" r="5" /><path d="m13 13 3.5 3.5" /></>,
   down: <path d="M10 4.5v11M5.5 11 10 15.5 14.5 11" />,
+  person: <><circle cx="10" cy="6.5" r="3" /><path d="M4 17v-1a6 6 0 0 1 12 0v1" /></>,
+  models: <><path d="m10 2.5 7 4-7 4-7-4zM3 10l7 4 7-4M3 13.5l7 4 7-4" /></>,
+  wallet: <><path d="M4 6V4.5A1.5 1.5 0 0 1 5.5 3H14v3M4 6h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1Z" /><path d="M17 10h-4v3h4" /></>,
+  settings: <><path d="m8.5 3-.5 2-1.5.8-2-.5L3 7.8l1.5 1.5v1.4L3 12.2l1.5 2.5 2-.5 1.5.8.5 2h3l.5-2 1.5-.8 2 .5 1.5-2.5-1.5-1.5V9.3L17 7.8l-1.5-2.5-2 .5L12 5l-.5-2z" /><circle cx="10" cy="10" r="2.5" /></>,
+  help: <><circle cx="10" cy="10" r="7" /><path d="M8 7.5a2 2 0 1 1 3 1.7c-1 .6-1 1-1 1.8M10 14h.01" /></>,
+  external: <path d="M11 4h5v5M16 4l-8 8M8 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3" />,
+  logout: <path d="M11 3H5v14h6M9 10h8M14 6.5l3.5 3.5-3.5 3.5" />,
   locate: <><circle cx="10" cy="10" r="5" /><circle cx="10" cy="10" r="1.6" fill="currentColor" stroke="none" /><path d="M10 2.5v2.5M10 15v2.5M2.5 10H5M15 10h2.5" /></>,
 }
 

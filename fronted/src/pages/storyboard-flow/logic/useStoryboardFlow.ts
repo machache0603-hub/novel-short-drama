@@ -4775,6 +4775,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       summarize: agentSummarize, execute: agentExecute, mentions: () => workflowGraph.readGraph().nodes.map(node => ({ id: node.id, title: node.title })),
       selectionCount: agentSelectedTitles.length, locate: agentLocate, highlight: highlightCanvasNodes,
       openCanvas: isAdminView() || statePreview ? undefined : (id: string) => { void switchWorkflow(id) },
+      requestLeave: isAdminView() || statePreview ? undefined : canvasLeave.request,
     } satisfies AgentRegistration,
     saveFailure: isAdminView() || statePreview ? '' : saveFailure,
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,

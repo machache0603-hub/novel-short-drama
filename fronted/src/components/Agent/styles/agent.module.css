@@ -193,10 +193,11 @@
 .moreMenu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--a-line); }
 
 /* 主体：浮动窗口左栏为对话列表，右侧为对话；窄面板只显示对话 */
-.body { display: flex; flex: 1; min-height: 0; }
-.sidebar { display: flex; flex-direction: column; flex: none; width: clamp(160px, var(--agent-side-w, 212px), max(160px, calc(100% - 420px))); padding: 12px 8px 10px; border-right: 1px solid var(--a-line); background: var(--a-side); }
+.workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0; }
+.sidebar { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 8px 10px; border-right: 1px solid var(--a-line); background: var(--a-side); }
 /* 对话列表右侧分隔条：拖动或聚焦后左右方向键调宽，双击恢复默认 */
-.sideResize { position: relative; z-index: 3; flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; touch-action: none; }
+.sideResize { position: relative; grid-column: 1; grid-row: 1 / span 2; justify-self: end; z-index: 3; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; touch-action: none; }
 .sideResize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 3px; border-radius: 3px; background: var(--a-ink-3); opacity: 0; transition: opacity .15s; }
 .sideResize:hover::after, .sideResize:focus-visible::after, .panel[data-resizing=sidebar] .sideResize::after { opacity: .55; }
 .sideResize:focus-visible { outline: none; }
@@ -210,7 +211,7 @@
 .history .historyList { flex: 1; }
 .sidebar .historyItem { height: 32px; font-size: 12.5px; }
 .sidebar .historyEmpty { padding: 12px 10px; text-align: left; }
-.main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.main { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
 /* 对话区 */
 .messagesWrap { position: relative; display: flex; flex: 1; min-height: 0; }
@@ -375,6 +376,8 @@
 }
 /* 宽窗口：对话、输入区与底部说明对齐到同一阅读宽度 */
 @container agent (min-width: 600px) {
+  .body:has(.sidebar) { grid-template-columns: clamp(160px, var(--agent-side-w, 212px), max(160px, calc(100% - 420px))) minmax(0, 1fr); }
+  .body:has(.sidebar) .main { grid-column: 2; grid-row: 1 / span 2; }
   .titleButton, .headerNew { display: none; }
   /* 隐藏对话列表后：标题恢复为对话历史下拉，头部显示“新对话” */
   .panel[data-sidebar=hidden] .titleStatic { display: none; }
