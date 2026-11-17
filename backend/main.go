@@ -23,6 +23,7 @@ import (
 	"backend/internal/modules/admin"
 	"backend/internal/modules/agent"
 	"backend/internal/modules/asset"
+	"backend/internal/modules/billing"
 	"backend/internal/modules/mailsettings"
 	"backend/internal/modules/preset"
 	"backend/internal/modules/remote"
@@ -35,8 +36,10 @@ import (
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
 	"backend/internal/pkg/mailer"
+	"backend/internal/pkg/meter"
 	"backend/internal/pkg/netguard"
 	"backend/internal/pkg/objectstore"
+	"backend/internal/pkg/rating"
 	"backend/internal/pkg/response"
 	"backend/internal/server"
 )
@@ -108,7 +111,7 @@ func (a publicVideoEngine) Routes(ctx context.Context) ([]videoapi.Route, error)
 	}
 	out := make([]videoapi.Route, 0, len(routes))
 	for _, route := range routes {
-		out = append(out, videoapi.Route{Ref: route.Ref, Name: route.Name, Model: route.Model, Capabilities: route.Capabilities})
+		out = append(out, videoapi.Route{Ref: route.Ref, Name: route.Name, Model: route.Model, Capabilities: route.Capabilities, PriceDescription: route.PriceDescription})
 	}
 	return out, nil
 }
@@ -127,6 +130,7 @@ func (a publicVideoEngine) Prepare(ctx context.Context, ref string, req videoapi
 		return videoapi.Prepared{}, publicVideoError(err)
 	}
 	return videoapi.Prepared{
+		Billing: prepared.Billing, FrozenExecution: prepared.FrozenExecution,
 		Release: prepared.Release,
 		Run: func(ctx context.Context, state func(string)) (videoapi.Result, error) {
 			result, err := prepared.Run(ctx, state)
@@ -190,8 +194,24 @@ type adminUserManager struct{ svc user.Service }
 
 // 组装层转换智能助手所需的消费者接口，业务模块之间不互相依赖。
 type agentEngine struct {
-	module *workflow.Module
-	wallet *wallet.Module
+	module   *workflow.Module
+	wallet   *wallet.Module
+	ledger   billing.Service
+	receipts interface {
+		Receipt(context.Context, int64, string) (meter.Usage, error)
+	}
+}
+
+// legacyWallet 只向兼容层暴露历史扣费是否存在，计费模块不依赖钱包模块。
+type legacyWallet struct{ *wallet.Module }
+
+func (a legacyWallet) LegacyCharge(ctx context.Context, uid int64, id string) (meter.Usage, bool, error) {
+	rows, e := a.ChargeStates(ctx, uid, []string{id})
+	if e != nil {
+		return meter.Usage{}, false, e
+	}
+	row, ok := rows[id]
+	return row.Usage, ok, nil
 }
 
 func (a agentEngine) AvailableBalance(ctx context.Context) (string, error) {
@@ -233,12 +253,31 @@ func (a agentEngine) CallBilling(ctx context.Context, usageIDs []string) (map[st
 	if err != nil {
 		return nil, err
 	}
+	newRecords := map[string]billing.RecordDTO{}
+	funds := map[string]wallet.FundsDTO{}
+	if a.ledger != nil {
+		newRecords, err = a.ledger.RecordsByID(ctx, u.ID, chargeIDs)
+		if err != nil {
+			return nil, err
+		}
+		ids := []string{}
+		for _, r := range newRecords {
+			if r.Settlement.Payer == "site" {
+				ids = append(ids, r.FundingIDs...)
+			}
+		}
+		funds, err = a.wallet.FundsSnapshots(ctx, u.ID, ids)
+		if err != nil {
+			return nil, err
+		}
+	}
 	out := map[string]agent.CallBillingDTO{}
 	for _, id := range usageIDs {
 		dto := agent.CallBillingDTO{ChargeStatus: "none"}
 		if r, found := records[id]; found {
 			dto.RecordFound, dto.RecordStatus, dto.StartedAt, dto.FinishedAt = true, r.Status, r.StartedAt, r.FinishedAt
 			if r.Usage != nil {
+				dto.Billing = rating.PublicSettlement(r.Usage.Billing)
 				dto.InputTokens, dto.OutputTokens = r.Usage.InputTokens, r.Usage.OutputTokens
 				dto.CacheCreationTokens, dto.CacheReadTokens = r.Usage.CacheCreationTokens, r.Usage.CacheReadTokens
 				dto.Protocol, dto.PricingMode, dto.InputPrice, dto.OutputPrice = r.Usage.Protocol, r.Usage.PricingMode, r.Usage.InputPrice, r.Usage.OutputPrice
@@ -253,11 +292,58 @@ func (a agentEngine) CallBilling(ctx context.Context, usageIDs []string) (map[st
 			}
 			dto.RefundedMicros = yuanMicros(c.Usage.RefundedCost)
 		}
+		if record, found := newRecords["text_"+id]; found {
+			dto.ChargeID = record.ID
+			dto.ChargeStatus = "pending"
+			dto.Billing = rating.PublicSettlement(&record.Settlement)
+			if record.Settlement.Quote != nil {
+				n := record.Settlement.Quote.ReservedMicros
+				dto.QuoteMicros = &n
+			}
+			agentFundsProjection(&dto, record, funds)
+		}
 		if dto.RecordFound || dto.ChargeID != "" {
 			out[id] = dto
 		}
 	}
 	return out, nil
+}
+
+// agentFundsProjection 只汇总钱包已提交资金，不重新计算模型价格或假定计费文档状态就是扣款状态。
+func agentFundsProjection(dto *agent.CallBillingDTO, r billing.RecordDTO, funds map[string]wallet.FundsDTO) {
+	if r.Settlement.Payer != "site" {
+		dto.ChargeStatus = "not_billed"
+		return
+	}
+	complete, released := true, true
+	debited, refunded := int64(0), int64(0)
+	for _, id := range r.FundingIDs {
+		f, ok := funds[id]
+		if !ok {
+			complete = false
+			released = false
+			continue
+		}
+		debited += f.DebitedMicros
+		refunded += f.RefundedMicros
+		complete = complete && (f.State == "settled" || f.State == "refunded" || f.State == "partially_refunded" || f.State == "released")
+		released = released && f.State == "released"
+	}
+	if refunded > 0 {
+		n := refunded
+		dto.RefundedMicros = &n
+	}
+	if complete {
+		n := debited - refunded
+		dto.ActualMicros = &n
+		dto.ChargeStatus = "settled"
+		if refunded > 0 && debited == refunded {
+			dto.ChargeStatus = "refunded"
+		}
+		if released {
+			dto.ChargeStatus = "not_billed"
+		}
+	}
 }
 
 func (a agentEngine) WalletSummary(ctx context.Context) (agent.WalletSummaryDTO, error) {
@@ -525,9 +611,18 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	workflowMod.SetBilling(walletMod)
+	billingMod, err := billing.New(cfg.WorkflowData, pool, walletMod, workflowMod, logger)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err = billingMod.Service().Recover(context.Background()); err != nil {
+		logger.Error("恢复本地计费动作待核对", "error", err)
+	}
+	billingRuntime := billingMod.Runtime(legacyWallet{walletMod})
+	workflowMod.SetRetailPricing(billingMod.Service())
+	workflowMod.SetBilling(billingRuntime)
 	workflowMod.SetTextMaxOutputTokens(cfg.AIMaxOutputTokens)
-	agentMod, err := agent.New(cfg.WorkflowData, pool, agentEngine{module: workflowMod, wallet: walletMod})
+	agentMod, err := agent.New(cfg.WorkflowData, pool, agentEngine{module: workflowMod, wallet: walletMod, ledger: billingMod.Service(), receipts: billingRuntime})
 	if err != nil {
 		logger.Error("初始化智能助手失败", "error", err)
 		os.Exit(1)
@@ -587,6 +682,7 @@ func main() {
 	adminMod.RegisterRoutes(protected)
 	mailMod.RegisterRoutes(protected)
 	walletMod.RegisterRoutes(protected)
+	billingMod.RegisterRoutes(protected)
 	videoAPIMod.RegisterRoutes(mux, protected)
 	videoAPIMod.RegisterUserRoutes(protected)
 	// The administrator's user viewer reuses the ordinary user handlers with a
@@ -607,6 +703,7 @@ func main() {
 	mux.Handle("/api/wallet/", protectedHandler)
 	mux.Handle("/api/workflows", protectedHandler)
 	mux.Handle("/api/agent/", protectedHandler)
+	mux.Handle("/api/billing/", protectedHandler)
 	mux.Handle("/api/workflows/", protectedHandler)
 	mux.Handle("/api/assets", protectedHandler)
 	mux.Handle("/api/assets/", protectedHandler)
@@ -635,6 +732,7 @@ func main() {
 	workflowMod.StartBrowserHost(ctx)
 	assetMod.StartObjectMaintenance(ctx, logger)
 	walletMod.StartChangeFeed(ctx, logger)
+	billingMod.StartRecovery(ctx)
 	videoAPIMod.Start(ctx)
 
 	if err := server.New(cfg.BindHost, cfg.Port, handler, logger).Run(ctx); err != nil {

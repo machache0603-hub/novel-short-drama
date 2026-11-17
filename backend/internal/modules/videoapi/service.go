@@ -193,6 +193,7 @@ func (m *Module) createTask(ctx context.Context, key Key, idem string, req Reque
 	}
 	task := taskRecord{Task: Task{ID: id, Object: "video", Model: req.Model, Status: "queued", CreatedAt: time.Now().Unix()},
 		OwnerID: key.UserID, KeyID: key.ID, Idempotency: idem, RequestHash: hash, RouteRef: alias.RouteRef, Request: req}
+	task.Billing, task.FrozenExecution = prepared.Billing, prepared.FrozenExecution
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.accepting || m.ctx.Err() != nil {

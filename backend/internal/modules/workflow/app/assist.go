@@ -183,6 +183,7 @@ type presetKindInput struct {
 }
 
 func (s *service) classifyPresetKinds(ctx context.Context, prompt string) (AssistResp, error) {
+	ctx = context.WithValue(ctx, billingPurposeKey{}, "classification")
 	var items []presetKindInput
 	if prompt == "" || json.Unmarshal([]byte(prompt), &items) != nil || len(items) == 0 || len(items) > 200 {
 		return AssistResp{}, ErrInvalidAssist

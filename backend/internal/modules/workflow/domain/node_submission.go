@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"backend/internal/pkg/errs"
+	"backend/internal/pkg/rating"
 )
 
 // NodeTaskContext 仅包含目标任务真正可能读取的入边、透传输入和显式图片引用。
@@ -60,6 +61,8 @@ type NodeDraftPatch struct {
 
 // NodeSubmissionRecord 是本站受理的持久证据；它不代表上游已接受生成。
 type NodeSubmissionRecord struct {
+	Billing         *rating.Settlement `json:"billing,omitempty"`
+	FrozenExecution json.RawMessage    `json:"frozenExecution,omitempty"`
 	// Kind 为空表示既有视频记录；图片记录为 image 且存放在独立命名空间，互不重新解释。
 	Kind           string           `json:"kind,omitempty"`
 	DispatchIntent bool             `json:"dispatchIntent,omitempty"`

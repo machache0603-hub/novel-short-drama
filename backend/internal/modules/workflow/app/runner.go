@@ -2,7 +2,10 @@ package app
 
 import (
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -63,6 +66,25 @@ func (r *liveRun) snapshotLocked() RunDTO {
 	}
 	for id, st := range r.states {
 		dto.States[id] = *st
+	}
+	for nodeID, a := range r.admissions {
+		if a == nil {
+			continue
+		}
+		if dto.AcceptedBilling == nil {
+			dto.AcceptedBilling = map[string]map[string]rating.Version{}
+			dto.FrozenExecution = map[string]json.RawMessage{}
+		}
+		prices := map[string]rating.Version{}
+		for _, target := range a.targets {
+			if target.Price != nil && target.Price.Plan != nil {
+				prices[target.ID] = *target.Price.Plan
+			}
+		}
+		dto.AcceptedBilling[nodeID] = prices
+		if frozen, err := json.Marshal(a.targets); err == nil {
+			dto.FrozenExecution[nodeID] = frozen
+		}
 	}
 	return dto
 }
@@ -224,6 +246,17 @@ func (s *service) startRunLocked(ctx context.Context, id, from, mode string) (st
 	} else {
 		r.log("info", fmt.Sprintf("从「%s」续跑:%d 个任务不参与本次执行，当前及下游重新执行", nodeTitle(f.Workflow.Nodes, from), len(retained)))
 	}
+	initial := r.snapshot()
+	if f.AcceptedRuns == nil {
+		f.AcceptedRuns = map[string]RunDTO{}
+	}
+	f.AcceptedRuns[r.id] = initial
+	f.LastRun, f.Runs = nil, nil
+	if err := s.withTx(ctx, func(write context.Context) error { return s.storeDefinition(write, f) }); err != nil {
+		cancel()
+		s.mu.Unlock()
+		return "", fmt.Errorf("保存已受理运行价格快照: %w", err)
+	}
 	s.runs[r.id] = r
 	s.mu.Unlock()
 
@@ -261,10 +294,25 @@ func (s *service) RunStatus(ctx context.Context, id, runID string) (RunDTO, erro
 		}
 		if repo, has := s.repo.(independentRunRepository); has {
 			run, err := repo.LoadIndependentRun(ctx, id, runID)
-			if err != nil {
+			if err == nil {
+				return orphanedIndependentRun(run), nil
+			}
+			if !errors.Is(err, ErrRunNotFound) && !errors.Is(err, ErrNotFound) {
 				return RunDTO{}, err
 			}
-			return orphanedIndependentRun(run), nil
+		}
+		if saved, err := s.loadDefinition(ctx, id); err == nil {
+			if admitted, found := saved.AcceptedRuns[runID]; found {
+				admitted.Status = "interrupted"
+				for nodeID, state := range admitted.States {
+					if state.Status == "queued" || state.Status == "running" {
+						state.Status = "failed"
+						state.Error = "服务重启中断本站等待，请核对原任务；不会自动重发"
+						admitted.States[nodeID] = state
+					}
+				}
+				return admitted, nil
+			}
 		}
 		return RunDTO{}, ErrRunNotFound
 	}
@@ -365,6 +413,7 @@ func (s *service) execute(ctx context.Context, wf WorkflowDTO, r *liveRun, retai
 			}
 		}
 		f.LastRun = &snap
+		delete(f.AcceptedRuns, r.id)
 		f.Runs = append([]RunDTO{snap}, f.Runs...)
 		if len(f.Runs) > maxRunHistory {
 			f.Runs = f.Runs[:maxRunHistory]
@@ -407,13 +456,51 @@ func (s *service) executeNodeRequest(ctx context.Context, n NodeDTO, r *liveRun,
 	var result contract.ResultDTO
 	var usage *meter.Usage
 	billingID := r.id + ":" + n.ID
+	ctx = rating.WithOperation(ctx, r.id)
+	ownParams := req.Video
+	if n.Role == roleVideo && strings.HasPrefix(n.Model, "user:") {
+		ownParams = videoPricingParams(s.videoProviderFor(ctx, n.Model), req.Video)
+	}
 	billed := false
-	if err == nil && s.billing != nil && n.Role == roleVideo && !n.MediaDisplayOnly {
-		err = s.billing.Begin(ctx, r.ownerID, billingID, n.Title)
+	if err == nil && s.billing != nil && n.Role == roleVideo && !n.MediaDisplayOnly && !strings.HasPrefix(n.Model, "user:") {
+		if admission := admissionFrom(ctx, "video"); admission != nil && len(admission.targets) > 0 && admission.targets[0].Price != nil {
+			target := admission.targets[0]
+			params := videoPricingParams(routeVideoGenerator(target, admission.group.Model, s.videoModels.resolver), req.Video)
+			var quote meter.Usage
+			quote, err = quoteUsage(ctx, billingID, target.Price, videoSpecification(params), -1, -1, int64(params.DurationSec)*1000)
+			if err == nil {
+				err = s.authorizeLegacyQuote(ctx, &quote, admission, -1, -1, int64(params.DurationSec)*1000)
+			}
+			if accepted, ok := ctx.Value(billingQuoteKey{}).(*rating.Settlement); ok && accepted != nil {
+				quote = meter.Usage{Status: "pending", Billing: accepted}
+				if accepted.Quote != nil && accepted.Quote.EstimateKnown {
+					quote.EstimatedCost = rating.Yuan(accepted.Quote.EstimatedMicros)
+				}
+			}
+			if err == nil {
+				ctx = withBillingQuote(ctx, quote)
+				usage = &quote
+				err = s.beginImageBilling(ctx, r.ownerID, billingID, n.Title, quote)
+			}
+		} else {
+			err = s.billing.Begin(ctx, r.ownerID, billingID, n.Title)
+		}
 		billed = err == nil
 	}
 	if err == nil {
 		ctx = meter.WithObserver(ctx, func(u meter.Usage) error {
+			u = billingUsage(ctx, u)
+			if n.Role == roleVideo && strings.HasPrefix(n.Model, "user:") {
+				if ownParams.DurationSec > 0 {
+					duration := int64(ownParams.DurationSec) * 1000
+					u.DurationMS = &duration
+					u.DurationSec = ownParams.DurationSec
+				}
+				if u.Resolution == "" {
+					u.Resolution = ownParams.Resolution
+				}
+				u = s.ownedVideoUsage(ctx, n.Model, billingID, u)
+			}
 			trace.receipt(u)
 			if billed {
 				chargeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

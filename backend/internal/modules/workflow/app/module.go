@@ -14,6 +14,7 @@ import (
 
 	"backend/internal/modules/workflow/execution"
 	workflowhttp "backend/internal/modules/workflow/http"
+	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/modules/workflow/repository"
 
 	"backend/internal/database"
@@ -71,6 +72,7 @@ func New(dataDir string, platforms []PlatformAI, videoPlatforms []PlatformVideo,
 		return nil, fmt.Errorf("init workflow module: %w", err)
 	}
 	textRegistry := &textProviderRegistry{
+		catalog:      ai.NewModelCatalog(nil),
 		managedStore: &textProviderStore{Path: filepath.Join(fsRepo.Root(), "platform-text-providers.json"), Pool: pool},
 		models:       registry,
 	}

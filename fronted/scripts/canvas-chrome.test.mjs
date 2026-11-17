@@ -388,6 +388,62 @@ test('模型下拉按“网站模型 / 我的模型”分组，没有分组时�
   assert.match(types.modelLabel({ name: '站', source: 'platform', capabilities: { tools: false }, inputPrice: '1', outputPrice: '2' }), /仅问答 · 输入 ¥1\/M · 输出 ¥2\/M/)
 })
 
+test('助手模型上拉菜单：网站模型在前、我的模型在后，空的我的模型给出设置提示，可按名称或价格搜索', () => {
+  const menu = load(resolve(root, 'components/Agent/logic/modelMenu.ts'))
+  const site = { ref: 'route-text:a', name: '写作助手', source: 'platform', capabilities: { tools: true }, priceDescription: { status: 'priced', label: '输入 ¥1/M · 输出 ¥2/M' } }
+  const qa = { ref: 'route-text:q', name: '问答模型', source: 'platform', capabilities: { tools: false }, priceDescription: { status: 'free', label: '免费' } }
+  const mine = { ref: 'user:m1', name: '我的中转 · gpt', source: 'user', capabilities: { tools: true } }
+  const view = menu.modelMenuView([mine, site, qa], '', true)
+  assert.deepEqual(view.groups.map(g => [g.label, g.items.map(i => i.ref)]), [['网站模型', ['route-text:a', 'route-text:q']], ['我的模型', ['user:m1']]])
+  assert.deepEqual(view.groups[0].items[1].tags, ['仅问答']); assert.equal(view.groups[1].items[0].price, '不扣本站余额')
+  assert.equal(view.searchable, false); assert.equal(view.count, 3)
+  assert.match(menu.modelMenuView([site], '', true).groups[1].empty, /设置/, '没有自己的模型时提示到设置中添加')
+  assert.deepEqual(menu.modelMenuView([site], '', false).groups.map(g => g.label), ['网站模型'], '代看时不显示空的我的模型分组')
+  assert.deepEqual(menu.modelMenuView([mine, site, qa], '免费', true).groups.map(g => g.items.map(i => i.ref)), [['route-text:q']], '可按价格搜索')
+  const none = menu.modelMenuView([mine, site], 'xyz', true); assert.equal(none.noMatch, true); assert.deepEqual(none.groups, [])
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...site, ref: `r${i}`, name: `站点 ${i}` })).concat([{ ...mine, ref: 'user:last' }])
+  const collapsed = menu.modelMenuView(many, '', true)
+  assert.equal(collapsed.groups.flatMap(g => g.items).length, menu.MODEL_MENU_COLLAPSED, '默认只列出 5 个'); assert.equal(collapsed.hidden, 8); assert.equal(collapsed.searchable, false)
+  const keepCurrent = menu.modelMenuView(many, '', true, false, 'user:last').groups.flatMap(g => g.items.map(i => i.ref))
+  assert.equal(keepCurrent.length, 5); assert.ok(keepCurrent.includes('user:last'), '当前模型总在收起的列表中')
+  const all = menu.modelMenuView(many, '', true, true)
+  assert.equal(all.groups.flatMap(g => g.items).length, 13); assert.equal(all.hidden, 0); assert.equal(all.searchable, true, '展开全部后可搜索')
+  assert.deepEqual(menu.modelMenuView(many, '站点 11', true).groups.flatMap(g => g.items.map(i => i.ref)), ['r11'], '搜索时在全部模型中查找')
+  assert.equal(menu.modelMenuView(Array.from({ length: menu.MODEL_SEARCH_MIN }, (_, i) => ({ ...site, ref: `r${i}` })), '', true, true).searchable, true)
+})
+
+test('我的模型服务商预设：选择预填地址与名称，按地址识别服务商，新连接须先选择模型', () => {
+  const my = load(resolve(root, 'components/Agent/logic/myModels.ts'))
+  const ids = my.PROVIDERS.map(p => p.id)
+  for (const id of ['openai', 'anthropic', 'deepseek', 'kimi', 'custom']) assert.ok(ids.includes(id), id)
+  assert.ok(my.PROVIDERS.every(p => p.id === 'custom' || p.base.startsWith('https://')), '预设地址均为 HTTPS')
+  let form = my.applyProvider(my.emptyForm(), 'anthropic')
+  assert.deepEqual([form.provider, form.name, form.base], ['anthropic', 'Anthropic', 'https://api.anthropic.com/v1'])
+  assert.equal(my.catalogProtocol(form), 'messages')
+  form = my.applyProvider({ ...form, name: '公司账号' }, 'openai'); assert.equal(form.name, '公司账号', '用户改过的名称不被覆盖'); assert.equal(form.base, 'https://api.openai.com/v1')
+  form = my.applyProvider(form, 'custom'); assert.equal(form.base, '', '改为自定义时清空预填地址')
+  assert.equal(my.applyProvider({ ...form, base: 'https://relay.example.com/v1' }, 'custom').base, 'https://relay.example.com/v1', '自定义地址保留')
+  assert.equal(my.guessProvider('https://api.deepseek.com/v1'), 'deepseek'); assert.equal(my.guessProvider('https://relay.example.com/v1'), 'custom'); assert.equal(my.guessProvider('坏地址'), 'custom')
+  const row = my.emptyRow('claude-opus-5-5', 'anthropic'); assert.deepEqual([row.model, row.family, row.protocol], ['claude-opus-5-5', 'anthropic', 'messages'])
+  assert.notEqual(my.emptyRow().uid, my.emptyRow().uid)
+  assert.match(my.validateForm({ ...my.emptyForm(), name: 'n', base: 'https://x.example.com', key: 'k' }), /至少选择或添加一个模型/)
+})
+
+test('上下文用量圆环：累计上游报告的 Token，取最近一次调用作为当前上下文，未报告的不按 0 计入', () => {
+  const t = load(resolve(root, 'components/Agent/logic/tokenUsage.ts'))
+  assert.equal(t.tokenUsage([{ role: 'user', content: 'x' }], 128000).known, false, '没有用量时不显示')
+  const view = t.tokenUsage([
+    { role: 'assistant', content: 'a', modelCall: { model: 'm', source: 'site', inputTokens: 1000, outputTokens: 100 } },
+    { role: 'assistant', content: 'b', modelCall: { model: 'm', source: 'site' } },
+    { role: 'assistant', content: 'c', modelCall: { model: 'm', source: 'user', inputTokens: 100000, outputTokens: 2400 } },
+  ], 128000)
+  assert.deepEqual([view.calls, view.unknownCalls, view.input, view.output, view.context, view.percent, view.label, view.high], [2, 1, 101000, 2500, 102400, 80, '80%', true])
+  assert.match(view.title, /另有 1 次调用上游未报告用量/)
+  const noLimit = t.tokenUsage([{ role: 'assistant', content: 'a', modelCall: { model: 'm', source: 'site', inputTokens: 12000, outputTokens: 345 } }], 0)
+  assert.deepEqual([noLimit.percent, noLimit.label], [null, '12k'])
+  assert.deepEqual([t.compactTokens(999), t.compactTokens(1500), t.compactTokens(2_500_000)], ['999', '1.5k', '2.5M'])
+})
+
 test('旧个人连接编辑沿用原协议，显式配置优先于地址', () => {
   const my = load(resolve(root, 'components/Agent/logic/myModels.ts'))
   const legacy = { id: 'a', source: 'user', name: '旧 Claude', base: 'https://api.anthropic.com/v1', model: 'claude-opus-4-5' }

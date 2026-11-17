@@ -20,6 +20,7 @@ import (
 	"backend/internal/modules/workflow/internal/task/video/yihongapi_com"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 )
 
 type ExternalVideoRequest = domain.ExternalVideoRequest
@@ -93,6 +94,13 @@ func (s *service) externalVideoRoutes(ctx context.Context) ([]ExternalVideoRoute
 			continue
 		}
 		_, targets := s.routeCandidates("video", g.Model)
+		if s.retailPricing != nil {
+			a := &routeAdmission{group: g, targets: targets}
+			if e := s.freezeRetailAdmission(ctx, a); e != nil {
+				return nil, e
+			}
+			targets = a.targets
+		}
 		seen := map[string]bool{}
 		modes := []externalVideoMode{}
 		for _, p := range targets {
@@ -132,7 +140,11 @@ func (s *service) externalVideoRoutes(ctx context.Context) ([]ExternalVideoRoute
 			VideoMaxBytes      int                 `json:"video_max_bytes"`
 			TotalMediaMaxBytes int                 `json:"total_media_max_bytes"`
 		}{modes, externalImageLimit, externalAudioLimit, externalVideoLimit, externalTotalMediaLimit})
-		out = append(out, ExternalVideoRoute{Ref: "route-video:" + g.Model, Name: g.Name, Model: g.Model, Capabilities: caps})
+		prices := make([]*modelPrice, 0, len(targets))
+		for _, t := range targets {
+			prices = append(prices, t.Price)
+		}
+		out = append(out, ExternalVideoRoute{Ref: "route-video:" + g.Model, Name: g.Name, Model: g.Model, Capabilities: caps, PriceDescription: s.retailDescription(ctx, "route-video:"+g.Model, "video", prices)})
 	}
 	return out, nil
 }
@@ -238,6 +250,17 @@ func (s *service) prepareExternalVideo(ctx context.Context, ref string, input Ex
 	if err != nil {
 		return ExternalVideoPrepared{}, err
 	}
+	acceptedQuote, err := quoteUsage(rating.WithOperation(ctx, input.TaskID), input.TaskID, admission.targets[0].Price, videoSpecification(req.Params), -1, -1, int64(req.Params.DurationSec)*1000)
+	if err != nil {
+		return ExternalVideoPrepared{}, err
+	}
+	if err = s.authorizeLegacyQuote(ctx, &acceptedQuote, admission, -1, -1, int64(req.Params.DurationSec)*1000); err != nil {
+		return ExternalVideoPrepared{}, err
+	}
+	frozenExecution, err := json.Marshal(admission.targets)
+	if err != nil {
+		return ExternalVideoPrepared{}, err
+	}
 	var once sync.Once
 	var lifecycle atomic.Int32 // 0 prepared, 1 running, 2 released
 	release := func() {
@@ -261,10 +284,11 @@ func (s *service) prepareExternalVideo(ctx context.Context, ref string, input Ex
 			return
 		}
 		runCtx = withUsage(withAdmission(runCtx, admission), trace)
+		runCtx = withBillingQuote(runCtx, acceptedQuote)
 		return s.runExternalVideo(runCtx, input, req, admission, trace, factory, state)
 	}
 	keep = true
-	return ExternalVideoPrepared{Run: run, Release: release}, nil
+	return ExternalVideoPrepared{Run: run, Release: release, Billing: acceptedQuote.Billing, FrozenExecution: frozenExecution}, nil
 }
 
 func externalVideoRequest(input ExternalVideoRequest) (videoRequest, error) {
@@ -448,10 +472,19 @@ func (s *service) runExternalVideo(ctx context.Context, input ExternalVideoReque
 	if state != nil {
 		state("in_progress")
 	}
-	initialQuote := admission.targets[0].Price.Receipt(meter.Usage{
-		Status: "queued", DurationSec: request.Params.DurationSec, Resolution: request.Params.Resolution,
-	})
-	if initialQuote.EstimatedCost != "" {
+	ctx = rating.WithOperation(ctx, input.TaskID)
+	initialQuote, quoteErr := quoteUsage(ctx, input.TaskID, admission.targets[0].Price, videoSpecification(request.Params), -1, -1, int64(request.Params.DurationSec)*1000)
+	if quoteErr != nil {
+		return result, quoteErr
+	}
+	if accepted, ok := ctx.Value(billingQuoteKey{}).(*rating.Settlement); ok && accepted != nil {
+		initialQuote.Billing = accepted
+		if accepted.Quote != nil && accepted.Quote.EstimateKnown {
+			initialQuote.EstimatedCost = rating.Yuan(accepted.Quote.EstimatedMicros)
+		}
+	}
+	ctx = withBillingQuote(ctx, initialQuote)
+	if initialQuote.EstimatedCost != "" || initialQuote.Billing != nil && initialQuote.Billing.Quote != nil {
 		quoted, ok := s.billing.(interface {
 			BeginQuoted(context.Context, int64, string, string, meter.Usage) error
 		})
@@ -508,7 +541,13 @@ func (s *service) runExternalVideo(ctx context.Context, input ExternalVideoReque
 		if e != nil {
 			return e
 		}
-		quote := p.Price.Receipt(meter.Usage{Status: "queued", DurationSec: request.Params.DurationSec, Resolution: request.Params.Resolution})
+		quote, quoteErr := quoteUsage(attempt, input.TaskID, p.Price, videoSpecification(request.Params), -1, -1, int64(request.Params.DurationSec)*1000)
+		if quoteErr != nil {
+			return quoteErr
+		}
+		if p.Price.Plan != nil && !p.Price.Plan.Legacy {
+			quote = initialQuote
+		}
 		if quote.EstimatedCost != "" {
 			reserve, ok := s.billing.(interface {
 				Reserve(context.Context, int64, string, meter.Usage) error
@@ -523,9 +562,15 @@ func (s *service) runExternalVideo(ctx context.Context, input ExternalVideoReque
 		if e = meter.Observe(attempt, quote); e != nil {
 			return e
 		}
+		attempt = withBillingQuote(attempt, quote)
 		// Native receipts may omit dimensions. Supply the accepted request's
 		// pricing coordinates before the route applies its local price.
 		generationCtx := meter.WithObserver(attempt, func(receipt meter.Usage) error {
+			receipt = billingUsage(attempt, receipt)
+			if request.Params.DurationSec > 0 {
+				value := int64(request.Params.DurationSec) * 1000
+				receipt.DurationMS = &value
+			}
 			if receipt.DurationSec == 0 {
 				receipt.DurationSec = request.Params.DurationSec
 			}

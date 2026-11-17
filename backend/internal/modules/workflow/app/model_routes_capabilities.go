@@ -66,7 +66,7 @@ func (s *service) textRouteCapabilities(g modelRoute) routeCapabilities {
 		if err == nil {
 			caps := provider.Capabilities()
 			c.Tools, c.Vision = caps.Tools, caps.Vision
-			if c.Tools && t.Price != nil && t.Price.SupportsTools != nil && !*t.Price.SupportsTools {
+			if execution := textExecutionFor(t); c.Tools && execution.SupportsTools != nil && !*execution.SupportsTools {
 				c.Tools, c.ToolsDisabled = false, "price"
 			}
 		}

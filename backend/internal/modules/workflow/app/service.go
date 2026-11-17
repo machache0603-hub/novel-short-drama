@@ -119,6 +119,7 @@ type Service interface {
 }
 
 type service struct {
+	retailPricing             RetailPriceSource
 	nodeSubmissionActive      sync.Map
 	nodeVideoPrepareSlots     chan struct{}
 	nodeImagePrepareSlots     chan struct{}
@@ -245,14 +246,17 @@ func workflowUser(ctx context.Context) (ctxutil.User, error) {
 
 func (s *service) providerFor(ctx context.Context, ref string) AIProvider {
 	p := s.rawProviderFor(ctx, ref)
-	if s.billing == nil || strings.HasPrefix(ref, "user:") {
+	if strings.HasPrefix(ref, "user:") {
+		return ownedText{s: s, provider: p, ref: ref}
+	}
+	if s.billing == nil {
 		return p
 	}
 	switch p.(type) {
 	case unavailableModelProvider, mockProvider:
 		return p
 	}
-	return billedText{s: s, provider: p}
+	return billedText{s: s, provider: p, ref: ref}
 }
 
 func (s *service) rawProviderFor(ctx context.Context, ref string) AIProvider {
@@ -650,6 +654,11 @@ func (s *service) Models(ctx context.Context) ([]ModelDTO, error) {
 	}
 	all := s.models.List(u.ID)
 	if s.routes == nil {
+		for i := range all {
+			if all[i].Source != "user" {
+				all[i].PriceDescription = s.retailDescription(ctx, all[i].Ref, "text", nil)
+			}
+		}
 		return all, nil
 	}
 	out := make([]ModelDTO, 0)
@@ -666,7 +675,7 @@ func (s *service) Models(ctx context.Context) ([]ModelDTO, error) {
 			prices = append(prices, target.Price)
 		}
 		price := modelDisplayPrice(prices)
-		out = append(out, ModelDTO{Ref: "route-text:" + group.Model, Name: group.Name, Source: "platform", Model: group.Model, Price: price, RequestPrice: requestPriceOnly(price)})
+		out = append(out, ModelDTO{Ref: "route-text:" + group.Model, Name: group.Name, Source: "platform", Model: group.Model, Price: price, RequestPrice: requestPriceOnly(price), PriceDescription: s.retailDescription(ctx, "route-text:"+group.Model, "text", prices)})
 	}
 	// User-owned models remain private and explicit; platform models are
 	// published only through an administrator-managed route group.

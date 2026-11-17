@@ -4,11 +4,14 @@ import (
 	"backend/internal/pkg/chat"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
+	"backend/internal/pkg/rating"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -624,9 +627,39 @@ func (s *service) ToolResult(ctx context.Context, id string, v ToolResultReq) er
 	r.results <- v
 	return nil
 }
+
+// historyWindowStart 返回原文窗口起始的用户轮次下标：共 n 轮时并入摘要的轮数是 6 的倍数，原文保留 6～11 轮。
+func historyWindowStart(n int) int {
+	if n <= 6 {
+		return 0
+	}
+	return (n - 6) / 6 * 6
+}
+
+// withTurnData 把本轮的页面摘要等数据附在最后一条用户提问后（只用于本次请求，不写入对话）。
+func withTurnData(messages []chat.Message, data string) []chat.Message {
+	if data == "" {
+		return messages
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" {
+			messages[i].Content += data
+			break
+		}
+	}
+	return messages
+}
+
+// promptCacheKey 是对话级的提示词缓存标识：只含用户与对话编号的摘要，不含正文。
+func promptCacheKey(uid int64, threadID string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("agent:%d:%s", uid, threadID)))
+	return "agent-" + hex.EncodeToString(sum[:12])
+}
+
 func history(t ThreadDTO) []chat.Message {
 	messages := []chat.Message{}
-	// 按用户轮次取最近六轮，当前轮的十二次工具往返始终保持完整。
+	// 原文保留最近 6～11 轮，更早的并入摘要；当前轮的工具往返始终保持完整。
+	// 窗口每 6 轮才整体前移一次，摘要与较早历史在这期间逐字不变，便于复用上游提示词缓存。
 	starts := []int{}
 	for i, m := range t.Messages {
 		if m.Role == "user" {
@@ -635,7 +668,7 @@ func history(t ThreadDTO) []chat.Message {
 	}
 	start := len(t.Messages)
 	if len(starts) > 0 {
-		start = starts[max(0, len(starts)-6)]
+		start = starts[historyWindowStart(len(starts))]
 	}
 	summary := t.Summary
 	for _, m := range t.Messages[:start] {
@@ -721,6 +754,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 	}
 	// 本人模型使用自己的 Key，不产生本站费用：不受对话费用上限限制。来源取自服务器目录，不信任客户端。
 	personal := model.Source == "user"
+	free := model.PriceDescription != nil && model.PriceDescription.Status == "free"
 	s.mu.Lock()
 	t, err := s.get(ctx, uid, id)
 	if err != nil {
@@ -744,13 +778,14 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 	}
 	// 先按钱包当前状态更新已核对完的调用，再判断费用上限（随本次发送一起保存）。
 	s.refreshPending(ctx, &t)
-	if !personal && t.CostMicros >= catalog.CostLimitMicros {
+	if !personal && !free && t.CostMicros >= catalog.CostLimitMicros {
 		s.mu.Unlock()
 		return ErrLimit
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	active := &activeRun{ctx: ctx, uid: uid, id: newID(), cancel: cancel, results: make(chan ToolResultReq, 1)}
+	ctx = rating.WithOperation(ctx, "agent:"+active.id)
 	s.active[id] = active
 	t.Model = req.Model
 	t.CanvasID = req.CanvasID
@@ -816,15 +851,21 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			specs = append(specs, tool.Tool)
 		}
 	}
+	// 每轮变化的页面摘要与文档摘录附在本轮提问后面，不放进系统提示词：
+	// 系统提示词、工具定义与较早的历史保持逐字不变，上游提示词缓存才能复用。
+	turnData := ""
 	if len(req.Context) > 0 && json.Valid(req.Context) {
-		system += "\n" + dataText("页面摘要："+string(req.Context))
+		turnData += "\n" + dataText("页面摘要："+string(req.Context))
 	}
 	if !model.Capabilities.Tools && len(req.Docs) > 0 && json.Valid(req.Docs) {
-		system += "\n" + dataText("已检索使用文档："+string(req.Docs))
+		turnData += "\n" + dataText("已检索使用文档："+string(req.Docs))
 	}
+	cacheKey := promptCacheKey(uid, t.ID)
 	remaining := s.computeTimeout
 	calls, invalidRounds, round := 0, 0, 0
 	seenCalls := map[string]bool{}
+	var priceSnapshot *rating.Version
+	var priceSnapshots map[string]rating.Version
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -832,10 +873,10 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		if remaining <= 0 {
 			return errs.New(150010, "本轮模型运行已达到5分钟上限")
 		}
-		if !personal && t.CostMicros >= settings.CostLimitMicros {
+		if !personal && !free && t.CostMicros >= settings.CostLimitMicros {
 			return ErrLimit
 		}
-		messages := history(t)
+		messages := withTurnData(history(t), turnData)
 		assistant := MessageDTO{ID: newID(), Role: "assistant", Status: "running", CreatedAt: time.Now().UTC()}
 		t.Messages = append(t.Messages, assistant)
 		last := len(t.Messages) - 1
@@ -846,17 +887,29 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			return err
 		}
 		callCtx, callCancel := context.WithTimeout(ctx, remaining)
+		if priceSnapshot != nil {
+			callCtx = rating.WithSnapshot(callCtx, *priceSnapshot)
+		}
+		if priceSnapshots != nil {
+			callCtx = chat.WithPriceSnapshots(callCtx, priceSnapshots)
+		}
 		round++
 		// 使用记录关联到对话、这条助手消息和本轮第几次调用（只含编号）。
 		callCtx = chat.WithTrace(callCtx, chat.Trace{ThreadID: t.ID, MessageID: assistant.ID, Round: round})
 		started := time.Now()
-		result, callErr := s.engine.Stream(callCtx, req.Model, chat.Request{System: system, Messages: messages, Tools: specs}, settings.CostLimitMicros-t.CostMicros, func(ev chat.Event) {
+		result, callErr := s.engine.Stream(callCtx, req.Model, chat.Request{System: system, Messages: messages, Tools: specs, CacheKey: cacheKey}, settings.CostLimitMicros-t.CostMicros, func(ev chat.Event) {
 			if ev.Type == "text_delta" {
 				t.Messages[last].Content += ev.Text
 				emit(EventDTO{Type: ev.Type, Text: ev.Text, RunID: active.id})
 			}
 		})
 		remaining -= time.Since(started)
+		if result.PriceSnapshot != nil && priceSnapshot == nil {
+			priceSnapshot = result.PriceSnapshot
+		}
+		if priceSnapshots == nil && len(result.PriceSnapshots) > 0 {
+			priceSnapshots = result.PriceSnapshots
+		}
 		callCancel()
 		// 每次模型调用独立计费：已结算与待核对分开累计，切换模型或个人模型都不清空之前的费用。
 		t.CostMicros += result.CostMicros
@@ -870,7 +923,8 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		if personal {
 			source = "user"
 		}
-		t.Messages[last].ModelCall = &ModelCallDTO{UsageID: result.UsageID, Model: req.Model, Source: source, Round: round, At: started.UTC(), CostMicros: result.CostMicros, Pending: result.Pending && result.CostMicros > 0}
+		inputTokens, outputTokens := result.Usage.Counts()
+		t.Messages[last].ModelCall = &ModelCallDTO{UsageID: result.UsageID, Model: req.Model, Source: source, Round: round, At: started.UTC(), CostMicros: result.CostMicros, Pending: result.Pending && result.CostMicros > 0, InputTokens: inputTokens, OutputTokens: outputTokens}
 		if c := *t.Messages[last].ModelCall; c.Pending && c.UsageID != "" && source != "user" {
 			// 未决调用另存对话级引用，消息之后被裁剪也能按钱包结果更新。
 			c.MessageID = assistant.ID

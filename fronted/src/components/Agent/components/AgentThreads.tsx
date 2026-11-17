@@ -1,11 +1,12 @@
 import type { AgentThread } from '../../../api/agent'
 import type { AgentSession } from '../logic/useAgentSession'
 import AgentIcon from './AgentIcons'
+import { PopoverMenu, PopoverTrigger } from './AgentPopover'
 import styles from '../styles/agent.module.css'
 
 // 已保存的对话列表：浮动窗口左侧常驻，停靠和手机上在标题下拉里显示。
 // 顶部搜索标题和内容；无搜索时分“当前画布 / 其他画布”，按最后使用时间排序；
-// 行内可改名（双击标题或点铅笔）和删除（两步确认）；底部显示数量与保留上限。
+// 每行悬停出现“⋯”菜单：重命名（也可双击标题）与删除（两步确认）；底部显示数量与保留上限。
 function Row({ ui, thread, showCanvas }: { ui: AgentSession; thread: AgentThread; showCanvas: boolean }) {
   const title = thread.title || '未命名对话'
   if (ui.renaming?.id === thread.id) return <div className={styles.historyRow} data-current={thread.id === ui.thread?.id}>
@@ -25,8 +26,11 @@ function Row({ ui, thread, showCanvas }: { ui: AgentSession; thread: AgentThread
         {thread.match && <small className={styles.historyMatch}>{thread.match}</small>}
       </span>
     </button>
-    <button type="button" className={styles.historyDelete} onClick={() => ui.startRename(thread)} disabled={ui.busy && thread.id === ui.thread?.id} aria-label={`重命名对话 ${title}`} title="重命名"><AgentIcon name="pencil" /></button>
-    <button type="button" className={styles.historyDelete} data-danger="true" onClick={() => ui.askDelete(thread.id)} disabled={ui.busy} aria-label={`删除对话 ${title}`} title="删除对话"><AgentIcon name="trash" /></button>
+    <PopoverTrigger name="row" className={styles.historyMore} label={`更多操作 ${title}`} title="更多操作" expanded={ui.rowPop.open && ui.rowMenuId === thread.id} onClick={event => ui.openRowMenu(thread.id, event.currentTarget)}><AgentIcon name="more" /></PopoverTrigger>
+    {ui.rowPop.open && ui.rowMenuId === thread.id && <PopoverMenu name="row" setEl={ui.rowPop.setMenu} className={styles.rowMenu} label={`对话 ${title}`} onKey={ui.rowPop.menuKey}>
+      <button type="button" role="menuitem" aria-label={`重命名对话 ${title}`} onClick={() => ui.rowAction(() => ui.startRename(thread))} disabled={ui.busy && thread.id === ui.thread?.id}><AgentIcon name="pencil" />重命名</button>
+      <button type="button" role="menuitem" aria-label={`删除对话 ${title}`} data-danger="true" onClick={() => ui.rowAction(() => ui.askDelete(thread.id))} disabled={ui.busy}><AgentIcon name="trash" />删除</button>
+    </PopoverMenu>}
   </div>
 }
 

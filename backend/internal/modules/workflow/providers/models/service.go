@@ -15,6 +15,7 @@ import (
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/providers/ai"
+	"backend/internal/pkg/rating"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -27,8 +28,10 @@ type PlatformAI struct {
 	Models []string // 模型 id 列表
 	Legacy bool     // 单服务商写法:模型引用沿用旧格式 platform:<model>
 	// 可选的服务商默认系列/协议/网关与按型号覆盖；未配置时保持原有调用方式。
-	Settings      ai.Settings
-	ModelSettings map[string]ai.Settings
+	Settings               ai.Settings
+	ModelSettings          map[string]ai.Settings
+	ExecutionSettings      ai.ExecutionSettings
+	ModelExecutionSettings map[string]ai.ExecutionSettings
 }
 
 // EffectiveSettings 返回某型号生效的配置：服务商默认 + 型号覆盖。
@@ -40,28 +43,32 @@ func (p PlatformAI) EffectiveSettings(model string) ai.Settings {
 // separate from PlatformAI so the existing environment-based configuration
 // remains source-compatible and keeps its legacy model references.
 type ManagedPlatform struct {
-	ID            string
-	Name          string
-	Base          string
-	Key           string
-	Models        []string
-	Enabled       bool
-	Settings      ai.Settings
-	ModelSettings map[string]ai.Settings
+	ID                     string
+	Name                   string
+	Base                   string
+	Key                    string
+	Models                 []string
+	Enabled                bool
+	Settings               ai.Settings
+	ModelSettings          map[string]ai.Settings
+	ExecutionSettings      ai.ExecutionSettings
+	ModelExecutionSettings map[string]ai.ExecutionSettings
 }
 
 func (p ManagedPlatform) platform() PlatformAI {
-	return PlatformAI{Name: p.Name, Base: p.Base, Key: p.Key, Models: p.Models, Settings: p.Settings, ModelSettings: p.ModelSettings}
+	return PlatformAI{Name: p.Name, Base: p.Base, Key: p.Key, Models: p.Models, Settings: p.Settings, ModelSettings: p.ModelSettings, ExecutionSettings: p.ExecutionSettings, ModelExecutionSettings: p.ModelExecutionSettings}
 }
 
 // UserModel 用户自配置的模型(key 明文只存本地数据文件,接口返回时打码)。
 type UserModel struct {
-	ID      string `json:"id"`
-	OwnerID int64  `json:"ownerId"`
-	Name    string `json:"name"`
-	Base    string `json:"base"`
-	Model   string `json:"model"`
-	Key     string `json:"key"`
+	ReferencePrice    *rating.Version      `json:"referencePrice,omitempty"`
+	ExecutionSettings ai.ExecutionSettings `json:"executionSettings,omitempty"`
+	ID                string               `json:"id"`
+	OwnerID           int64                `json:"ownerId"`
+	Name              string               `json:"name"`
+	Base              string               `json:"base"`
+	Model             string               `json:"model"`
+	Key               string               `json:"key"`
 	// 同一地址与 Key 下的多个模型共用一个连接；旧记录为空，视为独立连接。
 	ConnectionID   string      `json:"connectionId,omitempty"`
 	ConnectionName string      `json:"connectionName,omitempty"`
@@ -82,7 +89,13 @@ func (u UserModel) dto() domain.ModelDTO {
 	if name == "" {
 		name = u.Name
 	}
+	description := rating.Description{Status: "own", Label: "自有渠道 · 不扣本站余额", Scope: "personal_reference"}
+	if u.ReferencePrice != nil {
+		description = rating.Describe(*u.ReferencePrice)
+	}
+	execution := domain.ModelExecutionSettings{MaxOutputTokens: u.ExecutionSettings.MaxOutputTokens, OutputTokenParameter: u.ExecutionSettings.OutputTokenParameter, SupportsTools: u.ExecutionSettings.SupportsTools}
 	return domain.ModelDTO{
+		ReferencePrice: u.ReferencePrice, PriceDescription: &description, ExecutionSettings: &execution,
 		ID: u.ID, Ref: "user:" + u.ID, Name: u.Name, Source: "user",
 		Base: u.Base, Model: u.Model, KeyMasked: MaskKey(u.Key),
 		ConnectionID: u.connection(), ConnectionName: name, Settings: &settings,
@@ -185,9 +198,11 @@ func (s *PGUserModelStore) Load() ([]UserModel, error) {
 			return nil, fmt.Errorf("scan user model: %w", err)
 		}
 		if len(settings) > 0 {
-			if err := json.Unmarshal(settings, &u.Settings); err != nil {
+			var stored userModelStoredSettings
+			if err := json.Unmarshal(settings, &stored); err != nil {
 				return nil, fmt.Errorf("parse user model settings: %w", err)
 			}
+			u.Settings, u.ReferencePrice, u.ExecutionSettings = stored.Settings, stored.ReferencePrice, stored.ExecutionSettings
 		}
 		users = append(users, u)
 	}
@@ -211,7 +226,7 @@ func (s *PGUserModelStore) Save(ownerID int64, users []UserModel) error {
 		if u.OwnerID != ownerID {
 			continue
 		}
-		settings, err := json.Marshal(u.Settings)
+		settings, err := json.Marshal(userModelStoredSettings{Settings: u.Settings, ReferencePrice: u.ReferencePrice, ExecutionSettings: u.ExecutionSettings})
 		if err != nil {
 			return fmt.Errorf("save user model %s: %w", u.ID, err)
 		}
@@ -313,6 +328,17 @@ func (r *Registry) connectionLocked(ownerID int64, connectionID string) (UserMod
 	return UserModel{}, false
 }
 
+// ConnectionKey 返回本人连接已保存的 Key；地址与已保存地址不一致时返回空，避免把旧凭据带给另一主机。
+func (r *Registry) ConnectionKey(ownerID int64, connectionID, base string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.connectionLocked(ownerID, strings.TrimSpace(connectionID))
+	if !ok || strings.TrimRight(strings.TrimSpace(u.Base), "/") != strings.TrimRight(strings.TrimSpace(base), "/") {
+		return ""
+	}
+	return u.Key
+}
+
 // syncConnectionLocked 把地址、Key、网关与连接名称同步到同一连接的其他模型。
 func (r *Registry) syncConnectionLocked(source UserModel) {
 	for i := range r.Users {
@@ -336,6 +362,9 @@ func (r *Registry) Create(req domain.UserModelReq, ownerIDs ...int64) (domain.Mo
 		return domain.ModelDTO{}, err
 	}
 	u := UserModel{ID: "m_" + randomHex(4), OwnerID: ownerID, Name: name, Base: base, Model: model, Key: strings.TrimSpace(req.Key), ConnectionName: strings.TrimSpace(req.ConnectionName), Settings: settings}
+	if err := applyPersonalPricing(&u, req); err != nil {
+		return domain.ModelDTO{}, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if connectionID := strings.TrimSpace(req.ConnectionID); connectionID != "" {
@@ -380,6 +409,10 @@ func (r *Registry) Update(id string, req domain.UserModelReq, ownerIDs ...int64)
 			continue
 		}
 		u := &r.Users[i]
+		candidate := *u
+		if err := applyPersonalPricing(&candidate, req); err != nil {
+			return domain.ModelDTO{}, err
+		}
 		u.Name, u.Base, u.Model = name, base, model
 		if k := strings.TrimSpace(req.Key); k != "" {
 			u.Key = k
@@ -393,6 +426,7 @@ func (r *Registry) Update(id string, req domain.UserModelReq, ownerIDs ...int64)
 		if req.Settings != nil {
 			u.Settings = settings
 		}
+		u.ReferencePrice, u.ExecutionSettings = candidate.ReferencePrice, candidate.ExecutionSettings
 		r.syncConnectionLocked(*u)
 		if err := r.persistLocked(ownerID); err != nil {
 			return domain.ModelDTO{}, err
@@ -464,7 +498,7 @@ func (r *Registry) Resolve(ref string, ownerIDs ...int64) ai.Provider {
 					return UnavailableModelProvider{}
 				}
 				// 本人模型：请求由服务器发出，逐次校验公网地址；按所选系列与协议调用。
-				return ai.NewDefaultRegistry().ProviderOrUnavailable(ai.Endpoint{Base: u.Base, Key: u.Key, Model: u.Model, Settings: u.Settings, Public: true})
+				return ai.NewDefaultRegistry().ProviderOrUnavailable(ai.Endpoint{Base: u.Base, Key: u.Key, Model: u.Model, Settings: u.Settings, ExecutionSettings: u.ExecutionSettings, Public: true})
 			}
 		}
 		return UnavailableModelProvider{}
@@ -495,7 +529,7 @@ func PlatformProviderFor(p PlatformAI, model string) ai.Provider {
 	if p.Key == "" {
 		return UnavailableModelProvider{}
 	}
-	return ai.NewDefaultRegistry().ProviderOrUnavailable(ai.Endpoint{Base: p.Base, Key: p.Key, Model: model, Settings: p.EffectiveSettings(model)})
+	return ai.NewDefaultRegistry().ProviderOrUnavailable(ai.Endpoint{Base: p.Base, Key: p.Key, Model: model, Settings: p.EffectiveSettings(model), ExecutionSettings: p.ExecutionSettings.Merge(p.ModelExecutionSettings[model])})
 }
 
 // defaultLocked 默认执行器:第一家配了 Key 的服务商的第一个模型,否则拒绝执行。

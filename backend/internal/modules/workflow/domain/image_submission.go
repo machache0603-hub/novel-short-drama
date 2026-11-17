@@ -1,6 +1,7 @@
 package domain
 
 import "backend/internal/modules/workflow/internal/task/contract"
+import "backend/internal/pkg/rating"
 
 // ImageSubmission is private execution state, separate from public workflow
 // snapshots. Delivery contains the immutable request/history identity, so later
@@ -16,6 +17,7 @@ type ImageSubmission struct {
 
 // Snapshot the retail tariff rather than reloading a newly edited price.
 type ImageSubmissionPrice struct {
+	Plan             *rating.Version   `json:"plan,omitempty"`
 	ResolutionPrices map[string]string `json:"resolutionPrices,omitempty"`
 	Mode             string            `json:"mode"`
 	UnitPrice        string            `json:"unitPrice,omitempty"`

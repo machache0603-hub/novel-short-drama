@@ -1,4 +1,5 @@
 import type { ApiModelPrice, ApiModelRequestPrice } from '../../../api/workflow'
+import type { PriceDescription } from '../../../types/billing'
 
 const pricePattern = /^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$/
 
@@ -10,7 +11,8 @@ function formatRange(rate?: ApiModelRequestPrice): string | undefined {
   return min === max ? `¥${min}` : `¥${min}–${max}`
 }
 
-export function modelPriceLabel(price?: ApiModelPrice, legacyRequestPrice?: ApiModelRequestPrice): string | undefined {
+export function modelPriceLabel(price?: ApiModelPrice, legacyRequestPrice?: ApiModelRequestPrice, description?: PriceDescription): string | undefined {
+  if (description) return description.label
   const rate = price ?? (legacyRequestPrice && { ...legacyRequestPrice, mode: 'per_request' as const })
   if (rate?.mode === 'per_token') {
     const input = formatRange(rate.input), output = formatRange(rate.output)
@@ -21,10 +23,10 @@ export function modelPriceLabel(price?: ApiModelPrice, legacyRequestPrice?: ApiM
   return amount && unit ? `${amount}/${unit}` : undefined
 }
 
-export function modelPriceDisplay(price?: ApiModelPrice, legacyRequestPrice?: ApiModelRequestPrice) {
-  const priceLabel = modelPriceLabel(price, legacyRequestPrice)
+export function modelPriceDisplay(price?: ApiModelPrice, legacyRequestPrice?: ApiModelRequestPrice, description?: PriceDescription) {
+  const priceLabel = modelPriceLabel(price, legacyRequestPrice, description)
   return {
     priceLabel,
-    priceTitle: priceLabel ? `本站售价${price?.mode === 'per_token' ? '（M = 100万 Token）' : ''}：${priceLabel}` : undefined,
+    priceTitle: description ? [description.label, description.detail].filter(Boolean).join('；') : priceLabel ? `本站售价${price?.mode === 'per_token' ? '（M = 100万 Token）' : ''}：${priceLabel}` : undefined,
   }
 }

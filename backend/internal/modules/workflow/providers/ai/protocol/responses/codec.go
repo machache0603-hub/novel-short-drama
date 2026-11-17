@@ -91,6 +91,11 @@ func (Codec) Encode(call *contract.Call) (string, []byte, error) {
 		}
 		payload["tools"] = tools
 	}
+	// 多轮对话：OpenAI 按 prompt_cache_key 把相同前缀路由到同一缓存。只对 OpenAI 系列的标准接口发送，
+	// 中转站可能拒绝未知字段；其他服务按前缀自动缓存，无需额外字段。
+	if req.CacheKey != "" && call.Family == contract.FamilyOpenAI && call.Gateway == contract.GatewayStandard {
+		payload["prompt_cache_key"] = req.CacheKey
+	}
 	for k, v := range call.Extra {
 		payload[k] = v
 	}

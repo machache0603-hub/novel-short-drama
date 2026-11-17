@@ -1,4 +1,5 @@
 import { request } from './http'
+import type { PriceDescription } from '../types/billing'
 
 export interface VideoApiKey {
   id: string
@@ -10,6 +11,7 @@ export interface VideoApiKey {
 }
 
 export interface PublicVideoModel {
+  priceDescription?: PriceDescription
   id: string
   object: string
   name: string

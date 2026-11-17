@@ -170,6 +170,10 @@ func (s *service) SubmitNodeVideo(ctx context.Context, workflowID, nodeID string
 		return s.rejectNodeSubmission(ctx, repo, workflowID, record, err)
 	}
 	record.DispatchIntent, record.UpdatedAt = true, nowStr()
+	if prepared.billing != nil {
+		record.Billing = prepared.billing.Billing
+	}
+	record.FrozenExecution = prepared.frozenExecution
 	if err = repo.StoreNodeSubmission(ctx, workflowID, record); err != nil {
 		unlock()
 		prepared.release()

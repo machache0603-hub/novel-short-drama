@@ -139,6 +139,9 @@ func (m *Module) publicModels(ctx context.Context) (publicModelList, error) {
 			route, ok := available[alias.RouteRef]
 			if alias.Enabled && ok {
 				entry := map[string]any{"id": alias.ID, "object": "model", "name": alias.Name, "owned_by": "platform"}
+				if route.PriceDescription != nil {
+					entry["priceDescription"] = route.PriceDescription
+				}
 				if len(route.Capabilities) > 0 {
 					entry["capabilities"] = route.Capabilities
 				}

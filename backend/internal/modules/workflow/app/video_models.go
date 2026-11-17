@@ -10,6 +10,7 @@ import (
 	"backend/internal/modules/workflow/internal/task/video/xuetianai_com"
 	"backend/internal/modules/workflow/internal/task/video/yihongapi_com"
 	"backend/internal/pkg/netguard"
+	"backend/internal/pkg/rating"
 )
 
 // PlatformVideo 平台视频服务商配置(由 main.go 从 config 转换注入,消费者定义结构)。
@@ -318,7 +319,21 @@ func (s *service) VideoModels(ctx context.Context) (VideoModelsResp, error) {
 		return VideoModelsResp{}, err
 	}
 	personal = append(personal, canvas...)
-	return VideoModelsResp{List: append(personal, s.videoModels.List(u.ID)...), Protocols: videoProtocols()}, nil
+	list := append(personal, s.videoModels.List(u.ID)...)
+	for i := range list {
+		if strings.HasPrefix(list[i].Ref, "route-video:") {
+			_, targets := s.routeCandidates("video", list[i].Model)
+			prices := make([]*modelPrice, 0, len(targets))
+			for _, t := range targets {
+				prices = append(prices, t.Price)
+			}
+			list[i].PriceDescription = s.retailDescription(ctx, list[i].Ref, "video", prices)
+		} else if list[i].Source == "user" && list[i].PriceDescription == nil {
+			d := rating.Description{Status: "own", Label: "自有渠道 · 不扣本站余额"}
+			list[i].PriceDescription = &d
+		}
+	}
+	return VideoModelsResp{List: list, Protocols: videoProtocols()}, nil
 }
 
 func (s *service) CreateVideoModel(ctx context.Context, req UserVideoModelReq) (VideoModelDTO, error) {
@@ -326,7 +341,11 @@ func (s *service) CreateVideoModel(ctx context.Context, req UserVideoModelReq) (
 	if err != nil {
 		return VideoModelDTO{}, err
 	}
-	return s.videoModels.Create(req, u.ID)
+	model, err := s.videoModels.Create(req, u.ID)
+	if err != nil {
+		return model, err
+	}
+	return s.describePersonalVideo(ctx, model), nil
 }
 
 func (s *service) UpdateVideoModel(ctx context.Context, id string, req UserVideoModelReq) (VideoModelDTO, error) {
@@ -334,7 +353,11 @@ func (s *service) UpdateVideoModel(ctx context.Context, id string, req UserVideo
 	if err != nil {
 		return VideoModelDTO{}, err
 	}
-	return s.videoModels.Update(id, req, u.ID)
+	model, err := s.videoModels.Update(id, req, u.ID)
+	if err != nil {
+		return model, err
+	}
+	return s.describePersonalVideo(ctx, model), nil
 }
 
 func (s *service) DeleteVideoModel(ctx context.Context, id string) error {

@@ -13,7 +13,7 @@ export interface FlowSelectOption extends VideoParameterOption {
 }
 
 export function taskModelSelectOptions(models: ApiModel[], value: string): FlowSelectOption[] {
-  const options: FlowSelectOption[] = models.map((model) => ({ value: model.ref, label: model.name, ...modelPriceDisplay(model.price, model.requestPrice) }))
+  const options: FlowSelectOption[] = models.map((model) => ({ value: model.ref, label: model.name, ...modelPriceDisplay(model.price, model.requestPrice, model.priceDescription) }))
   if (!value) options.unshift({ value: '', label: models.length ? '选择模型…' : '暂无可用模型', disabled: true })
   else if (!models.some((model) => model.ref === value)) {
     options.unshift({ value, label: `${value}（旧配置，请重选）`, description: '该模型已不可用，请选择其他模型', disabled: true })

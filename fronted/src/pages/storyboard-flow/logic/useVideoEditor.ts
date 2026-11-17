@@ -32,7 +32,7 @@ export function videoEditorView(node: NodeView, models: ApiVideoModel[]) {
   const modelChoices = selectableModels.length
     ? [
       { value: '', label: '选择一个视频模型', disabled: true },
-      ...selectableModels.map((item) => ({ value: item.ref, ...videoModelSelectLabels(item), ...modelPriceDisplay(item.price, item.requestPrice), icon: item.icon || (item.ref.startsWith('route-video:') ? '✦' : undefined), iconUrl: modelBrandIcon(`${item.protocol} ${item.model}`), disabled: item.ready === false })),
+      ...selectableModels.map((item) => ({ value: item.ref, ...videoModelSelectLabels(item), ...modelPriceDisplay(item.price, item.requestPrice, item.priceDescription), icon: item.icon || (item.ref.startsWith('route-video:') ? '✦' : undefined), iconUrl: modelBrandIcon(`${item.protocol} ${item.model}`), disabled: item.ready === false })),
     ] satisfies FlowSelectOption[]
     : [{ value: '', label: '无可用模型', disabled: true }] satisfies FlowSelectOption[]
   return {

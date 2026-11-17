@@ -2,6 +2,8 @@ package domain
 
 import "backend/internal/modules/workflow/internal/task/contract"
 import "backend/internal/pkg/meter"
+import "backend/internal/pkg/rating"
+import "encoding/json"
 
 // NodeDTO 工作流中的一个任务节点。
 type NodeDTO struct {
@@ -88,13 +90,14 @@ type ModelPriceDTO struct {
 }
 
 type ImageModelDTO struct {
-	Capabilities *contract.ImageCapabilitiesDTO `json:"capabilities,omitempty"`
-	Price        *ModelPriceDTO                 `json:"price,omitempty"`
-	RequestPrice *ModelRequestPriceDTO          `json:"requestPrice,omitempty"`
-	Icon         string                         `json:"icon,omitempty"`
-	Ref          string                         `json:"ref"`
-	Name         string                         `json:"name"`
-	Ready        bool                           `json:"ready"`
+	PriceDescription *rating.Description            `json:"priceDescription,omitempty"`
+	Capabilities     *contract.ImageCapabilitiesDTO `json:"capabilities,omitempty"`
+	Price            *ModelPriceDTO                 `json:"price,omitempty"`
+	RequestPrice     *ModelRequestPriceDTO          `json:"requestPrice,omitempty"`
+	Icon             string                         `json:"icon,omitempty"`
+	Ref              string                         `json:"ref"`
+	Name             string                         `json:"name"`
+	Ready            bool                           `json:"ready"`
 }
 type ImageModelsDTO struct {
 	List    []ImageModelDTO `json:"list"`
@@ -221,15 +224,18 @@ type RunReq struct {
 
 // ModelDTO 可选模型(key 打码后返回)。
 type ModelDTO struct {
-	Price        *ModelPriceDTO        `json:"price,omitempty"`
-	RequestPrice *ModelRequestPriceDTO `json:"requestPrice,omitempty"`
-	ID           string                `json:"id,omitempty"` // 仅用户自配置模型有
-	Ref          string                `json:"ref"`          // 节点引用值:mock / platform:<id> / user:<id>
-	Name         string                `json:"name"`         // 展示名
-	Source       string                `json:"source"`       // builtin / platform / user
-	Base         string                `json:"base,omitempty"`
-	Model        string                `json:"model,omitempty"`
-	KeyMasked    string                `json:"keyMasked,omitempty"`
+	PriceDescription  *rating.Description     `json:"priceDescription,omitempty"`
+	ReferencePrice    *rating.Version         `json:"referencePrice,omitempty"`
+	ExecutionSettings *ModelExecutionSettings `json:"executionSettings,omitempty"`
+	Price             *ModelPriceDTO          `json:"price,omitempty"`
+	RequestPrice      *ModelRequestPriceDTO   `json:"requestPrice,omitempty"`
+	ID                string                  `json:"id,omitempty"` // 仅用户自配置模型有
+	Ref               string                  `json:"ref"`          // 节点引用值:mock / platform:<id> / user:<id>
+	Name              string                  `json:"name"`         // 展示名
+	Source            string                  `json:"source"`       // builtin / platform / user
+	Base              string                  `json:"base,omitempty"`
+	Model             string                  `json:"model,omitempty"`
+	KeyMasked         string                  `json:"keyMasked,omitempty"`
 	// 仅用户自配置模型：所属连接（同一地址与 Key 下的多个模型）、连接名称与系列/协议/能力配置。
 	ConnectionID   string             `json:"connectionId,omitempty"`
 	ConnectionName string             `json:"connectionName,omitempty"`
@@ -248,39 +254,51 @@ type TextModelSettings struct {
 	ThinkingBudget int    `json:"thinkingBudget,omitempty"`
 }
 
+// ModelExecutionSettings 是执行约束，调整计费模板不会覆盖这些字段。
+type ModelExecutionSettings struct {
+	MaxOutputTokens      int    `json:"maxOutputTokens,omitempty"`
+	OutputTokenParameter string `json:"outputTokenParameter,omitempty"`
+	SupportsTools        *bool  `json:"supportsTools,omitempty"`
+}
+
 // UserModelReq 新建/更新用户模型请求;更新时 Key 传空表示保持不变。
 // ConnectionID 指向已有连接时，Key 留空沿用该连接的 Key；地址、Key 与网关在同一连接内同步。
 type UserModelReq struct {
-	Name           string             `json:"name"`
-	Base           string             `json:"base"`
-	Model          string             `json:"model"`
-	Key            string             `json:"key"`
-	ConnectionID   string             `json:"connectionId,omitempty"`
-	ConnectionName string             `json:"connectionName,omitempty"`
-	Settings       *TextModelSettings `json:"settings,omitempty"`
+	ClearReferencePrice bool                    `json:"-"`
+	ReferencePrice      *rating.Version         `json:"referencePrice,omitempty"`
+	ExecutionSettings   *ModelExecutionSettings `json:"executionSettings,omitempty"`
+	Name                string                  `json:"name"`
+	Base                string                  `json:"base"`
+	Model               string                  `json:"model"`
+	Key                 string                  `json:"key"`
+	ConnectionID        string                  `json:"connectionId,omitempty"`
+	ConnectionName      string                  `json:"connectionName,omitempty"`
+	Settings            *TextModelSettings      `json:"settings,omitempty"`
 }
 
 // VideoModelDTO 可选视频模型(key 打码后返回)。
 type VideoModelDTO struct {
-	ExecutionKind  string                  `json:"executionKind,omitempty"`
-	Runtime        string                  `json:"runtime,omitempty"`
-	ConnectionName string                  `json:"connectionName,omitempty"`
-	Price          *ModelPriceDTO          `json:"price,omitempty"`
-	RequestPrice   *ModelRequestPriceDTO   `json:"requestPrice,omitempty"`
-	Icon           string                  `json:"icon,omitempty"`
-	ReferenceReady *bool                   `json:"referenceReady,omitempty"`
-	Modes          []contract.VideoModeDTO `json:"modes,omitempty"`
-	DefaultMode    string                  `json:"defaultMode,omitempty"`
-	Ready          bool                    `json:"ready"` // 基础配置已齐全，不代表已向厂商验证 Token 有效性
-	ConfigError    string                  `json:"configError,omitempty"`
-	ID             string                  `json:"id,omitempty"` // 仅用户自配置模型有
-	Ref            string                  `json:"ref"`          // 节点引用值:mock / platform:<服务商>:<id> / user:<id>
-	Name           string                  `json:"name"`         // 展示名
-	Source         string                  `json:"source"`       // builtin / platform / user
-	Protocol       string                  `json:"protocol"`     // 厂商协议(driver 标识)
-	Base           string                  `json:"base,omitempty"`
-	Model          string                  `json:"model,omitempty"`
-	KeyMasked      string                  `json:"keyMasked,omitempty"`
+	ReferencePrice   *rating.Version         `json:"referencePrice,omitempty"`
+	PriceDescription *rating.Description     `json:"priceDescription,omitempty"`
+	ExecutionKind    string                  `json:"executionKind,omitempty"`
+	Runtime          string                  `json:"runtime,omitempty"`
+	ConnectionName   string                  `json:"connectionName,omitempty"`
+	Price            *ModelPriceDTO          `json:"price,omitempty"`
+	RequestPrice     *ModelRequestPriceDTO   `json:"requestPrice,omitempty"`
+	Icon             string                  `json:"icon,omitempty"`
+	ReferenceReady   *bool                   `json:"referenceReady,omitempty"`
+	Modes            []contract.VideoModeDTO `json:"modes,omitempty"`
+	DefaultMode      string                  `json:"defaultMode,omitempty"`
+	Ready            bool                    `json:"ready"` // 基础配置已齐全，不代表已向厂商验证 Token 有效性
+	ConfigError      string                  `json:"configError,omitempty"`
+	ID               string                  `json:"id,omitempty"` // 仅用户自配置模型有
+	Ref              string                  `json:"ref"`          // 节点引用值:mock / platform:<服务商>:<id> / user:<id>
+	Name             string                  `json:"name"`         // 展示名
+	Source           string                  `json:"source"`       // builtin / platform / user
+	Protocol         string                  `json:"protocol"`     // 厂商协议(driver 标识)
+	Base             string                  `json:"base,omitempty"`
+	Model            string                  `json:"model,omitempty"`
+	KeyMasked        string                  `json:"keyMasked,omitempty"`
 }
 
 // VideoModelsResp 视频模型列表响应;Protocols 为已支持的厂商协议(供自配置下拉)。
@@ -415,14 +433,16 @@ type MemoryEntry struct {
 
 // RunDTO 一次运行的完整状态。
 type RunDTO struct {
-	VideoNodeID string                `json:"videoNodeId,omitempty"`
-	ID          string                `json:"id"`
-	Status      string                `json:"status"` // running / done / failed / stopped
-	StartedAt   string                `json:"startedAt"`
-	FinishedAt  string                `json:"finishedAt,omitempty"`
-	States      map[string]NodeRunDTO `json:"states"`
-	Logs        []LogEntry            `json:"logs"`
-	Memory      []MemoryEntry         `json:"memory,omitempty"`
+	AcceptedBilling map[string]map[string]rating.Version `json:"acceptedBilling,omitempty"`
+	FrozenExecution map[string]json.RawMessage           `json:"frozenExecution,omitempty"`
+	VideoNodeID     string                               `json:"videoNodeId,omitempty"`
+	ID              string                               `json:"id"`
+	Status          string                               `json:"status"` // running / done / failed / stopped
+	StartedAt       string                               `json:"startedAt"`
+	FinishedAt      string                               `json:"finishedAt,omitempty"`
+	States          map[string]NodeRunDTO                `json:"states"`
+	Logs            []LogEntry                           `json:"logs"`
+	Memory          []MemoryEntry                        `json:"memory,omitempty"`
 }
 
 // ImageGenerationDTO is server-owned; clients cannot forge task state.

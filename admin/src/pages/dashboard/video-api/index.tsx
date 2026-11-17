@@ -14,6 +14,7 @@ import RouteUpstreamDialog from './components/RouteUpstreamDialog'
 import { useVideoApi } from './logic/useVideoApi'
 import { mappingTone } from './logic/videoApiView'
 import styles from './styles/videoApi.module.css'
+import { billingHref } from '../../../utils/billingLinks'
 
 export default function VideoApiPage() {
   const view = useVideoApi()
@@ -61,7 +62,7 @@ export default function VideoApiPage() {
       >
         <table className={styles.table}><thead><tr><th>公开模型</th><th>映射分组</th><th>状态</th><th>更新时间</th><th data-sticky="end">操作</th></tr></thead>
           <tbody>{view.models.map(model => <tr key={model.id}>
-            <td><strong>{model.name}</strong><code>{model.id}</code></td>
+            <td><strong>{model.name}</strong><code>{model.id}</code><small title={model.priceDescription?.detail}>{model.priceDescription?.label ?? '未提供价格说明'}</small><a className={ui.linkButton} href={billingHref({ subject: model.routeRef, scope: 'retail' })}>查看对应分组售价</a></td>
             <td><strong>{model.routeName}</strong><small>{model.upstreamModel}</small>{model.ready ? <button type="button" className={styles.upstreamButton} onClick={() => view.openUpstream(model)} disabled={view.busy || view.loading} aria-label={`查看上游与价格 ${model.id}`}>查看上游与价格</button> : <small className={styles.unavailable}>请检查模型分组是否已启用</small>}</td>
             <td><StatusPill tone={mappingTone(model)}>{model.status}</StatusPill></td>
             <td><time>{model.updated}</time></td>

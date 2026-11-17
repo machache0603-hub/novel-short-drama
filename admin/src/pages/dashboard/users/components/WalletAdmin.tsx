@@ -2,6 +2,7 @@ import Drawer from '../../../../components/Drawer'
 import ui from '../../../../styles/ui.module.css'
 import { adminChargeStatus, adminMoney, type WalletAdminController } from '../logic/useWalletAdmin'
 import styles from '../styles/walletAdmin.module.css'
+import { fundsText } from '../../../../utils/billing'
 
 interface Props {
   ui: WalletAdminController
@@ -38,6 +39,11 @@ export default function WalletAdmin({ ui: wallet, canAdjust, canReconcile }: Pro
           {wallet.settlement && <button type="button" className={ui.btn} onClick={wallet.cancelSettlement}>取消结算</button>}
         </div>
         {wallet.error && <p className={styles.message} role="status">{wallet.error}</p>}
+      </section>
+      <section className={styles.block}>
+        <h3>资金记录 · 最近 100 条</h3>
+        <p className={ui.hint}>预留、扣款、释放和退款独立记账。释放预留不代表退款；超授权费用须核对，不能自动超扣。</p>
+        <div className={styles.list}>{wallet.account?.funds?.map(item => <article key={item.businessId}><div><b>{item.label}</b><small>{item.businessId} · {item.createdAt}</small><small>{fundsText(item)}</small></div></article>)}</div>
       </section>
       <section className={styles.block}>
         <h3>生成消费 · 最近 100 条</h3>

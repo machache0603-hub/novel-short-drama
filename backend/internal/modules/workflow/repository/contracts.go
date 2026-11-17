@@ -11,6 +11,8 @@ import (
 // WorkflowFile is the persisted aggregate for a workflow definition, memory pool,
 // current run and retained run history.
 type WorkflowFile struct {
+	// 全图旧入口受理但尚未归档的私有价格与执行快照，不通过画布保存请求接收。
+	AcceptedRuns    map[string]domain.RunDTO               `json:"acceptedRuns,omitempty"`
 	NodeSubmissions map[string]domain.NodeSubmissionRecord `json:"nodeSubmissions,omitempty"`
 	// 图片独立受理记录；PG 整图保存同样保留该命名空间，文件模式存放在 .node-image-submissions。
 	NodeImageSubmissions     map[string]domain.NodeSubmissionRecord `json:"nodeImageSubmissions,omitempty"`

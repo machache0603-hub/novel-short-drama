@@ -11,6 +11,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -74,6 +75,9 @@ func (c *Clients) WithClient(public bool, protocol contract.Protocol, client *ht
 	return &next
 }
 
+// ErrBlockedNetwork：地址只解析到内网、回环或保留地址（如本机代理 fake-ip 使用的 198.18.0.0/15），拨号被拒绝。
+var ErrBlockedNetwork = errors.New("ai endpoint resolves to a blocked network")
+
 // PublicOnlyClient 每次拨号都重新校验解析结果并直接连接已校验的公网 IP，
 // 阻断 DNS 重绑定和访问云元数据/内网；只允许同主机 HTTPS 重定向。
 func PublicOnlyClient(timeout time.Duration) *http.Client {
@@ -97,7 +101,7 @@ func PublicOnlyClientWithLookup(timeout time.Duration, lookup func(context.Conte
 					return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, net.JoinHostPort(item.IP.String(), port))
 				}
 			}
-			return nil, fmt.Errorf("ai endpoint resolves to a blocked network")
+			return nil, ErrBlockedNetwork
 		},
 		TLSHandshakeTimeout: 10 * time.Second,
 	}

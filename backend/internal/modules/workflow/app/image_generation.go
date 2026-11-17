@@ -52,7 +52,7 @@ func (s *service) ImageModels(ctx context.Context) (ImageModelsDTO, error) {
 			}
 		}
 		price := modelDisplayPrice(prices)
-		out.List = append(out.List, ImageModelDTO{Ref: "route-image:" + g.Model, Name: g.Name, Icon: g.Icon, Ready: g.Enabled && ready, Price: price, RequestPrice: requestPriceOnly(price), Capabilities: capabilities})
+		out.List = append(out.List, ImageModelDTO{Ref: "route-image:" + g.Model, Name: g.Name, Icon: g.Icon, Ready: g.Enabled && ready, Price: price, RequestPrice: requestPriceOnly(price), Capabilities: capabilities, PriceDescription: s.retailDescription(ctx, "route-image:"+g.Model, "image", prices)})
 	}
 	if len(out.List) > 0 {
 		out.Message = ""
@@ -124,7 +124,7 @@ func (s *service) prepareImageRequest(ctx context.Context, n NodeDTO, refs []Att
 		return nil, invalidImageConfiguration(err)
 	}
 	request := imagegen.RequestDTO{Prompt: prompt, Model: model, AspectRatio: params.AspectRatio, Resolution: params.Resolution, Quality: params.Quality}
-	admission, err := s.admitRoute("image", model)
+	admission, err := s.acceptRetailRoute(ctx, "image", model)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +205,13 @@ func (s *service) prepareImageRequest(ctx context.Context, n NodeDTO, refs []Att
 	admission.targets = eligible
 	params.Quality = request.Quality
 	prepared.request, prepared.limits = request, limits
-	prepared.quote = imageTargetQuote(admission.targets[0], request)
+	prepared.quote, err = imageTargetQuote(admission.targets[0], request)
+	if err != nil {
+		return nil, invalidImageConfiguration(err)
+	}
+	if err = s.authorizeLegacyQuote(ctx, &prepared.quote, admission, -1, -1, 0); err != nil {
+		return nil, invalidImageConfiguration(err)
+	}
 	ok = true
 	return prepared, nil
 }
@@ -237,6 +243,8 @@ func (s *service) startImageJob(spec imageJob) {
 	jobCtx = ctxutil.WithRequestID(jobCtx, spec.requestID)
 	jobCtx = withUsage(jobCtx, trace)
 	jobCtx = withAdmission(jobCtx, admission)
+	bindQuoteIdentity(jobCtx, job.ID, &initialQuote)
+	jobCtx = withBillingQuote(jobCtx, initialQuote)
 	trace.receipt(initialQuote)
 	trace.event("info", "已进入图片生成队列，等待可用并发名额")
 	workerCtx, workerDone, workerStarted := s.beginImageWorker(jobCtx, job.ID)

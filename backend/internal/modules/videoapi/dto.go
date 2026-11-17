@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/rating"
 )
 
 type Media struct {
@@ -29,16 +30,19 @@ type Request struct {
 }
 
 type Route struct {
-	Ref          string          `json:"ref"`
-	Name         string          `json:"name"`
-	Model        string          `json:"model"`
-	Capabilities json.RawMessage `json:"capabilities,omitempty"`
+	PriceDescription *rating.Description `json:"priceDescription,omitempty"`
+	Ref              string              `json:"ref"`
+	Name             string              `json:"name"`
+	Model            string              `json:"model"`
+	Capabilities     json.RawMessage     `json:"capabilities,omitempty"`
 }
 
 type Result struct{ AssetID, Mime, Name string }
 type Prepared struct {
-	Run     func(context.Context, func(string)) (Result, error)
-	Release func()
+	Billing         *rating.Settlement
+	FrozenExecution json.RawMessage
+	Run             func(context.Context, func(string)) (Result, error)
+	Release         func()
 }
 type Engine interface {
 	Routes(context.Context) ([]Route, error)
@@ -96,6 +100,8 @@ type Task struct {
 	Error       *TaskError `json:"error,omitempty"`
 }
 type taskRecord struct {
+	Billing         *rating.Settlement `json:"billing,omitempty"`
+	FrozenExecution json.RawMessage    `json:"frozenExecution,omitempty"`
 	Task
 	OwnerID       int64   `json:"ownerId"`
 	KeyID         string  `json:"keyId"`

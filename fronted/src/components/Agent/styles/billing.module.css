@@ -1,30 +1,43 @@
-/* 费用明细：覆盖在助手面板内的只读层，沿用面板主题变量 */
-.overlay {
-  position: absolute; inset: 0; z-index: 8;
-  display: flex; flex-direction: column;
-  background: var(--a-bg); border-radius: inherit;
-  color: var(--a-ink);
-}
-.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: 52px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--a-line); }
-.head strong { font-size: 14px; }
+/* 费用明细：覆盖在助手面板内的只读层，与设置页同一套头部、居中内容与卡片样式 */
+.overlay { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; border-radius: inherit; color: var(--a-ink); background: var(--a-bg); animation: sheetIn .16s cubic-bezier(.2, .8, .2, 1); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; height: 56px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--a-line); }
+.headTitle { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.headTitle small { color: var(--a-ink-3); font-size: 11px; }
+.headTitle strong { margin-top: 1px; font-size: 15px; font-weight: 600; }
 .close { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--a-ink-2); }
 .close:hover { background: var(--a-soft); color: var(--a-ink); }
 .close svg { width: 16px; height: 16px; }
-.hint { flex: none; margin: 10px 16px 0; color: var(--a-ink-3); font-size: 11.5px; line-height: 1.6; }
-.error { flex: none; margin: 8px 16px 0; padding: 7px 10px; border-radius: 8px; color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); font-size: 12px; }
-.body { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; padding: 12px 16px 16px; overflow: auto; }
-.empty { margin: 8px 16px; color: var(--a-ink-3); font-size: 12.5px; line-height: 1.7; }
-.summary { margin: 0; color: var(--a-ink-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.issue { margin: 0; padding: 6px 9px; border-radius: 8px; color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, transparent); font-size: 12px; line-height: 1.5; }
-.calls { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
-.calls li { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--a-line); border-radius: 12px; }
+.content { flex: 1; min-height: 0; padding: 16px 20px 20px; overflow: auto; overscroll-behavior: contain; }
+.page { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; width: 100%; max-width: 640px; margin-inline: auto; }
+.hint { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 10px 12px; border: 1px solid var(--a-line); border-radius: 12px; background: var(--a-side); color: var(--a-ink-2); font-size: 12px; line-height: 1.6; }
+.hint svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--a-ink-3); }
+.error { margin: 0; padding: 8px 11px; border-radius: 9px; color: var(--red); background: color-mix(in srgb, var(--red) 11%, transparent); font-size: 12px; }
+.empty { margin: 4px 2px; color: var(--a-ink-3); font-size: 12.5px; line-height: 1.7; }
+.summaryCard { display: flex; flex-direction: column; gap: 4px; padding: 13px 14px; border: 1px solid var(--a-line); border-radius: 14px; }
+.summary { margin: 0; color: var(--a-ink-2); font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.summary:first-child { color: var(--a-ink); font-weight: 500; }
+.issue { margin: 0; padding: 7px 10px; border-radius: 9px; color: var(--amber); background: color-mix(in srgb, var(--amber) 11%, transparent); font-size: 12px; line-height: 1.55; }
+.sectionTitle { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; color: var(--a-ink-3); font-size: 11.5px; font-weight: 500; }
+.sectionTitle span { min-width: 18px; padding: 0 6px; border-radius: 99px; color: var(--a-ink-2); background: var(--a-soft); font-size: 11px; line-height: 18px; text-align: center; }
+.calls { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.calls li { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--a-line); border-radius: 14px; }
 .callTitle { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0; font-size: 12.5px; }
+.callTitle strong { font-weight: 600; }
 .callTitle span { color: var(--a-ink-3); font-size: 11px; }
-.calls dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 0; font-size: 12px; line-height: 1.5; }
+.calls dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; margin: 0; padding-top: 8px; border-top: 1px solid var(--a-line); font-size: 12px; line-height: 1.5; }
 .calls dt { color: var(--a-ink-3); }
 .calls dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ids { font-family: var(--mono, monospace); font-size: 11px; }
-.foot { display: flex; justify-content: flex-end; flex: none; padding: 10px 16px; border-top: 1px solid var(--a-line); }
-.foot button { height: 30px; padding: 0 12px; border: 1px solid var(--a-line); border-radius: 8px; background: transparent; color: var(--a-ink-2); font-size: 12px; }
-.foot button:hover:not(:disabled) { color: var(--a-ink); background: var(--a-soft); }
-.foot button:disabled { opacity: .55; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 10px 16px 12px 20px; border-top: 1px solid var(--a-line); }
+.foot span { min-width: 0; color: var(--a-ink-3); font-size: 11px; }
+.foot button { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 13px; border: 1px solid var(--a-line); border-radius: 9px; background: transparent; color: var(--a-ink); font-size: 12px; }
+.foot button svg { width: 14px; height: 14px; color: var(--a-ink-3); }
+.foot button:hover:not(:disabled) { background: var(--a-soft); }
+.foot button:disabled { opacity: .55; cursor: default; }
+@container agent (max-width: 599px) {
+  .content { padding: 14px; }
+  .foot span { display: none; }
+  .foot { justify-content: flex-end; }
+}
+@keyframes sheetIn { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .overlay { animation: none; } }

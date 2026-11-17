@@ -15,9 +15,11 @@ import { useMyModels } from './useMyModels'
 import { PERSONAL_HINT } from './myModels'
 import { useThreadBilling } from './useThreadBilling'
 import { useAgentAccount } from './useAgentAccount'
-
-// 模型菜单里打开“我的模型”管理的特殊选项（不是模型引用）。
-export const MANAGE_MODELS = '__manage_my_models__'
+import { useModelMenu } from './useModelMenu'
+import { usePopover } from './usePopover'
+import { modelMenuView } from './modelMenu'
+import { tokenUsage } from './tokenUsage'
+import { microsText } from '../../../utils/billing'
 import { filterThreadsByTitle, foreignThread, groupThreads, threadCanvasLabel } from './threads'
 
 const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width', FLOAT_KEY = 'mojian-agent-float', SIDEBAR_KEY = 'mojian-agent-sidebar', SIDEBAR_WIDTH_KEY = 'mojian-agent-sidebar-width'
@@ -69,8 +71,14 @@ export function useAgentSession(registration: AgentRegistration) {
   const myModels = useMyModels(ref => { if (ref) setModel(ref); void load() })
   // 费用明细（只读诊断）：代看时接口不对管理员开放该路径，不提供入口。
   const billing = useThreadBilling(thread, catalog?.models ?? [])
-  const account = useAgentAccount({ modelsOpen: myModels.open, showModels: myModels.show,
-    closeOtherMenus: () => { setMenuOpen(false); setHistoryOpen(false) }, requestLeave: registration.requestLeave })
+  // 输入区左下角的“+”菜单（附带页面、引用任务）与模式菜单；对话列表每行的“⋯”菜单（重命名、删除）。
+  const plusMenu = usePopover('plus'), modeMenu = usePopover('mode'), rowPop = usePopover('row')
+  const [rowMenuId, setRowMenuId] = useState<string | null>(null)
+  const [hour] = useState(() => new Date().getHours())
+  // 输入区的模型上拉菜单；“管理我的模型”进入设置页的“我的模型”，关闭设置后回到模型按钮。
+  const modelMenu = useModelMenu({ disabled: busy, onPick: ref => selectModel(ref), onManage: isAdminView() ? undefined : back => account.showModels(back) })
+  const account = useAgentAccount({ models: myModels,
+    closeOtherMenus: () => { setMenuOpen(false); setHistoryOpen(false); modelMenu.close(); plusMenu.close(); modeMenu.close(); rowPop.close() }, requestLeave: registration.requestLeave })
   const toggle = useCallback(() => { setOpened(value => !value); void load() }, [load])
   const open = useCallback(() => { setOpened(true); void load() }, [load])
   function setDocked(value: boolean) { setDockedState(value); writePreference(DOCKED_KEY, value ? '1' : null) }
@@ -221,22 +229,24 @@ export function useAgentSession(registration: AgentRegistration) {
   }
   const chosenModel = catalog?.models.find(item => item.ref === model)
   // 模型菜单分“网站模型 / 我的模型”；管理员代看时使用管理员本人的模型，不提供管理入口（被查看用户的数据只读）。
-  const modelOptions = [...(catalog?.models.map(item => ({ ref: item.ref, name: modelLabel(item), group: item.source === 'user' ? '我的模型' : '网站模型' })) ?? []),
-    ...(isAdminView() ? [] : [{ ref: MANAGE_MODELS, name: '＋ 管理我的模型…', group: '我的模型' }])]
+  const canManageModels = !isAdminView()
+  const menuView = modelMenuView(catalog?.models ?? [], modelMenu.query, canManageModels, modelMenu.expanded, model)
   const personalModel = chosenModel?.source === 'user'
+  const freeModel = chosenModel?.priceDescription?.status === 'free'
+  const unpricedModel = !personalModel && chosenModel?.priceDescription?.status === 'unpriced'
   const canOperate=!registration.readOnlyReason&&!!chosenModel?.capabilities.tools
   const pendingConfirmation=cards.some(card=>card.status==='preview')
   const visibleMessages=thread?.messages.filter(message=>message.role!=='tool')??[]
-  function selectModel(ref:string) { if (ref === MANAGE_MODELS) { if (!isAdminView()) myModels.show(); return } setModel(ref);if(!catalog?.models.find(item=>item.ref===ref)?.capabilities.tools)setMode('ask') }
+  function selectModel(ref:string) { setModel(ref);if(!catalog?.models.find(item=>item.ref===ref)?.capabilities.tools)setMode('ask') }
   const available = !isAdminView() && feed.balance ? Number(feed.balance.available) : catalogAvailable
-  const noBalance = chosenModel?.source !== 'user' && available !== null && available <= 0
+  const noBalance = !personalModel && !freeModel && available !== null && available <= 0
   const costLimit = catalog?.costLimitMicros ?? 0, threadCost = thread?.costMicros ?? 0
   // 对话费用上限只约束网站模型；我的模型不产生本站费用，不受限制（服务器同样按来源判断）。
-  const atCostLimit = !!thread && !personalModel && costLimit > 0 && threadCost >= costLimit
+  const atCostLimit = !!thread && !personalModel && !freeModel && costLimit > 0 && threadCost >= costLimit
   const budget = inputBudget(input)
-  const canSend = !!model && !!input.trim() && !busy && !noBalance && !budget.over && !foreign && !atCostLimit
+  const canSend = !!model && !!input.trim() && !busy && !noBalance && !unpricedModel && !budget.over && !foreign && !atCostLimit
   async function send(content = input, modeOverride?: string) {
-    if (busy || active.current || !model || !content.trim() || noBalance || inputBudget(content).over || foreign || atCostLimit) return
+    if (busy || active.current || !model || !content.trim() || noBalance || unpricedModel || inputBudget(content).over || foreign || atCostLimit) return
     source.current.highlight?.(null)
     setBusy(true); setNotice(null); setLive([]); setWriting(false); setInput(''); setCards([]); setHistoryOpen(false); setOpenStep(null); followLatest()
     const target = source.current, session = { controller: new AbortController(), threadId: '', scope: target.scope }
@@ -307,12 +317,15 @@ export function useAgentSession(registration: AgentRegistration) {
   const mentionQuery = mentionClosed === input ? undefined : /@([^@\n]*)$/.exec(input)?.[1]
   const mentions = mentionQuery === undefined ? [] : (registration.mentions?.() ?? []).filter(item => item.title.includes(mentionQuery) || item.id.includes(mentionQuery)).slice(0, 12)
   function pickMention(index: number) { const item = mentions[index]; if (item) setInput(value => value.replace(/@[^@\n]*$/, `@${item.title}(${item.id}) `)); inputEl.current?.focus() }
-  // Esc 一次只关最上面的一层：删除确认 → @ 引用菜单 → 对话历史 / 更多菜单 → 展开的步骤 → 面板。
+  // Esc 一次只关最上面的一层：设置 / 余额 → 费用明细 → 模型菜单 → 删除确认 → @ 引用菜单 → 对话历史 / 更多菜单 → 展开的步骤 → 面板。
   function escape() {
     if (!opened) return
     if (account.escape()) return
     if (billing.open) { billing.hide(); return }
-    if (myModels.open) { if (myModels.form) myModels.cancelForm(); else myModels.hide(); return }
+    if (modelMenu.open) { modelMenu.close(true); return }
+    if (plusMenu.open) { plusMenu.close(true); return }
+    if (modeMenu.open) { modeMenu.close(true); return }
+    if (rowPop.open) { rowPop.close(true); return }
     if (confirmDelete) { cancelDelete(); return }
     if (mentions.length) { setMentionClosed(input); return }
     if (historyOpen) { setHistoryOpen(false); return }
@@ -414,11 +427,17 @@ export function useAgentSession(registration: AgentRegistration) {
   // 费用：本对话累计与上限；到 80% 变色提醒，到上限后只能新建对话。
   // 已结算与待核对分开显示：待核对是缺少真实用量或超出报价时保留的预留金额，不是已扣费用。
   const { pending: pendingCost, settled: settledCost, unknown: legacyCost } = conversationCosts(thread)
-  const yuan = (micros: number) => (micros / 1000000).toFixed(6)
-  const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 已结算 ¥${yuan(settledCost)}${pendingCost > 0 ? ` · 待核对 ¥${yuan(pendingCost)}` : ''}${legacyCost > 0 ? ` · 历史未拆分 ¥${yuan(legacyCost)}` : ''}${costLimit?` / 上限 ¥${(costLimit/1000000).toFixed(2)}`:''}${personalModel ? ' · 我的模型不扣本站余额' : ''}`
+  const yuan = (micros: number) => microsText(micros).slice(1)
+  const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 已结算 ¥${yuan(settledCost)}${pendingCost > 0 ? ` · 待核对 ¥${yuan(pendingCost)}` : ''}${legacyCost > 0 ? ` · 历史未拆分 ¥${yuan(legacyCost)}` : ''}${costLimit?` / 上限 ${microsText(costLimit)}`:''}${personalModel ? ' · 我的模型不扣本站余额' : ''}`
   const costWarn = costLimit > 0 && threadCost >= costLimit * 0.8
-  const composerHint = budget.over || budget.near ? budgetHint(budget) : foreign ? '其他画布的对话只能查看' : atCostLimit ? '本对话已达费用上限，请新建对话' : noBalance ? '余额不足' : 'Enter 发送 · Shift+Enter 换行 · @ 引用任务'
-  const hintWarn = budget.over || atCostLimit || noBalance
+  const composerHint = budget.over || budget.near ? budgetHint(budget) : foreign ? '其他画布的对话只能查看' : unpricedModel ? '当前模型未定价，请重选模型或联系管理员' : atCostLimit ? '本对话已达费用上限，请新建对话' : noBalance ? '余额不足' : 'Enter 发送 · Shift+Enter 换行 · @ 引用任务'
+  const hintWarn = budget.over || atCostLimit || noBalance || unpricedModel
+  // 不能发送或接近长度上限的原因只放在发送按钮的提示里，不在输入区显示提醒行。
+  const sendTitle = budget.over || budget.near || foreign || unpricedModel || atCostLimit || noBalance ? composerHint : '发送（Enter）'
+  // 输入区的上下文用量圆环：本对话上游报告的 Token 用量与当前模型上下文上限。
+  const tokens = tokenUsage(thread?.messages ?? [], chosenModel?.capabilities.maxContext ?? 0)
+  // 头部费用标签：本对话合计（我的模型不扣本站余额）；完整说明在提示与无障碍名称中，可点开费用明细。
+  const costShort = `${isAdminView() ? '管理员本人费用 · ' : ''}${personalModel ? '我的模型不扣本站余额' : `¥${yuan(threadCost)}${costLimit ? ` / ${microsText(costLimit)}` : ''}`}`
   // 提示条：到费用上限但没有其他提示时，也给出“新建对话”。
   const shownNotice: AgentNotice | null = notice ?? (atCostLimit && !foreign ? { kind: 'rejected', text: '本对话已达到费用上限，请新建对话继续', code: LIMIT_CODES[0] } : null)
   const noticeContinue = shownNotice?.kind === 'interrupted' && !isLimitCode(shownNotice.code) && !busy && !foreign
@@ -461,6 +480,18 @@ export function useAgentSession(registration: AgentRegistration) {
     steps: segment.ids.flatMap(id => { const card = cardOf.get(id); return card && !card.preview ? [stepOf(card.call, card)] : [] }),
     previews: segment.ids.flatMap(id => { const card = cardOf.get(id); return card?.preview ? [previewOf(card)] : [] }) })
   const thinking = busy && !writing
+  // 空对话：按时段问候（带昵称），问候语与输入框居中，示例显示在输入框下方。
+  const isEmpty = !thread?.messages.length && !busy
+  const greetingName = account.available && !account.viewOnly && account.name !== '我的账户' ? `，${account.name}` : ''
+  const greeting = `${hour < 6 ? '夜深了' : hour < 11 ? '早上好' : hour < 13 ? '中午好' : hour < 18 ? '下午好' : '晚上好'}${greetingName}`
+  const modeLabel = mode === 'operate' ? '操作画布' : '问答'
+  const operateHint = registration.readOnlyReason || (canOperate ? '修改前先给出预览，确认后才应用' : '当前模型不支持工具调用，只能问答')
+  function pickMode(next: string) { setMode(next); modeMenu.close(true) }
+  function toggleContextFromMenu() { setContext(value => !value); plusMenu.close(true) }
+  // “引用画布任务”：在输入末尾插入 @，打开 @ 引用菜单。
+  function insertMention() { setInput(value => value + (value && !/\s$/.test(value) ? ' @' : '@')); setMentionClosed(null); plusMenu.close(); requestAnimationFrame(() => inputEl.current?.focus()) }
+  function openRowMenu(id: string, el: HTMLButtonElement) { if (rowPop.open && rowMenuId === id) { rowPop.close(); return } setRowMenuId(id); rowPop.setTrigger(el); rowPop.show() }
+  function rowAction(action: () => void) { rowPop.close(); action() }
   const canLocate = !!registration.locate
   function hoverPreview(ids: string[] | null) { source.current.highlight?.(ids?.length ? ids : null) }
   function locatePreview(ids: string[]) { if (ids.length) source.current.locate?.(ids, panel.current?.getBoundingClientRect()) }
@@ -473,7 +504,10 @@ export function useAgentSession(registration: AgentRegistration) {
     current: groups.current, other: groups.other, count: allThreads.length, limit: threadLimit, nearLimit: allThreads.length >= threadLimit - 10, currentCanvas }
   // 费用明细从“···”菜单打开：先收起菜单，再只读读取诊断。
   function openBilling() { setMenuOpen(false); billing.show() }
-  return { account, resetAccountLayout, billing, showBilling: !!thread && !isAdminView(), openBilling, opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, liveView, rows, thinking, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? `${modelLabel(chosenModel)}${personalModel ? `。${PERSONAL_HINT}` : ''}` : '请选择文本模型', myModels, personalModel, historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, reset, input, setInput, busy, notice: shownNotice, noticeContinue, noticeNew, noticeDismissible, dismissNotice, foreignInfo, openOriginCanvas, mode, setMode, context, setContext, cards, canSend, noBalance, composerHint, hintWarn, costWarn, send, stop, decide, undo, repreview, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+  // 左栏（含底部账户区）隐藏时，从“···”菜单进入设置页，仍可切到个人信息与我的模型。
+  function openSettings() { setMenuOpen(false); account.showSettings() }
+  const modelTitle = chosenModel ? [modelLabel(chosenModel), chosenModel.priceDescription?.detail, personalModel ? PERSONAL_HINT : ''].filter(Boolean).join('。') : '请选择文本模型'
+  return { account, resetAccountLayout, billing, showBilling: !!thread && !isAdminView(), openBilling, openSettings, opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, isEmpty, greeting, modeLabel, operateHint, pickMode, plusMenu, modeMenu, rowPop, rowMenuId, openRowMenu, rowAction, toggleContextFromMenu, insertMention, canMention: !!registration.mentions, liveView, rows, thinking, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle, myModels, personalModel, modelMenu, modelMenuView: menuView, canManageModels, historyOpen, toggleHistory, closeHistory, catalog, model, setModel:selectModel, thread, threads, history, openThread, reset, input, setInput, busy, notice: shownNotice, noticeContinue, noticeNew, noticeDismissible, dismissNotice, foreignInfo, openOriginCanvas, mode, setMode, context, setContext, cards, canSend, noBalance, composerHint, hintWarn, costWarn, send, stop, decide, undo, repreview, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,costShort,sendTitle,tokens,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
     showJump, jumpToLatest, onMessagesScroll, threadView, threadQuery, changeThreadQuery, searchKey, renaming, startRename, setRenameTitle, commitRename, renameKey, confirmDelete, askDelete, cancelDelete, removeThread, canvasLabel: threadCanvasLabel,
     setPanel: (el: HTMLElement | null) => { panel.current = el; if (el) applyGeometry(el) }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }

@@ -7,68 +7,50 @@ import StatusPill from '../../../components/StatusPill'
 import { usePermissions } from '../../../hooks/usePermissions'
 import ui from '../../../styles/ui.module.css'
 import { useTextProviders } from './logic/useTextProviders'
-import { EFFORT_OPTIONS, FAMILY_OPTIONS, GATEWAY_OPTIONS, PROTOCOL_OPTIONS, THINKING_OPTIONS, TOGGLE_OPTIONS, protocolLabel, toggleOf } from './logic/textSettings'
+import { protocolLabel } from './logic/textSettings'
+import ProviderConnection from './components/ProviderConnection'
+import ProviderModels from './components/ProviderModels'
+import ProviderPricing from './components/ProviderPricing'
 import styles from './styles/textProviders.module.css'
+import setup from './styles/providerSetup.module.css'
 
 export default function TextModelsPage() {
   const view = useTextProviders()
   const { can } = usePermissions()
   return <section className={styles.page} aria-labelledby="text-providers-title">
     <div className={styles.head}>
-      <div><h2 id="text-providers-title">文本服务商</h2><p>配置文本接口地址、Key 与模型；按上游实际提供的接口选择模型系列与协议（Chat Completions、Responses、Anthropic Messages）</p></div>
+      <div><h2 id="text-providers-title">文本服务商</h2><p>选择系列与协议，填写 URL 和 Key，获取模型并逐个设置计价方式。</p></div>
       <button type="button" className={`${ui.btn} ${ui.primary}`} onClick={view.create} disabled={view.loading || view.busy || !can('providers.edit')}><Icon name="plus" size={15} />添加服务商</button>
     </div>
-    <p className={ui.notice}>API 地址和 Key 只保存在后端。服务商保存后默认停用；启用后还需到“模型分组”创建并启用文本路由组，用户端才会看到分组名称。已有工作流仍使用它保存的模型引用。</p>
-    {view.error && <ErrorBanner message={view.error} />}
-    {view.message && <p className={ui.success} role="status">{view.message}</p>}
-    {view.loading ? <EmptyState kind="loading" title="正在读取文本服务商…" />
-      : view.items.length === 0 ? <EmptyState title="尚未添加文本服务商" description="点击“添加服务商”配置 DeepSeek 的 API 地址、Key 和模型 ID。" />
-        : <div className={styles.list}>{view.items.map(item => <article key={item.id}>
-          <div className={styles.row}><h3>{item.name}</h3><StatusPill tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? '已启用' : '已停用'}</StatusPill></div>
-          <p className={styles.base}>{item.base}</p>
-          <small>API Key：{item.keyMasked || '未配置'}</small>
-          <div className={styles.tags}>{item.models.map(model => { const e = item.effective?.[model]; return <span key={model} title={e?.error || ''} data-error={!!e?.error}>{model}{e && <small>{protocolLabel(e.protocol)}{e.tools ? ' · 工具' : ' · 仅问答'}{e.vision ? ' · 图片' : ''}{e.error ? ' · 配置无效' : ''}</small>}</span> })}</div>
-          <div className={styles.actions}>
-            <ModelPricing kind="text" id={item.id} name={item.name} />
-            <button type="button" disabled={view.busy || !can('providers.edit')} onClick={() => view.edit(item)}>编辑配置</button>
-            <button type="button" disabled={view.busy || !can('providers.toggle')} onClick={() => view.toggle(item)}>{item.enabled ? '停用' : '启用'}</button>
-          </div>
-        </article>)}</div>}
-    {view.open && <Drawer
-      title={view.editing ? '编辑文本服务商' : '添加文本服务商'}
-      titleId="text-provider-form-title"
-      eyebrow="服务商与价格 · 文本"
-      onDismiss={view.close}
-      closeLabel="关闭服务商表单"
-      busy={view.busy}
-      footer={<><button type="button" className={ui.btn} disabled={view.busy} onClick={view.close}>取消</button><button type="button" className={`${ui.btn} ${ui.primary}`} disabled={view.busy} onClick={view.save}>{view.busy ? '保存中…' : '保存配置'}</button></>}
-    >
-      <div className={styles.form}>
-        <fieldset disabled={view.busy}>
-          <label>服务商名称<input value={view.form.name} maxLength={100} onChange={(event) => view.change('name', event.target.value)} placeholder="DeepSeek" /></label>
-          <label>API 地址<input type="url" value={view.form.base} onChange={(event) => view.change('base', event.target.value)} placeholder="https://api.deepseek.com/v1" /></label>
-          <label>API Key<input type="password" autoComplete="new-password" value={view.form.key} onChange={(event) => view.change('key', event.target.value)} placeholder={view.editing ? '留空保留原密钥' : '填写 DeepSeek API Key'} /></label>
-          <label>模型 ID（逗号分隔）<input value={view.modelsText} onChange={(event) => view.setModelsText(event.target.value)} placeholder="deepseek-chat" /></label>
-          <small>只填写你已开通的模型 ID。当前常用 DeepSeek 型号：</small>
-          <div className={styles.suggestions}>{view.availableModels.map((model) => <button key={model} type="button" onClick={() => view.addModel(model)}>{model}</button>)}</div>
-          <div className={styles.settings} role="group" aria-label="服务商默认">
-            <label>默认模型系列<select value={view.form.settings.family ?? ''} onChange={(event) => view.changeDefault('family', event.target.value)}>{FAMILY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-            <label>默认接口协议<select value={view.form.settings.protocol ?? ''} onChange={(event) => view.changeDefault('protocol', event.target.value)}>{PROTOCOL_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-            <label>网关兼容<select value={view.form.settings.gateway ?? ''} onChange={(event) => view.changeDefault('gateway', event.target.value)}>{GATEWAY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-          </div>
-          <small>协议按上游实际接口选择，不按域名或型号名称推断；未选择时保持原有规则（Anthropic 官方地址走 Messages，其余走 Chat Completions）。同一地址和 Key 可为不同型号选择不同系列与协议。</small>
-          {view.formModels.map(model => { const m = view.form.modelSettings[model] ?? {}; return <fieldset key={model} className={styles.modelSettings}>
-            <legend>{model}</legend>
-            <label>系列<select value={m.family ?? ''} onChange={(event) => view.changeModel(model, 'family', event.target.value)}>{FAMILY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-            <label>协议<select value={m.protocol ?? ''} onChange={(event) => view.changeModel(model, 'protocol', event.target.value)}>{PROTOCOL_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-            <label>工具<select value={toggleOf(m.tools)} onChange={(event) => view.changeModel(model, 'tools', event.target.value)}>{TOGGLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-            <label>图片<select value={toggleOf(m.vision)} onChange={(event) => view.changeModel(model, 'vision', event.target.value)}>{TOGGLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-            <label>思考强度<select value={m.effort ?? ''} onChange={(event) => view.changeModel(model, 'effort', event.target.value)}>{EFFORT_OPTIONS.map(o => <option key={o} value={o}>{o || '默认'}</option>)}</select></label>
-            <label>思考模式<select value={m.thinking ?? ''} onChange={(event) => view.changeModel(model, 'thinking', event.target.value)}>{THINKING_OPTIONS.map(o => <option key={o} value={o}>{o || '默认'}</option>)}</select></label>
-            {m.thinking === 'enabled' && <label>思考预算<input type="number" inputMode="numeric" min={1024} max={200000} step={1024} value={m.thinkingBudget ?? ''} placeholder="1024 以上" onChange={(event) => view.changeModel(model, 'thinkingBudget', event.target.value)} /></label>}
-          </fieldset> })}
-        </fieldset>
-        {view.error && <p className={styles.error} role="alert">{view.error}</p>}
+    <p className={ui.notice}>接入与计费可在同一处完成。新型号自动建立单渠道分组，未定价不会外呼；已有型号的分组、售价和渠道不会被自动覆盖。</p>
+    {view.error && !view.open && <ErrorBanner message={view.error} />}
+    {view.message && !view.open && <p className={ui.success} role="status">{view.message}</p>}
+    {view.loading ? <EmptyState kind="loading" title="正在读取文本服务商…" /> : view.items.length === 0 ? <EmptyState title="尚未添加文本服务商" description="支持 OpenAI、Anthropic、DeepSeek 和兼容接口。填写 URL 和 Key 后可读取模型目录。" /> : <div className={styles.list}>{view.items.map(item => <article key={item.id}>
+      <div className={styles.row}><h3>{item.name}</h3><StatusPill tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? '已启用' : '已停用'}</StatusPill></div>
+      <p className={styles.base}>{item.base}</p><small>API Key：{item.keyMasked || '未配置'}</small>
+      <div className={styles.tags}>{item.models.map(model => <span key={model} title={item.effective?.[model]?.error || ''} data-error={!!item.effective?.[model]?.error}>{model}{item.effective?.[model] && <small>{protocolLabel(item.effective[model].protocol)}{item.effective[model].tools ? ' · 工具' : ' · 仅问答'}{item.effective[model].vision ? ' · 图片' : ''}{item.effective[model].error ? ' · 配置无效' : ''}</small>}</span>)}</div>
+      <div className={styles.actions}>
+        <button type="button" className={`${ui.btn} ${ui.primary}`} onClick={() => view.manage(item)}>模型与计费</button>
+        <button type="button" disabled={view.busy || !can('providers.edit')} onClick={() => view.edit(item)}>编辑配置</button>
+        <button type="button" disabled={view.busy || !can('providers.toggle')} onClick={() => view.toggle(item)}>{item.enabled ? '停用' : '启用'}</button>
+        <details className={setup.more}><summary>更多</summary><ModelPricing kind="text" id={item.id} name={item.name} /></details>
+      </div>
+    </article>)}</div>}
+    {view.open && <Drawer title={view.editing ? '编辑文本服务商' : '添加文本服务商'} titleId="text-provider-form-title" eyebrow="服务商与价格 · 文本" size="xl" onDismiss={view.close} closeLabel="关闭服务商表单" busy={view.busy} footer={view.step === 'pricing' ? <button type="button" className={ui.btn} disabled={view.busy} onClick={view.close}>完成</button> : <>
+      <button type="button" className={ui.btn} disabled={view.busy} onClick={view.close}>取消</button>
+      {view.step === 'connection' ? <><button type="button" className={ui.btn} disabled={view.busy || view.fetching} onClick={() => view.setStep('models')}>手动填写模型</button><button type="button" className={`${ui.btn} ${ui.primary}`} disabled={view.busy || view.fetching || !can('providers.sync')} onClick={view.fetchModels}>{view.fetching ? '正在获取…' : '获取模型并继续'}</button></> : <>
+        <button type="button" className={ui.btn} disabled={view.busy || !can('providers.edit')} onClick={view.saveOnly}>仅保存连接</button>
+        <button type="button" className={`${ui.btn} ${ui.primary}`} disabled={view.busy || view.fetching || !view.formModels.length || !can('providers.edit') || !can('providers.toggle') || !can('routes.edit') || !can('routes.toggle')} onClick={view.saveAndSetup}>{view.busy ? '正在接入…' : '保存并接入所选模型'}</button>
+      </>}
+    </>}>
+      <div className={`${styles.form} ${setup.form}`}>
+        <nav className={setup.steps} aria-label="服务商配置步骤"><button type="button" aria-current={view.step === 'connection' ? 'step' : undefined} disabled={view.busy} onClick={() => view.setStep('connection')}>1 连接配置</button><button type="button" aria-current={view.step === 'models' ? 'step' : undefined} disabled={view.busy} onClick={() => view.setStep('models')}>2 选择模型</button><button type="button" aria-current={view.step === 'pricing' ? 'step' : undefined} disabled={view.busy || !view.setupProvider} onClick={() => view.setStep('pricing')}>3 计价设置</button></nav>
+        {view.error && <ErrorBanner message={view.error} />}
+        {view.catalogError && <ErrorBanner message={view.catalogError} />}
+        {view.message && <p className={ui.success} role="status">{view.message}</p>}
+        {view.step === 'pricing' && view.setupProvider ? <ProviderPricing provider={view.setupProvider} onChanged={view.providerChanged} disabled={view.busy} /> : <fieldset disabled={view.busy}>
+          {view.step === 'connection' ? <ProviderConnection view={view} /> : <ProviderModels view={view} />}
+        </fieldset>}
       </div>
     </Drawer>}
   </section>

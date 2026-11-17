@@ -2,6 +2,7 @@ package domain
 
 import (
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 	"context"
 	"time"
 )
@@ -226,10 +227,11 @@ type BrowserPoolAccount struct {
 }
 
 type BrowserPoolBilling struct {
-	Price     string       `json:"price"`
-	Ready     bool         `json:"ready"`
-	Finalized bool         `json:"finalized"`
-	Usage     *meter.Usage `json:"usage,omitempty"`
+	Plan      *rating.Version `json:"plan,omitempty"`
+	Price     string          `json:"price"`
+	Ready     bool            `json:"ready"`
+	Finalized bool            `json:"finalized"`
+	Usage     *meter.Usage    `json:"usage,omitempty"`
 }
 
 type BrowserPoolAccountUpdate struct {
@@ -261,10 +263,12 @@ type BrowserPoolAccountDTO struct {
 }
 
 type BrowserPoolDTO struct {
-	StatisticsSince       string `json:"statisticsSince,omitempty"`
-	StatisticsUntil       string `json:"statisticsUntil,omitempty"`
-	StatisticsError       string `json:"statisticsError,omitempty"`
-	UnattributedSuccesses int    `json:"unattributedSuccesses,omitempty"`
+	PriceDescriptions     map[string]rating.Description `json:"priceDescriptions,omitempty"`
+	PricedModels          []string                      `json:"pricedModels,omitempty"`
+	StatisticsSince       string                        `json:"statisticsSince,omitempty"`
+	StatisticsUntil       string                        `json:"statisticsUntil,omitempty"`
+	StatisticsError       string                        `json:"statisticsError,omitempty"`
+	UnattributedSuccesses int                           `json:"unattributedSuccesses,omitempty"`
 	BrowserPoolSettings
 	Timezone  string                  `json:"timezone"`
 	NextReset string                  `json:"nextReset"`

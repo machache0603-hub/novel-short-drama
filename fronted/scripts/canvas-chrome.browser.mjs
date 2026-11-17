@@ -30,6 +30,7 @@ const server = createServer(async (req, res) => {
       if (path === `/api/workflows/${workflowId}/canvas` || path === `/api/workflows/${workflowId}`) return json({ workflow: graph, historyIndexed: true })
       if (path === '/api/agent/skills') return json({ available: '100', models: [{ ref: 'test', name: '验收模型', source: 'platform', capabilities: { tools: true }, inputPrice: '1', outputPrice: '2' }], defaultModel: 'test', skills: [], tools: [], costLimitMicros: 1000000 })
       if (path === '/api/agent/threads') return json([])
+      if (path === '/api/billing/settlements') return json({ list: [], page: 1, pageSize: 20, total: 0 })
       if (path.endsWith('/image-models')) return json({ list: [] })
       if (path.endsWith('/video-models')) return json({ list: [], protocols: [] })
       if (path.endsWith('/task-defaults')) return json({ revision: 0, items: {} })
@@ -61,12 +62,12 @@ try {
   assert.deepEqual(topRight, [], 'top-right corner must stay free for task blocks')
   checks.push('top-right corner has no balance badge, more menu, theme toggle or search box')
 
-  // 余额不足只在左上角浮动条给出提醒，点击打开余额面板
+  // 左上角浮动条只有画布切换、运行状态与保存失败提醒：不显示余额提醒和 Ctrl K 按钮（余额在命令窗口与助手账户菜单中）
   const bar = page.getByLabel('画布顶部工具栏', { exact: true })
-  await bar.getByRole('button', { name: '余额不足', exact: true }).click()
-  const wallet = page.getByRole('dialog', { name: '我的余额', exact: true }); await wallet.waitFor()
-  await wallet.getByRole('button', { name: '关闭余额面板', exact: true }).click(); assert.equal(await wallet.count(), 0)
-  checks.push('low balance shows a chip in the top-left bar that opens the wallet panel')
+  assert.equal(await bar.getByRole('button', { name: /余额不足|账单待核对/ }).count(), 0)
+  assert.equal(await bar.getByRole('button', { name: /打开画布操作/ }).count(), 0, '有键盘的设备不显示操作按钮'); assert.equal(await bar.locator('kbd').count(), 0)
+  const wallet = page.getByRole('dialog', { name: '我的余额', exact: true })
+  checks.push('top-left bar shows no balance chip and no Ctrl K button even when the balance is empty')
   await shot('chrome-dark-1440')
 
   // Ctrl+K 命令窗口：分组、筛选、键盘执行
@@ -92,9 +93,10 @@ try {
   // 充值后由服务器推送新余额，不靠定时读取：推送前后都没有新的完整钱包读取（打开面板时的读取除外）。
   const readsBeforeTopUp = walletReads.length
   assert.ok(walletStreams.size >= 1, '画布页保持一条余额推送连接')
-  available = '100'; pushWallet(); await until(async () => await bar.getByRole('button', { name: '余额不足', exact: true }).count() === 0, 'balance alert clears after pushed top-up', 3000)
+  available = '100'; pushWallet()
+  await until(async () => { await page.keyboard.press('Control+k'); const text = await palette.getByRole('option', { name: '我的余额', exact: true }).innerText(); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); return !/余额不足/.test(text) }, 'palette balance updates after pushed top-up', 3000)
   assert.equal(walletReads.length, readsBeforeTopUp, '余额更新来自推送，不再定时读取完整钱包')
-  checks.push('wallet opens from the palette; the alert chip disappears as soon as the server pushes the new balance (no polling)')
+  checks.push('wallet opens from the palette; the palette balance updates as soon as the server pushes the new balance (no polling)')
 
   await page.keyboard.press('Control+k'); await palette.getByRole('option', { name: '重命名画布…', exact: true }).click()
   const name = palette.getByRole('textbox', { name: '画布名称', exact: true }); assert.equal(await name.inputValue(), '浮层验收')
@@ -139,10 +141,10 @@ try {
   await page.locator('[data-node-id="third"] [data-node-title]').click({ modifiers: ['Control'] })
   await page.keyboard.press('Control+k'); await palette.getByRole('option', { name: '智能助手', exact: true }).click()
   const agent = page.getByRole('region', { name: '智能助手', exact: true }); await agent.waitFor()
-  await agent.getByRole('heading', { name: '有什么可以帮你？', exact: true }).waitFor()
+  await agent.getByRole('heading', { name: /^(早上好|中午好|下午好|晚上好|夜深了)/ }).waitFor()
   await shot('agent-empty-light-1440')
   await agent.getByRole('button', { name: /^分析选中的 1 个任务/ }).waitFor()
-  await agent.getByRole('button', { name: '操作画布', exact: true }).click(); const example = agent.getByRole('button', { name: /^把选中的 1 个任务整理并分组/ }); await example.waitFor(); await agent.getByRole('button', { name: /^整理画布并定位到失败的任务/ }).waitFor()
+  await agent.getByRole('button', { name: /^助手模式：/ }).click(); await agent.getByRole('menuitemradio', { name: '操作画布', exact: true }).click(); const example = agent.getByRole('button', { name: /^把选中的 1 个任务整理并分组/ }); await example.waitFor(); await agent.getByRole('button', { name: /^整理画布并定位到失败的任务/ }).waitFor()
   await example.click(); assert.equal(await agent.getByRole('textbox', { name: '向智能助手提问', exact: true }).inputValue(), '把选中的 1 个任务整理并分组')
   await page.locator('[data-node-id="third"] [data-node-title]').click({ modifiers: ['Control'] }); await until(async () => await example.count() === 0, 'examples return to defaults after deselecting'); assert.equal(await agent.getByRole('button', { name: /^整理画布并定位到失败的任务/ }).count(), 1)
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); await shot('agent-empty-dark-1440')

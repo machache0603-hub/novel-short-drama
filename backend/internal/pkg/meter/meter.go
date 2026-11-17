@@ -2,27 +2,35 @@
 package meter
 
 import (
+	"backend/internal/pkg/rating"
 	"context"
 	"encoding/json"
 )
 
 type Usage struct {
-	Resolution    string `json:"resolution,omitempty"`
-	DurationSec   int    `json:"durationSec,omitempty"`
-	InputTokens   *int   `json:"inputTokens,omitempty"`
-	OutputTokens  *int   `json:"outputTokens,omitempty"`
-	PricingMode   string `json:"pricingMode,omitempty"`
-	UnitPrice     string `json:"unitPrice,omitempty"`
-	InputPrice    string `json:"inputPrice,omitempty"`
-	OutputPrice   string `json:"outputPrice,omitempty"`
-	CostSource    string `json:"costSource,omitempty"`
-	TaskID        string `json:"taskId,omitempty"`
-	Status        string `json:"status,omitempty"`
-	EstimatedCost string `json:"estimatedCost,omitempty"`
-	ActualCost    string `json:"actualCost,omitempty"`
-	RefundedCost  string `json:"refundedCost,omitempty"`
-	Tokens        *int   `json:"tokens,omitempty"`
-	Settled       bool   `json:"settled"`
+	Billing          *rating.Settlement `json:"billing,omitempty"`
+	DurationMS       *int64             `json:"durationMs,omitempty"`
+	OutputDurationMS *int64             `json:"outputDurationMs,omitempty"`
+	BilledDurationMS *int64             `json:"billedDurationMs,omitempty"`
+	ReceiptID        string             `json:"receiptId,omitempty"`
+	ReceiptVersion   int64              `json:"receiptVersion,omitempty"`
+	CostCurrency     string             `json:"costCurrency,omitempty"`
+	Resolution       string             `json:"resolution,omitempty"`
+	DurationSec      int                `json:"durationSec,omitempty"`
+	InputTokens      *int               `json:"inputTokens,omitempty"`
+	OutputTokens     *int               `json:"outputTokens,omitempty"`
+	PricingMode      string             `json:"pricingMode,omitempty"`
+	UnitPrice        string             `json:"unitPrice,omitempty"`
+	InputPrice       string             `json:"inputPrice,omitempty"`
+	OutputPrice      string             `json:"outputPrice,omitempty"`
+	CostSource       string             `json:"costSource,omitempty"`
+	TaskID           string             `json:"taskId,omitempty"`
+	Status           string             `json:"status,omitempty"`
+	EstimatedCost    string             `json:"estimatedCost,omitempty"`
+	ActualCost       string             `json:"actualCost,omitempty"`
+	RefundedCost     string             `json:"refundedCost,omitempty"`
+	Tokens           *int               `json:"tokens,omitempty"`
+	Settled          bool               `json:"settled"`
 	// 以下为对账依据（可选，旧记录没有）：实际调用协议，以及上游单独报告的缓存写入、缓存读取 Token。
 	// Messages 协议的 InputTokens 已包含这两部分；其他协议的缓存部分本就计入输入，仅作记录。
 	Protocol            string `json:"protocol,omitempty"`
@@ -95,6 +103,31 @@ func (t TokenUsage) Counts() (*int, *int) {
 
 // CopyPricing retains the exact tariff and real token breakdown for later reconciliation.
 func (u *Usage) CopyPricing(v Usage) {
+	if v.Billing != nil {
+		raw, _ := json.Marshal(v.Billing)
+		var copy rating.Settlement
+		if json.Unmarshal(raw, &copy) == nil {
+			u.Billing = &copy
+		}
+	}
+	if v.DurationMS != nil {
+		u.DurationMS = v.DurationMS
+	}
+	if v.OutputDurationMS != nil {
+		u.OutputDurationMS = v.OutputDurationMS
+	}
+	if v.BilledDurationMS != nil {
+		u.BilledDurationMS = v.BilledDurationMS
+	}
+	if v.ReceiptID != "" {
+		u.ReceiptID = v.ReceiptID
+	}
+	if v.ReceiptVersion > 0 {
+		u.ReceiptVersion = v.ReceiptVersion
+	}
+	if v.CostCurrency != "" {
+		u.CostCurrency = v.CostCurrency
+	}
 	if v.Resolution != "" {
 		u.Resolution = v.Resolution
 	}

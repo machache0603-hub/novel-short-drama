@@ -10,6 +10,7 @@ import (
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
+	"backend/internal/pkg/rating"
 )
 
 const browserPoolDevice = "pool"
@@ -192,6 +193,7 @@ func (s *service) BrowserPool(ctx context.Context) (domain.BrowserPoolDTO, error
 	}
 	now := time.Now()
 	out := poolDTO(state, now)
+	s.attachPoolPrices(ctx, state, &out)
 	s.browserPoolStatistics(ctx, state, now, &out)
 	return out, nil
 }
@@ -219,8 +221,12 @@ func (s *service) SaveBrowserPool(ctx context.Context, req domain.BrowserPoolSet
 			return domain.BrowserPoolDTO{}, browserError("请填写有效的按次售价（大于 0，最多六位小数）")
 		}
 	}
-	if req.Enabled && !validPoolPrice(req.Prices["seedance-2.0"]) && !validPoolPrice(req.Prices["seedance-2.0-fast"]) {
-		return domain.BrowserPoolDTO{}, browserError("启用网站账号池前，请至少配置一个型号的售价")
+	if req.Enabled {
+		_, one := s.freezePoolPrice(ctx, "seedance-2.0", req.Prices["seedance-2.0"])
+		_, fast := s.freezePoolPrice(ctx, "seedance-2.0-fast", req.Prices["seedance-2.0-fast"])
+		if one != nil && fast != nil {
+			return domain.BrowserPoolDTO{}, browserError("启用前请至少发布一个型号的有效售价")
+		}
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
@@ -240,7 +246,9 @@ func (s *service) SaveBrowserPool(ctx context.Context, req domain.BrowserPoolSet
 	if err = s.saveBrowserState(ctx, 0, state); err != nil {
 		return domain.BrowserPoolDTO{}, err
 	}
-	return poolDTO(state, time.Now()), nil
+	out := poolDTO(state, time.Now())
+	s.attachPoolPrices(ctx, state, &out)
+	return out, nil
 }
 
 func (s *service) BrowserPoolPairing(ctx context.Context) (domain.BrowserVideoPairing, error) {
@@ -381,7 +389,8 @@ func (s *service) poolModels(ctx context.Context) ([]VideoModelDTO, error) {
 	}
 	for _, model := range []string{"seedance-2.0", "seedance-2.0-fast"} {
 		price := state.Pool.Prices[model]
-		if !validPoolPrice(price) {
+		plan, priceErr := s.freezePoolPrice(ctx, model, price)
+		if priceErr != nil {
 			continue
 		}
 		dto := browserVideoModel(browserPoolDevice, model, "网站豆包账号池", "platform")
@@ -392,6 +401,8 @@ func (s *service) poolModels(ctx context.Context) ([]VideoModelDTO, error) {
 			dto.ConfigError = "网站账号池暂未配置该型号的可用账号"
 		}
 		dto.Price = modelDisplayPrice([]*modelPrice{{Mode: "per_request", UnitPrice: price}})
+		description := rating.Describe(*plan)
+		dto.PriceDescription = &description
 		dto.RequestPrice = requestPriceOnly(dto.Price)
 		list = append(list, dto)
 	}

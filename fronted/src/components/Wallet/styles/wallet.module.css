@@ -10,3 +10,6 @@
 .badgeAction{display:grid;place-items:center;min-width:40px;align-self:stretch;padding:0 7px;border-radius:9px;flex-shrink:0;color:var(--accent,#62bfd1);background:color-mix(in srgb,var(--accent,#62bfd1) 10%,transparent);font-size:11px;font-weight:500}
 @media(max-width:600px){.badge{width:164px;height:38px;gap:6px}.badgeIcon{width:24px;height:26px}.badgeAction{min-width:34px;padding:0 5px}.amount{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.badge{transition:none}}
+.authorization { padding: 10px; margin-top: 10px; border: 1px solid #8884; border-radius: 10px; }
+.authorization p { opacity: 1; }
+.authorization button { margin: 4px; white-space: normal; }

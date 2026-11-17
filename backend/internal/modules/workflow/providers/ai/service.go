@@ -64,7 +64,11 @@ func (p *EndpointProvider) Family() contract.Family     { return p.family }
 
 // Capabilities 由系列适配器结合型号与协议给出，并应用管理员或本人的能力覆盖。
 func (p *EndpointProvider) Capabilities() chat.Capabilities {
-	return p.adapter.Capabilities(p.endpoint, p.protocol)
+	caps := p.adapter.Capabilities(p.endpoint, p.protocol)
+	if setting := p.endpoint.ExecutionSettings.SupportsTools; setting != nil {
+		caps.Tools = caps.Tools && *setting
+	}
+	return caps
 }
 
 // NewHTTPProvider 旧入口：未配置系列与协议时保持原有行为（Anthropic 官方地址走 Messages，其余走 Chat Completions）。
@@ -129,6 +133,13 @@ func firstLine(s string) string {
 // 平台计费调用的上下文必有管理员快照；没有快照的用户自建普通调用不附加字段（Messages 必填，用默认值）。
 func (p *EndpointProvider) outputLimit(ctx context.Context, stream bool, requested int) (int, string) {
 	settings, configured := ctx.Value(outputLimitKey{}).(OutputTokenSettings)
+	if !configured && p.endpoint.ExecutionSettings.MaxOutputTokens > 0 {
+		settings = OutputTokenSettings{MaxTokens: p.endpoint.ExecutionSettings.MaxOutputTokens, Parameter: p.endpoint.ExecutionSettings.OutputTokenParameter}
+		if settings.Parameter == "" {
+			settings.Parameter = "max_tokens"
+		}
+		configured = true
+	}
 	if p.protocol == contract.ProtocolMessages {
 		switch {
 		case configured:
@@ -144,6 +155,9 @@ func (p *EndpointProvider) outputLimit(ctx context.Context, stream bool, request
 	}
 	if stream {
 		limit := requested
+		if configured {
+			limit = settings.MaxTokens
+		}
 		if limit <= 0 {
 			limit = MaxOutputTokens(ctx, p.endpoint.Base)
 		}

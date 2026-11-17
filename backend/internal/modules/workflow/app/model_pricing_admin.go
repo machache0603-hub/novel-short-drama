@@ -99,6 +99,9 @@ func (s *service) textProviderOutputDefaults(id, model string, fallback int) *te
 }
 
 func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string, prices map[string]modelPrice) error {
+	if err := rejectExternalPricePlans(prices); err != nil {
+		return err
+	}
 	if kind == "text" && s.textProviders != nil {
 		r := s.textProviders
 		r.mu.Lock()
@@ -159,6 +162,16 @@ func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string
 		}
 	}
 	return fmt.Errorf("服务商不存在")
+}
+
+// Plan 只能来自已发布版本在运行时的注入；旧可变配置接口不得伪造版本与语义。
+func rejectExternalPricePlans(prices map[string]modelPrice) error {
+	for _, price := range prices {
+		if price.Plan != nil {
+			return fmt.Errorf("请在统一计价工作台保存草稿并发布，服务商旧价格接口不接收价格版本快照")
+		}
+	}
+	return nil
 }
 func (m *Module) registerModelPricing(mux *http.ServeMux) {
 	m.registerUpstreamCatalog(mux)

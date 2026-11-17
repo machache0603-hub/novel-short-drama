@@ -62,12 +62,18 @@ func (Codec) Encode(call *contract.Call) (string, []byte, error) {
 			lastUser = i
 		}
 	}
+	// turnStart 是本轮用户提问所在的编码后消息下标，用于在上一轮末尾放缓存断点。
+	turnStart := -1
 	for i, m := range req.Messages {
 		switch m.Role {
 		case "user":
 			var images []contract.Image
 			if i == lastUser {
 				images = call.Images
+				turnStart = len(messages)
+				if n := len(messages); n > 0 && messages[n-1]["role"] == "user" {
+					turnStart = n - 1
+				}
 			}
 			push("user", userBlocks(m.Content, images))
 		case "tool":
@@ -96,8 +102,13 @@ func (Codec) Encode(call *contract.Call) (string, []byte, error) {
 		limit = DefaultMaxTokens
 	}
 	payload := map[string]any{"model": call.Endpoint.Model, "max_tokens": limit, "messages": messages}
+	cache := req.CacheKey != ""
 	if req.System != "" {
-		payload["system"] = req.System
+		if cache {
+			payload["system"] = []any{map[string]any{"type": "text", "text": req.System, "cache_control": ephemeral()}}
+		} else {
+			payload["system"] = req.System
+		}
 	}
 	if call.Stream {
 		payload["stream"] = true
@@ -107,7 +118,21 @@ func (Codec) Encode(call *contract.Call) (string, []byte, error) {
 		for _, t := range req.Tools {
 			tools = append(tools, map[string]any{"name": contract.WireToolName(t.Name), "description": t.Description, "input_schema": t.Input})
 		}
+		// 没有系统提示词时，工具定义末尾作为固定前缀的缓存断点（工具在前缀最前面）。
+		if cache && req.System == "" {
+			tools[len(tools)-1].(map[string]any)["cache_control"] = ephemeral()
+		}
 		payload["tools"] = tools
+	}
+	// 多轮对话：在上一轮末尾和本次请求末尾各放一个断点（连同系统提示词共 3 个，上限 4 个）；
+	// 下一次请求只要前缀不变，就能从这些位置读取缓存。思考块不能带断点，取其后的最后一个普通块。
+	if cache {
+		if turnStart > 0 {
+			markCache(messages[turnStart-1])
+		}
+		if len(messages) > 0 {
+			markCache(messages[len(messages)-1])
+		}
 	}
 	for k, v := range call.Extra {
 		payload[k] = v
@@ -117,6 +142,32 @@ func (Codec) Encode(call *contract.Call) (string, []byte, error) {
 		return "", nil, fmt.Errorf("marshal anthropic request: %w", err)
 	}
 	return transport.MessagesURL(call.Endpoint.Base), body, nil
+}
+
+func ephemeral() map[string]any { return map[string]any{"type": "ephemeral"} }
+
+// markCache 给消息的最后一个可缓存内容块加缓存断点；内容块是原样回传的上一轮状态时先复制，不改动保存的数据。
+func markCache(message map[string]any) {
+	blocks, ok := message["content"].([]any)
+	if !ok {
+		return
+	}
+	for i := len(blocks) - 1; i >= 0; i-- {
+		block, ok := blocks[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		switch block["type"] {
+		case "text", "image", "tool_use", "tool_result":
+			copied := make(map[string]any, len(block)+1)
+			for k, v := range block {
+				copied[k] = v
+			}
+			copied["cache_control"] = ephemeral()
+			blocks[i] = copied
+			return
+		}
+	}
 }
 
 // usage：input_tokens 不含缓存写入与读取部分，三者相加才是本次输入总量；output_tokens 已含思考。

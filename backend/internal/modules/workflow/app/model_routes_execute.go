@@ -5,8 +5,10 @@ import (
 	imagegen "backend/internal/modules/workflow/internal/task/image"
 	"backend/internal/modules/workflow/internal/task/video/miaowuai_store"
 	"backend/internal/modules/workflow/internal/task/video/xuetianai_com"
+	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/providerfail"
+	"backend/internal/pkg/rating"
 	"context"
 	"errors"
 	"fmt"
@@ -21,12 +23,13 @@ type routeTarget struct {
 	Price                                                *modelPrice
 	Catalog                                              *contract.CatalogVideoModel
 	// TextSettings 是文本型号生效的系列/协议/网关与能力配置（服务商默认 + 型号覆盖）。
-	TextSettings textSettings
+	TextSettings          textSettings
+	TextExecutionSettings ai.ExecutionSettings
 }
 
 // textProvider 按路由目标的配置构造文本执行器；配置无效时调用即失败，不退回其他协议。
 func textProvider(t routeTarget, model string) AIProvider {
-	return newTextEndpointProvider(textEndpoint{Base: t.Base, Key: t.Key, Model: model, Settings: t.TextSettings})
+	return newTextEndpointProvider(textEndpoint{Base: t.Base, Key: t.Key, Model: model, Settings: t.TextSettings, ExecutionSettings: t.TextExecutionSettings})
 }
 
 func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
@@ -40,7 +43,7 @@ func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
 			if p.ID != id || !p.Enabled || p.Key == "" || !slices.Contains(p.Models, g.Model) {
 				continue
 			}
-			return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Price: priceForModel(p.Prices, g.Model), TextSettings: p.EffectiveSettings(g.Model)}, true
+			return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Price: priceForModel(p.Prices, g.Model), TextSettings: p.EffectiveSettings(g.Model), TextExecutionSettings: p.EffectiveExecutionSettings(g.Model)}, true
 		}
 		return routeTarget{}, false
 	}
@@ -92,7 +95,7 @@ func (s *service) executeRoute(ctx context.Context, kind, model string, invoke f
 	a := admissionFrom(ctx, kind)
 	if a == nil {
 		var err error
-		a, err = s.admitRoute(kind, model)
+		a, err = s.acceptRetailRoute(ctx, kind, model)
 		if err != nil {
 			return routeNotSubmitted(ctx, err)
 		}
@@ -103,17 +106,27 @@ func (s *service) executeRoute(ctx context.Context, kind, model string, invoke f
 	}
 	g, targets := a.group, a.targets
 	var last error
-	for _, p := range targets {
+	for index, p := range targets {
 		if e := ctx.Err(); e != nil {
 			return e
 		}
 		var pending *meter.Usage
+		billingAttempt, attemptErr := s.newBillingAttempt(ctx, kind, model, index+1, p)
+		if attemptErr != nil {
+			return routeNotSubmitted(ctx, attemptErr)
+		}
+		if attemptErr = s.recordBillingAttempt(ctx, billingAttempt); attemptErr != nil {
+			return routeNotSubmitted(ctx, attemptErr)
+		}
 		usageFrom(ctx).event("info", "等待服务商并发名额："+p.ID)
 		accepted := false
-		attempt := meter.WithObserver(ctx, func(u meter.Usage) error {
+		attemptCtx := context.WithValue(ctx, billingAttemptKey{}, billingAttempt.ID)
+		attempt := meter.WithObserver(attemptCtx, func(u meter.Usage) error {
+			u = billingUsage(attemptCtx, u)
 			if p.Price != nil {
 				u = p.Price.Receipt(u)
 			}
+			observeAttemptReceipt(&billingAttempt, u)
 			if u.TaskID != "" || u.Status == "succeeded" || u.Status == "succeeded_storage_failed" {
 				accepted = true
 			}
@@ -136,6 +149,24 @@ func (s *service) executeRoute(ctx context.Context, kind, model string, invoke f
 		usageFrom(ctx).provider(strings.TrimSpace(p.Name+" "+p.ID), p.Base, p.Key)
 		e = invoke(attempt, p)
 		release()
+		billingAttempt.Status = "succeeded"
+		if e != nil {
+			billingAttempt.Status = "failed"
+			if accepted {
+				billingAttempt.Status = "unknown"
+			}
+		}
+		spec := rating.Specification{}
+		if q, ok := ctx.Value(billingQuoteKey{}).(*rating.Settlement); ok && q != nil && q.Quote != nil {
+			spec = q.Quote.Specification
+		}
+		finishAttemptCost(&billingAttempt, spec)
+		recordCtx, recordCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		recordErr := s.recordBillingAttempt(recordCtx, billingAttempt)
+		recordCancel()
+		if recordErr != nil {
+			return recordErr
+		}
 		var referenceError *imageReferenceCandidateError
 		if kind == "image" && errors.As(e, &referenceError) {
 			usageFrom(ctx).event("info", "参考图不满足候选渠道限制，已跳过；未提交上游")
@@ -217,7 +248,7 @@ func (g routedImage) Generate(ctx context.Context, r imagegen.RequestDTO) (out i
 			return &imageReferenceCandidateError{e}
 		}
 		if imagegen.Protocol(p.Protocol) == imagegen.ProtocolTasks && strings.HasPrefix(r.Model, "gemini-") {
-			if p.Price != nil && p.Price.Mode != "per_request" {
+			if p.Price != nil && (p.Price.Plan == nil || p.Price.Plan.Legacy) && p.Price.Mode != "per_request" {
 				return routeNotSubmitted(c, fmt.Errorf("此图片模型仅支持按成功请求定价，请联系管理员检查模型价格"))
 			}
 		}
@@ -229,7 +260,11 @@ func (g routedImage) Generate(ctx context.Context, r imagegen.RequestDTO) (out i
 			return e
 		}
 		if g.billingID != "" {
-			quote := imageTargetQuote(p, request)
+			quote, quoteErr := imageTargetQuote(p, request)
+			if quoteErr != nil {
+				return routeNotSubmitted(c, quoteErr)
+			}
+			bindQuoteIdentity(c, g.billingID, &quote)
 			if e = g.s.reserveImageBilling(c, g.userID, g.billingID, quote); e != nil {
 				return routeNotSubmitted(c, e)
 			}
@@ -239,8 +274,10 @@ func (g routedImage) Generate(ctx context.Context, r imagegen.RequestDTO) (out i
 			if e = meter.Observe(c, quote); e != nil {
 				return e
 			}
+			c = withBillingQuote(c, quote)
 		}
 		generationCtx := meter.WithObserver(c, func(info meter.Usage) error {
+			info = billingUsage(c, info)
 			if info.Resolution == "" {
 				info.Resolution = imageRequestResolution(p.Protocol, request)
 			}
@@ -297,6 +334,21 @@ func (g routedVideo) GenerateVideo(ctx context.Context, r videoRequest) (out med
 			}
 		}
 		generator := routeVideoGenerator(p, g.model, g.s.videoModels.resolver)
+		params := videoPricingParams(generator, request.Params)
+		if previous, ok := c.Value(billingQuoteKey{}).(*rating.Settlement); ok && previous != nil && previous.Quote != nil && previous.Quote.Version.Legacy && p.Price != nil {
+			quote, quoteErr := quoteUsage(c, previous.InvocationID, p.Price, videoSpecification(params), -1, -1, int64(params.DurationSec)*1000)
+			if quoteErr != nil {
+				return routeNotSubmitted(c, quoteErr)
+			}
+			user, e := workflowUser(c)
+			if e != nil {
+				return e
+			}
+			if e = g.s.reserveImageBilling(c, user.ID, previous.InvocationID, quote); e != nil {
+				return routeNotSubmitted(c, e)
+			}
+			c = withBillingQuote(c, quote)
+		}
 		generationCtx, finishPricing := videoPricingContext(c, generator, request.Params)
 		out, tokens, err = generator.GenerateVideo(generationCtx, request)
 		if err == nil && p.Price != nil {

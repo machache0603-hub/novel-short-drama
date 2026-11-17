@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,6 +15,8 @@ import (
 	"backend/internal/modules/workflow/internal/task/contract"
 	"backend/internal/modules/workflow/internal/task/video/miaowuai_store"
 	"backend/internal/pkg/ctxutil"
+	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 )
 
 // nodeVideoContext 是本次真正消费的输入，不是供旧 runner 使用的裁剪工作流。
@@ -87,6 +90,9 @@ type nodeVideoLegacyRequestKey struct{}
 type nodeVideoReferenceSnapshotKey struct{}
 
 type preparedNodeVideo struct {
+	personalPrice     *rating.Version
+	billing           *meter.Usage
+	frozenExecution   json.RawMessage
 	input             nodeVideoContext
 	runID             string
 	node              NodeDTO
@@ -339,6 +345,33 @@ func (s *service) prepareIndependentVideo(ctx context.Context, input nodeVideoCo
 	if err != nil {
 		return nil, err
 	}
+	if p.admission != nil && len(p.admission.targets) > 0 && p.admission.targets[0].Price != nil {
+		target := p.admission.targets[0]
+		params := videoPricingParams(routeVideoGenerator(target, p.admission.group.Model, s.videoModels.resolver), p.req.Video)
+		quote, e := quoteUsage(rating.WithOperation(ctx, runID), runID+":"+n.ID, target.Price, videoSpecification(params), -1, -1, int64(params.DurationSec)*1000)
+		if e != nil {
+			return nil, e
+		}
+		if e = s.authorizeLegacyQuote(ctx, &quote, p.admission, -1, -1, int64(params.DurationSec)*1000); e != nil {
+			return nil, e
+		}
+		p.billing = &quote
+		p.frozenExecution, e = json.Marshal(p.admission.targets)
+		if e != nil {
+			return nil, e
+		}
+		p.run.states[n.ID].Usage = &quote
+	} else if strings.HasPrefix(n.Model, "user:") {
+		p.personalPrice, _ = s.personalReference(ctx, n.Model)
+		if p.personalPrice != nil {
+			params := videoPricingParams(s.videoProviderFor(ctx, n.Model), p.req.Video)
+			if quote, e := quoteUsage(rating.WithOperation(ctx, runID), runID+":"+n.ID, &modelPrice{Plan: p.personalPrice}, videoSpecification(params), -1, -1, int64(params.DurationSec)*1000); e == nil {
+				quote.EstimatedCost, quote.ActualCost, quote.Settled = "", "0", true
+				p.billing = &quote
+				p.run.states[n.ID].Usage = &quote
+			}
+		}
+	}
 	return p, nil
 }
 func setPreparedVideoSnapshot(run *liveRun, node NodeDTO, params VideoParamsDTO, prompt string, names []string, progress *contract.VideoProgressDTO) {
@@ -445,6 +478,12 @@ func (s *service) executeIndependentVideo(ctx context.Context, p *preparedNodeVi
 	if err == nil {
 		ctx = withAdmission(ctx, p.admission)
 		ctx = withUsage(ctx, run.usage[p.node.ID])
+		if p.billing != nil {
+			ctx = withBillingQuote(ctx, *p.billing)
+		}
+		if p.personalPrice != nil {
+			ctx = rating.WithSnapshot(ctx, *p.personalPrice)
+		}
 		ctx = videoProgressContext(ctx, run, p.node.ID)
 		run.mu.Lock()
 		run.states[p.node.ID].Status = "running"

@@ -222,11 +222,14 @@ func (s *service) commitBrowserNodeVideo(ctx context.Context, workflowID string,
 		}
 	}
 	if storeOwner == 0 {
-		if state.Pool == nil || !state.Pool.Enabled || !validPoolPrice(state.Pool.Prices[model]) {
+		if state.Pool == nil || !state.Pool.Enabled {
 			return "", browserError("网站账号池尚未启用或该型号未配置售价，请选择其他模型")
 		}
 		if s.billing == nil {
 			return "", browserError("网站账号池计费暂不可用")
+		}
+		if _, err := s.freezePoolPrice(ctx, model, state.Pool.Prices[model]); err != nil {
+			return "", browserError("网站账号池该型号未配置有效售价，请选择其他模型")
 		}
 		if !slices.ContainsFunc(state.Devices, func(d domain.BrowserVideoDevice) bool {
 			return !d.Revoked && hostedSessionUsable(d, time.Now()) && d.Pool != nil && d.Pool.Enabled && slices.Contains(d.Pool.Models, model)
@@ -282,6 +285,10 @@ func (s *service) commitBrowserNodeVideo(ctx context.Context, workflowID string,
 	if storeOwner == 0 {
 		j.Pool, j.OwnerID, j.DeviceID = true, u.ID, ""
 		j.Billing = &domain.BrowserPoolBilling{Price: state.Pool.Prices[model]}
+		j.Billing.Plan, err = s.freezePoolPrice(ctx, model, j.Billing.Price)
+		if err != nil {
+			return "", err
+		}
 	}
 	if retrying {
 		target := *retry.Target

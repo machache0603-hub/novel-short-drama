@@ -55,6 +55,9 @@ func (m *Module) Begin(ctx context.Context, userID int64, id, label string) erro
 func (m *Module) begin(ctx context.Context, userID int64, id, label string, keepOnInterrupt bool) error {
 	return m.svc.repo.transact(ctx, []int64{userID}, func(data map[int64]account) error {
 		a := data[userID]
+		if _, exists := a.Funds[id]; exists {
+			return ErrFundsConflict
+		}
 		if _, ok := a.Charges[id]; ok {
 			return errConflict
 		}
@@ -158,6 +161,12 @@ func available(a account) int64 {
 	free := a.Balance
 	if free <= 0 {
 		return free
+	}
+	for _, hold := range a.Funds {
+		if hold.ReservedMicros < 0 || hold.ReservedMicros > free {
+			return 0
+		}
+		free -= hold.ReservedMicros
 	}
 	for _, c := range a.Charges {
 		if c.Usage.Settled || unpricedReview(c) {

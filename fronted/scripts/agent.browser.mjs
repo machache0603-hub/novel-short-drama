@@ -20,9 +20,13 @@ let createGate = null, createStarted = () => {}, failAppliedReceipt = false, nex
 // 余额推送（与后端一致：连上先发当前余额，之后由 pushWallet 模拟余额变动）、可控闸门、按服务器格式保存的工具结果、改名 / 删除 / 撤销记录。
 const walletStreams = new Set(), requestLog = [], undoneMarks = [], renames = [], deletes = [], billingReads = []
 // 我的模型：与后端用户模型接口一致（每个模型一条，connectionId 归组；Key 只在服务器，返回时打码；编辑留空沿用；同连接同步地址/Key/网关）。
-const myModels = [], modelBodies = [], modelResponses = []
+const myModels = [], modelBodies = [], modelResponses = [], catalogBodies = []
+// 模式选择为输入区左下角的下拉菜单（问答 / 操作画布）。
+let modeButton = () => null, chooseMode = async () => {}
+const authorizationBodies = []
+const billingRecord = { id: 'billing-authorization-fixture', userId: owner, label: '超授权验收调用', fingerprint: 'server-record-1', pendingActions: 0, createdAt: '2026-11-17T08:00:00Z', settlement: { operationId: 'fixture-operation', invocationId: 'billing-authorization-fixture', attemptId: 'attempt-1', payer: 'site', status: 'review', reviewReason: 'exceeds_authorization', executionStatus: 'succeeded', usageStatus: 'complete', quote: { reservedMicros: 1000000, authorizedMicros: 1000000, version: { id: 'frozen-price-1' } }, result: { totalMicros: 2000000, status: 'ready', lines: [] } } }
 const maskKey = key => key ? `${key.slice(0, 4)}****${key.slice(-3)}` : ''
-const publicModel = m => ({ id: m.id, ref: 'user:' + m.id, name: m.name, source: 'user', base: m.base, model: m.model, keyMasked: maskKey(m.key), connectionId: m.connectionId, connectionName: m.connectionName, settings: m.settings })
+const publicModel = m => ({ id: m.id, ref: 'user:' + m.id, name: m.name, source: 'user', base: m.base, model: m.model, keyMasked: maskKey(m.key), connectionId: m.connectionId, connectionName: m.connectionName, settings: m.settings, referencePrice: m.referencePrice })
 const syncConnection = source => { for (const m of myModels) if (m.connectionId === source.connectionId && m !== source) Object.assign(m, { base: source.base, key: source.key, connectionName: source.connectionName, settings: { ...m.settings, gateway: source.settings?.gateway } }) }
 let walletAvailable = '100.000000'
 const walletEvent = () => `event: balance\ndata: ${JSON.stringify({ available: walletAvailable, held: '0.000000', balance: walletAvailable, unpricedReviewCount: 0, currency: 'CNY' })}\n\n`
@@ -40,7 +44,21 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && (path === '/api/agent/skills' || path === '/api/wallet')) requestLog.push([Date.now(), path])
     const json = data => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ code: 0, data })) }
     let body = {}; if (req.method !== 'GET') { const chunks = []; for await (const c of req) chunks.push(c); if (chunks.length) body = JSON.parse(Buffer.concat(chunks)) }
-    if (path === '/api/agent/skills') return json({ available:'100',models: [{ ref: 'test', name: '验收模型', source: 'platform', capabilities: { tools: true }, inputPrice: '1', outputPrice: '2' },{ref:'test-qa',name:'问答验收模型',source:'platform',capabilities:{tools:false},inputPrice:'1',outputPrice:'2'}, ...myModels.map(m => ({ ref: 'user:' + m.id, name: m.name, source: 'user', capabilities: { tools: m.settings?.tools !== false, vision: m.settings?.vision !== false } }))], defaultModel: 'test', skills: [{ id: 'canvas-help' }], tools: [{ name: 'docs.search', risk: 'read' }], costLimitMicros: 1000000, threadLimit: 100 })
+    if (path === '/api/billing/settlements') return json({ list: [billingRecord], total: 1, page: 1, pageSize: 20 })
+    if (path === '/api/billing/settlements/billing-authorization-fixture/authorize') {
+      authorizationBodies.push(body)
+      assert.equal(body.fingerprint, 'server-record-1'); assert.equal(body.additionalMicros, 1000000); assert.ok(body.idempotencyKey)
+      if (authorizationBodies.length === 1) { res.statusCode = 503; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ code: 160009, message: '隔离故障：本地结算暂不可用' })) }
+      assert.deepEqual(authorizationBodies[0], body, '失败重试使用完全相同的授权金额、指纹和幂等编号')
+      billingRecord.settlement.status = 'settled'; billingRecord.settlement.reviewReason = ''; billingRecord.fingerprint = 'server-record-2'; pushWallet('98.000000')
+      return json(billingRecord)
+    }
+    if (path === '/api/billing/preview') {
+      assert.equal(body.version.scope, 'personal_reference'); assert.equal(body.version.subject, 'personal:preview')
+      assert.equal(body.version.items[0].rateMicros, 100000); assert.deepEqual(body.quantities, { invocation_count: 2 })
+      return json({ versionId: '', semantics: 'rating-v1', status: 'ready', totalMicros: 200000, fingerprint: 'personal-preview-fixture', lines: [{ itemId: 'count', metric: 'invocation_count', actualQuantity: 2, billableQuantity: 2, rateMicros: 100000, basis: 1, amountMicros: 200000, exactMicros: '200000' }] })
+    }
+    if (path === '/api/agent/skills') return json({ available:'100',models: [{ ref: 'test', name: '验收模型', source: 'platform', capabilities: { tools: true, maxContext: 128000 }, inputPrice: '1', outputPrice: '2' },{ref:'test-qa',name:'问答验收模型',source:'platform',capabilities:{tools:false},inputPrice:'1',outputPrice:'2'}, {ref:'test-free',name:'免费验收模型',source:'platform',capabilities:{tools:false},priceDescription:{status:'free',label:'免费'}},{ref:'test-unpriced',name:'未定价验收模型',source:'platform',capabilities:{tools:false},priceDescription:{status:'unpriced',label:'未定价'}}, ...myModels.map(m => ({ ref: 'user:' + m.id, name: m.name, source: 'user', capabilities: { tools: m.settings?.tools !== false, vision: m.settings?.vision !== false } }))], defaultModel: 'test', skills: [{ id: 'canvas-help' }], tools: [{ name: 'docs.search', risk: 'read' }], costLimitMicros: 1000000, threadLimit: 100 })
     if (path === '/api/agent/threads' && req.method === 'POST') { if(createGate){const gate=createGate;createGate=null;createStarted();await gate} const thread = { id: (nextThreadId++).toString(16).padStart(32,'0'), title: '文档帮助', canvasId: body.canvasId, messages: [], costMicros: 0 }; threads.set(thread.id, thread); return json(thread) }
     if (path === '/api/agent/threads') {
       // 搜索：标题或用户 / 助手正文包含关键词，正文命中时带片段（与后端一致）。
@@ -111,12 +129,20 @@ const server = createServer(async (req, res) => {
         const text = locate ? '已定位并选中任务。' : edit ? '已按确认修改画布。' : analyze ? '当前画布共有 1 个任务。' : '从连接点拖到目标任务即可连线。查看[连接任务](#/docs?topic=workflow&section=ports)。'
         for (const part of [text.slice(0, 12), text.slice(12)]) event({ type: 'text_delta', text: part })
         thread.messages.push({ id: 'a-call-' + callId, role: 'assistant', content: '', calls: [call], status: 'done' }, { id: 't-' + callId, role: 'tool', content: dataText(tool), callId })
-        thread.messages.push({ id: 'a-' + thread.messages.length, role: 'assistant', content: text }); thread.costMicros += 12
+        thread.messages.push({ id: 'a-' + thread.messages.length, role: 'assistant', content: text, modelCall: { model: body.model, source: 'site', inputTokens: 3000, outputTokens: 200 } }); thread.costMicros += 12
         event({ type: 'done', thread }); return res.end()
       }
     }
     if (path.startsWith('/api/')) {
       if ((path === `/api/workflows/${workflowId}` || path === `/api/workflows/${workflowId}/canvas`) && req.method === 'PUT') { saves.push(body); Object.assign(graph, body); return json(null) }
+      // 我的模型目录：与后端一致只读、不返回 Key；Key 留空时仅沿用同连接、同地址已保存的 Key。
+      if (path === '/api/workflows/models/catalog' && req.method === 'POST') {
+        catalogBodies.push(body)
+        const saved = body.connectionId && myModels.find(m => m.connectionId === body.connectionId && m.base === body.base)
+        if (!body.key && !saved) { res.statusCode = 400; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ code: 10002, message: '请填写公网 HTTPS 的 API 地址和有效 Key；修改地址后须重新填写 Key' })) }
+        const catalog = { models: ['gpt-6-astra', 'claude-opus-5-5', 'other-model'].map(id => ({ id })), truncated: false }
+        modelResponses.push(JSON.stringify(catalog)); return json(catalog)
+      }
       const userModel = /^\/api\/workflows\/models(?:\/([^/]+))?$/.exec(path)
       if (userModel) {
         const reply = data => { modelResponses.push(JSON.stringify(data)); return json(data) }
@@ -124,12 +150,13 @@ const server = createServer(async (req, res) => {
         modelBodies.push({ method: req.method, id: userModel[1], body })
         if (req.method === 'POST') {
           const joined = body.connectionId ? myModels.find(m => m.connectionId === body.connectionId) : null
-          const m = { id: 'm' + (myModels.length + modelBodies.length), name: body.name, base: body.base, model: body.model, key: body.key || joined?.key || '', connectionId: body.connectionId || 'c' + modelBodies.length, connectionName: body.connectionName, settings: body.settings }
+          const m = { id: 'm' + (myModels.length + modelBodies.length), name: body.name, base: body.base, model: body.model, key: body.key || joined?.key || '', connectionId: body.connectionId || 'c' + modelBodies.length, connectionName: body.connectionName, settings: body.settings, referencePrice: body.referencePrice }
           myModels.push(m); if (body.key) syncConnection(m); return reply(publicModel(m))
         }
         const m = myModels.find(item => item.id === userModel[1]); assert.ok(m, 'unknown user model')
         if (req.method === 'DELETE') { myModels.splice(myModels.indexOf(m), 1); return reply(null) }
         Object.assign(m, { name: body.name, base: body.base, model: body.model, connectionName: body.connectionName || m.connectionName, settings: body.settings ?? m.settings }); if (body.key) m.key = body.key
+        if ('referencePrice' in body) m.referencePrice = body.referencePrice
         syncConnection(m); return reply(publicModel(m))
       }
       if (req.method !== 'GET' && !path.endsWith('/media-manifest')) throw Error('Unexpected mutation ' + path)
@@ -154,10 +181,10 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
   await context.addInitScript(({ owner, workflowId }) => { localStorage.setItem('mojian-flow-last-wf:user:' + owner, workflowId); localStorage.setItem('mojian-theme', 'dark') }, { owner, workflowId })
-  const page = await context.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()) })
+  const page = await context.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !(m.text().includes('503') && m.location().url.endsWith('/billing-authorization-fixture/authorize'))) consoleErrors.push(m.text()) })
   await page.goto(base + '/#/storyboard-flow'); await page.locator('[data-node-id="text-fixture"]').waitFor()
   assert.equal(await page.title(), '漫剧造梦场'); assert.ok(page.url().endsWith('#/storyboard-flow')); assert.equal(await page.locator('vite-error-overlay').count(), 0)
-  await page.keyboard.press('Control+j'); const panel = page.getByRole('region', { name: '智能助手', exact: true }); await panel.waitFor(); await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  await page.keyboard.press('Control+j'); const panel = page.getByRole('region', { name: '智能助手', exact: true }); await panel.waitFor(); modeButton = () => panel.getByRole('button', { name: /^助手模式：/ }); chooseMode = async name => { await modeButton().click(); await panel.getByRole('menuitemradio', { name, exact: true }).click(); await panel.getByRole('menu', { name: '助手模式' }).waitFor({ state: 'detached' }) }; await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
   const rect = async () => (({ x, y, width, height }) => [x, y, width, height].map(Math.round))(await panel.boundingBox())
   const box = await panel.boundingBox(); assert.deepEqual(await rect(), [540, 329, 880, 495], '默认横向浮动窗口贴在悬浮按钮上方')
   assert.equal(await panel.getByRole('navigation', { name: '对话列表', exact: true }).isVisible(), true); assert.equal(await panel.getByRole('button', { name: '对话历史', exact: true }).count(), 0)
@@ -186,9 +213,13 @@ try {
   await splitter.focus(); await page.keyboard.press('ArrowLeft'); assert.equal(await navWidth(), navBefore + 44, '方向键调整'); assert.equal(await splitter.getAttribute('aria-valuenow'), '256')
   await panel.getByRole('button', { name: '隐藏对话列表', exact: true }).click(); assert.equal(await nav.count(), 0); assert.equal(await splitter.count(), 0)
   await panel.getByRole('button', { name: '对话历史', exact: true }).waitFor(); await panel.getByRole('button', { name: '新对话', exact: true }).waitFor(); await page.screenshot({ path: resolve(artifacts, 'agent-sidebar-hidden.png') })
+  assert.equal(await panel.getByRole('button', { name: /^账户菜单：/ }).count(), 0, '隐藏左栏时底部账户区一起隐藏')
+  await panel.getByRole('button', { name: '助手更多选项' }).click(); await panel.getByRole('button', { name: '设置', exact: true }).click()
+  await panel.getByRole('dialog', { name: '通用设置' }).waitFor(); await page.keyboard.press('Escape'); assert.equal(await panel.getByRole('dialog').count(), 0)
   await panel.getByRole('button', { name: '收起助手' }).click(); await page.keyboard.press('Control+j'); await panel.waitFor(); await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
   assert.equal(await nav.count(), 0, '隐藏状态被记住')
   await panel.getByRole('button', { name: '显示对话列表', exact: true }).click(); await nav.waitFor(); assert.equal(await navWidth(), navBefore + 44, '宽度被记住')
+  await panel.getByRole('button', { name: /^账户菜单：/ }).waitFor(); results.push('hiding the conversation list also hides the account area; settings stay reachable from the “···” menu')
   await splitter.dblclick(); assert.equal(await navWidth(), navBefore, '双击恢复默认宽度')
   results.push('conversation list can be hidden and shown (remembered) and resized by dragging or arrow keys; double-click resets')
   await panel.getByRole('navigation', { name: '对话列表', exact: true }).getByRole('button', { name: '中断示例', exact: true }).click()
@@ -218,14 +249,16 @@ try {
   assert.ok(walletStreams.size >= 1, '页面保持一条余额推送连接')
   const pollsBefore = requestLog.length; await page.waitForTimeout(9000)
   assert.equal(requestLog.length, pollsBefore, '9 秒内没有读取目录或钱包（原来每 4 秒各读一次）')
+  const sendTitle = async text => { for (let i = 0; i < 100; i++) { if (await panel.getByRole('button', { name: '发送', exact: true }).getAttribute('title') === text) return; await page.waitForTimeout(50) } assert.fail(`发送按钮提示不是“${text}”`) }
   const question = panel.getByRole('textbox', { name: '向智能助手提问' }), sendButton = panel.getByRole('button', { name: '发送', exact: true }), defaultHint = 'Enter 发送 · Shift+Enter 换行 · @ 引用任务'
   await question.fill('余额检查'); assert.equal(await sendButton.isDisabled(), false)
-  pushWallet('0.000000'); await panel.getByText('余额不足', { exact: true }).waitFor(); assert.equal(await sendButton.isDisabled(), true)
-  pushWallet('100.000000'); await panel.getByText(defaultHint, { exact: true }).waitFor(); assert.equal(await sendButton.isDisabled(), false)
+  pushWallet('0.000000'); await sendTitle('余额不足'); assert.equal(await sendButton.isDisabled(), true); assert.equal(await panel.getByText('余额不足', { exact: true }).count(), 0, '余额不足不在输入区显示')
+  pushWallet('100.000000'); await sendTitle('发送（Enter）'); assert.equal(await sendButton.isDisabled(), false)
+  assert.equal(await panel.getByText(defaultHint, { exact: true }).count(), 0, '没有提醒时输入框下方不显示说明行'); assert.equal(await panel.locator('footer').count(), 0)
   assert.equal(requestLog.length, pollsBefore, '余额变化来自推送'); results.push('balance comes from server push: no periodic catalog or wallet reads; a pushed zero balance blocks sending until a new balance arrives')
   // 1. 输入长度：接近上限提示还能输入多少字，超出后不能发送。
-  await question.fill('字'.repeat(5400)); await panel.getByText('超出长度上限约 67 字，请删减后发送', { exact: true }).waitFor(); assert.equal(await sendButton.isDisabled(), true)
-  await question.fill('字'.repeat(4300)); await panel.getByText('还可输入约 1033 字', { exact: true }).waitFor(); assert.equal(await sendButton.isDisabled(), false)
+  await question.fill('字'.repeat(5400)); await sendTitle('超出长度上限约 67 字，请删减后发送'); assert.equal(await sendButton.isDisabled(), true)
+  await question.fill('字'.repeat(4300)); await sendTitle('还可输入约 1033 字'); assert.equal(await sendButton.isDisabled(), false)
   results.push('long input shows how many characters remain and cannot be sent once over the server limit')
   // 1. 服务器未受理：显示真实原因，撤回未保存的消息，内容放回输入框，提供“新建对话”而不是“继续”。
   await question.fill('费用上限示例'); await sendButton.click()
@@ -247,9 +280,9 @@ try {
   results.push('an accepted turn with insufficient remaining cost budget offers a new conversation live and after reopening, without an unusable continue action')
   // 2. 对话费用到上限：显示用量与上限，禁止发送，“新建对话”保留未发出的内容。
   await nav.getByRole('button', { name: '费用到上限的对话', exact: true }).click(); await panel.getByText('分析完成。', { exact: true }).waitFor()
-  await alertBar.getByText('本对话已达到费用上限，请新建对话继续', { exact: true }).waitFor(); await panel.getByText('本对话已达费用上限，请新建对话', { exact: true }).waitFor()
+  await alertBar.getByText('本对话已达到费用上限，请新建对话继续', { exact: true }).waitFor(); await sendTitle('本对话已达费用上限，请新建对话')
   await question.fill('还想继续'); assert.equal(await sendButton.isDisabled(), true)
-  assert.match(await panel.locator('footer [data-warn="true"]').first().innerText(), /本次对话 已结算 ¥1\.000000 \/ 上限 ¥1\.00/)
+  { const chip = panel.getByRole('button', { name: /^本次对话 已结算 ¥1\.000000 \/ 上限 ¥1\.00/ }); assert.equal(await chip.getAttribute('data-warn'), 'true', '头部费用标签到上限时变色'); assert.match(await chip.innerText(), /¥1\.000000 \/ ¥1\.00/) }
   // 费用明细：逐次调用的对话记入与钱包状态、诊断发现；复制的反馈模板带编号且不含正文；Esc 先关闭这一层。
   assert.equal(billingReads.length, 0, '只在打开时读取')
   await panel.getByRole('button', { name: '助手更多选项' }).click(); await panel.getByRole('button', { name: '费用明细', exact: true }).click()
@@ -259,7 +292,7 @@ try {
   await billingDialog.getByText('¥1.000000（待核对）', { exact: true }).waitFor()
   await billingDialog.getByText('钱包已退款或未扣费，对话仍记入了金额（重新打开对话或继续发送时更新）', { exact: true }).waitFor()
   await billingDialog.getByText(/钱包当前：余额 ¥9\.000000 · 可用 ¥8\.000000 · 预留（含待核对）¥1\.000000/).waitFor()
-  await page.screenshot({ path: resolve(artifacts, 'agent-billing.png') })
+  await billingDialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished))); await page.screenshot({ path: resolve(artifacts, 'agent-billing.png') })
   await billingDialog.getByRole('button', { name: '复制费用问题反馈模板' }).click(); await billingDialog.getByRole('button', { name: '已复制' }).waitFor()
   const template = await page.evaluate(() => navigator.clipboard.readText())
   for (const part of ['对话 ID：' + 'd'.repeat(32), '使用记录 ur_fixture，扣费 text_ur_fixture', '预期金额：（请填写）', '是否经过工具续轮：否']) assert.ok(template.includes(part), part)
@@ -303,34 +336,101 @@ try {
   assert.equal(await nav.getByRole('button', { name: '中断示例', exact: true }).count(), 0, '搜索结果只含命中的对话')
   await search.press('Escape'); assert.equal(await search.inputValue(), ''); assert.equal(await panel.count(), 1, 'Esc 先清空搜索')
   await hit.click(); const foreignNote = panel.getByRole('note', { name: '其他画布的对话' }); await foreignNote.getByText('这个对话属于画布「另一个画布」，只能查看。', { exact: true }).waitFor()
-  await question.fill('能继续吗'); assert.equal(await sendButton.isDisabled(), true); await panel.getByText('其他画布的对话只能查看', { exact: true }).waitFor()
+  await question.fill('能继续吗'); assert.equal(await sendButton.isDisabled(), true); await sendTitle('其他画布的对话只能查看')
   await foreignNote.getByRole('button', { name: '打开原画布', exact: true }).waitFor(); await page.screenshot({ path: resolve(artifacts, 'agent-other-canvas.png') })
   await foreignNote.getByRole('button', { name: '在当前画布新建对话', exact: true }).click(); assert.equal(await foreignNote.count(), 0); assert.equal(await sendButton.isDisabled(), false); await question.fill('')
   results.push('conversations are grouped by canvas with a count and limit; search covers titles and content; another canvas’s conversation opens read-only with open-original and new-here actions')
   // 6、12. 改名（回车保存、Esc 放弃）与删除（行内确认，4 秒不操作自动恢复）。
-  await nav.getByRole('button', { name: '重命名对话 中断示例', exact: true }).click()
+  const rowMenu = async title => { await nav.getByRole('button', { name: `更多操作 ${title}`, exact: true }).click(); await nav.getByRole('menu', { name: `对话 ${title}`, exact: true }).waitFor() }
+  await rowMenu('中断示例'); await nav.getByRole('menuitem', { name: '重命名对话 中断示例', exact: true }).click()
   const nameInput = nav.getByRole('textbox', { name: '对话名称' }); await nameInput.fill('中断示例（已改名）'); await nameInput.press('Enter')
   await nav.getByRole('button', { name: '中断示例（已改名）', exact: true }).waitFor(); assert.deepEqual(renames, ['中断示例（已改名）'])
-  await nav.getByRole('button', { name: '重命名对话 中断示例（已改名）', exact: true }).click(); await nameInput.fill('不保存'); await nameInput.press('Escape')
+  await rowMenu('中断示例（已改名）'); await page.keyboard.press('Escape'); assert.equal(await nav.getByRole('menu').count(), 0, 'Esc 先关闭行菜单'); assert.equal(await panel.count(), 1)
+  await rowMenu('中断示例（已改名）'); await nav.getByRole('menuitem', { name: '重命名对话 中断示例（已改名）', exact: true }).click(); await nameInput.fill('不保存'); await nameInput.press('Escape')
   assert.equal(await nameInput.count(), 0); assert.equal(renames.length, 1, 'Esc 放弃改名'); assert.equal(await panel.count(), 1, '改名时 Esc 不关面板')
-  const deleteButton = nav.getByRole('button', { name: '删除对话 中断示例（已改名）', exact: true }); await deleteButton.click()
+  const deleteButton = { click: async () => { await rowMenu('中断示例（已改名）'); await nav.getByRole('menuitem', { name: '删除对话 中断示例（已改名）', exact: true }).click() }, waitFor: options => nav.getByRole('button', { name: '更多操作 中断示例（已改名）', exact: true }).waitFor(options) }
+  await deleteButton.click()
   const confirmRow = nav.getByRole('group', { name: '确认删除对话 中断示例（已改名）' }); await confirmRow.getByText('删除这个对话？', { exact: true }).waitFor(); await page.screenshot({ path: resolve(artifacts, 'agent-delete-confirm.png') })
   await confirmRow.waitFor({ state: 'detached', timeout: 6000 }); assert.equal(deletes.length, 0, '4 秒不确认自动恢复，不删除')
   await deleteButton.click(); await confirmRow.getByRole('button', { name: '删除', exact: true }).click()
   await deleteButton.waitFor({ state: 'detached' }); assert.deepEqual(deletes, ['e'.repeat(32)])
   results.push('conversations can be renamed (Enter saves, Esc cancels) and are deleted only after an inline confirmation that reverts after 4 seconds')
-  // 我的模型：在模型菜单中打开管理，新增一个连接（同一地址与 Key 下两个模型，分别选择系列与实际协议），保存后立即可选。
-  const modelSelect = panel.getByRole('combobox', { name: '助手模型' })
-  assert.deepEqual(await modelSelect.locator('optgroup').evaluateAll(groups => groups.map(g => g.label)), ['网站模型', '我的模型'])
-  await modelSelect.selectOption('__manage_my_models__'); const myDialog = panel.getByRole('dialog', { name: '我的模型' }); await myDialog.waitFor()
-  assert.equal(await modelSelect.inputValue(), 'test', '管理入口不是模型，不改变当前选择')
+  // 差额授权只操作原账单：两次明确点击，故障重试保持原幂等键，不调用上游或新增模型请求。
+  const beforeAuthorizationRequests = agentRequests.length
+  await panel.getByRole('button', { name: /^账户菜单：/ }).click(); await panel.getByRole('menuitem', { name: '我的余额', exact: true }).click()
+  const walletDialog = page.getByRole('dialog', { name: '我的余额', exact: true })
+  await walletDialog.getByRole('button', { name: '查看并确认差额授权', exact: true }).click()
+  const authorizationConfirm = walletDialog.getByRole('group', { name: '确认差额授权', exact: true })
+  await authorizationConfirm.getByText(/确认额外授权 ¥1.000000/).waitFor()
+  assert.equal(authorizationBodies.length, 0, '仅展开确认不会授权或扣款')
+  await authorizationConfirm.getByRole('button', { name: '确认额外授权并结算', exact: true }).click()
+  await walletDialog.getByText(/授权未完成/).waitFor()
+  await authorizationConfirm.getByRole('button', { name: '确认额外授权并结算', exact: true }).click()
+  await walletDialog.getByText('差额授权已处理，请查看原调用的结算状态和钱包流水；没有重新请求模型。', { exact: true }).waitFor()
+  assert.equal(authorizationBodies.length, 2); assert.equal(agentRequests.length, beforeAuthorizationRequests)
+  await page.screenshot({ path: resolve(artifacts, 'billing-authorization-confirmed.png') })
+  await walletDialog.getByRole('button', { name: '关闭余额面板', exact: true }).click()
+  results.push('billing authorization shows server actual/original cap/difference, needs second confirmation, retries identical idempotency key after local failure and never calls the model')
+  // 模型选择是向上展开的菜单：按“网站模型 / 我的模型”分组，选中项打勾；方向键移动，Esc 先关菜单并回到模型按钮。
+  const modelButton = panel.getByRole('button', { name: '助手模型', exact: true }), modelMenu = panel.getByRole('menu', { name: '助手模型' })
+  const currentModel = () => modelButton.getAttribute('data-model')
+  const chooseModel = async ref => { await modelButton.click(); await modelMenu.locator(`[role="menuitemradio"][data-ref="${ref}"]`).click(); await modelMenu.waitFor({ state: 'detached' }) }
+  const manageModels = async () => { await modelButton.click(); await modelMenu.getByRole('menuitem', { name: /管理我的模型/ }).click() }
+  await modelButton.click(); await modelMenu.waitFor()
+  assert.deepEqual(await modelMenu.getByRole('group').evaluateAll(groups => groups.map(g => g.getAttribute('aria-label'))), ['网站模型', '我的模型'])
+  const triggerBox = await modelButton.boundingBox(), menuBox = await modelMenu.boundingBox(); assert.ok(menuBox.y + menuBox.height <= triggerBox.y, '模型菜单向上展开')
+  assert.equal(await modelMenu.locator('[role="menuitemradio"][aria-checked="true"]').getAttribute('data-ref'), 'test')
+  const settled = locator => locator.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+  await modelMenu.getByText(/还没有自己的模型/).waitFor(); await settled(panel); await page.screenshot({ path: resolve(artifacts, 'agent-model-menu.png') })
+  await page.keyboard.press('ArrowDown'); assert.notEqual(await page.evaluate(() => document.activeElement?.dataset.ref), 'test', '方向键在菜单内移动')
+  await page.keyboard.press('Escape'); assert.equal(await modelMenu.count(), 0); assert.equal(await panel.count(), 1, 'Esc 先关闭模型菜单')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '助手模型')
+  results.push('model selection is an upward menu grouped into site / my models with the current model checked; arrows move and Esc closes only the menu')
+  // “+”菜单：附带当前页面（勾选项）与引用画布任务（插入 @）；模式菜单：问答 / 操作画布，带说明；Esc 只关菜单。
+  const plusButton = panel.getByRole('button', { name: '添加内容', exact: true }), plusMenu = panel.getByRole('menu', { name: '添加内容' })
+  await plusButton.click(); await plusMenu.waitFor(); await settled(panel); await page.screenshot({ path: resolve(artifacts, 'agent-plus-menu.png') })
+  assert.equal(await plusMenu.getByRole('menuitemcheckbox', { name: '附带当前页面' }).getAttribute('aria-checked'), 'true')
+  await plusMenu.getByRole('menuitemcheckbox', { name: '附带当前页面' }).click(); assert.equal(await panel.getByRole('button', { name: '移除页面上下文' }).count(), 0, '取消附带后附件卡片消失')
+  await plusButton.click(); await plusMenu.getByRole('menuitemcheckbox', { name: '附带当前页面' }).click(); await panel.getByRole('button', { name: '移除页面上下文' }).waitFor()
+  await plusButton.click(); await page.keyboard.press('Escape'); assert.equal(await plusMenu.count(), 0); assert.equal(await panel.count(), 1, 'Esc 先关闭“+”菜单')
+  await modeButton().click(); const modeMenu = panel.getByRole('menu', { name: '助手模式' }); await modeMenu.waitFor(); await settled(panel); await page.screenshot({ path: resolve(artifacts, 'agent-mode-menu.png') })
+  assert.equal(await modeMenu.getByRole('menuitemradio', { name: '问答', exact: true }).getAttribute('aria-checked'), 'true'); await page.keyboard.press('Escape'); assert.equal(await modeMenu.count(), 0)
+  results.push('composer “+” menu toggles page context and inserts @; the mode menu lists ask / operate with descriptions; Esc closes only the menu')
+  // 我的模型：在设置页“我的模型”中新增一个连接（同一地址与 Key 下两个模型，分别选择系列与实际协议），保存后立即出现在模型菜单并选中。
+  await panel.getByRole('button', { name: /^账户菜单：/ }).click(); await panel.getByRole('menuitem', { name: /^设置/ }).click()
+  const settingsDialog = panel.getByRole('dialog', { name: '通用设置' }); await settingsDialog.waitFor(); await settled(panel); await page.screenshot({ path: resolve(artifacts, 'agent-settings-general.png') })
+  await settingsDialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '我的模型', exact: true }).click()
+  const myDialog = panel.getByRole('dialog', { name: '我的模型' }); await myDialog.waitFor()
+  assert.equal(await myDialog.getByRole('button', { name: '我的模型', exact: true }).getAttribute('aria-current'), 'page')
+  assert.equal(await currentModel(), 'test', '打开设置不改变当前选择')
   await myDialog.getByRole('button', { name: '新增连接' }).click()
-  await myDialog.getByLabel('连接名称').fill('我的中转'); await myDialog.getByLabel('API 地址').fill('https://relay.example.com/v1'); await myDialog.getByLabel('API Key').fill('sk-personal-secret-1234')
+  // 先选服务商：预填官方地址与名称；改选“自定义 / 中转站”后清空预填地址，名称随服务商变化。
+  const providers = myDialog.getByRole('radiogroup', { name: '模型服务商' })
+  assert.ok(await providers.getByRole('radio').count() >= 8, '提供常见模型服务商')
+  await providers.getByRole('radio', { name: /DeepSeek/ }).click()
+  assert.equal(await myDialog.getByLabel('API 地址').inputValue(), 'https://api.deepseek.com/v1'); assert.equal(await myDialog.getByLabel('连接名称').inputValue(), 'DeepSeek')
+  await providers.getByRole('radio', { name: /自定义/ }).click(); assert.equal(await myDialog.getByLabel('API 地址').inputValue(), ''); assert.equal(await myDialog.getByLabel('连接名称').inputValue(), '')
+  await myDialog.getByLabel('连接名称').fill('我的中转'); await myDialog.getByLabel('API 地址').fill('https://relay.example.com/v1')
+  await myDialog.getByRole('button', { name: '获取模型列表' }).click(); await myDialog.getByText('请先填写 API Key', { exact: true }).waitFor(); assert.equal(catalogBodies.length, 0, '没有 Key 不请求目录')
+  await myDialog.getByLabel('API Key').fill('sk-personal-secret-1234')
   await myDialog.getByLabel('网关兼容').selectOption('newapi')
-  await myDialog.getByLabel('模型 ID').fill('gpt-6-astra'); await myDialog.getByLabel('模型系列').selectOption('openai')
+  // 获取上游模型目录并勾选：由服务器用本人 Key 读取；勾选后成为一行模型，设置默认收起。
+  await myDialog.getByRole('button', { name: '获取模型列表' }).click(); const catalogList = myDialog.getByLabel('上游模型'); await catalogList.getByText('other-model', { exact: true }).waitFor()
+  assert.deepEqual(catalogBodies[0], { base: 'https://relay.example.com/v1', key: 'sk-personal-secret-1234', protocol: 'chat_completions', gateway: 'newapi' })
+  await myDialog.getByLabel('搜索上游模型').fill('astra'); assert.equal(await catalogList.getByRole('checkbox').count(), 1); await catalogList.getByRole('checkbox').check(); await myDialog.getByLabel('搜索上游模型').fill('')
+  await myDialog.getByText('已选 1 个', { exact: true }).waitFor(); assert.equal(await myDialog.getByLabel('模型 ID').count(), 0, '勾选的模型设置默认收起')
+  await page.screenshot({ path: resolve(artifacts, 'agent-my-models-catalog.png') })
+  await myDialog.getByRole('button', { name: '设置 gpt-6-astra' }).click()
+  assert.equal(await myDialog.getByLabel('模型 ID').inputValue(), 'gpt-6-astra'); await myDialog.getByLabel('模型系列').selectOption('openai')
   assert.equal(await myDialog.getByLabel('实际协议').inputValue(), 'responses', '系列只预填协议建议')
-  await myDialog.getByRole('button', { name: '再添加一个模型 ID' }).click()
-  const second = myDialog.getByRole('group', { name: '模型' }).locator('fieldset').nth(1)
+  await myDialog.getByLabel('记录这个型号的个人参考价').check()
+  await myDialog.getByLabel('参考元/次').fill('0.1'); await myDialog.getByLabel('试算成功调用次数').fill('2')
+  await myDialog.getByRole('button', { name: '向服务器试算参考费用' }).click(); await myDialog.getByText('参考估算：¥0.200000（不扣本站余额）', { exact: true }).waitFor()
+  // 手动添加模型 ID：新行展开并收起上一行；勾选目录中的模型再取消，不留下多余的行。
+  await catalogList.getByText('other-model', { exact: true }).click(); await myDialog.getByText('已选 2 个', { exact: true }).waitFor(); await catalogList.getByText('other-model', { exact: true }).click(); await myDialog.getByText('已选 1 个', { exact: true }).waitFor()
+  await myDialog.getByRole('button', { name: '手动添加模型 ID' }).click()
+  const second = myDialog.getByRole('group', { name: '模型', exact: true }).locator('fieldset').nth(1)
+  assert.equal(await myDialog.getByLabel('模型 ID').count(), 1, '一次只展开一个模型的设置')
   await second.getByLabel('模型 ID').fill('claude-opus-5-5'); await second.getByLabel('模型系列').selectOption('anthropic'); await second.getByLabel('实际协议').selectOption('chat_completions'); await second.getByLabel('工具调用').selectOption('off')
   await second.getByLabel('思考模式').selectOption('enabled'); await myDialog.getByRole('button', { name: '保存并使用' }).click()
   await myDialog.getByText('claude-opus-5-5 选择 enabled 思考时需填写 1024–200000 的思考预算').waitFor(); assert.equal(modelBodies.length, 0, '缺少思考预算时不提交')
@@ -339,32 +439,51 @@ try {
   await myDialog.getByRole('button', { name: '保存并使用' }).click(); await myDialog.getByText('我的中转', { exact: true }).waitFor()
   assert.equal(modelBodies.length, 2); assert.equal(modelBodies[0].body.key, 'sk-personal-secret-1234'); assert.equal(modelBodies[1].body.key, '', '同连接的第二个模型沿用 Key')
   assert.equal(modelBodies[1].body.connectionId, myModels[0].connectionId); assert.deepEqual([modelBodies[0].body.settings.protocol, modelBodies[1].body.settings.protocol, modelBodies[1].body.settings.family, modelBodies[1].body.settings.tools], ['responses', 'chat_completions', 'anthropic', false])
+  assert.equal(modelBodies[0].body.referencePrice.scope, 'personal_reference'); assert.equal(modelBodies[0].body.referencePrice.items[0].rateMicros, 100000); assert.equal('referencePrice' in modelBodies[1].body, false, '个人参考价格只保存到对应型号')
   assert.ok(modelResponses.every(text => !text.includes('sk-personal-secret')), '接口不返回明文 Key')
   assert.equal(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).then(text => text.includes('sk-personal-secret')), false, 'Key 不写入浏览器存储')
+  await page.screenshot({ path: resolve(artifacts, 'agent-settings-my-models.png') })
   await myDialog.getByRole('button', { name: '关闭我的模型' }).click(); assert.equal(await myDialog.count(), 0)
-  await page.waitForFunction(() => document.querySelector('section[aria-label="智能助手"] select[aria-label="助手模型"]').value.startsWith('user:'))
-  assert.equal(await modelSelect.inputValue(), 'user:' + myModels[0].id, '保存后立即选中')
-  await panel.getByText(/我的模型不扣本站余额/).waitFor()
-  results.push('my models: a connection with two model IDs, per-model series and protocol, saved from the model menu and selected at once; the key stays server-side')
+  await page.waitForFunction(() => document.querySelector('section[aria-label="智能助手"] button[aria-label="助手模型"]').dataset.model.startsWith('user:'))
+  assert.equal(await currentModel(), 'user:' + myModels[0].id, '保存后立即选中')
+  await panel.getByText(/我的模型不扣本站余额/).waitFor(); await modelButton.getByText('我的', { exact: true }).waitFor()
+  await modelButton.click(); const mine = modelMenu.getByRole('group', { name: '我的模型' })
+  // 菜单默认只列出 5 个模型（当前模型总在其中），其余点“更多模型…”展开。
+  assert.equal(await modelMenu.locator('[role="menuitemradio"]').count(), 5, '默认只显示 5 个模型'); assert.equal(await mine.locator('[aria-checked="true"]').getAttribute('data-ref'), 'user:' + myModels[0].id, '当前模型在收起列表中')
+  const moreModels = modelMenu.getByRole('menuitem', { name: /更多模型/ }); assert.match(await moreModels.innerText(), /还有 1 个/)
+  await page.screenshot({ path: resolve(artifacts, 'agent-model-menu-more.png') })
+  await moreModels.click(); assert.equal(await modelMenu.count(), 1, '展开更多不关闭菜单'); assert.equal(await moreModels.count(), 0)
+  assert.equal(await mine.locator('[role="menuitemradio"]').count(), 2, '设置里保存的两个模型都出现在模型菜单')
+  await mine.getByText('仅问答', { exact: true }).waitFor(); await page.keyboard.press('Escape')
+  await modelButton.click(); assert.equal(await modelMenu.locator('[role="menuitemradio"]').count(), 5, '重新打开时恢复收起'); await page.keyboard.press('Escape')
+  results.push('my models: a connection with two model IDs, per-model series and protocol, saved in settings, listed in the model menu and selected at once; the key stays server-side')
   // 本人模型：余额为 0 仍可发送；对话费用到上限时也不拦截；切回网站模型后照常校验。
   pushWallet('0.000000'); await question.fill('个人模型提问'); await page.waitForTimeout(200); assert.equal(await sendButton.isDisabled(), false, '本人模型不受本站余额限制')
   await sendButton.click(); await panel.getByText('个人模型回答', { exact: true }).waitFor(); assert.equal(await panel.getByText('余额不足', { exact: true }).count(), 0)
   await nav.getByRole('button', { name: '费用到上限的对话', exact: true }).click(); await panel.getByText('分析完成。', { exact: true }).waitFor()
   await question.fill('继续用我的模型'); assert.equal(await sendButton.isDisabled(), false, '对话费用上限只约束网站模型'); assert.equal(await panel.getByRole('alert').count(), 0)
-  await modelSelect.selectOption('test'); assert.equal(await sendButton.isDisabled(), true, '切回网站模型后照常受余额与上限约束')
+  await chooseModel('test-free'); assert.equal(await sendButton.isDisabled(), false, '明确免费的模型不受零余额和已用费用上限拦截')
+  await chooseModel('test-unpriced'); assert.equal(await sendButton.isDisabled(), true, '未定价不能被当作免费'); await sendTitle('当前模型未定价，请重选模型或联系管理员')
+  await chooseModel('test'); assert.equal(await sendButton.isDisabled(), true, '切回网站模型后照常受余额与上限约束')
   pushWallet('100.000000'); await panel.getByRole('button', { name: '新对话', exact: true }).click(); await question.fill('')
   results.push('personal model sends at zero balance and past the conversation cost limit; switching back to a site model re-applies both checks')
-  // 编辑：Key 留空保持；Esc 先关管理层；删除连接需确认。
-  await modelSelect.selectOption('__manage_my_models__'); await myDialog.waitFor(); await myDialog.getByRole('button', { name: '编辑' }).click()
+  // 编辑：从模型菜单的“管理我的模型”直接进入设置页；Key 留空保持；Esc 先关管理层；删除连接需确认。
+  await manageModels(); await myDialog.waitFor(); await myDialog.getByRole('button', { name: '编辑' }).click()
   assert.match(await myDialog.getByLabel('API Key').getAttribute('placeholder'), /已配置 sk-p\*\*\*\*234，留空保持不变/)
+  assert.equal(await myDialog.getByRole('radio', { name: /自定义/ }).getAttribute('aria-checked'), 'true', '按地址识别服务商')
+  await myDialog.getByRole('button', { name: '获取模型列表' }).click(); await myDialog.getByLabel('上游模型').getByText('other-model', { exact: true }).waitFor()
+  assert.equal(catalogBodies.at(-1).key, undefined, 'Key 留空时不从浏览器发送 Key'); assert.equal(catalogBodies.at(-1).connectionId, myModels[0].connectionId)
+  assert.deepEqual(await myDialog.getByLabel('上游模型').getByRole('checkbox', { checked: true }).evaluateAll(list => list.map(el => el.closest('label').textContent).sort()), ['claude-opus-5-5', 'gpt-6-astra'], '已保存的模型在目录中显示为已勾选')
   await myDialog.getByRole('button', { name: '保存并使用' }).click(); await myDialog.getByRole('button', { name: '编辑' }).waitFor()
   assert.ok(modelBodies.slice(2).every(item => item.method === 'PUT' && item.body.key === ''), '编辑时 Key 留空保持原值')
   assert.equal(myModels[0].key, 'sk-personal-secret-1234')
+  assert.equal(myModels[0].referencePrice.items[0].rateMicros, 100000, '编辑连接时不丢失个人参考价格')
   await page.keyboard.press('Escape'); assert.equal(await myDialog.count(), 0); assert.equal(await panel.count(), 1, 'Esc 先关闭我的模型')
-  await modelSelect.selectOption('__manage_my_models__'); await myDialog.getByRole('button', { name: '删除连接 我的中转' }).click()
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '助手模型')
+  await manageModels(); await myDialog.getByRole('button', { name: '删除连接 我的中转' }).click()
   await myDialog.getByRole('group', { name: '确认删除连接 我的中转' }).getByRole('button', { name: '删除', exact: true }).click(); await myDialog.getByText(/还没有自己的模型/).waitFor()
   assert.equal(myModels.length, 0); await myDialog.getByRole('button', { name: '关闭我的模型' }).click()
-  await page.waitForFunction(() => document.querySelector('section[aria-label="智能助手"] select[aria-label="助手模型"]').value === 'test')
+  await page.waitForFunction(() => document.querySelector('section[aria-label="智能助手"] button[aria-label="助手模型"]').dataset.model === 'test')
   results.push('editing keeps the key when left empty; Esc closes the my-models layer first; deleting a connection needs confirmation and falls back to a site model')
   await page.getByRole('textbox',{name:'向智能助手提问'}).fill('@原');await panel.getByRole('option',{name:/原任务/}).click();assert.match(await page.getByRole('textbox',{name:'向智能助手提问'}).inputValue(),/@原任务\(text-fixture\)/)
   await page.keyboard.press('Escape');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor();await page.getByRole('textbox',{name:'向智能助手提问'}).focus();await page.keyboard.press('Control+j');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor()
@@ -378,17 +497,20 @@ try {
   await panel.getByRole('button',{name:'移除页面上下文'}).click();assert.equal(await panel.getByRole('button',{name:'移除页面上下文'}).count(),0);await panel.getByRole('button',{name:'新对话',exact:true}).click();results.push('context bar shows selected task and can be removed')
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('怎么连接任务？'); await page.getByRole('button', { name: '发送', exact: true }).click()
   await panel.getByRole('link', { name: '连接任务', exact: true }).waitFor(); assert.match(await panel.innerText(), /0\.000012/)
+  // 上下文用量圆环：上游报告的输入 / 输出 Token 与模型上下文上限（3,200 / 128,000 ≈ 3%）；明细在提示中。
+  { const meter = panel.getByRole('img', { name: /^本次对话 Token：输入 3,000 · 输出 200（1 次调用）/ }); await meter.waitFor(); assert.equal(await meter.innerText(), '3%'); assert.match(await meter.getAttribute('title'), /当前上下文约 3,200 \/ 128,000（3%）/)
+    await page.screenshot({ path: resolve(artifacts, 'agent-token-meter.png') }); results.push('the composer shows a context ring with upstream-reported token usage against the model context window') }
   await panel.getByRole('navigation', { name: '对话列表', exact: true }).getByRole('button', { name: '文档帮助' }).first().waitFor(); results.push('floating window lists saved conversations in the left column')
   assert.equal(await panel.getByRole('button', { name: '查找使用文档', exact: true }).count(), 1, '本轮步骤只显示一次')
   assert.ok(await panel.evaluate(el => { const chip = [...el.querySelectorAll('button')].find(item => item.textContent.includes('查找使用文档')), link = [...el.querySelectorAll('a')].find(item => item.textContent === '连接任务'); return !!(chip.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING) }), '步骤排在最终回答之前')
   results.push('after the turn ends, steps sit before the final answer and are not duplicated')
   const docsStep = panel.getByRole('button', { name: '查找使用文档', exact: true }); assert.equal(await docsStep.getAttribute('aria-expanded'), 'false'); await docsStep.click(); assert.equal(await docsStep.getAttribute('aria-expanded'), 'true'); await panel.getByText('连接任务和断开连线', { exact: true }).waitFor(); await panel.getByText(/^找到 \d+ 个文档章节：/).waitFor(); await page.screenshot({ path: resolve(artifacts, 'agent-step-detail.png') }); await docsStep.click(); assert.equal(await panel.getByText('连接任务和断开连线', { exact: true }).count(), 0); results.push('read step expands to show arguments and a one-line result summary')
   await page.screenshot({ path: resolve(artifacts, 'agent-dark-floating-1440.png') })
-  await panel.getByRole('combobox',{name:'助手模型'}).selectOption('test-qa');assert.equal(await panel.getByRole('button',{name:'操作画布',exact:true}).isDisabled(),true);assert.match(await panel.getByRole('combobox',{name:'助手模型'}).inputValue(),/test-qa/)
-  await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('怎么连接任务和断开连线');await panel.getByRole('button',{name:'发送',exact:true}).click();await panel.getByText('仅问答模型文档检索完成。',{exact:true}).waitFor();await panel.getByRole('combobox',{name:'助手模型'}).selectOption('test')
+  await chooseModel('test-qa');await modeButton().click();assert.equal(await panel.getByRole('menuitemradio',{name:'操作画布',exact:true}).isDisabled(),true);await page.keyboard.press('Escape');assert.match(await currentModel(),/test-qa/)
+  await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('怎么连接任务和断开连线');await panel.getByRole('button',{name:'发送',exact:true}).click();await panel.getByText('仅问答模型文档检索完成。',{exact:true}).waitFor();await chooseModel('test')
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('分析当前画布'); await page.getByRole('button', { name: '发送', exact: true }).click()
   await panel.getByText('当前画布共有 1 个任务。', { exact: true }).waitFor()
-  await panel.getByRole('button', { name: '操作画布', exact: true }).click()
+  await chooseMode('操作画布')
   await page.getByRole('textbox',{name:'向智能助手提问'}).fill('请修改画布，先等我确认');await page.getByRole('button',{name:'发送',exact:true}).click();await panel.getByText('操作预览',{exact:true}).waitFor();await panel.getByRole('button',{name:'停止',exact:true}).click();await page.getByRole('button',{name:'发送',exact:true}).waitFor();assert.equal(graph.nodes[0].title,'原任务');assert.equal(graph.nodes.length,1);assert.equal(saves.length,0);assert.equal(await panel.getByRole('button',{name:'应用',exact:true}).count(),0)
   await page.getByRole('textbox', { name: '向智能助手提问' }).fill('请修改画布'); await page.getByRole('button', { name: '发送', exact: true }).click()
   await panel.getByText('操作预览', { exact: true }).waitFor(); assert.equal(graph.nodes[0].title, '原任务'); assert.equal(graph.nodes.length, 1); assert.equal(saves.length, 0)
@@ -435,15 +557,33 @@ try {
   await page.mouse.move(dock.x + 3, dock.y + 300); await page.mouse.down(); await page.mouse.move(dock.x - 57, dock.y + 300, { steps: 3 }); await page.mouse.up(); assert.deepEqual(await rect(), [948, 12, 480, 876])
   await panel.getByRole('button', { name: /^调整助手宽度/ }).focus(); await page.keyboard.press('ArrowLeft'); assert.deepEqual(await rect(), [932, 12, 496, 876]); results.push('docked panel overlays the canvas without resizing it; left edge (mouse or arrow keys) adjusts width')
   assert.ok(await page.locator('[data-node-id="text-fixture"]').count()); await page.screenshot({ path: resolve(artifacts, 'agent-dark-docked-1440.png') })
+  await panel.getByRole('button', { name: '新对话', exact: true }).click(); await panel.getByRole('group', { name: '示例问题' }).waitFor(); await page.screenshot({ path: resolve(artifacts, 'agent-empty-docked-1440.png') })
+  { const greet = await panel.getByRole('heading', { name: /^(早上好|中午好|下午好|晚上好|夜深了)/ }).boundingBox(), box = await panel.boundingBox(); assert.ok(greet.y > box.y + box.height * 0.2, '高面板中空对话问候语居中') }
   await page.keyboard.press('Escape'); assert.equal(await panel.count(), 0); await page.keyboard.press('Control+j'); await panel.waitFor(); await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
   await page.setViewportSize({ width: 440, height: 860 }); const mobile = await panel.boundingBox(); assert.equal(mobile.width, 440); assert.equal(mobile.height, 860)
-  await panel.getByRole('combobox',{name:'助手模型'}).focus();await page.keyboard.press('Tab');assert.equal(await panel.getByRole('button',{name:'对话历史',exact:true}).evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Shift+Tab');assert.equal(await panel.getByRole('combobox',{name:'助手模型'}).evaluate(el=>el===document.activeElement),true)
+  // 窄屏焦点循环：从模型按钮经过空对话的示例问题到末尾账户按钮，再闭环回到历史；反向也逐步核对。
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent?.trim() || '')
+  // 示例问题在对话区（输入框之上），不在模型按钮与账户按钮之间。
+  const exampleCount = 0
+  await modelButton.focus()
+  for (let i = 0; i < exampleCount; i++) { await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[aria-label="示例问题"]')), true, '模型按钮之后是示例问题') }
+  await page.keyboard.press('Tab'); assert.match(await focused(), /^账户菜单：/)
+  await page.keyboard.press('Tab'); assert.equal(await panel.getByRole('button',{name:'对话历史',exact:true}).evaluate(el=>el===document.activeElement),true)
+  await page.keyboard.press('Shift+Tab'); assert.match(await focused(), /^账户菜单：/)
+  for (let i = 0; i <= exampleCount; i++) await page.keyboard.press('Shift+Tab')
+  assert.equal(await modelButton.evaluate(el=>el===document.activeElement),true)
   await page.evaluate(() => document.documentElement.dataset.theme = 'light'); await page.screenshot({ path: resolve(artifacts, 'agent-light-drawer-440.png') })
+  await modelButton.click(); await modelMenu.waitFor(); await settled(panel); await page.screenshot({ path: resolve(artifacts, 'agent-model-menu-440.png') })
+  const menuRect = await modelMenu.boundingBox(); assert.ok(menuRect.x >= 0 && menuRect.x + menuRect.width <= 440, '窄屏模型菜单不越出面板'); await page.keyboard.press('Escape')
+  await panel.getByRole('button', { name: /^账户菜单：/ }).click(); await panel.getByRole('menuitem', { name: '个人信息', exact: true }).click()
+  const profileDialog = panel.getByRole('dialog', { name: '个人信息' }); await profileDialog.waitFor(); await settled(panel); await page.screenshot({ path: resolve(artifacts, 'agent-settings-profile-440.png') })
+  await profileDialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '通用', exact: true }).click(); await panel.getByRole('dialog', { name: '通用设置' }).waitFor()
+  await page.keyboard.press('Escape'); assert.equal(await panel.getByRole('dialog').count(), 0); assert.equal(await panel.count(), 1, 'Esc 先关闭设置页')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   const previousAgentRequests=agentRequests.length,previousSaves=saves.length
   await page.goto(base+`/?adminView=${owner}#/storyboard-flow`);await page.locator('[data-node-id="text-fixture"]').waitFor();await page.keyboard.press('Control+j');await panel.waitFor()
-  assert.equal(await panel.getByRole('button',{name:'操作画布',exact:true}).isDisabled(),true)
-  assert.equal(await panel.locator('option[value="__manage_my_models__"]').count(),0,'代看时不提供我的模型管理（被查看用户的数据只读）')
+  await modeButton().click();assert.equal(await panel.getByRole('menuitemradio',{name:'操作画布',exact:true}).isDisabled(),true);await page.keyboard.press('Escape')
+  await modelButton.click();await modelMenu.waitFor();assert.equal(await modelMenu.getByRole('menuitem',{name:/管理我的模型/}).count(),0,'代看时不提供我的模型管理（被查看用户的数据只读）');await page.keyboard.press('Escape')
   await panel.getByRole('button',{name:'助手更多选项'}).click();assert.equal(await panel.getByRole('button',{name:'费用明细',exact:true}).count(),0,'代看时不提供费用明细（该路径不对代看开放）');await panel.getByRole('button',{name:'助手更多选项'}).click()
   await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('连接任务和断开连线');await panel.getByRole('button',{name:'发送',exact:true}).click();await panel.getByRole('link',{name:'连接任务',exact:true}).waitFor()
   assert.ok(agentRequests.length>previousAgentRequests);assert.equal(saves.length,previousSaves,'readonly preview must not save target canvas');assert.match(await panel.innerText(),/管理员本人费用/)

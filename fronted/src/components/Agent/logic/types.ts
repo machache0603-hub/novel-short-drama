@@ -36,7 +36,9 @@ export function agentExamples(mode: string, selectionCount: number) {
   if (selectionCount <= 0) return base
   return [mode === 'operate' ? `把选中的 ${selectionCount} 个任务整理并分组` : `分析选中的 ${selectionCount} 个任务`, ...base.slice(0, 3)]
 }
-export function modelLabel(model: import('../../../api/agent').AgentModel) { return `${model.name}${model.capabilities.tools ? '' : ' · 仅问答'}${model.source === 'user' ? ' · 不扣本站余额' : ` · 输入 ¥${model.inputPrice || '未定价'}/M · 输出 ¥${model.outputPrice || '未定价'}/M`}` }
+/** 模型售价说明：服务器价格描述优先；我的模型不扣本站余额；旧目录只有兼容单价时标注兼容价。 */
+export function modelPrice(model: import('../../../api/agent').AgentModel) { return model.priceDescription?.label ?? (model.source === 'user' ? '不扣本站余额' : model.inputPrice !== undefined && model.outputPrice !== undefined ? `输入 ¥${model.inputPrice}/M · 输出 ¥${model.outputPrice}/M（兼容价）` : '未定价') }
+export function modelLabel(model: import('../../../api/agent').AgentModel) { return `${model.name}${model.capabilities.tools ? '' : ' · 仅问答'} · ${modelPrice(model)}` }
 
 // 旧对话只有合计与 pending 标记，不能把其中无法拆分的金额认作已结算。
 export function conversationCosts(thread?: Pick<AgentThread, 'costMicros' | 'pending' | 'settledMicros' | 'pendingMicros'> | null) {

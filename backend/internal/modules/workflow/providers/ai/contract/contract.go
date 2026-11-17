@@ -128,9 +128,10 @@ func (s Settings) Validate() error {
 // Endpoint 是一次调用的上游连接：地址、Key、精确型号与生效配置。Public 为用户自填地址，
 // 必须使用逐次校验公网地址的客户端。
 type Endpoint struct {
-	Base, Key, Model string
-	Settings         Settings
-	Public           bool
+	Base, Key, Model  string
+	Settings          Settings
+	ExecutionSettings ExecutionSettings
+	Public            bool
 }
 
 // Image 随最后一条用户消息发送的图片附件。

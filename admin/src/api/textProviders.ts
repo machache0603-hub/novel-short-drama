@@ -11,6 +11,7 @@ export interface TextModelSettings {
   thinking?: string
   thinkingBudget?: number
 }
+export interface TextExecutionSettings { maxOutputTokens?: number; outputTokenParameter?: string; supportsTools?: boolean }
 
 /** 后端按配置解析出的实际协议与能力（含未配置时的旧规则），用于核对。 */
 export interface TextModelEffective { family: string; protocol: string; tools: boolean; vision: boolean; error?: string }
@@ -25,6 +26,8 @@ export interface TextProvider {
   settings?: TextModelSettings
   modelSettings?: Record<string, TextModelSettings>
   effective?: Record<string, TextModelEffective>
+  executionSettings?: TextExecutionSettings
+  modelExecutionSettings?: Record<string, TextExecutionSettings>
 }
 
 export interface TextProviderForm {
@@ -34,6 +37,8 @@ export interface TextProviderForm {
   key: string
   settings: TextModelSettings
   modelSettings: Record<string, TextModelSettings>
+  executionSettings?: TextExecutionSettings
+  modelExecutionSettings?: Record<string, TextExecutionSettings>
 }
 
 export function listTextProviders() {
@@ -52,4 +57,10 @@ export function enableTextProvider(id: string, enabled: boolean) {
     method: 'PUT',
     body: JSON.stringify({ enabled }),
   })
+}
+
+export interface ProviderCatalogModel { id: string; name?: string }
+export interface ProviderCatalog { models: ProviderCatalogModel[]; truncated: boolean; notice?: string }
+export function discoverTextModels(value: { providerId?: string; base: string; key: string; protocol: string; gateway?: string }, signal?: AbortSignal) {
+  return request<ProviderCatalog>('/api/admin/text-providers/models', { method: 'POST', body: JSON.stringify(value), signal })
 }

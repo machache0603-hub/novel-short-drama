@@ -1,11 +1,14 @@
 import { request } from './http'
+import type { BillingSettlement, PriceDescription } from '../types/billing'
 import { adminViewAPIPath, isAdminView } from '../utils/adminView'
 
 export interface AgentCall { id: string; name: string; arguments: Record<string, unknown> }
-export interface AgentMessage { id: string; role: string; content: string; calls?: AgentCall[]; callId?: string; status?: string; code?: number }
+// modelCall：产生这条助手消息的模型调用；inputTokens / outputTokens 为上游报告的用量（只作显示，计费以钱包为准；旧消息或未报告时为空）。
+export interface AgentModelCall { model: string; source: string; round?: number; costMicros?: number; pending?: boolean; inputTokens?: number; outputTokens?: number }
+export interface AgentMessage { id: string; role: string; content: string; calls?: AgentCall[]; callId?: string; status?: string; code?: number; modelCall?: AgentModelCall }
 // canvasName 只用于列表显示；match 是搜索命中的正文片段；trimmed 是新建时自动清理的旧对话数。
 export interface AgentThread { id: string; title: string; titleSet?: boolean; canvasId: string; canvasName?: string; model: string; messages: AgentMessage[]; costMicros: number; pending: boolean; settledMicros?: number; pendingMicros?: number; updatedAt?: string; match?: string; trimmed?: number }
-export interface AgentModel { ref: string; name: string; source: string; capabilities: { tools: boolean; vision: boolean; maxContext: number }; inputPrice?: string; outputPrice?: string }
+export interface AgentModel { ref: string; name: string; source: string; capabilities: { tools: boolean; vision: boolean; maxContext: number }; priceDescription?: PriceDescription; inputPrice?: string; outputPrice?: string }
 export interface AgentCatalog { available?: string; models: AgentModel[]; defaultModel: string; costLimitMicros: number; threadLimit?: number; skills: { id: string; title: string }[]; tools: { name: string; risk: string }[] }
 export interface AgentEvent { type: string; runId?: string; text?: string; call?: AgentCall; thread?: AgentThread; risk?: string; code?: number }
 export interface AgentSend { content: string; model: string; mode: string; page: string; canvasId: string; readOnly: boolean; context?: unknown; docs?: unknown }
@@ -22,7 +25,7 @@ export const agentCatalog = (page: string, mode: string, signal?:AbortSignal) =>
 export const listAgentThreads = (query = '', signal?: AbortSignal) => request<AgentThread[]>(`${base}/threads${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`, { signal })
 export const getAgentThread = (id: string) => request<AgentThread>(`${base}/threads/${id}`)
 // 对话费用诊断（只读）：逐次调用在对话中记入的金额与钱包、使用记录的当前状态；不含提示词与正文。
-export interface AgentCallBilling { chargeId?: string; chargeStatus: 'settled' | 'pending' | 'refunded' | 'not_billed' | 'none'; quoteMicros?: number; actualMicros?: number; refundedMicros?: number; recomputedMicros?: number; recordFound: boolean; recordStatus?: string; startedAt?: string; finishedAt?: string; inputTokens?: number; outputTokens?: number; cacheCreationTokens?: number; cacheReadTokens?: number; protocol?: string; pricingMode?: string; inputPrice?: string; outputPrice?: string }
+export interface AgentCallBilling { billing?: BillingSettlement; chargeId?: string; chargeStatus: 'settled' | 'pending' | 'refunded' | 'not_billed' | 'none'; quoteMicros?: number; actualMicros?: number; refundedMicros?: number; recomputedMicros?: number; recordFound: boolean; recordStatus?: string; startedAt?: string; finishedAt?: string; inputTokens?: number; outputTokens?: number; cacheCreationTokens?: number; cacheReadTokens?: number; protocol?: string; pricingMode?: string; inputPrice?: string; outputPrice?: string }
 export interface AgentThreadCall { messageId: string; turn: number; round: number; at: string; model: string; source: string; usageId?: string; recordedMicros: number; recordedPending: boolean; trimmed?: boolean; billing?: AgentCallBilling; issues?: string[] }
 export interface AgentThreadBilling { threadId: string; recorded: { costMicros: number; settledMicros: number; pendingMicros: number; unsplitMicros: number; trimmedMicros?: number; unlinkedPendingMicros?: number }; wallet?: { balance: string; available: string; held: string }; calls: AgentThreadCall[]; untrackedCalls: number; trimmedCalls?: number; issues: string[] }
 export const getAgentThreadBilling = (id: string) => request<AgentThreadBilling>(`${base}/threads/${id}/billing`)

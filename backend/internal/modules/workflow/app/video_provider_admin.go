@@ -63,6 +63,9 @@ func (r *videoModelRegistry) adminList() []providerView {
 	return out
 }
 func (r *videoModelRegistry) saveManaged(ctx context.Context, id string, p managedVideoProvider) (providerView, error) {
+	if err := rejectExternalPricePlans(p.Prices); err != nil {
+		return providerView{}, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p.Name = strings.TrimSpace(p.Name)

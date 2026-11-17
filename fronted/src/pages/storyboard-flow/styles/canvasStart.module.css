@@ -1,0 +1,44 @@
+/* 无示例画布时的开始页：点阵背景上的居中卡片，沿用全局主题令牌 */
+.page { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; height: 100%; min-height: 0; padding: 40px 16px; overflow: auto; color: var(--ink); background-color: var(--paper); background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px); background-size: 22px 22px; font: 13px/1.6 var(--sans, system-ui, sans-serif); }
+.card { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; width: min(520px, 100%); padding: 34px 32px 22px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: 0 24px 64px rgb(0 0 0 / 10%), 0 2px 6px rgb(0 0 0 / 5%); text-align: center; animation: rise .22s cubic-bezier(.2, .8, .2, 1); }
+.mark { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; color: var(--paper); background: var(--ink); box-shadow: 0 0 0 7px color-mix(in srgb, var(--ink) 6%, transparent); }
+.mark svg, .thumb svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.card h1 { margin: 20px 0 6px; font-size: 21px; font-weight: 650; letter-spacing: .01em; }
+.lead { max-width: 380px; margin: 0; color: var(--ink-3); font-size: 13px; }
+.error { display: flex; align-items: center; justify-content: space-between; gap: 10px; box-sizing: border-box; width: 100%; margin-top: 16px; padding: 9px 12px; border-radius: 10px; color: var(--red, #d33); background: color-mix(in srgb, var(--red, #d33) 10%, transparent); font-size: 12px; text-align: left; }
+.error button { flex: none; height: 28px; padding: 0 10px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.create { display: flex; gap: 8px; box-sizing: border-box; width: 100%; margin-top: 22px; }
+.create input { flex: 1; min-width: 0; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 11px; outline: 0; background: var(--paper); color: var(--ink); font: inherit; transition: border-color .12s, box-shadow .12s; }
+.create input::placeholder { color: var(--ink-3); }
+.create input:focus-visible { border-color: color-mix(in srgb, var(--ink) 36%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 7%, transparent); }
+.primary { flex: none; height: 40px; padding: 0 18px; border: 0; border-radius: 11px; color: var(--paper); background: var(--ink); font: inherit; font-weight: 600; cursor: pointer; transition: opacity .12s; }
+.primary:hover:not(:disabled) { opacity: .88; }
+.primary:disabled { opacity: .55; cursor: wait; }
+.recent { box-sizing: border-box; width: 100%; margin-top: 24px; text-align: left; }
+.recent h2 { display: flex; align-items: center; gap: 7px; margin: 0 2px 8px; color: var(--ink-3); font-size: 12px; font-weight: 500; }
+.recent h2 small { min-width: 18px; padding: 0 6px; border-radius: 99px; color: var(--ink-2); background: var(--surface-2); font-size: 11px; line-height: 18px; text-align: center; }
+.recent ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.recent li button { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color .12s, border-color .12s; }
+.recent li button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ink) 22%, transparent); background: var(--surface-2); }
+.recent li button:disabled { opacity: .5; cursor: wait; }
+.thumb { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; color: var(--ink-2); background: var(--surface-2); }
+.thumb svg { width: 17px; height: 17px; }
+.itemText { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.itemText b { overflow: hidden; font-size: 12.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.itemText small { color: var(--ink-3); font-size: 11px; }
+.more { margin: 8px 2px 0; color: var(--ink-3); font-size: 11.5px; }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; box-sizing: border-box; width: 100%; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); text-align: left; }
+.tips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 0; padding: 0; color: var(--ink-3); font-size: 12px; list-style: none; }
+.tips li { display: inline-flex; align-items: center; gap: 7px; }
+.tips kbd { padding: 1px 7px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; color: var(--ink-2); background: var(--surface); font: 11px var(--mono, monospace); }
+.tips a { color: var(--ink-2); text-underline-offset: 3px; }
+.tips a:hover { color: var(--ink); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+@media (max-width: 560px) {
+  .page { justify-content: flex-start; padding: 24px 16px; }
+  .card { padding: 26px 18px 18px; border-radius: 18px; }
+  .create { flex-direction: column; }
+  .create input { flex: none; }
+  .recent ul { grid-template-columns: minmax(0, 1fr); }
+}

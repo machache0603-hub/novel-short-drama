@@ -29,10 +29,22 @@ export function useCanvasEntry(userId?: number) {
     if (previous.id) {
      setInitialWorkflowId(previous.id)
      setEditor(true)
-    } else if (!previous.used) {
-     const sample = await getExampleCanvas()
-     if (active) setExample(sample)
+     return
     }
+    // 第一次使用且管理员发布了示例：先展示示例。
+    const sample = previous.used ? null : await getExampleCanvas()
+    if (!active) return
+    if (sample) { setExample(sample); return }
+    // 没有任何画布也没有示例：直接新建“未命名画布”并打开，不再停在空白开始页。
+    // 只在首次进入时进行；画布被删除或无权访问（onUnavailable）时不自动新建。
+    if (pending.current) return
+    pending.current = true
+    try {
+     const detail = await createWorkflow(DEFAULT_WORKFLOW_NAME)
+     if (!active) return
+     setInitialWorkflowId(detail.workflow.id)
+     setEditor(true)
+    } finally { pending.current = false }
    } catch (e) { if (active) setError(e instanceof Error ? e.message : '加载画布失败') }
    finally { if (active) setLoading(false) }
   })()

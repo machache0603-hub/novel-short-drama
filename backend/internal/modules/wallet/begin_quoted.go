@@ -27,6 +27,9 @@ func (m *Module) beginQuoted(ctx context.Context, userID int64, id, label string
 	}
 	return m.svc.repo.transact(ctx, []int64{userID}, func(data map[int64]account) error {
 		a := data[userID]
+		if _, exists := a.Funds[id]; exists {
+			return ErrFundsConflict
+		}
 		if _, exists := a.Charges[id]; exists {
 			return errConflict
 		}
@@ -60,6 +63,9 @@ func (m *Module) EnsureQuoted(ctx context.Context, userID int64, id, label strin
 	var receipt meter.Usage
 	err = m.svc.repo.transact(ctx, []int64{userID}, func(data map[int64]account) error {
 		a := data[userID]
+		if _, exists := a.Funds[id]; exists {
+			return ErrFundsConflict
+		}
 		if c, exists := a.Charges[id]; exists {
 			n, e := providerAmount(c.Usage.EstimatedCost)
 			if e != nil || n != amount || c.Label != label || c.Refunded || !c.Active || c.Usage.Settled || c.Usage.PricingMode != quote.PricingMode || c.Usage.UnitPrice != quote.UnitPrice {

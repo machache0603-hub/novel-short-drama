@@ -1,5 +1,6 @@
 import type { ApiAccessController } from '../logic/useApiAccess'
 import styles from '../styles/apiAccess.module.css'
+import { descriptionText } from '../../../utils/billing'
 
 interface Props { ui: ApiAccessController }
 
@@ -12,9 +13,10 @@ export default function ApiIntegrationGuide({ ui }: Props) {
       <label>示例使用的公开模型
         <select value={ui.selectedModel?.id ?? ''} onChange={event => ui.selectModel(event.target.value)} disabled={ui.loading || !ui.models.length}>
           {!ui.models.length && <option value="">暂无可用模型</option>}
-          {ui.models.map(model => <option key={model.id} value={model.id}>{model.name} · {model.id}</option>)}
+          {ui.models.map(model => <option key={model.id} value={model.id}>{model.name} · {model.id}{model.priceDescription && ` · ${model.priceDescription.label}`}</option>)}
         </select>
       </label>
+      {ui.selectedModel && <p className={styles.note}>计费：{descriptionText(ui.selectedModel.priceDescription)}</p>}
       {ui.modelError && <p role="alert" className={styles.error}>模型读取失败：{ui.modelError}</p>}
       {!ui.loading && !ui.models.length && !ui.modelError && <p className={styles.note}>管理员尚未发布可用模型，请联系管理员开通 Seedance 模型映射。</p>}
       {ui.selectedModel && <details className={styles.capabilities}>

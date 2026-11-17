@@ -6,7 +6,7 @@ export type NavGroupId = 'overview' | 'operations' | 'models' | 'doubao' | 'syst
 export type PageId =
   | 'overview' | 'finance'
   | 'users' | 'wallet' | 'usage-records' | 'announcements'
-  | 'providers' | 'model-routes' | 'video-api'
+  | 'providers' | 'billing' | 'model-routes' | 'video-api'
   | 'doubao-accounts'
   | 'settings' | 'system-monitor' | 'audit-logs' | 'admin-roles'
 
@@ -78,6 +78,8 @@ export const pages: PageDef[] = [
     description: '文本、图片、视频服务商的接口、型号与本站售价。', keywords: ['账号设置', '模型价格', 'API Key', '服务商'] },
   { id: 'model-routes', group: 'models', label: '模型分组', icon: 'routes', permission: 'routes.view',
     description: '把同型号的服务商组成路由组，发布给用户选择。', keywords: ['管理分组', '路由', '优先级', '故障'] },
+  { id: 'billing', group: 'models', label: '计费价格方案', icon: 'wallet', permission: 'providers.view',
+    description: '按对外模型发布本站售价，分别配置渠道成本与可靠计量。', keywords: ['定价', '草稿', '发布', '计费', '采购成本'] },
   { id: 'video-api', group: 'models', label: '开放 API', icon: 'openapi', permission: 'openapi.view',
     description: '对外 Seedance 视频接口的模型映射与 API 密钥。', keywords: ['密钥', 'OpenAPI', 'Seedance'] },
   { id: 'doubao-accounts', group: 'doubao', label: '豆包账号池', icon: 'doubao', permission: 'doubao.view',

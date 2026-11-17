@@ -1,6 +1,8 @@
 import { request } from './http'
+import type { PriceDescription } from '../types/billing'
 
 export interface VideoApiModel {
+  priceDescription?: PriceDescription
   id: string
   name: string
   routeRef: string
@@ -10,6 +12,7 @@ export interface VideoApiModel {
 }
 
 export interface VideoApiRoute {
+  priceDescription?: PriceDescription
   ref: string
   name: string
   model: string

@@ -4,6 +4,7 @@ import (
 	"backend/internal/modules/workflow/domain"
 	imagegen "backend/internal/modules/workflow/internal/task/image"
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,25 +26,32 @@ func imageRequestResolution(protocol string, r imagegen.RequestDTO) string {
 func imagePriceQuote(price *modelPrice, resolution string) meter.Usage {
 	quote := meter.Usage{Status: "pending", Resolution: resolution}
 	if price != nil && price.Validate(price.Mode) == nil {
-		quote = price.Receipt(quote)
+		if u, err := quoteUsage(context.Background(), "", price, rating.Specification{"resolution": resolution}, -1, -1, 0); err == nil {
+			quote = u
+		}
 	}
 	return quote
 }
 
-func imageTargetQuote(target routeTarget, request imagegen.RequestDTO) meter.Usage {
+func imageTargetQuote(target routeTarget, request imagegen.RequestDTO) (meter.Usage, error) {
 	price := target.Price
 	if price == nil && imagegen.Protocol(target.Protocol) == imagegen.ProtocolXuetian && imagegen.ValidatePrice(target.UnitPrice) == nil {
 		// This legacy synchronous driver charges the configured fixed unit price.
 		price = &modelPrice{Mode: "per_request", UnitPrice: target.UnitPrice}
 	}
-	return imagePriceQuote(price, imageRequestResolution(target.Protocol, request))
+	resolution := imageRequestResolution(target.Protocol, request)
+	if price == nil {
+		return meter.Usage{Status: "pending", Resolution: resolution}, nil
+	}
+	return quoteUsage(context.Background(), "", price, rating.Specification{"resolution": resolution, "quality": request.Quality}, -1, -1, 0)
 }
 
 func (s *service) beginImageBilling(ctx context.Context, userID int64, id, title string, quote meter.Usage) error {
+	bindQuoteIdentity(ctx, id, &quote)
 	if s.billing == nil {
 		return nil
 	}
-	if quote.EstimatedCost == "" {
+	if quote.EstimatedCost == "" && (quote.Billing == nil || quote.Billing.Quote == nil) {
 		return s.billing.Begin(ctx, userID, id, title)
 	}
 	quoted, ok := s.billing.(interface {
@@ -56,6 +64,7 @@ func (s *service) beginImageBilling(ctx context.Context, userID int64, id, title
 }
 
 func (s *service) reserveImageBilling(ctx context.Context, userID int64, id string, quote meter.Usage) error {
+	bindQuoteIdentity(ctx, id, &quote)
 	if s.billing == nil || id == "" {
 		return nil
 	}

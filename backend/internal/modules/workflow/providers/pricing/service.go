@@ -1,14 +1,14 @@
 package pricing
 
 import (
-	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 	"fmt"
-	"math/big"
 	"regexp"
 )
 
 // Decimal strings are stored without floating-point conversion. Token rates are yuan / million tokens.
 type Price struct {
+	Plan                 *rating.Version   `json:"plan,omitempty"`
 	SupportsTools        *bool             `json:"supportsTools,omitempty"`
 	ResolutionPrices     map[string]string `json:"resolutionPrices,omitempty"`
 	Mode                 string            `json:"mode"`
@@ -22,6 +22,9 @@ type Price struct {
 var modelPricePattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$`)
 
 func (p Price) Validate(mode string) error {
+	if p.Plan != nil {
+		return rating.Validate(*p.Plan)
+	}
 	if p.MaxOutputTokens < 0 || p.MaxOutputTokens > 65536 {
 		return fmt.Errorf("最大输出 Token 须为 1–65536 的整数，留空沿用默认值")
 	}
@@ -58,58 +61,4 @@ func (p Price) Validate(mode string) error {
 		}
 	}
 	return nil
-}
-func (p Price) Receipt(u meter.Usage) meter.Usage {
-	if len(p.ResolutionPrices) > 0 {
-		// 缺少分辨率时不猜测档位，保留待核对状态。
-		p.UnitPrice = p.ResolutionPrices[u.Resolution]
-	}
-	u.CostSource = "configured_price"
-	u.PricingMode = p.Mode
-	u.UnitPrice = p.UnitPrice
-	u.InputPrice = p.InputPrice
-	u.OutputPrice = p.OutputPrice
-	u.EstimatedCost = ""
-	u.ActualCost = ""
-	u.Settled = false
-	if p.Mode == "per_request" {
-		u.EstimatedCost = p.UnitPrice
-	}
-	if p.Mode == "per_second" && u.DurationSec > 0 {
-		if rate, ok := new(big.Rat).SetString(p.UnitPrice); ok {
-			u.EstimatedCost = rate.Mul(rate, new(big.Rat).SetInt64(int64(u.DurationSec))).FloatString(6)
-		}
-	}
-	if u.Status == "failed" {
-		u.ActualCost = "0"
-		u.Settled = true
-		return u
-	}
-	if u.Status != "succeeded" && u.Status != "succeeded_storage_failed" {
-		return u
-	}
-	if (p.Mode == "per_request" || p.Mode == "per_second") && u.EstimatedCost != "" {
-		u.ActualCost = u.EstimatedCost
-		u.Settled = true
-		return u
-	}
-	if p.Mode != "per_token" || u.InputTokens == nil || u.OutputTokens == nil || *u.InputTokens < 0 || *u.OutputTokens < 0 {
-		return u
-	}
-	// Round once to the wallet's micro-yuan precision; never round input and output separately.
-	sum := new(big.Rat)
-	for _, v := range []struct {
-		price string
-		count int
-	}{{p.InputPrice, *u.InputTokens}, {p.OutputPrice, *u.OutputTokens}} {
-		rate, ok := new(big.Rat).SetString(v.price)
-		if !ok {
-			return u
-		}
-		sum.Add(sum, rate.Mul(rate, new(big.Rat).SetInt64(int64(v.count))))
-	}
-	sum.Quo(sum, big.NewRat(1000000, 1))
-	u.ActualCost = sum.FloatString(6)
-	u.Settled = true
-	return u
 }

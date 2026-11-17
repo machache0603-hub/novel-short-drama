@@ -18,9 +18,10 @@ export default defineConfig(({ mode }) => {
     envDir,
     server: {
       port: Number(env.VITE_ADMIN_DEV_PORT) || 5174,
-      // 开发期将 /api 请求转发到后端
+      // 开发期将 /api 请求转发到后端。保留浏览器的 Host（changeOrigin: false）：
+      // 后端 AdminBoundary 在未配置 ADMIN_ORIGIN 时要求 Origin 与 Host 同主机，改写 Host 会导致后台登录被拒。
       proxy: {
-        '/api': env.VITE_API_PROXY_TARGET || 'http://localhost:8080',
+        '/api': { target: env.VITE_API_PROXY_TARGET || 'http://localhost:8080', changeOrigin: false },
       },
     },
   }

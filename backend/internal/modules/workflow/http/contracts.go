@@ -67,6 +67,7 @@ type TemplateReq = domain.TemplateReq
 func NewHandler(svc Service) *Handler { return &Handler{svc: svc} }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	h.registerTextCatalog(mux)
 	mux.HandleFunc("GET /api/workflows/trash", h.trashedWorkflows)
 	mux.HandleFunc("POST /api/workflows/{id}/trash", h.trashWorkflow)
 	mux.HandleFunc("POST /api/workflows/{id}/restore", h.restoreWorkflow)

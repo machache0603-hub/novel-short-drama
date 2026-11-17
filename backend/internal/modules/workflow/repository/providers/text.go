@@ -24,13 +24,24 @@ type ManagedTextProvider struct {
 	Prices  map[string]pricing.Price `json:"prices,omitempty"`
 	// Settings 是服务商默认的模型系列、接口协议与网关预设；ModelSettings 按型号覆盖（含能力与思考参数）。
 	// 均为可选：旧配置没有这些字段时保持原有按地址推断的调用方式。
-	Settings      aicontract.Settings            `json:"settings,omitempty"`
-	ModelSettings map[string]aicontract.Settings `json:"modelSettings,omitempty"`
+	Settings               aicontract.Settings                     `json:"settings,omitempty"`
+	ModelSettings          map[string]aicontract.Settings          `json:"modelSettings,omitempty"`
+	ExecutionSettings      aicontract.ExecutionSettings            `json:"executionSettings,omitempty"`
+	ModelExecutionSettings map[string]aicontract.ExecutionSettings `json:"modelExecutionSettings,omitempty"`
 }
 
 // EffectiveSettings 返回某型号生效的配置：服务商默认 + 型号覆盖。
 func (p ManagedTextProvider) EffectiveSettings(model string) aicontract.Settings {
 	return p.Settings.Merge(p.ModelSettings[model])
+}
+
+// EffectiveExecutionSettings 的旧字段回读仅用于兼容；新界面单独持久化执行设置。
+func (p ManagedTextProvider) EffectiveExecutionSettings(model string) aicontract.ExecutionSettings {
+	s := aicontract.ExecutionSettings{}
+	if price, ok := p.Prices[model]; ok {
+		s = aicontract.ExecutionSettings{MaxOutputTokens: price.MaxOutputTokens, OutputTokenParameter: price.OutputTokenParameter, SupportsTools: price.SupportsTools}
+	}
+	return s.Merge(p.ExecutionSettings).Merge(p.ModelExecutionSettings[model])
 }
 
 // TextProviderStore persists administrator-managed text providers.

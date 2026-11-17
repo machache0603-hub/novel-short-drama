@@ -3,6 +3,7 @@ package wallet
 import (
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/errs"
+	"backend/internal/pkg/rating"
 	"context"
 	"fmt"
 	"regexp"
@@ -91,12 +92,30 @@ func (s *service) get(ctx context.Context, id int64) (AccountDTO, error) {
 		e := a.Entries[i]
 		out.Entries = append(out.Entries, EntryDTO{e.ID, money(e.Delta), money(e.After), e.Kind, e.Reason, e.Actor, e.Created})
 	}
+	viewer, _ := ctxutil.CurrentUser(ctx)
 	for _, c := range a.Charges {
-		out.Charges = append(out.Charges, ChargeDTO{c.ID, c.Label, c.Usage, c.CreatedAt})
+		usage := c.Usage
+		if viewer.Role != "admin" {
+			usage.Billing = rating.PublicSettlement(usage.Billing)
+		}
+		out.Charges = append(out.Charges, ChargeDTO{c.ID, c.Label, usage, c.CreatedAt})
 	}
 	sort.Slice(out.Charges, func(i, j int) bool { return out.Charges[i].CreatedAt > out.Charges[j].CreatedAt })
 	if len(out.Charges) > 100 {
 		out.Charges = out.Charges[:100]
+	}
+	for _, hold := range a.Funds {
+		out.Funds = append(out.Funds, FundsDTO{BusinessID: hold.BusinessID, Label: hold.Label, AuthorizedMicros: hold.AuthorizedMicros,
+			ReservedMicros: hold.ReservedMicros, DebitedMicros: hold.DebitedMicros, RefundedMicros: hold.RefundedMicros, State: hold.State, CreatedAt: hold.CreatedAt})
+	}
+	sort.Slice(out.Funds, func(i, j int) bool {
+		if out.Funds[i].CreatedAt == out.Funds[j].CreatedAt {
+			return out.Funds[i].BusinessID > out.Funds[j].BusinessID
+		}
+		return out.Funds[i].CreatedAt > out.Funds[j].CreatedAt
+	})
+	if len(out.Funds) > 100 {
+		out.Funds = out.Funds[:100]
 	}
 	return out, nil
 }

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"backend/internal/pkg/rating"
 	"context"
 	"encoding/json"
 )
@@ -19,6 +20,7 @@ type ExternalVideoMedia struct {
 }
 
 type ExternalVideoRoute struct {
+	PriceDescription *rating.Description `json:"priceDescription,omitempty"`
 	Ref, Name, Model string
 	Capabilities     json.RawMessage
 }
@@ -26,8 +28,10 @@ type ExternalVideoRoute struct {
 // Prepared holds a non-serializable accepted route snapshot. Release must be called
 // when a persisted task cannot be started; Run releases its own admission.
 type ExternalVideoPrepared struct {
-	Run     func(context.Context, func(string)) (ExternalVideoResult, error)
-	Release func()
+	Billing         *rating.Settlement
+	FrozenExecution json.RawMessage
+	Run             func(context.Context, func(string)) (ExternalVideoResult, error)
+	Release         func()
 }
 
 type ExternalVideoResult struct {

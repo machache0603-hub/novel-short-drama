@@ -18,9 +18,19 @@
 //	14xxxx wallet 模块（用户余额与流水）
 //	13xxxx mailsettings 模块（平台邮件配置）
 //	15xxxx agent 模块（智能助手）
+//	16xxxx billing 模块（统一计量、价格版本与结算）
 package errs
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
+)
+
+// IsNotFound 识别消费者接口返回的标准不存在状态，不依赖其他业务模块的错误码。
+func IsNotFound(err error) bool {
+	var business *Error
+	return errors.As(err, &business) && business.Status == http.StatusNotFound
+}
 
 // Error 业务错误,携带业务错误码与映射的 HTTP 状态码。
 type Error struct {

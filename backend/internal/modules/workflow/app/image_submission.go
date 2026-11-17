@@ -7,6 +7,7 @@ import (
 	"backend/internal/pkg/ctxutil"
 	"backend/internal/pkg/meter"
 	"backend/internal/pkg/publicerr"
+	"backend/internal/pkg/rating"
 	"context"
 	"errors"
 	"fmt"
@@ -126,6 +127,14 @@ func (s *service) deleteImageSubmission(ctx context.Context, id string) bool {
 }
 
 func (s *service) runImageSubmission(ctx context.Context, r domain.ImageSubmission, trace *usageTrace) {
+	if r.Delivery.Usage != nil {
+		ctx = withBillingQuote(ctx, *r.Delivery.Usage)
+	}
+	if previous, ok := ctx.Value(billingQuoteKey{}).(*rating.Settlement); ok && previous != nil && previous.AttemptID != "" {
+		ctx = context.WithValue(ctx, billingAttemptKey{}, previous.AttemptID)
+	} else {
+		ctx = context.WithValue(ctx, billingAttemptKey{}, r.Delivery.ID+":original:"+r.ProviderID)
+	}
 	key := imageJobKey{userID: r.Delivery.OwnerID, workflowID: r.Delivery.WorkflowID, nodeID: r.Delivery.NodeID}
 	handedOff := false
 	defer func() {
@@ -160,6 +169,7 @@ func (s *service) runImageSubmission(ctx context.Context, r domain.ImageSubmissi
 			return nil
 		})
 		attemptCtx = meter.WithObserver(attemptCtx, func(info meter.Usage) error {
+			info = billingUsage(ctx, info)
 			if r.Price != nil {
 				if info.Resolution == "" {
 					info.Resolution = imageSubmissionResolution(r)
@@ -240,6 +250,9 @@ func mergeImageSubmissionUsage(previous *meter.Usage, info meter.Usage) *meter.U
 	if info.Settled {
 		u.ActualCost, u.Settled = info.ActualCost, true
 	}
+	if info.Billing != nil {
+		u.ActualCost, u.Settled = info.ActualCost, info.Settled
+	}
 	return &u
 }
 
@@ -247,14 +260,19 @@ func (s *service) observeImageSubmission(ctx context.Context, r *domain.ImageSub
 	trace.receipt(info)
 	writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if s.billing != nil {
-		if err := s.billing.Observe(writeCtx, r.Delivery.OwnerID, r.Delivery.ID, info); err != nil {
-			return err
-		}
-	}
 	r.Delivery.Usage = mergeImageSubmissionUsage(r.Delivery.Usage, info)
 	if err := s.imageSubmissions.Save(writeCtx, *r); err != nil {
 		return err
+	}
+	if s.billing != nil {
+		observeErr := s.billing.Observe(writeCtx, r.Delivery.OwnerID, r.Delivery.ID, info)
+		r.Delivery.Usage = s.committedBillingUsage(writeCtx, r.Delivery.OwnerID, r.Delivery.ID, r.Delivery.Usage)
+		if err := s.imageSubmissions.Save(writeCtx, *r); err != nil {
+			return err
+		}
+		if observeErr != nil {
+			return observeErr
+		}
 	}
 	usage := *r.Delivery.Usage
 	_, err := s.updateImageJob(writeCtx, r.Delivery.WorkflowID, r.Delivery.NodeID, r.Delivery.ID, func(n *NodeDTO) bool {

@@ -97,7 +97,7 @@ export function useTaskDefaultsDialog(onSaved: (value: TaskDefaults) => void, on
   const ownModelOptions: FlowSelectOption[] = kind === 'image'
     ? imageModelOptions(catalog.image, item.model ?? '', 'ready', '', false)
     : kind === 'video'
-      ? catalog.video.map(m => ({ value: m.ref, ...videoModelSelectLabels(m), disabled: m.ready === false, ...modelPriceDisplay(m.price, m.requestPrice) }))
+      ? catalog.video.map(m => ({ value: m.ref, ...videoModelSelectLabels(m), disabled: m.ready === false, ...modelPriceDisplay(m.price, m.requestPrice, m.priceDescription) }))
       : taskModelSelectOptions(catalog.text, item.model ?? '')
   const modelOptions = [preset ? { value: '', label: '沿用通用默认 / 最近配置' } : INHERIT, ...ownModelOptions.filter(option => option.value)]
   if (item.model && !modelOptions.some(m => m.value === item.model)) modelOptions.push({ value: item.model, label: catalogReady ? '已保存模型（不可用，请重选）' : '已保存模型（等待目录加载）', disabled: true })

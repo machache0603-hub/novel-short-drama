@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 
+	"backend/internal/pkg/rating"
 	"backend/internal/pkg/response"
 )
 
@@ -219,6 +220,7 @@ func (s *service) Billing(ctx context.Context, id string) (ThreadBillingDTO, err
 			c.Issues = append(c.Issues, "找不到对应的使用记录")
 			continue
 		}
+		b.Billing = rating.PublicSettlement(b.Billing)
 		c.Billing = &b
 		c.Issues = callIssues(*c, b)
 	}

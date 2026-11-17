@@ -56,6 +56,7 @@ export function modelRows(data: VideoApiModels) {
       routeName: route?.name ?? '映射分组当前不可用',
       upstreamModel: route?.model ?? model.routeRef,
       route,
+      priceDescription: model.priceDescription ?? route?.priceDescription,
       ready: !!route,
       status: !model.enabled ? '已停用' : route ? '已发布' : '分组不可用',
       updated: dateLabel(model.updatedAt),

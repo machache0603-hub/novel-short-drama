@@ -4,6 +4,7 @@ import (
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/modules/workflow/repository"
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 	"context"
 	"errors"
 	"fmt"
@@ -54,13 +55,21 @@ func (m *Module) UsageSnapshots(ctx context.Context, ids []string) (map[string]U
 		if r.Usage != nil {
 			usage := *r.Usage
 			usage.TaskID = ""
-			snap.Usage = &usage
+			if usage.Billing != nil && usage.Billing.Quote != nil {
+				b := usage.Billing
+				if result, e := rating.EvaluateInvocationFacts(b.Quote.Version, b.Quote.Specification, b.Facts, b.OperationID, b.InvocationID, b.AttemptID, b.ExecutionStatus); e == nil && (result.Status == "ready" || result.Status == "exempt") {
+					snap.RecomputedCost = rating.Yuan(result.TotalMicros)
+				}
+			}
 			if usage.PricingMode == "per_token" && usage.InputTokens != nil && usage.OutputTokens != nil {
 				price := modelPrice{Mode: "per_token", InputPrice: usage.InputPrice, OutputPrice: usage.OutputPrice}
 				if receipt := price.Receipt(meter.Usage{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, Status: "succeeded"}); receipt.Settled {
 					snap.RecomputedCost = receipt.ActualCost
 				}
 			}
+			usage.Billing = rating.PublicSettlement(usage.Billing)
+			usage.CostCurrency = ""
+			snap.Usage = &usage
 		}
 		out[id] = snap
 	}

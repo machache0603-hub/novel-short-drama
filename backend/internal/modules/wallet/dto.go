@@ -17,6 +17,19 @@ type AccountDTO struct {
 	Balance             string      `json:"balance"`
 	Currency            string      `json:"currency"`
 	Entries             []EntryDTO  `json:"entries"`
+	Funds               []FundsDTO  `json:"funds,omitempty"`
+}
+
+// FundsDTO 为新账单展示资金状态，不包含模型用量或价格规则。
+type FundsDTO struct {
+	BusinessID       string `json:"businessId"`
+	Label            string `json:"label"`
+	AuthorizedMicros int64  `json:"authorizedMicros"`
+	ReservedMicros   int64  `json:"reservedMicros"`
+	DebitedMicros    int64  `json:"debitedMicros"`
+	RefundedMicros   int64  `json:"refundedMicros"`
+	State            string `json:"state"`
+	CreatedAt        string `json:"createdAt"`
 }
 
 // BalanceDTO 是余额推送的内容：只有余额数字，不含流水和扣费明细。

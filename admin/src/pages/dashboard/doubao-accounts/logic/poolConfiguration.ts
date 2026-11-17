@@ -4,7 +4,7 @@ export const poolModels: { id: PoolModel; label: string }[] = [
   { id: 'seedance-2.0', label: 'Seedance 2.0' },
   { id: 'seedance-2.0-fast', label: 'Seedance 2.0 Fast' },
 ]
-export type PoolSettingsForm = { kind: 'pool'; enabled: boolean; concurrency: string; prepareConcurrency: string; standard: string; fast: string; revision: number }
+export type PoolSettingsForm = { kind: 'pool'; enabled: boolean; concurrency: string; prepareConcurrency: string; standard: string; fast: string; revision: number; pricedModels?: PoolModel[] }
 export type PoolAccountForm = { kind: 'account'; id: string; name: string; enabled: boolean; priority: string; models: PoolModel[]; revision: number }
 export type ConfigurationForm = PoolSettingsForm | PoolAccountForm
 
@@ -17,7 +17,7 @@ export function withPreviousStatistics(previous: BrowserPool | null, value: Brow
 }
 
 export function poolSettingsForm(pool: BrowserPool): PoolSettingsForm {
-  return { kind: 'pool', enabled: pool.enabled, concurrency: String(pool.concurrency), prepareConcurrency: String(pool.prepareConcurrency || 30), standard: pool.prices['seedance-2.0'] ?? '', fast: pool.prices['seedance-2.0-fast'] ?? '', revision: pool.revision }
+  return { kind: 'pool', enabled: pool.enabled, concurrency: String(pool.concurrency), prepareConcurrency: String(pool.prepareConcurrency || 30), standard: pool.prices['seedance-2.0'] ?? '', fast: pool.prices['seedance-2.0-fast'] ?? '', revision: pool.revision, pricedModels: pool.pricedModels }
 }
 export function poolAccountForm(account: PoolAccount, revision: number): PoolAccountForm {
   return { kind: 'account', id: account.id, name: account.name, enabled: account.enabled, priority: String(account.priority), models: [...account.models], revision }
@@ -33,7 +33,7 @@ export function configurationIssue(form: ConfigurationForm, account?: PoolAccoun
     if (!/^\d+$/.test(form.prepareConcurrency) || Number(form.prepareConcurrency) < 1 || Number(form.prepareConcurrency) > 100) return '转发准备并发上限须为 1–100 的整数'
     if (!/^\d+$/.test(form.concurrency) || Number(form.concurrency) < 1 || Number(form.concurrency) > 16) return '同时生成数须为 1–16 的整数'
     if ([form.standard, form.fast].some(value => value.trim() && (!/^\d+(?:\.\d{1,6})?$/.test(value.trim()) || Number(value) <= 0))) return '按次价格须大于 0，最多六位小数；留空则不开放该型号'
-    if (form.enabled && !form.standard.trim() && !form.fast.trim()) return '启用网站账号池前，请至少配置一个型号的售价'
+    if (form.enabled && !form.standard.trim() && !form.fast.trim() && !form.pricedModels?.length) return '启用网站账号池前，请至少发布一个型号的售价'
     return ''
   }
   if (!account || account.removalPending) return '账号已移除或正在删除，请关闭设置并刷新列表'

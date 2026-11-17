@@ -18,11 +18,12 @@ import (
 
 // 便于调用方引用的契约类型。
 type (
-	Family   = contract.Family
-	Protocol = contract.Protocol
-	Gateway  = contract.Gateway
-	Settings = contract.Settings
-	Endpoint = contract.Endpoint
+	Family            = contract.Family
+	Protocol          = contract.Protocol
+	Gateway           = contract.Gateway
+	Settings          = contract.Settings
+	ExecutionSettings = contract.ExecutionSettings
+	Endpoint          = contract.Endpoint
 )
 
 const (

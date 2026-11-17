@@ -9,6 +9,7 @@ import AuditLogsPage from '../audit-logs'
 import DoubaoAccountsPage from '../doubao-accounts'
 import FinancePage from '../finance'
 import ModelRoutesPage from '../model-routes'
+import BillingPricesPage from '../billing'
 import OverviewPage from '../overview'
 import ProvidersPage from '../providers'
 import SettingsPage from '../settings'
@@ -36,6 +37,7 @@ export default function PageOutlet({ route, allowed, user, ops }: Props) {
     {route.page === 'announcements' && <AnnouncementsPage />}
     {route.page === 'providers' && <ProvidersPage tab={route.tab ?? 'image'} onSelect={tab => navigate('providers', tab)} />}
     {route.page === 'model-routes' && <ModelRoutesPage />}
+    {route.page === 'billing' && <BillingPricesPage key={route.query} query={route.query} />}
     {route.page === 'video-api' && <VideoApiPage />}
     {route.page === 'doubao-accounts' && <DoubaoAccountsPage />}
     {route.page === 'settings' && <SettingsPage tab={route.tab ?? 'concurrency'} onSelect={tab => navigate('settings', tab)} />}

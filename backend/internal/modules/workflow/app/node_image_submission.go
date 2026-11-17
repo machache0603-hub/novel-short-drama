@@ -144,6 +144,13 @@ func (s *service) SubmitNodeImage(ctx context.Context, workflowID, nodeID string
 		return rejected(err)
 	}
 	record.DispatchIntent, record.UpdatedAt = true, nowStr()
+	bindQuoteIdentity(ctx, record.RunID, &prepared.quote)
+	record.Billing = prepared.quote.Billing
+	record.FrozenExecution, err = json.Marshal(prepared.admission.targets)
+	if err != nil {
+		prepared.release()
+		return rejected(err)
+	}
 	if err = repo.StoreNodeImageSubmission(ctx, workflowID, record); err != nil {
 		release()
 		prepared.release()

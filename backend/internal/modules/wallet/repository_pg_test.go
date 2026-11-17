@@ -5,7 +5,10 @@ import (
 	"context"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,7 +22,14 @@ func pgWalletStore(t *testing.T) (*store, *pgxpool.Pool) {
 		t.Skip("isolated PostgreSQL test requires TEST_DATABASE_URL")
 	}
 	ctx := context.Background()
-	base, err := pgxpool.New(ctx, url)
+	baseCfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseCfg.ConnConfig.Host != "localhost" && !net.ParseIP(baseCfg.ConnConfig.Host).IsLoopback() && !strings.HasPrefix(baseCfg.ConnConfig.Host, "/") {
+		t.Fatal("wallet tests only allow an explicit local PostgreSQL endpoint")
+	}
+	base, err := pgxpool.NewWithConfig(ctx, baseCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +49,13 @@ func pgWalletStore(t *testing.T) (*store, *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	migration, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "0026_create_wallet_accounts.up.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, string(migration)); err != nil {
+		t.Fatal(err)
+	}
 	repo, err := newStore(ctx, "", pool)
 	if err != nil {
 		t.Fatal(err)

@@ -34,4 +34,4 @@ export const STATE_TEXT: Record<string, string> = {
   failed: '失败',
 }
 
-export const DEFAULT_WORKFLOW_NAME = '未命名工作流'
+export const DEFAULT_WORKFLOW_NAME = '未命名画布'

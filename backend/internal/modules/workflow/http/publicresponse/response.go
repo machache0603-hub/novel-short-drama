@@ -11,7 +11,9 @@ import (
 
 	"backend/internal/modules/workflow/domain"
 	"backend/internal/pkg/errs"
+	"backend/internal/pkg/meter"
 	"backend/internal/pkg/publicerr"
+	"backend/internal/pkg/rating"
 	"backend/internal/pkg/response"
 )
 
@@ -27,6 +29,7 @@ func Error(w http.ResponseWriter, err error) {
 }
 
 func state(value domain.NodeRunDTO) domain.NodeRunDTO {
+	value.Usage = publicUsage(value.Usage)
 	if value.Status != "failed" || value.VideoProgress == nil || value.VideoProgress.Phase != "canvas_failed" || !value.CanvasFailure.Valid() {
 		value.CanvasFailure = nil
 	} else {
@@ -46,6 +49,7 @@ func states(values map[string]domain.NodeRunDTO) map[string]domain.NodeRunDTO {
 }
 
 func run(value domain.RunDTO) domain.RunDTO {
+	value.AcceptedBilling, value.FrozenExecution = nil, nil
 	value.States, value.Logs = states(value.States), []domain.LogEntry{}
 	return value
 }
@@ -55,6 +59,7 @@ func imageGeneration(value *domain.ImageGenerationDTO) *domain.ImageGenerationDT
 		return nil
 	}
 	generation := *value
+	generation.Usage = publicUsage(value.Usage)
 	generation.ErrorCode = publicerr.ImageCode(generation.Error, 0)
 	if generation.Error != "" {
 		generation.Error = publicerr.ImagePublicMessage(generation.Error, generation.ErrorCode)
@@ -64,6 +69,16 @@ func imageGeneration(value *domain.ImageGenerationDTO) *domain.ImageGenerationDT
 		generation.Notice = publicerr.ImageMessage(generation.NoticeCode)
 	}
 	return &generation
+}
+
+func publicUsage(value *meter.Usage) *meter.Usage {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	copy.Billing = rating.PublicSettlement(value.Billing)
+	copy.TaskID, copy.CostCurrency = "", ""
+	return &copy
 }
 
 func node(value domain.NodeDTO) domain.NodeDTO {

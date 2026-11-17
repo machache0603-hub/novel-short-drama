@@ -1,6 +1,8 @@
 import { request } from './http'
+import type { BillingSettlement } from '../types/billing'
 
 export interface UsageReceipt {
+  billing?: BillingSettlement
 	resolution?: string
   taskId?: string
   status?: string

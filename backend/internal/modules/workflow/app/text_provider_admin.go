@@ -23,8 +23,10 @@ type textProviderView struct {
 	Enabled   bool     `json:"enabled"`
 	KeyMasked string   `json:"keyMasked"`
 	// 服务商默认的系列/协议/网关与按型号覆盖；未配置时保持原有按地址推断的调用方式。
-	Settings      ai.Settings            `json:"settings"`
-	ModelSettings map[string]ai.Settings `json:"modelSettings,omitempty"`
+	Settings               ai.Settings                     `json:"settings"`
+	ModelSettings          map[string]ai.Settings          `json:"modelSettings,omitempty"`
+	ExecutionSettings      ai.ExecutionSettings            `json:"executionSettings"`
+	ModelExecutionSettings map[string]ai.ExecutionSettings `json:"modelExecutionSettings,omitempty"`
 	// 每个型号实际生效的协议与能力（含默认推断），供后台展示核对。
 	Effective map[string]textModelEffective `json:"effective,omitempty"`
 }
@@ -39,6 +41,24 @@ type textModelEffective struct {
 
 // validateTextSettings 校验服务商默认与型号覆盖；型号覆盖只能针对已填写的模型 ID。
 func validateTextSettings(p managedTextProvider) error {
+	if err := p.ExecutionSettings.Validate(); err != nil {
+		return err
+	}
+	for model, settings := range p.ModelExecutionSettings {
+		if !slices.Contains(p.Models, model) {
+			return fmt.Errorf("执行设置型号 %s 不在模型列表中", model)
+		}
+		if err := settings.Validate(); err != nil {
+			return fmt.Errorf("%s：%w", model, err)
+		}
+	}
+	for _, model := range p.Models {
+		execution := p.EffectiveExecutionSettings(model)
+		protocol := ai.ResolveProtocol(ai.Endpoint{Base: p.Base, Model: model, Settings: p.EffectiveSettings(model)})
+		if execution.OutputTokenParameter != "" && !slices.Contains(ai.OutputTokenParametersFor(protocol), execution.OutputTokenParameter) {
+			return fmt.Errorf("%s：该协议不支持输出上限参数 %s", model, execution.OutputTokenParameter)
+		}
+	}
 	if err := p.Settings.Validate(); err != nil {
 		return err
 	}
@@ -55,6 +75,7 @@ func validateTextSettings(p managedTextProvider) error {
 }
 
 type textProviderRegistry struct {
+	catalog      *ai.ModelCatalog
 	mu           sync.Mutex
 	managed      []managedTextProvider
 	managedStore *textProviderStore
@@ -63,8 +84,15 @@ type textProviderRegistry struct {
 
 func (r *textProviderRegistry) syncModelsLocked() {
 	items := make([]managedPlatform, 0, len(r.managed))
-	for _, p := range r.managed {
-		items = append(items, managedPlatform{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Models: append([]string{}, p.Models...), Enabled: p.Enabled, Settings: p.Settings, ModelSettings: p.ModelSettings})
+	for i := range r.managed {
+		p := &r.managed[i]
+		if p.ModelExecutionSettings == nil {
+			p.ModelExecutionSettings = map[string]ai.ExecutionSettings{}
+		}
+		for model := range p.Prices {
+			p.ModelExecutionSettings[model] = p.EffectiveExecutionSettings(model)
+		}
+		items = append(items, managedPlatform{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Models: append([]string{}, p.Models...), Enabled: p.Enabled, Settings: p.Settings, ModelSettings: p.ModelSettings, ExecutionSettings: p.ExecutionSettings, ModelExecutionSettings: p.ModelExecutionSettings})
 	}
 	r.models.SetManagedPlatforms(items)
 }
@@ -81,6 +109,7 @@ func (r *textProviderRegistry) adminList() []textProviderView {
 
 func textProviderDTO(p managedTextProvider) textProviderView {
 	view := textProviderView{ID: p.ID, Name: p.Name, Base: p.Base, Models: append([]string{}, p.Models...), Enabled: p.Enabled, KeyMasked: maskKey(p.Key), Settings: p.Settings, ModelSettings: p.ModelSettings, Effective: map[string]textModelEffective{}}
+	view.ExecutionSettings, view.ModelExecutionSettings = p.ExecutionSettings, p.ModelExecutionSettings
 	registry := ai.NewDefaultRegistry()
 	for _, model := range p.Models {
 		ep := ai.Endpoint{Base: p.Base, Model: model, Settings: p.EffectiveSettings(model)}
@@ -95,11 +124,18 @@ func textProviderDTO(p managedTextProvider) textProviderView {
 			effective.Tools, effective.Vision = caps.Tools, caps.Vision
 		}
 		view.Effective[model] = effective
+		if execution := p.EffectiveExecutionSettings(model); execution.SupportsTools != nil && !*execution.SupportsTools {
+			effective.Tools = false
+			view.Effective[model] = effective
+		}
 	}
 	return view
 }
 
 func (r *textProviderRegistry) saveManaged(ctx context.Context, id string, p managedTextProvider) (textProviderView, error) {
+	if err := rejectExternalPricePlans(p.Prices); err != nil {
+		return textProviderView{}, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p.Name = strings.TrimSpace(p.Name)
@@ -130,6 +166,11 @@ func (r *textProviderRegistry) saveManaged(ctx context.Context, id string, p man
 			delete(p.ModelSettings, model)
 		}
 	}
+	for model := range p.ModelExecutionSettings {
+		if !seen[model] {
+			delete(p.ModelExecutionSettings, model)
+		}
+	}
 	if err := validateTextSettings(p); err != nil {
 		return textProviderView{}, err
 	}
@@ -148,6 +189,9 @@ func (r *textProviderRegistry) saveManaged(ctx context.Context, id string, p man
 		p.ID = id
 		p.Enabled = next[index].Enabled
 		p.Prices = next[index].Prices
+		if p.ModelExecutionSettings == nil {
+			p.ModelExecutionSettings = next[index].ModelExecutionSettings
+		}
 	} else {
 		p.ID = "tp_" + randHex(12)
 		p.Enabled = false
@@ -217,7 +261,7 @@ func (m *Module) registerTextAdminRoutes(mux *http.ServeMux) {
 			return
 		}
 		var p managedTextProvider
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&p) != nil {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&p) != nil {
 			response.Error(w, invalidImageConfiguration(fmt.Errorf("请求格式错误")))
 			return
 		}

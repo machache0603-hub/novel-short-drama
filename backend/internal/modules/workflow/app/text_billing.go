@@ -12,6 +12,7 @@ import (
 	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/pkg/chat"
 	"backend/internal/pkg/meter"
+	"backend/internal/pkg/rating"
 )
 
 // Billing is attached to the provider boundary, so every text caller (including
@@ -19,13 +20,15 @@ import (
 type billedText struct {
 	s        *service
 	provider AIProvider
+	ref      string
 }
 type textBillingKey struct{}
 type textBillingReservation struct {
-	owner       int64
-	id          string
-	inputTokens int
-	quote       meter.Usage
+	owner        int64
+	id           string
+	inputTokens  int
+	outputTokens int
+	quote        meter.Usage
 }
 
 func (p billedText) Name() string { return p.provider.Name() }
@@ -55,17 +58,47 @@ func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(c
 		trace.mu.Unlock()
 	}
 	target := p.initialTarget(ctx)
+	if _, routed := p.provider.(routedText); !routed && p.ref != "" && p.s.retailPricing != nil {
+		fallback := rating.Version{Subject: p.ref, Scope: "retail", Kind: "text"}
+		if target.Price != nil {
+			if value, e := target.Price.Compile(p.ref, "text"); e == nil {
+				fallback = value
+			}
+		}
+		value, e := p.s.retailPricing.ResolveRetail(ctx, p.ref, fallback, nil)
+		if e != nil {
+			return "", 0, e
+		}
+		if len(value.Items) > 0 {
+			target.Price = priceWithPlan(target.Price, value)
+		}
+	}
 	ctx, err = p.s.textTargetContext(ctx, target)
 	if err != nil {
 		return "", 0, err
 	}
 	price := target.Price
-	quote, err := textPriceQuote(price, inputTokens, ai.MaxOutputTokens(ctx, target.Base))
+	quote, err := quoteUsage(ctx, id, price, nil, inputTokens, ai.MaxOutputTokens(ctx, target.Base), 0)
 	if err != nil {
 		return "", 0, err
 	}
-	if ceiling, limited := chat.CostCeiling(ctx); limited && !textCostWithinQuote(quote.EstimatedCost, new(big.Rat).SetFrac(big.NewInt(ceiling), big.NewInt(1000000)).FloatString(6)) {
+	if err = p.s.authorizeLegacyQuote(ctx, &quote, admissionFrom(ctx, "text"), inputTokens, ai.MaxOutputTokens(ctx, target.Base), 0); err != nil {
+		return "", 0, err
+	}
+	if ceiling, limited := chat.CostCeiling(ctx); limited && !zeroTextPrice(quote.EstimatedCost) && !textCostWithinQuote(quote.EstimatedCost, new(big.Rat).SetFrac(big.NewInt(ceiling), big.NewInt(1000000)).FloatString(6)) {
 		return "", 0, fmt.Errorf("reserve agent request: %w", chat.ErrCostLimit)
+	}
+	if quote.Billing != nil && quote.Billing.Payer == "platform" {
+		parent := withBillingQuote(ctx, quote)
+		call := meter.WithObserver(parent, func(u meter.Usage) error {
+			u = price.Receipt(billingUsage(parent, u))
+			u.ActualCost, u.EstimatedCost, u.Settled = "0", "", true
+			if u.Billing != nil {
+				u.Billing.Status, u.Billing.Eligibility = "exempt", "platform"
+			}
+			return meter.Observe(ctx, u)
+		})
+		return invoke(call)
 	}
 	billing, ok := p.s.billing.(interface {
 		BeginText(context.Context, int64, string, string, meter.Usage) error
@@ -82,16 +115,19 @@ func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(c
 		_ = trace.persistLocked()
 		trace.mu.Unlock()
 	}
-	reservation := &textBillingReservation{owner: user.ID, id: id, inputTokens: inputTokens, quote: quote}
+	reservation := &textBillingReservation{owner: user.ID, id: id, inputTokens: inputTokens, outputTokens: ai.MaxOutputTokens(ctx, target.Base), quote: quote}
 	var receipt *meter.Usage
 	var wrote atomic.Bool
-	callCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) }})
+	callCtx := httptrace.WithClientTrace(withBillingQuote(ctx, quote), &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) }})
 	callCtx = context.WithValue(callCtx, textBillingKey{}, reservation)
 	callCtx = meter.WithObserver(callCtx, func(u meter.Usage) error {
 		// Keep the accepted quote even when an upstream receipt omits usage. A
 		// nonstandard tokenizer/ignored limit must not silently overdraw the wallet.
 		u.EstimatedCost = reservation.quote.EstimatedCost
-		if u.Settled && !textCostWithinQuote(u.ActualCost, u.EstimatedCost) {
+		_, unified := p.s.billing.(interface {
+			Receipt(context.Context, int64, string) (meter.Usage, error)
+		})
+		if !unified && u.Settled && !textCostWithinQuote(u.ActualCost, u.EstimatedCost) {
 			u.Settled, u.ActualCost, u.Status = false, "", "待核对"
 		}
 		copy := u
@@ -132,7 +168,7 @@ func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(c
 			return "", 0, fmt.Errorf("请管理员配置该文本模型的本站售价")
 		}
 		parent := callCtx
-		callCtx = meter.WithObserver(callCtx, func(u meter.Usage) error { return meter.Observe(parent, price.Receipt(u)) })
+		callCtx = meter.WithObserver(callCtx, func(u meter.Usage) error { return meter.Observe(parent, price.Receipt(billingUsage(parent, u))) })
 	}
 	return invoke(callCtx)
 }
@@ -154,7 +190,7 @@ func (p billedText) initialTarget(ctx context.Context) routeTarget {
 	}
 	target := routeTarget{Price: p.s.directTextPrice(p.provider)}
 	if v, ok := p.provider.(interface{ Endpoint() textEndpoint }); ok {
-		target.Base, target.TextSettings = v.Endpoint().Base, v.Endpoint().Settings
+		target.Base, target.TextSettings, target.TextExecutionSettings = v.Endpoint().Base, v.Endpoint().Settings, v.Endpoint().ExecutionSettings
 	}
 	return target
 }
@@ -180,17 +216,18 @@ func (s *service) directTextPrice(provider AIProvider) *modelPrice {
 }
 
 func (s *service) textTargetContext(ctx context.Context, target routeTarget) (context.Context, error) {
-	if target.Price == nil || target.Price.Validate("per_token") != nil {
+	if target.Price == nil || target.Price.Validate(target.Price.Mode) != nil {
 		return ctx, fmt.Errorf("请管理员配置该文本模型的本站售价及输出上限")
 	}
 	// 输出上限默认值与可选字段按该型号实际配置的协议决定，报价与实际请求使用同一份设置。
 	protocol := ai.ResolveProtocol(textEndpoint{Base: target.Base, Settings: target.TextSettings})
 	settings := ai.DefaultOutputTokenSettingsFor(protocol, s.textMaxOutputTokens)
-	if target.Price.MaxOutputTokens > 0 {
-		settings.MaxTokens = target.Price.MaxOutputTokens
+	execution := textExecutionFor(target)
+	if execution.MaxOutputTokens > 0 {
+		settings.MaxTokens = execution.MaxOutputTokens
 	}
-	if target.Price.OutputTokenParameter != "" {
-		settings.Parameter = target.Price.OutputTokenParameter
+	if execution.OutputTokenParameter != "" {
+		settings.Parameter = execution.OutputTokenParameter
 	}
 	if !slices.Contains(ai.OutputTokenParametersFor(protocol), settings.Parameter) {
 		return ctx, fmt.Errorf("该文本协议不支持所配置的输出上限参数")
@@ -207,7 +244,15 @@ func (s *service) reserveTextTarget(ctx context.Context, target routeTarget) (co
 	if err != nil {
 		return ctx, routeNotSubmitted(ctx, err)
 	}
-	quote, err := textPriceQuote(target.Price, reservation.inputTokens, ai.MaxOutputTokens(configured, target.Base))
+	if reservation.quote.Billing != nil && reservation.quote.Billing.Quote != nil && !reservation.quote.Billing.Quote.Version.Legacy {
+		settings := ai.DefaultOutputTokenSettingsFor(ai.ResolveProtocol(textEndpoint{Base: target.Base, Settings: target.TextSettings}), reservation.outputTokens)
+		settings.MaxTokens = reservation.outputTokens
+		if parameter := textExecutionFor(target).OutputTokenParameter; parameter != "" {
+			settings.Parameter = parameter
+		}
+		return ai.WithOutputTokenSettings(withBillingQuote(configured, reservation.quote), settings), nil
+	}
+	quote, err := quoteUsage(configured, reservation.id, target.Price, nil, reservation.inputTokens, ai.MaxOutputTokens(configured, target.Base), 0)
 	if err == nil {
 		if ceiling, limited := chat.CostCeiling(ctx); limited && !textCostWithinQuote(quote.EstimatedCost, new(big.Rat).SetFrac(big.NewInt(ceiling), big.NewInt(1000000)).FloatString(6)) {
 			err = fmt.Errorf("reserve agent candidate: %w", chat.ErrCostLimit)
@@ -220,31 +265,16 @@ func (s *service) reserveTextTarget(ctx context.Context, target routeTarget) (co
 		return ctx, routeNotSubmitted(ctx, err)
 	}
 	reservation.quote = quote
-	return configured, nil
+	return withBillingQuote(configured, quote), nil
 }
 
 // A site quote is separate from measured usage. Round upwards to one micro-yuan
 // once, so a positive price never becomes a zero reservation through rounding.
 func textPriceQuote(price *modelPrice, input, output int) (meter.Usage, error) {
-	if price == nil || price.Mode != "per_token" || price.Validate("per_token") != nil || input < 0 || output <= 0 {
+	if price == nil || price.Validate(price.Mode) != nil || input < 0 || output <= 0 {
 		return meter.Usage{}, fmt.Errorf("请管理员配置该文本模型的本站售价")
 	}
-	quote := price.Receipt(meter.Usage{Status: "pending"})
-	sum := new(big.Rat)
-	for _, part := range []struct {
-		rate   string
-		tokens int
-	}{{price.InputPrice, input}, {price.OutputPrice, output}} {
-		rate, _ := new(big.Rat).SetString(part.rate)
-		sum.Add(sum, rate.Mul(rate, new(big.Rat).SetInt64(int64(part.tokens))))
-	}
-	micros, rest := new(big.Int), new(big.Int)
-	micros.QuoRem(sum.Num(), sum.Denom(), rest)
-	if rest.Sign() > 0 {
-		micros.Add(micros, big.NewInt(1))
-	}
-	quote.EstimatedCost = new(big.Rat).SetFrac(micros, big.NewInt(1000000)).FloatString(6)
-	return quote, nil
+	return quoteUsage(context.Background(), "", price, rating.Specification{}, input, output, 0)
 }
 
 func textCostWithinQuote(actual, ceiling string) bool {

@@ -58,6 +58,9 @@ func (r *imageModelRegistry) adminList() []imageProviderView {
 	return out
 }
 func (r *imageModelRegistry) saveManaged(ctx context.Context, id string, p managedImageProvider) (imageProviderView, error) {
+	if err := rejectExternalPricePlans(p.Prices); err != nil {
+		return imageProviderView{}, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p.Protocol = imagegen.Protocol(p.Protocol)

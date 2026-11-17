@@ -77,6 +77,20 @@ func (s *service) admitRoute(kind, model string) (*routeAdmission, error) {
 	return a, nil
 }
 
+func (s *service) acceptRetailRoute(ctx context.Context, kind, model string) (*routeAdmission, error) {
+	a, err := s.admitRoute(kind, model)
+	if err == nil {
+		err = s.freezeRetailAdmission(ctx, a)
+	}
+	if err != nil {
+		if a != nil {
+			a.release()
+		}
+		return nil, err
+	}
+	return a, nil
+}
+
 func (s *service) admitRouteRef(ctx context.Context, kind, ref string) (*routeAdmission, error) {
 	if s.routes == nil || kind == "text" && s.resolve != nil || kind == "video" && s.resolveVideo != nil {
 		return nil, nil
@@ -89,13 +103,13 @@ func (s *service) admitRouteRef(ctx context.Context, kind, ref string) (*routeAd
 	}
 	ref = s.routedRef(strings.TrimSpace(ref), kind)
 	if model, ok := routeModel(ref, kind); ok {
-		return s.admitRoute(kind, model)
+		return s.acceptRetailRoute(ctx, kind, model)
 	}
 	if ref == "" && kind == "text" {
 		for _, g := range s.routes.List() {
 			if g.Kind == kind && g.Enabled {
 				if _, targets := s.routeCandidates(kind, g.Model); len(targets) > 0 {
-					a, err := s.admitRoute(kind, g.Model)
+					a, err := s.acceptRetailRoute(ctx, kind, g.Model)
 					if a != nil {
 						a.defaultText = true
 					}

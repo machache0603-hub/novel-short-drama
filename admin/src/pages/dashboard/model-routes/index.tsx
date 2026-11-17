@@ -12,6 +12,7 @@ import RouteModelSelect from './components/RouteModelSelect'
 import { blockedCount, kindLabel } from './logic/routeView'
 import { useModelRoutes } from './logic/useModelRoutes'
 import styles from './styles/modelRoutes.module.css'
+import { billingHref } from '../../../utils/billingLinks'
 
 export default function ModelRoutesPage() {
   const view = useModelRoutes()
@@ -53,6 +54,7 @@ export default function ModelRoutesPage() {
               {group.capabilities && <RouteCapabilities view={group.capabilities} heading="有效能力" />}
               <p className={styles.activity} role="status">{group.activity}</p>
               <div className={styles.groupActions}>
+                <a className={`${ui.btn} ${ui.sm}`} href={billingHref({ subject: `route-${group.kind}:${group.model}`, scope: 'retail' })}>统一售价</a>
                 <button type="button" className={`${ui.btn} ${ui.sm}`} onClick={() => view.edit(group)} disabled={view.busy || !canEdit} aria-label={`编辑分组 ${group.name}`}>编辑分组</button>
                 <button type="button" className={`${ui.btn} ${ui.sm}`} onClick={() => view.toggleEnabled(group)} disabled={view.busy || !can('routes.toggle')} aria-label={`${group.enabled ? '停用' : '启用'}分组 ${group.name}`}>{group.enabled ? '停用分组' : '启用分组'}</button>
                 <button type="button" className={`${ui.btn} ${ui.sm} ${ui.danger} ${styles.delete}`} onClick={() => view.requestDelete(group)} disabled={view.busy || group.deleteBlocked || !can('routes.delete')} title={group.deleteBlocked ? '已有请求完成后才可删除分组' : undefined} aria-label={`删除分组 ${group.name}`}>删除分组</button>
@@ -89,7 +91,7 @@ export default function ModelRoutesPage() {
               <span>指定模型</span>
               <RouteModelSelect key={`${view.form.kind}:${view.providerId}`} value={view.form.model} options={view.models} disabled={view.busy || !view.canChangeModel || !view.models.length} placeholder={view.modelPlaceholder} onChange={view.chooseModel} />
             </div>
-            {view.providerId && <p className={ui.hint}>右侧为所选服务商的本站售价；M = 100 万 Token。价格可在“服务商与价格 → 模型价格”修改。</p>}
+            {view.providerId && <p className={ui.hint}>右侧为所选服务商的兼容旧价；M = 100 万 Token。分组统一售价在“计费价格方案”发布，候选切换不改变已接受的售价。</p>}
             {view.form.id && (view.canChangeModel || view.modelChanged) && <p className={styles.changeNotice}>{view.modelChangeNotice}</p>}
             {view.priceError && <p role="alert" className={ui.error}>价格读取失败：{view.priceError} <button type="button" className={`${ui.btn} ${ui.sm}`} onClick={view.retryPrices} disabled={view.priceLoading}>重试价格</button></p>}
             <div className={ui.fieldGrid}>

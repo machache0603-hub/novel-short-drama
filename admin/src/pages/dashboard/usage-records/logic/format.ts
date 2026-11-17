@@ -1,4 +1,5 @@
 import type { UsageRecord } from '../../../../api/usageRecords'
+import { settlementFields } from '../../../../utils/billing'
 import { useGenerationEstimate } from '../../../../hooks/useGenerationEstimate.ts'
 
 export const usageKinds = [
@@ -63,6 +64,7 @@ export function money(value?: string) {
   return Number.isFinite(n) ? `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 6 })}` : '未记录'
 }
 export function usageCost(record: UsageRecord) {
+  if (record.usage?.billing?.status === 'rejected') return '未受理（未扣费）'
   if (isCanvasSaveValidation(record)) return '未调用上游，未产生费用'
   if (record.executionMode === 'personal_browser') return '个人账号 · 本站不计费'
   if (record.usage?.actualCost !== undefined && record.usage.settled) return money(record.usage.actualCost)
@@ -89,6 +91,7 @@ export function useUsageProgress(record: UsageRecord, checkedAt: number) {
 export function receiptFields(record: UsageRecord) {
   const u = record.usage
   if (!u) return []
+  if (u.billing) return [...settlementFields(u.billing), { label: '钱包记录', value: record.walletTracked ? '已接入钱包记账' : '请以钱包流水为准' }]
   const fields = [
     { label: '费用状态', value: ({ refunded: '已退款', not_billed: '未扣费', succeeded: '生成成功', failed: '生成失败', queued: '排队中', running: '执行中', in_progress: '执行中' } as Record<string,string>)[u.status ?? ''] ?? u.status ?? '未记录' },
     { label: '费用回执', value: u.settled ? money(u.actualCost) : '待结算' },

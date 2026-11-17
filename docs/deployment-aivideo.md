@@ -1,5 +1,67 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-18：最新三端统一发布（已发布）
+
+用户明确要求“部署最新的”，本轮按当前工作树统一发布**用户端、管理后台和后端**，包含上一轮未纳入的个人模型目录、智能助手模型菜单/账户设置/暖色布局、画布入口及余额入口。没有按旧任务清单筛掉现有应用改动；无关 `Temp/`、`docs/canvas-redesign-prompts.md` 和 `.env` 不在源码包内。未发布 EXE、扩展或托管浏览器，未调用真实付费模型、生产生成或素材上传，没有提交或推送 GitHub。
+
+本地冻结 **2375 件源码**，基线 Git `e347add7d12f00d536c33c4380db9e97c59582e0`，工作树内容版本 SHA256 **`c9117c2c98252216862dcfcafdeb01977c2ba129fc3bd326320763161075397a`**（不是 Git 提交号），源码归档 SHA256 **`247f0f3e1dd32a5be21ded6b4dbed1c3fcad5c1208347b229700c1b96cfe897d`**。构建前后和封包前源码清单/字节一致；发布回执另存，不改变冻结代码。
+
+本轮重新执行：两端 lint、TypeScript/build 通过，用户端专项 **45/45**、后台 **27/27**；用户端用 `npm.cmd --ignore-scripts run build`，不执行 prebuild、不重打客户端包，保留既有大 chunk 提示。Windows Go 1.26.4 vet/test/build 退出 0，49 包、**2481 通过、30 条件跳过**；本机 QEMU Linux Go 1.26.3 vet/test/build 退出 0，**2489 通过、28 条件跳过**，catalog 相关三包 race **51 通过**、无数据竞争。条件跳过含未配测试库的 PG、FFmpeg、显式真实/性能场景及 Windows Unix 专项。本轮未重跑 PG 或全量前端工作流套件，不把既有 23 项工作流失败写成通过。Browser plugin not available，使用已有 Playwright、最终本地构建和 loopback 模拟 API；agent、canvas-chrome、provider-setup 与后台计价工作台四脚本均退出 0，相关截图已查看，覆盖最新菜单/个人目录、画布、三步配置及 1440/440 宽度、明暗主题。
+
+正式后端为本机 Go 1.26.3、Linux/amd64、CGO_ENABLED=0 静态 ELF，无 INTERP，**20488354 字节**，SHA256 **`c010721540dfee7bfb221b16c2496f55a6ece83a64843c5ee56c0becab9bbe20`**。静态共 **40 件、3439664 字节**（用户端 34、后台 6）；发布输入包 **148 成员、20234596 字节**，SHA256 **`c06cbd67f9cb55bca666b1e841ee4edf865dc15900088181deeadacd868f2fa6`**，本机/服务器逐件读回一致。携带既有 **92 件 SQL**，新增迁移为零；生产为文件模式，未执行 SQL，无新环境变量。候选保留 **2432 件**无关原文件 inode/元数据，含客户端下载包、桥接 0.1.10 原包及旧哈希资源。
+
+原五个 DB3/DB4 队列完整摘要、图片 `img_a089e10d381f11b1c8b64f26` 原状态与 accepted 记录，均与之前明确授权证据相同。只复用保留原队列及“允许保留图片原记录并重启，接受该请求可能中断”的既有授权；新增任务或证据变化仍阻止发布。获准驱动 SHA256 **`d13bd7596e2f18a9d7469c5f81738d6b8bc6f7de4ea7777d4773bf66ce966799`**，连同授权回执独立保存。
+
+于 **2026-11-18 00:02:04（UTC+8，2026-11-17 16:02:04.561891 UTC）** 切换至 **`releases/20261117-latest-full`**，目录沿用构建开始日期。准入门闸覆盖 workflow（含 video-submissions/image-submissions）、agent、billing、v1；排空后冻结 API、正常停止后端，完成最终备份读回后切换启动。发布阶段 **61.81 秒**，未单独量测停机秒数。API PID **3032770**、active、NRestarts=0、health ready；原生托管 **2991371** / `releases/20261116-image-naming-merge-0142` 和 nginx master **2957516** 保持。nginx 原 uid/gid/mode 与 SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`** 恢复读回，nginx -t 通过，门闸撤除，SSE 不缓冲及 660 秒超时保持。
+
+最终元数据备份 **2328 件**，SHA256 **`9c6196c4e9b78334f660054cc8fe00918c701a94a6a6531f5fb1f49420092fcb`**，逐成员读回并保留 uid/gid/mode。范围含 workflow 全目录与隐藏命名空间、服务商/个人模型、助手、任务/图片检查点、users/钱包、workspace、presets、OSS 索引和必要配置，不宣称备份全部媒体。另存前版后端、SQL、两端 index 和原控制配置；nginx 恢复使用 `release-before.tar.gz` 的原配置，最终元数据中的临时门闸只作审计。切换后 API 仍冻结时核对原 **2323 份业务文件字节相同**，钱包、历史账务、原五队列和图片 accepted 计数保持，无新兼容价格文档、自动发布价或启动资金动作。
+
+公网 GET 核验 **40 件静态摘要全部一致**，用户端实际引用 `index-BZAmov2B.js`，后台引用 `index-qLtdj13e.js`；五项未登录保护均为 401，health ready。**00:02:42（UTC+8）** 完成最近两次备份保留：保留 `20261117-latest-full`、`20261117-provider-setup`，只删除已核验的 `20261117-model-billing` 旧备份目录。两点归档全部读回、均补充当前兼容后端和 SQL；检查运行引用、打开文件、挂载后清理，占用 **753377280 → 495058944 字节**，随后仅追加小型文档/回执。未删素材、客户端版本包或运行/历史 release。
+
+本机材料 `%TEMP%/novel-latest-full-release-20261117/`；服务器 staging `/var/tmp/dreamfactory-20261117-latest-full/`，备份 `/var/backups/dreamfactory/20261117-latest-full/`。依据为 release-result、public-verification、restart-metadata-verification、retention-plan/result 与 release-inputs。禁止裸回退旧后端的长期限制继续有效；异常前滚兼容修复，静态回退从现行版本克隆，不用旧备份覆盖上线后账务或任务。
+
+## 2026-11-17：后台文本服务商三步接入与同页计价（已发布）
+
+用户明确要求“部署到服务器”。本轮只发布**后端与管理后台**：系列/协议/网关预设、URL 与 Key 读取上游模型目录及分页、搜索勾选与手动补充、接入新模型、明确确认加入已有分组，以及共用价格编辑器内的 Token/按次/可靠时长模板、草稿、试算和发布。未发布用户端、EXE、扩展或托管浏览器，未自动设置商业价格、调用真实付费模型、生成或上传素材。本轮没有提交或推送 GitHub。
+
+工作区有后续并发修改，尤其共用 catalog 的五份文件、transport、个人模型目录和用户端入口，未混入本次发布，也没有覆盖或回退工作区。采用此前完整验证的后端冻结 **1009 件源码 / 含 vendor 1935 件**，清单 SHA256 **`9b67bee787086a8e90b436ce2d3aaac77fa84d0ca533eb52552d763f37fb4bbb`**，tar SHA256 **`5e3344a5d45b8082f1d07cc3588d86a891bd0e9a4e1e1f2885e39418006a8fa9`**。后台 **320 件**源码按本轮前基线和 33 件任务清单恢复受测字节，只有已被并发改动的 `admin/vite.config.ts` 从前版源码恢复到隔离构建材料，未改工作区；实际沿用此前最终构建的同一份 dist，JS/CSS/入口摘要已核对。冻结发布源码共 **1332 件**（后端、后台及三份说明），内容版本 SHA256 **`cbd31e270b50f00efddfa187296e1e76e9fd4bc3644f55bdaea2d2300bc889df`**，基线 Git `e347add7d12f00d536c33c4380db9e97c59582e0`，该内容版本不是 Git 提交号。
+
+受测字节的本机结果随包保存：后台 lint/TypeScript/build 通过，相关单测 **27/27**；Windows Go 1.26.4 vet/test/build 退出 0，49 包、2478 通过、30 条件跳过；本机 QEMU Linux Go 1.26.3 vet/test/build 退出 0，50 包、2486 通过、28 条件跳过，catalog 相关三个包 race **48 通过**、无数据竞争。已有 Playwright 在 loopback 静态构建与模拟 API 上通过新流程 9 组检查及原计价工作台回归，覆盖 Token/按次、无时长禁用、版本冲突保留草稿、旧 Key 不回显/留空复用、备用渠道确认、目录失败手填、1440/440 宽度及深浅主题；截图已查看。跳过项含未配置测试库的 PG、FFmpeg、显式真实/性能测试及 Windows 的 Unix 专项，未把跳过写成通过。本轮部署未重跑全量套件，只在本机 Linux 对冻结源码逐份验摘要并生成正式静态 ELF。
+
+正式 Linux/amd64、Go 1.26.3、CGO_ENABLED=0、无 INTERP 后端 **20480162 字节**，SHA256 **`52f3ef8d7863b29499c5c4d10e7491406d96bf547f4be8a19798fcc68d2360ae`**。后台静态 **6 件、1115138 字节**；发布输入包 **116 成员、14311890 字节**，SHA256 **`9edc08708b844b4b3781e4195d03bfff476bbddfca348839efdbb110b97fcace`**，本机/服务器逐件读回一致。携带原有全部 **92 件迁移 SQL**，新增为零。生产仍为文件存储，未执行 SQL 或新增环境变量。候选克隆保留 **2455 份**原文件 inode/元数据，含完整用户端、客户端包、桥接 0.1.10 原包、旧哈希资源和前版 release。
+
+只读预检：原 `releases/20261117-model-billing`，API PID 3029475、原生托管 2991371、nginx 2957516，均 active、NRestarts=0。五个原排队任务完整摘要及图片 `img_a089e10d381f11b1c8b64f26` 的原状态/accepted 记录，均与上一轮明确授权证据相同。只复用“保留原队列”和“允许保留图片原记录并重启，接受该请求可能中断”的既有授权；没有将其扩大到其他任务。部署驱动 SHA256 **`6cb12c13dfd27796cad94477752b29b655d51718b97ba6267d9a14c39fe832b5`**，遇到新任务、不同图片或任何对应证据变化仍阻止切换。
+
+于 **2026-11-17 23:40:49（UTC+8，15:40:49.541978 UTC）** 切换至 **`releases/20261117-provider-setup`**。临时准入门闸覆盖 workflow（含 video-submissions/image-submissions）、agent、billing、v1 新提交，排空后冻结 API、正常停止后端、完成最终备份读回并启动新版；整个发布阶段 **63.42 秒**，未独立测量停机时间，不把总耗时视为停机秒数。新 API **3031445**、active、NRestarts=0、health ready；托管浏览器 **2991371** / `releases/20261116-image-naming-merge-0142` 和 nginx master **2957516** 保持。门闸撤除，nginx 原 uid/gid/mode 与 SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`** 读回一致，nginx -t 通过；SSE 关闭缓冲与 660 秒超时保持，无永久配置变化。
+
+最终业务元数据备份 **2328 件、388537722 原始字节**，快速捕获 **0.891 秒**，归档 **207706422 字节**，SHA256 **`13f6c6d354fcf451b25599ce03582f16fb272e7dd35c2fec99c5d8bf3d50ae4e`**，逐成员读回、保留 uid/gid/mode。范围为 workflow 全目录及隐藏节点命名空间、服务商/用户模型、助手、原任务/图片检查点、users/钱包、workspace、presets、OSS 索引与必要配置，不宣称备份全部媒体。另有 **100 成员**的前版后端/SQL/index/原控制配置恢复包；恢复控制配置使用 `release-before.tar.gz` 的原配置，最终元数据快照内的 nginx 是当时临时门闸的审计证据。切换后仍冻结 API 时核对原 **2323 份业务文件字节完全相同**，钱包、旧账务、价格快照、五队列摘要及图片 accepted 计数一致；没有新增兼容价格文档、发布价或资金动作。
+
+公网 GET 核验后台 **6 件**摘要一致，原用户端首页 SHA256 **`cdff4cd20f312091c2bd73feb41dee0439bc549927a40a09d1fe6a6621dbcb12`** 同时在磁盘和公网保持；health ready，既有计费/助手/钱包五处未登录鉴权返回 401。仅做完整性与健康核验，没有在生产填写上游 Key、获取真实模型或运行生成。
+
+**23:41:49（UTC+8）** 完成最近两份发布点保留：`20261117-provider-setup`、`20261117-model-billing`，两点所有归档逐份读回，并均补充含本次兼容后端和全部 SQL 的 `compatible-backend-provider-setup.tar.gz`。检查运行链接、进程打开文件及挂载依赖后，仅删除 `20261117-agent-account-menu` 旧备份目录；占用从 **732966912 降至 498548736 字节**，随后仅追加文档和回执。未删除业务素材、客户端版本包或运行/历史 release。新计费数据的旧后端禁止裸回退规则继续有效，包括发布脚本的异常路径；只能前滚兼容后端或从现行版本克隆进行静态回退，不用旧快照覆盖新账务/任务。
+
+本机材料 `%TEMP%/novel-provider-setup-release-20261117/`，服务器 staging `/var/tmp/dreamfactory-20261117-provider-setup/`，最新备份 `/var/backups/dreamfactory/20261117-provider-setup/`；实际依据为 release-result、public-verification、restart-metadata-verification、retention-plan/result 及 release-inputs。功能测试原始证据保留在 `%TEMP%/novel-provider-setup-20261117/`。当前工作树与发布源的差异已明确记录，之后的并发功能必须单独验证和发布。
+
+## 2026-11-17：模型统一计价、价格发布与独立钱包（已发布）
+
+用户明确授权“部署到服务器”，随后对阻塞发布的一项图片请求确认“允许保留图片原记录并重启，接受该请求可能中断”。本次发布后端、用户端与后台，不发布 EXE、扩展、托管浏览器，不执行真实付费模型、生产生成或素材上传。实现为尚未提交的冻结工作树，基线 `e347add7d12f00d536c33c4380db9e97c59582e0`，完整源码 2348 件，清单内容版本 SHA256 **`2a23f7ff20a3e614b01e9ac868d9694f8cbdc2e68feeac1163b937507d9798c2`**；它不是 Git 提交号，本轮没有提交或推送 GitHub。无关 `Temp/`、`docs/canvas-redesign-prompts.md` 不在发布源码中。
+
+功能范围：`pkg/rating` 统一精确计量计价；`billing` 管理不可变价格、草稿/发布/试算、事实、结算与恢复；wallet 使用整数资金动作独立记账，幂等冲突进入核对。文本、图片、视频、助手续轮、模型分组、开放 API、DB1 接入；DB2～DB4 和本人模型仍不扣本站钱包。后台新增「模型与渠道 → 计费价格方案」(`#/billing`)，个人参考价、费用明细与超授权差额确认同步上线。旧价和旧任务快照兼容，不擅定统一商业价格、不自动补扣、退款或覆盖历史账单。详见 [model-billing.md](model-billing.md)。
+
+此前本机验收结果随包冻结：Windows Go 1.26.4 vet/test/build 退出 0，49 测试包、2482 通过、7 条件跳过；本机 Linux Go 1.26.3 vet/test/build 退出 0，50 包、2490 通过、5 条件跳过；Linux race 核心 218、workflow 459、agent 46，无数据竞争。隔离 PG 验证 0044 up/down/重复执行、CAS、恢复、钱包并发和 acceptedRuns 保存。两端 lint/类型/build 通过，用户端专项 43/43、后台 22/22；工作流全量 373/350/23，23 失败逐名匹配既有基线，不写成通过。隔离 agent、canvas-chrome、后台计价和 security 浏览器通过，security 24 项/退出 0。最终仅 gofmt 两文件后复验 Linux vet/build 与受影响 41 项、Windows 对应检查通过，格式化等价证据保留。FFmpeg、真实上游/生产生成和性能测量未执行；已登记偶发取消用例不因本轮通过宣称修复。部署阶段未重跑这些完整套件，只再次在本机 Linux 核验最终冻结字节、vet/build 并构建正式产物。
+
+后端最终源码清单 1002 件、含 vendor 1928 件，SHA256 **`0861303a81d8afa2c034aff458ee4560c17f16e5c1985b4d8edf67d61b924e04`**。正式静态 ELF 为 Linux/amd64、Go 1.26.3、CGO_ENABLED=0、无 INTERP，20443298 字节，SHA256 **`eac57c66bb90571d763e0bc79e2ba308039e383cd53928424dc16b37a17d8223`**。用户端以 `--ignore-scripts` 构建，客户端包未重打；两端静态 40 件、3353042 字节。发布输入包 148 成员、17528949 字节，SHA256 **`b05d0af6a1cd9f6506656a9bb08fc984bd00a6018d83db5e213c603c9b5ba67e`**，本机与服务器逐件核验。携带全部 92 件 SQL，新增 0044 成对迁移。服务器仍为文件存储，未配置 DATABASE_URL，未执行生产 SQL。
+
+只读预检：原版本 `releases/20261117-agent-account-menu`，API PID 3026128、托管浏览器 2991371、nginx 2957516 均 active、NRestarts=0。保留此前获准的 5 个 DB3/DB4 原排队任务，编号集合未变；另有图片 `img_a089e10d381f11b1c8b64f26` 自 20:48 持久状态为 running/queued，含原 accepted 提交记录，没有上游提交/取回检查点。备份和候选准备完毕后才请求并取得上述图片中断授权。发布驱动仅允许这一确切图片身份及原五队列，其他活动任务或状态变化仍阻止重启；未取消、重提或改写图片状态。获准驱动 SHA256 **`ade3cdcba2c262079939173787d42dfbb733423dcd1c408991fc3bf4d7fe21ae`**，单独随恢复输入保存。候选克隆保留 2418 份无关原文件的 inode/元数据，包含客户端下载包、桥接 0.1.10 原包及旧哈希资源。
+
+于 **2026-11-17 21:22:54（UTC+8，13:22:54.386173 UTC）** 完成切换至 **`releases/20261117-model-billing`**。准入门闸覆盖 workflow（含 video-submissions/image-submissions）、agent、billing、v1 的新 POST；排空后冻结 API，正常停止后端、最终备份逐件读回、切换并启动。门闸至恢复核验合计 **61.91 秒**，未单独测量停机秒数，不将总耗时当停机时间。新 API PID **3029475**、active、NRestarts=0、health ready；托管浏览器 2991371、版本 `releases/20261116-image-naming-merge-0142` 及 nginx master 2957516 保持。临时门闸已撤除，nginx 原 uid/gid/mode 与 SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`** 读回一致，nginx -t 成功。API 缓冲关闭及 660 秒超时保持，未作永久配置更改。
+
+最终快照 **2314 件、388520352 原始字节**，快速捕获 **0.896 秒**，归档 **207699428 字节**，SHA256 **`671c8891ea3a175763f1503505156eb41d42471e40f64bf537952f22e76f9461`**，每一成员读回一致并保留 uid/gid/mode。范围包括 workflow 全目录与隐藏节点命名空间、原任务/图片检查点、服务商、用户模型、助手、users/钱包、workspace、presets、OSS 索引及必要配置，不宣称备份所有媒体。另有 98 成员的前版后端/SQL/index/控制配置恢复包。切换后在仍冻结 API 时核验原 **2309 份业务文件**字节全同，包含钱包、余额流水、旧快照及图片原记录；五队列完整摘要与图片 accepted 计数相同。新增仅为 **7 份旧价兼容文档、7 个版本**，未自动发布统一价或建资金动作，billing 目录 0700/文件 0600、996:987。上线后 GET 核验 **40 件公网静态摘要一致**、health ready；计费用户/后台与助手/钱包鉴权共五处未登录均 401，没有生产真实功能/付费测试。
+
+**21:23:53（UTC+8）** 完成两发布点保留：`20261117-model-billing` 和 `20261117-agent-account-menu`。逐份读回两点所有归档，均补充含本次后端与全部 SQL 的 `compatible-backend-model-billing.tar.gz`；确认无运行链接、打开文件、挂载依赖后，仅删除 `20261117-billing-diagnostics` 旧备份目录。占用从 **758894592 降至 484057088 字节**，随后只追加文档/回执；未删除业务素材、客户端版本包或任何运行/历史 release。原两点内的旧后端只能作历史证据，恢复必须使用本次兼容补充包，不能裸回退，更不能用历史快照覆盖上线后的任务或资金。
+
+本机发布材料：`%TEMP%/novel-model-billing-release-20261117/`；服务器 staging：`/var/tmp/dreamfactory-20261117-model-billing/`；最新备份：`/var/backups/dreamfactory/20261117-model-billing/`，其中 release-result、public-verification、billing-startup-verification、retention-plan/result 和 release-inputs 为实际证据。发布后只更新六份说明文档，执行代码与冻结源码一致；默认 `git diff --check` 将混合 CRLF 的行尾报告为尾随空白（退出 2），保留默认空白类别并显式识别 `cr-at-eol` 后退出 0，没有为此改写已发布代码。新 billing/funds/acceptedRuns 等数据落盘后仅允许前滚兼容后端或静态回退，发布脚本禁用旧后端自动回退。管理员仍需发布新的统一售价与采购规则；候选旧价不一致保留旧语义。真实上游验收与历史计费异常逐笔核对未执行，不作已验证声明。
+
 ## 2026-11-17：助手左下角账户菜单与设置（仅用户端静态，已发布）
 
 实现提交 **`3961a6944a8df97693c51fa7bbc9e7214fb757f5`**（17 件）已推送 GitHub main。新增助手左下角真实账户入口及向上展开的菜单，提供个人资料/邀请码、我的模型、余额、设置、帮助与退出；设置复用全局主题及已有窗口偏好，退出经过画布保存保护。隐藏左栏、停靠、手机保留底部入口，只读代看限制账户操作。修正余额加载时的焦点与 Esc 关闭层级。只有用户端及对应说明文档，无后端、管理后台、客户端包、环境变量、接口或数据格式变化。

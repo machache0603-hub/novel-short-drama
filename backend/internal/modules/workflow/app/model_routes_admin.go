@@ -185,6 +185,10 @@ func (m *Module) registerRouteAdmin(mux *http.ServeMux) {
 			response.Error(w, invalidImageConfiguration(e))
 			return
 		}
+		if e := m.svc.validateRoutePricing(r.Context(), g); e != nil {
+			response.Error(w, invalidImageConfiguration(e))
+			return
+		}
 		v, e := m.svc.routes.Save(r.Context(), g)
 		if e != nil {
 			response.Error(w, invalidImageConfiguration(e))

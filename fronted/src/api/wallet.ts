@@ -1,9 +1,11 @@
 import { request } from './http'
 import { adminViewAPIPath } from '../utils/adminView'
-export interface Usage { durationSec?: number; pricingMode?: string; unitPrice?: string; inputPrice?: string; outputPrice?: string; inputTokens?: number; outputTokens?: number; costSource?: string; taskId?: string; status?: string; estimatedCost?: string; actualCost?: string; refundedCost?: string; tokens?: number; settled: boolean }
+import type { BillingSettlement } from '../types/billing'
+export interface Usage { billing?: BillingSettlement; durationSec?: number; pricingMode?: string; unitPrice?: string; inputPrice?: string; outputPrice?: string; inputTokens?: number; outputTokens?: number; costSource?: string; taskId?: string; status?: string; estimatedCost?: string; actualCost?: string; refundedCost?: string; tokens?: number; settled: boolean }
+export interface WalletFunds { businessId: string; label: string; authorizedMicros: number; reservedMicros: number; debitedMicros: number; refundedMicros: number; state: string; createdAt: string }
 export interface WalletEntry { id: string; amount: string; balance: string; kind: string; reason: string; createdAt: string }
 export interface WalletCharge { id: string; label: string; usage: Usage; createdAt: string }
-export interface WalletAccount { available: string; balance: string; held?: string; unpricedReviewCount?: number; currency: string; entries: WalletEntry[]; charges: WalletCharge[] }
+export interface WalletAccount { available: string; balance: string; held?: string; unpricedReviewCount?: number; currency: string; entries: WalletEntry[]; charges: WalletCharge[]; funds?: WalletFunds[] }
 export const getWallet = (signal?: AbortSignal) => request<WalletAccount>('/api/wallet', { signal })
 export const redeemWallet = (code: string) => request<WalletAccount>('/api/wallet/redeem', { method: 'POST', body: JSON.stringify({ code }) })
 

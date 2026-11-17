@@ -2,6 +2,7 @@ package agent
 
 import (
 	"backend/internal/pkg/chat"
+	"backend/internal/pkg/rating"
 	"encoding/json"
 	"time"
 )
@@ -33,17 +34,22 @@ type ModelCallDTO struct {
 	At         time.Time `json:"at"`
 	CostMicros int64     `json:"costMicros"`
 	Pending    bool      `json:"pending,omitempty"`
+	// InputTokens / OutputTokens 是上游报告的本次调用用量（只作界面显示上下文与用量，计费以使用记录和钱包为准）；
+	// 上游未报告或旧消息为空。旧后端读到会忽略。
+	InputTokens  *int `json:"inputTokens,omitempty"`
+	OutputTokens *int `json:"outputTokens,omitempty"`
 	// MessageID 只用于对话级的 PendingCalls：这次调用所在的助手消息（消息可能已被裁剪）。
 	MessageID string `json:"messageId,omitempty"`
 }
 
 // CallBillingDTO 由钱包与使用记录只读得到的一次调用的当前状态（不含服务商、Key、提示词或正文）。
 type CallBillingDTO struct {
-	ChargeID       string `json:"chargeId,omitempty"`
-	ChargeStatus   string `json:"chargeStatus"` // settled | pending | refunded | not_billed | none（无扣费）
-	QuoteMicros    *int64 `json:"quoteMicros,omitempty"`
-	ActualMicros   *int64 `json:"actualMicros,omitempty"`
-	RefundedMicros *int64 `json:"refundedMicros,omitempty"`
+	Billing        *rating.Settlement `json:"billing,omitempty"`
+	ChargeID       string             `json:"chargeId,omitempty"`
+	ChargeStatus   string             `json:"chargeStatus"` // settled | pending | refunded | not_billed | none（无扣费）
+	QuoteMicros    *int64             `json:"quoteMicros,omitempty"`
+	ActualMicros   *int64             `json:"actualMicros,omitempty"`
+	RefundedMicros *int64             `json:"refundedMicros,omitempty"`
 	// RecomputedMicros 按使用记录保存的价格快照与用量重算的金额（不用当前价格）；无法核实时为空。
 	RecomputedMicros    *int64 `json:"recomputedMicros,omitempty"`
 	RecordFound         bool   `json:"recordFound"`

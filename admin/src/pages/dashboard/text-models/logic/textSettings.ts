@@ -29,7 +29,7 @@ export const toggleOf = (value?: boolean): ToggleValue => value === undefined ? 
 export const toggleValue = (value: ToggleValue) => value === '' ? undefined : value === 'on'
 
 export function parseModels(text: string) {
-  return text.split(',').map(model => model.trim()).filter(Boolean)
+  return [...new Set(text.split(/[,，;；\n]+/).map(model => model.trim()).filter(Boolean))]
 }
 
 /** 去掉空字段，保持旧配置的“未配置”语义。 */

@@ -1,8 +1,10 @@
 import { request } from './http'
-export interface Usage { taskId?: string; status?: string; estimatedCost?: string; actualCost?: string; refundedCost?: string; tokens?: number; settled: boolean }
+import type { BillingSettlement } from '../types/billing'
+export interface Usage { billing?: BillingSettlement; taskId?: string; status?: string; estimatedCost?: string; actualCost?: string; refundedCost?: string; tokens?: number; settled: boolean }
+export interface WalletFunds { businessId: string; label: string; authorizedMicros: number; reservedMicros: number; debitedMicros: number; refundedMicros: number; state: string; createdAt: string }
 export interface WalletEntry { id: string; amount: string; balance: string; kind: string; reason: string; createdAt: string }
 export interface WalletCharge { id: string; label: string; usage: Usage; createdAt: string }
-export interface WalletAccount { available: string; balance: string; currency: string; entries: WalletEntry[]; charges: WalletCharge[] }
+export interface WalletAccount { available: string; balance: string; currency: string; entries: WalletEntry[]; charges: WalletCharge[]; funds?: WalletFunds[] }
 export interface RedeemCode { id: string; code?: string; last4: string; amount: string; label: string; createdAt: string; expiresAt?: string; usedBy?: number; usedAt?: string; disabled: boolean }
 export interface CodeRequest { amount: string; count: number; label: string; expiresAt: string; requestId: string }
 export const getUserWallet = (id: number) => request<WalletAccount>(`/api/admin/users/${id}/wallet`)

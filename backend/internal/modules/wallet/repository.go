@@ -28,8 +28,8 @@ type store struct {
 func newStore(ctx context.Context, path string, pool *pgxpool.Pool) (*store, error) {
 	s := &store{path: path, pool: pool, data: map[int64]account{}}
 	if pool != nil {
-		_, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS wallet_accounts(user_id BIGINT PRIMARY KEY, data JSONB NOT NULL)`)
-		return s, err
+		// 表结构由迁移 0026 管理，运行时不隐式建表。
+		return s, nil
 	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -44,6 +44,9 @@ func newStore(ctx context.Context, path string, pool *pgxpool.Pool) (*store, err
 	return s, err
 }
 func (s *store) read(ctx context.Context, id int64) (account, error) {
+	if err := ctx.Err(); err != nil {
+		return account{}, err
+	}
 	if s.pool != nil {
 		var b []byte
 		err := s.pool.QueryRow(ctx, `SELECT data FROM wallet_accounts WHERE user_id=$1`, id).Scan(&b)
@@ -107,8 +110,14 @@ func (s *store) transact(ctx context.Context, ids []int64, fn func(map[int64]acc
 // A transaction includes the code registry (account zero) and recipient balance.
 // PostgreSQL takes a cross-process advisory lock; file mode publishes one atomic snapshot.
 func (s *store) commit(ctx context.Context, ids []int64, fn func(map[int64]account) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	data := map[int64]account{}
 	if s.pool != nil {
 		tx, err := s.pool.Begin(ctx)
@@ -159,6 +168,9 @@ func (s *store) commit(ctx context.Context, ids []int64, fn func(map[int64]accou
 	if err = fn(data); err != nil {
 		return err
 	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	b, err = json.Marshal(data)
 	if err != nil {
 		return err
@@ -179,6 +191,9 @@ func (s *store) commit(ctx context.Context, ids []int64, fn func(map[int64]accou
 		err = closeErr
 	}
 	if err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
 		return err
 	}
 	if err = os.Rename(f.Name(), s.path); err != nil {

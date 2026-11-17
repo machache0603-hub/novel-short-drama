@@ -22,7 +22,7 @@
 .bar:has([data-canvas-menu]) { z-index: 45; }
 
 .canvasMenu { flex: 0 1 auto; min-width: 0; }
-.canvasMenu button[aria-haspopup='dialog'] { height: 34px; max-width: min(260px, 36vw); padding: 0 8px; background: transparent; border-color: transparent; border-radius: 9px; }
+.canvasMenu button[aria-haspopup='dialog'] { height: 34px; max-width: min(260px, 36vw); padding: 0 6px 0 4px; background: transparent; border-color: transparent; border-radius: 9px; }
 .canvasMenu button[aria-haspopup='dialog']:hover,
 .canvasMenu button[aria-haspopup='dialog'][aria-expanded=true] { background: var(--chrome-hover); border-color: transparent; }
 
@@ -47,8 +47,7 @@
 .state[data-tone=done] .dot { background: var(--green); }
 .state[data-tone=failed] .dot { background: var(--red); }
 
-.unsaved,
-.walletAlert {
+.unsaved {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -64,12 +63,11 @@
 }
 .unsaved { color: var(--ink); background: color-mix(in srgb, var(--red) 15%, transparent); }
 .unsaved::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
-.walletAlert { color: var(--amber); background: color-mix(in srgb, var(--amber) 15%, transparent); }
 
-.command { display: grid; place-items: center; flex: none; height: 34px; padding: 0 5px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; }
-.command kbd { padding: 4px 6px; border: 1px solid var(--chrome-line); border-radius: 6px; background: var(--chrome-hover); color: var(--ink-3); font: 500 11px/1 var(--sans); white-space: nowrap; }
-.command:hover { background: var(--chrome-hover); }
-.command:hover kbd { color: var(--ink); }
+.touchCommand { display: none; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.touchCommand svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.touchCommand:hover { background: var(--chrome-hover); }
+@media (hover: none) and (pointer: coarse) { .touchCommand { display: grid; } }
 
 .bar button:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 1px; }
 

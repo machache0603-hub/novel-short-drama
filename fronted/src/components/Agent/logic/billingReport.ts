@@ -1,5 +1,6 @@
 // 对话费用明细的展示换算与“费用问题反馈”模板。金额与状态全部来自服务器（钱包为准），这里不计算或推断扣费。
 import type { AgentCallBilling, AgentModel, AgentThread, AgentThreadBilling } from '../../../api/agent'
+import { settlementText } from '../../../utils/billing'
 
 export const yuan = (micros?: number) => micros == null ? '—' : `¥${(micros / 1000000).toFixed(6)}`
 
@@ -35,6 +36,7 @@ function walletText(b?: AgentCallBilling) {
 }
 
 function usageText(b?: AgentCallBilling) {
+  if (b?.billing) return settlementText(b.billing)
   if (!b || !b.recordFound) return '没有使用记录'
   const parts = []
   if (b.inputTokens != null || b.outputTokens != null) parts.push(`输入 ${b.inputTokens ?? '未知'} · 输出 ${b.outputTokens ?? '未知'} Token`)

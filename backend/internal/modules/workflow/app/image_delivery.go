@@ -65,6 +65,10 @@ func (s *service) checkpointImageDelivery(parent context.Context, r *domain.Imag
 				return ctx.Err()
 			}
 		}
+		r.Usage = s.committedBillingUsage(ctx, r.OwnerID, r.ID, r.Usage)
+		if err := s.imageDeliveries.Save(ctx, *r); err != nil {
+			return err
+		}
 	}
 	s.updateImagePhase(ctx, r.WorkflowID, r.NodeID, r.ID, "downloading")
 	trace.event("info", "上游图片已生成，已保存原图下载记录；开始下载保存")

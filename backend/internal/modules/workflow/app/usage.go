@@ -218,6 +218,9 @@ func (t *usageTrace) receipt(v meter.Usage) {
 		u.ActualCost = v.ActualCost
 		u.Settled = true
 	}
+	if v.Billing != nil {
+		u.ActualCost, u.Settled = v.ActualCost, v.Settled
+	}
 	if v.RefundedCost != "" {
 		u.RefundedCost = v.RefundedCost
 	}

@@ -19,7 +19,7 @@ export default function ProvidersPage({ tab, onSelect }: Props) {
       <PageHeader
         eyebrow="模型与渠道"
         title="服务商与价格"
-        description="管理文本、图片、视频服务商的接口、型号与本站售价。服务商启用后，还需在「模型分组」中绑定并启用，用户才能选择。"
+        description="管理文本、图片、视频渠道。文本支持选择系列、获取模型、接入与定价；图片和视频保留各自的协议与规格配置。"
       />
       <SubTabs label="服务商类型" idPrefix="providers" tabs={providerTabs} active={tab} onSelect={onSelect} />
       <div {...tabPanelProps('providers', tab)} className={styles.panel}>

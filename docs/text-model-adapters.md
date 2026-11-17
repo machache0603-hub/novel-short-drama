@@ -1,5 +1,15 @@
 # 文本模型接入：系列、协议与网关
 
+## 后台模型目录查询（2026-11-17 已发布）
+
+新增 `POST /api/admin/text-providers/models`，请求为 providerId（可省略）、base、key、protocol、gateway，返回 models（id/name）、truncated、notice。HTTP 层严格解码，应用层校验管理员与代看边界、地址和旧密钥复用规则，`providers/ai/catalog.go` 只读取目录。采用 [OpenAI Models API](https://developers.openai.com/api/reference/resources/models/methods/list) 的 Bearer `GET /v1/models` 和 [Anthropic Models API](https://platform.claude.com/docs/en/api/typescript/models/list) 的 `after_id` / `has_more` 分页；Messages 复用既有 x-api-key、anthropic-version，Sub2API 复用既有 Bearer 规则，不探测另一种协议，也不发推理请求。
+
+默认客户端沿用公网 HTTPS 与 IP/重定向校验，单次 HTTP 20 秒、总计 30 秒，每页最多读取 2MiB、最多 50 页/5000 个有效去重型号。重复游标、分页上限或数量上限返回 truncated=true 与提示；无效目录、鉴权与网络错误返回可操作的固定说明，不返回原响应或 Key。空 data 数组正常返回。编辑旧连接只对完全相同的原根地址复用服务器 Key；换地址需要重新填写。请求取消后不再翻页，浏览器在换配置、收起或退出页面后丢弃过期目录回执。
+
+接入界面可手动补充型号，不把目录缺失当作型号不可用，也不按系列名伪造全部模型。列表能访问不等于所有型号都支持所选推理协议；执行仍使用各型号的有效配置和原有能力校验。后台三步接入与价格工作台详见 [admin-model-pricing.md](admin-model-pricing.md)。
+
+后台查询最初随 `releases/20261117-provider-setup` 发布，当次采用 1009 件后端冻结源码，没有包含随后新增的个人目录功能。后续共用目录、transport 与个人目录入口，现已于 2026-11-18 随 `releases/20261117-latest-full` 统一发布三端，冻结内容版本为 `c9117c2c98252216862dcfcafdeb01977c2ba129fc3bd326320763161075397a`。本人只读接口 `POST /api/workflows/models/catalog` 限本人同连接同地址复用 Key，不计本站费，不放宽网络安全拦截。准确范围和本轮 Linux/隔离浏览器结果见 [deployment-aivideo.md](deployment-aivideo.md)。
+
 本文说明文本及带图对话模型的接入结构、配置方式和续轮状态处理，覆盖文本节点、辅助请求和画布智能助手。图片生成、视频、语音和 Realtime 等专用接口仍使用各自的驱动，不经过这里。
 
 协议和参数依据 2026-11 查阅的官方文档：[OpenAI 最新模型](https://developers.openai.com/api/docs/guides/latest-model)、[迁移到 Responses](https://developers.openai.com/api/docs/guides/migrate-to-responses)、[函数调用](https://developers.openai.com/api/docs/guides/function-calling)、[Claude 模型概览](https://platform.claude.com/docs/en/models/overview)、[Claude 思考](https://platform.claude.com/docs/en/build-with-claude/thinking)、[Effort](https://platform.claude.com/docs/en/build-with-claude/effort)、[DeepSeek 思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)、[New API 接口](https://docs.newapi.ai/en/docs/guide/feature-guide/user/api)、[Sub2API](https://github.com/Wei-Shaw/sub2api)。上游变更后，只需更新对应系列模块里的型号配置表。
@@ -157,3 +167,7 @@
 - `go test ./internal/modules/workflow/providers/models` 覆盖连接、所有权、Key 打码与同步、旧记录兼容；设置 `TEST_DATABASE_URL` 时另验证 0043 迁移和 PostgreSQL 读写。
 - `internal/modules/workflow/app` 的 `TestMessagesProtocolBillsCachedInputTokens`、`TestModelSettingsChooseProtocolPerModel` 覆盖按型号选择协议后的计费。
 - 自动化测试只使用模拟服务器和录制响应，不调用真实付费模型。
+
+## 提示词缓存（2026-11-20）
+
+`chat.Request.CacheKey` 非空时（目前只有智能助手的多轮对话）：Messages 编解码器在系统提示词（或最后一个工具定义）、上一轮末尾和请求末尾加 `cache_control: {"type":"ephemeral"}`，共 3 个断点；Responses 与 Chat Completions 仅在系列为 OpenAI 且网关为标准接口时发送 `prompt_cache_key`。单次请求不设置。缓存读写 Token 的计量与计价不变，见 [canvas-agent.md](canvas-agent.md)「提示词缓存」。

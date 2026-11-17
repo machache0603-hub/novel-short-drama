@@ -1,5 +1,6 @@
 // workflow 模块接口封装,对应后端 /api/workflows/*。
 import { request } from './http'
+import type { PriceDescription, PriceVersion } from '../types/billing'
 import { normalizeWorkflowDetail } from '../utils/workflowDetail'
 import type { Usage } from './wallet'
 
@@ -95,7 +96,7 @@ export interface ApiImageCapabilities {
   defaultQuality?: string
   note?: string
 }
-export interface ApiImageModel { icon?: string; ref: string; name: string; ready: boolean; price?: ApiModelPrice; requestPrice?: ApiModelRequestPrice; capabilities?: ApiImageCapabilities }
+export interface ApiImageModel { icon?: string; ref: string; name: string; ready: boolean; price?: ApiModelPrice; priceDescription?: PriceDescription; requestPrice?: ApiModelRequestPrice; capabilities?: ApiImageCapabilities }
 export function listImageModels(signal?: AbortSignal) {
   return request<{ list: ApiImageModel[]; message: string }>('/api/workflows/image-models', { signal })
 }
@@ -376,6 +377,8 @@ export interface ApiPresetKindResult {
 }
 
 export interface ApiModel {
+  priceDescription?: PriceDescription
+  referencePrice?: PriceVersion | null
   price?: ApiModelPrice
   requestPrice?: ApiModelRequestPrice
   id?: string
@@ -405,6 +408,7 @@ export interface TextModelSettings {
 
 /** key 留空表示保持原值（加入已有连接时沿用该连接的 Key）；Key 只提交给服务器，不在浏览器保存。 */
 export interface ModelReq {
+  referencePrice?: PriceVersion | null
   name: string
   base: string
   model: string
@@ -433,7 +437,15 @@ export function deleteModel(id: string) {
   return request<null>(`/api/workflows/models/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+/** 我的模型：由服务器用本人 Key 读取上游模型目录（只读，不保存、不返回 Key）。Key 留空时沿用本人同连接、同地址已保存的 Key。 */
+export interface MyModelCatalogReq { connectionId?: string; base: string; key?: string; protocol: string; gateway?: string }
+export interface MyModelCatalog { models: { id: string; name?: string }[]; truncated: boolean; notice?: string }
+export function discoverMyModels(body: MyModelCatalogReq) {
+  return request<MyModelCatalog>('/api/workflows/models/catalog', { method: 'POST', body: JSON.stringify(body) })
+}
+
 export interface ApiVideoModel {
+  priceDescription?: PriceDescription
   executionKind?: string
   runtime?: 'electron' | 'chrome'
   connectionName?: string

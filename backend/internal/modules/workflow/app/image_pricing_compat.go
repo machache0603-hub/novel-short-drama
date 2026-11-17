@@ -13,11 +13,11 @@ type upstreamModelPricing = imageprovider.UpstreamPricing
 
 // Media snapshots intentionally exclude text-only request settings.
 func imagePriceSnapshot(p modelPrice) domain.ImageSubmissionPrice {
-	return domain.ImageSubmissionPrice{Mode: p.Mode, UnitPrice: p.UnitPrice, InputPrice: p.InputPrice, OutputPrice: p.OutputPrice, ResolutionPrices: maps.Clone(p.ResolutionPrices)}
+	return domain.ImageSubmissionPrice{Plan: p.Plan, Mode: p.Mode, UnitPrice: p.UnitPrice, InputPrice: p.InputPrice, OutputPrice: p.OutputPrice, ResolutionPrices: maps.Clone(p.ResolutionPrices)}
 }
 
 func modelPriceFromImageSnapshot(p domain.ImageSubmissionPrice) modelPrice {
-	return modelPrice{Mode: p.Mode, UnitPrice: p.UnitPrice, InputPrice: p.InputPrice, OutputPrice: p.OutputPrice, ResolutionPrices: maps.Clone(p.ResolutionPrices)}
+	return modelPrice{Plan: p.Plan, Mode: p.Mode, UnitPrice: p.UnitPrice, InputPrice: p.InputPrice, OutputPrice: p.OutputPrice, ResolutionPrices: maps.Clone(p.ResolutionPrices)}
 }
 
 func discoverImagePricing(ctx context.Context, client *http.Client, base string) (map[string]*upstreamModelPricing, error) {
