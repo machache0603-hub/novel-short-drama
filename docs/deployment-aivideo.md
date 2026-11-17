@@ -1,6 +1,6 @@
 # 漫剧造梦场生产部署
 
-## 2026-11-17：助手左下角账户菜单与设置（发布准备）
+## 2026-11-17：助手左下角账户菜单与设置（仅用户端静态，已发布）
 
 实现提交 **`3961a6944a8df97693c51fa7bbc9e7214fb757f5`**（17 件）已推送 GitHub main。新增助手左下角真实账户入口及向上展开的菜单，提供个人资料/邀请码、我的模型、余额、设置、帮助与退出；设置复用全局主题及已有窗口偏好，退出经过画布保存保护。隐藏左栏、停靠、手机保留底部入口，只读代看限制账户操作。修正余额加载时的焦点与 Esc 关闭层级。只有用户端及对应说明文档，无后端、管理后台、客户端包、环境变量、接口或数据格式变化。
 
@@ -8,7 +8,13 @@
 
 冻结用户端源码 **707 件**，构建前后 SHA256 一致；发布白名单仅有用户端 **33 件、2245108 字节**，不包含后台、客户端包、扩展、示例资源或更新源。输入包 **11 件、2052065 字节**，SHA256 **`12a3d2dcd25e9f8895d9ecb01b810d6ba71c027cd276606aa454122182589f82`**，本机逐件读回；网站 index SHA256 **`0eab6940f71858ece6758384e0297a764ad89df8c7c95688d8bce1028485701d`**。
 
-只读预检：current 为 `releases/20261117-billing-diagnostics`，API **3026128**、托管浏览器 **2991371**、nginx **2957516** 均 active、NRestarts=0、health ready。后端 SHA256 **`bc2445083b71f27ac2e24ed1dd827ba744ac18ae4facd279385147db7b4799ce`**，nginx SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`**，当前文件模式。用户明确要求“部署到服务器，提交到github”，本次仅静态切换，不需要准入、排空或 restart/reload；在线元数据快照通过复制前后指纹和逐成员读回核验，不写业务数据或操作生产任务。目标版本 `releases/20261117-agent-account-menu`，staging `/var/tmp/dreamfactory-20261117-agent-account-menu/`；实际切换与最近两份备份结果随后补入回执。
+只读预检：原 current 为 `releases/20261117-billing-diagnostics`，API **3026128**、托管浏览器 **2991371**、nginx **2957516** 均 active、NRestarts=0、health ready。后端 SHA256 **`bc2445083b71f27ac2e24ed1dd827ba744ac18ae4facd279385147db7b4799ce`**，nginx SHA256 **`87b6f79ccd7b64cbc069ccf7095c16582f98e5ac94a1cd08af1c757007a606b4`**，当前文件模式。用户明确要求“部署到服务器，提交到github”，本次仅静态切换，没有准入门闸、排空、restart/reload 或迁移。在线元数据快照通过复制前后指纹和逐成员读回核验，没有写业务数据或操作生产任务。服务器 staging 为 `/var/tmp/dreamfactory-20261117-agent-account-menu/`。
+
+于 **2026-11-17 18:55:54（UTC+8，10:55:54.249106 UTC）** 原子切换至 **`releases/20261117-agent-account-menu`**。元数据备份、兼容恢复资料、克隆、切换及核验总计 **19.69 秒**，不是服务停机时间；没有重启服务。新增 **7 件**哈希资源，保留 **2425 件**原网站文件（含完整后台、客户端下载包、桥接 0.1.10 原包和旧哈希资源）及完整前版 release。**33 件**公网 GET 产物摘要全部一致，health ready。三个服务的 PID、启动代次、active、NRestarts=0、后端/配置摘要及托管版本 `releases/20261116-image-naming-merge-0142` 均保持。
+
+切换前在线备份 **2304 件、389966935 原始字节**，快速捕获 **2.779 秒**，归档 **207936576 字节**、SHA256 **`9b87103f27054237813d954f634b6928f2ddb170209bcd2b4df8ea9f1b7b9c6b`**，完整成员逐件读回，保留原 uid/gid/mode。范围为 workflow 全目录及隐藏节点命名空间、服务商/用户模型、agent 对话、原任务/图片检查点、users/钱包、workspace、presets、OSS 索引及必要配置，不宣称复制全部媒体。备份点 `/var/backups/dreamfactory/20261117-agent-account-menu` 同时含旧 index、前版文件清单、兼容后端及全部迁移恢复包。备份仅作只读捕获，没有暂停、停止、恢复或重提任务，没有真实生成、模型调用、素材上传或历史账务改写。
+
+**18:57:01（UTC+8）** 完成最近两份发布点保留：`20261117-agent-account-menu`、`20261117-billing-diagnostics`，仅删除核验后的 `20261117-text-model-adapters` 旧备份目录。两点所有归档均读回、业务快照按成员 SHA 核验，并均补充现行 **`compatible-backend-agent-account.tar.gz`**（后端摘要仍为上文 bc244508…，没有部署新后端）。检查运行链接、进程打开文件与挂载依赖后，只删除明确旧备份目录；占用从 **772460544 降至 500588544 字节**，随后仅追加小型文档与回执。未删除业务素材、客户端版本包或运行/历史 release。依据为 staging 和新备份点的 `release-result.json`、`retention-plan.json`、`retention-result.json`、`release-inputs/`。
 
 静态回退须从当刻兼容 current 克隆，仅恢复旧网站 index，保留现行后端、后台、客户端包、所有哈希资源和上线后业务数据。旧后端仍受 `pendingCalls` 等兼容限制，不得裸回退。本机产物与发布日志在 `%TEMP%/novel-agent-account-release-20261117/`，交互证据在 `%TEMP%/novel-agent-account-20261117/`。
 
