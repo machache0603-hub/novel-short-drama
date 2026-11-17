@@ -3,7 +3,7 @@ import { toolLabel } from './types'
 
 // 工具步骤的展开详情：参数换成中文说明，读取结果只保留一句摘要（不展示原始数据）。
 export interface StepLine { label: string; value: string }
-export interface StepView { key: string; label: string; state: 'running' | 'done' | 'expired'; lines: StepLine[]; result: string }
+export interface StepView { key: string; label: string; state: 'running' | 'done' | 'expired' | 'failed'; lines: StepLine[]; result: string }
 
 const ARG_LABELS: Record<string, string> = { query: '搜索词', id: '任务', ids: '任务', commands: '修改命令', topic: '主题', section: '章节' }
 const clip = (text: string, max = 200) => text.length > max ? `${text.slice(0, max)}…` : text

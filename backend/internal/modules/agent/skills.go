@@ -4,6 +4,7 @@ import (
 	"backend/internal/pkg/chat"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -50,61 +51,100 @@ func (r registry) enabled(page, mode string, settings SettingsDTO) ([]SkillDTO, 
 	return skills, tools, prompt
 }
 
+// toolArgError 是工具参数不合法的具体原因：回给模型以便改正，判断时仍等同 ErrTool。
+type toolArgError struct{ reason string }
+
+func (e toolArgError) Error() string        { return e.reason }
+func (e toolArgError) Is(target error) bool { return target == ErrTool }
+func argProblem(format string, args ...any) error {
+	return toolArgError{reason: bounded(fmt.Sprintf(format, args...), 200)}
+}
+
+// callProblem 取出可回给模型的原因；其他错误只给笼统说明。
+func callProblem(err error) string {
+	var arg toolArgError
+	if errors.As(err, &arg) {
+		return arg.reason
+	}
+	return "参数不合法"
+}
+func fieldPath(parent, key string) string {
+	if parent == "" {
+		return key
+	}
+	return parent + "." + key
+}
+func pathName(path string) string {
+	if path == "" {
+		return "参数"
+	}
+	return path
+}
+
 // 仅使用已支持的 JSON Schema 子集；不识别的参数不会透传给执行器。
 func validateJSON(schema json.RawMessage, value json.RawMessage) error {
-	if len(value) > 64<<10 || !json.Valid(value) {
-		return ErrTool
+	if len(value) > 64<<10 {
+		return argProblem("参数超过64KB")
+	}
+	if !json.Valid(value) {
+		return argProblem("参数不是合法的 JSON")
 	}
 	var s map[string]any
 	var v any
 	if json.Unmarshal(schema, &s) != nil || json.Unmarshal(value, &v) != nil {
-		return ErrTool
+		return argProblem("参数不是合法的 JSON")
 	}
-	return checkValue(s, v, 0)
+	return checkValue(s, v, 0, "")
 }
-func checkValue(s map[string]any, v any, depth int) error {
+func checkValue(s map[string]any, v any, depth int, path string) error {
 	if depth > 16 {
-		return ErrTool
+		return argProblem("参数层级过深")
 	}
+	name := pathName(path)
 	switch s["type"] {
 	case "object":
 		obj, ok := v.(map[string]any)
 		if !ok {
-			return ErrTool
+			return argProblem("%s 应为对象", name)
 		}
 		props, _ := s["properties"].(map[string]any)
 		required, _ := s["required"].([]any)
 		for _, k := range required {
 			if _, ok := obj[k.(string)]; !ok {
-				return ErrTool
+				return argProblem("缺少字段 %s", fieldPath(path, k.(string)))
 			}
 		}
-		for k, item := range obj {
+		keys := make([]string, 0, len(obj))
+		for k := range obj {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
 			p, ok := props[k].(map[string]any)
 			if !ok {
 				if s["additionalProperties"] == false {
-					return ErrTool
+					return argProblem("不支持字段 %s", fieldPath(path, bounded(k, 64)))
 				}
 				continue
 			}
-			if err := checkValue(p, item, depth+1); err != nil {
+			if err := checkValue(p, obj[k], depth+1, fieldPath(path, k)); err != nil {
 				return err
 			}
 		}
 	case "array":
 		a, ok := v.([]any)
 		if !ok {
-			return ErrTool
+			return argProblem("%s 应为数组", name)
 		}
 		if limit, ok := s["maxItems"].(float64); ok && len(a) > int(limit) {
-			return ErrTool
+			return argProblem("%s 最多 %d 项", name, int(limit))
 		}
 		if limit, ok := s["minItems"].(float64); ok && len(a) < int(limit) {
-			return ErrTool
+			return argProblem("%s 至少 %d 项", name, int(limit))
 		}
 		if p, ok := s["items"].(map[string]any); ok {
-			for _, item := range a {
-				if err := checkValue(p, item, depth+1); err != nil {
+			for i, item := range a {
+				if err := checkValue(p, item, depth+1, fmt.Sprintf("%s[%d]", path, i)); err != nil {
 					return err
 				}
 			}
@@ -112,29 +152,33 @@ func checkValue(s map[string]any, v any, depth int) error {
 	case "string":
 		text, ok := v.(string)
 		if !ok {
-			return ErrTool
+			return argProblem("%s 应为文字", name)
 		}
 		if limit, ok := s["maxLength"].(float64); ok && len([]rune(text)) > int(limit) {
-			return ErrTool
+			return argProblem("%s 最长 %d 字", name, int(limit))
 		}
 		if limit, ok := s["minLength"].(float64); ok && len([]rune(text)) < int(limit) {
-			return ErrTool
+			return argProblem("%s 至少 %d 字", name, int(limit))
 		}
 	case "number", "integer":
 		n, ok := v.(float64)
 		if !ok {
-			return ErrTool
+			return argProblem("%s 应为数字", name)
 		}
 		if s["type"] == "integer" && n != float64(int64(n)) {
-			return ErrTool
+			return argProblem("%s 应为整数", name)
 		}
 	case "boolean":
 		if _, ok := v.(bool); !ok {
-			return ErrTool
+			return argProblem("%s 应为 true 或 false", name)
 		}
 	}
 	if options, ok := s["enum"].([]any); ok && !slices.ContainsFunc(options, func(x any) bool { return fmt.Sprint(x) == fmt.Sprint(v) }) {
-		return ErrTool
+		names := []string{}
+		for _, option := range options {
+			names = append(names, fmt.Sprint(option))
+		}
+		return argProblem("%s 只能是 %s", name, strings.Join(names, "、"))
 	}
 	return nil
 }

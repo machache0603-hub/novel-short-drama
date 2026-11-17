@@ -20,6 +20,6 @@ export function adminViewAPIPath(input: string): string {
 }
 
 export function isAllowedAdminViewMutation(path: string, method: string): boolean {
-  if(path.startsWith('/api/agent/')){const verb=method.toUpperCase();return verb==='POST'&&(path==='/api/agent/threads'||/^\/api\/agent\/threads\/[a-f0-9]{32}\/(messages|tool-results|stop)$/.test(path))||verb==='DELETE'&&/^\/api\/agent\/threads\/[a-f0-9]{32}$/.test(path)}
+  if(path.startsWith('/api/agent/')){const verb=method.toUpperCase();return verb==='POST'&&(path==='/api/agent/threads'||/^\/api\/agent\/threads\/[a-f0-9]{32}\/(messages|tool-results|stop)$/.test(path))||(verb==='DELETE'||verb==='PATCH')&&/^\/api\/agent\/threads\/[a-f0-9]{32}$/.test(path)}
   return method.toUpperCase() === 'POST' && /^\/api\/workflows\/[^/]+\/runs\/[^/]+\/outputs(?:\?|$)/.test(path)
 }

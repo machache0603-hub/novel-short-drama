@@ -1,62 +1,40 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { getWallet, redeemWallet, type Usage, type WalletAccount } from '../../../api/wallet'
+import { acceptWalletAccount, subscribeBalanceChange, useBalanceFeed } from '../../../hooks/useBalanceFeed'
 import { refundLabel } from '../../../utils/billing'
+// 余额由共享源推送（服务器余额变动时更新），不再定时读取完整钱包；流水与扣费明细在打开面板时读取，
+// 面板打开期间余额变化会重新读取明细。
 export function useWallet() {
+ const feed = useBalanceFeed()
  const [open, setOpen] = useState(false)
- const [account, setAccount] = useState<WalletAccount | null>(null)
+ const [detail, setDetail] = useState<WalletAccount | null>(null)
  const [code, setCode] = useState('')
  const [busy, setBusy] = useState(false)
  const [message, setMessage] = useState('')
- const [syncError, setSyncError] = useState(false)
  const pending = useRef(false)
  const generation = useRef(0)
- useEffect(() => {
-  let active = true
-  let fetching = false
-  let controller: AbortController | null = null
-  const refresh = async () => {
-   if (!active || document.hidden || pending.current || fetching) return
-   fetching = true
-   controller = new AbortController()
-   const version = generation.current
-   const timeout = window.setTimeout(() => controller?.abort(), 10000)
-   try {
-    const data = await getWallet(controller.signal)
-    if (active && version === generation.current) { setAccount(data); setSyncError(false) }
-   } catch { if (active && version === generation.current) setSyncError(true) }
-   finally { window.clearTimeout(timeout); fetching = false }
-  }
-  void refresh()
-  const timer = window.setInterval(() => { void refresh() }, 4000)
-  const resume = () => { void refresh() }
-  window.addEventListener('focus', resume)
-  window.addEventListener('online', resume)
-  document.addEventListener('visibilitychange', resume)
-  return () => {
-   active = false; controller?.abort(); window.clearInterval(timer)
-   window.removeEventListener('focus', resume)
-   window.removeEventListener('online', resume)
-   document.removeEventListener('visibilitychange', resume)
-  }
- }, [])
- const load = async () => {
+ const load = useCallback(async () => {
   if (pending.current) return
   const version = ++generation.current
   pending.current = true; setBusy(true); setMessage('')
-  try { const data = await getWallet(); if (version === generation.current) { setAccount(data); setSyncError(false) } }
+  try { const data = await getWallet(); if (version === generation.current) { setDetail(data); acceptWalletAccount(data) } }
   catch (e) { if (version === generation.current) setMessage(e instanceof Error ? e.message : '加载失败') }
   finally { pending.current = false; if (version === generation.current) setBusy(false) }
- }
+ }, [])
+ useEffect(() => open ? subscribeBalanceChange(() => { void load() }) : undefined, [open, load])
  const show = () => { setOpen(true); void load() }
  const close = () => { if (!pending.current) setOpen(false) }
  const redeem = async () => {
   if (pending.current || !code.trim()) return
   ++generation.current
   pending.current = true; setBusy(true); setMessage('')
-  try { setAccount(await redeemWallet(code.trim())); setSyncError(false); setCode(''); setMessage('兑换成功，余额已更新') }
+  try { const data = await redeemWallet(code.trim()); setDetail(data); acceptWalletAccount(data); setCode(''); setMessage('兑换成功，余额已更新') }
   catch (e) { setMessage(e instanceof Error ? e.message : '兑换失败') }
   finally { pending.current = false; setBusy(false) }
  }
+ // 余额数字以推送为准，明细来自最近一次读取。
+ const account: WalletAccount | null = feed.balance ? { entries: [], charges: [], ...detail, ...feed.balance } : detail
+ const syncError = feed.error && !feed.live
  const setPanelEl = useCallback((el: HTMLElement | null) => { el?.querySelector<HTMLButtonElement>('button')?.focus() }, [])
  const onKeyDown = (e: KeyboardEvent) => {
   e.stopPropagation()

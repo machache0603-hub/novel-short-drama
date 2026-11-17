@@ -158,7 +158,32 @@
 .historyDelete { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-right: 3px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--a-ink-3); opacity: 0; }
 .historyDelete svg { width: 15px; height: 15px; }
 .historyRow:hover .historyDelete:not(:disabled), .historyDelete:focus-visible { opacity: 1; }
-.historyDelete:hover { color: var(--red); }
+.historyDelete:hover { color: var(--a-ink); background: var(--a-strong); }
+.historyDelete[data-danger=true]:hover { color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.historyDelete + .historyDelete { margin-left: -3px; }
+/* 对话列表：搜索框、分组标题、标题下的画布名或命中片段、行内改名与删除确认、数量说明 */
+.historyBody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.threadSearch { display: flex; align-items: center; gap: 6px; flex: none; height: 30px; margin: 6px 2px 4px; padding: 0 8px; border: 1px solid var(--a-line); border-radius: 8px; color: var(--a-ink-3); background: var(--a-bg); }
+.threadSearch:focus-within { border-color: color-mix(in srgb, var(--a-ink) 30%, transparent); }
+.threadSearch svg { flex: none; width: 14px; height: 14px; }
+.threadSearch input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--a-ink); font: inherit; font-size: 12px; }
+.threadSearch input::placeholder { color: var(--a-ink-3); }
+.groupLabel { display: block; margin: 10px 10px 3px; color: var(--a-ink-3); font-size: 11px; }
+.groupLabel:first-child { margin-top: 4px; }
+.historyText { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.historyText > span, .historyText small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.historyText small { color: var(--a-ink-3); font-size: 10.5px; }
+.historyMatch { color: var(--a-ink-2) !important; }
+.historyRow:has(.historyText small) .historyItem { height: auto; min-height: 34px; padding-top: 5px; padding-bottom: 5px; }
+.renameInput { flex: 1; min-width: 0; height: 30px; margin: 2px 4px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--a-ink) 30%, transparent); border-radius: 7px; outline: 0; background: var(--a-bg); color: var(--a-ink); font: inherit; font-size: 12.5px; }
+.historyRow[data-confirm=true] { gap: 4px; padding: 3px 4px 3px 10px; background: color-mix(in srgb, var(--red) 9%, transparent); }
+.confirmText { flex: 1; min-width: 0; overflow: hidden; color: var(--red); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.confirmDanger, .confirmCancel { flex: none; height: 26px; padding: 0 9px; border-radius: 7px; font-size: 12px; }
+.confirmDanger { border: 0; color: #fff; background: var(--red); }
+.confirmCancel { border: 1px solid var(--a-line); background: var(--a-bg); }
+.historyHint { margin: 4px 10px; color: var(--a-ink-3); font-size: 11px; }
+.historyFoot { flex: none; margin: 6px 6px 0; padding-top: 6px; border-top: 1px solid var(--a-line); color: var(--a-ink-3); font-size: 10.5px; line-height: 1.5; }
+.historyFoot[data-warn=true] { color: var(--amber); }
 .historyEmpty { margin: 0; padding: 18px 10px; color: var(--a-ink-3); font-size: 12px; text-align: center; }
 .more { position: relative; }
 .moreMenu { right: 0; width: 236px; }
@@ -181,12 +206,20 @@
 .sideNew svg { width: 15px; height: 15px; }
 .sideLabel { display: block; margin: 16px 10px 4px; color: var(--a-ink-3); font-size: 11px; }
 .sidebar .historyList { flex: 1; margin: 0; padding: 0; border: 0; }
+.history .historyBody { min-height: 0; }
+.history .historyList { flex: 1; }
 .sidebar .historyItem { height: 32px; font-size: 12.5px; }
 .sidebar .historyEmpty { padding: 12px 10px; text-align: left; }
 .main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 
 /* 对话区 */
+.messagesWrap { position: relative; display: flex; flex: 1; min-height: 0; }
 .messages { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 18px 18px 12px; overflow: auto; overscroll-behavior: contain; }
+/* 往上翻阅时出现，点了回到最新内容并恢复自动跟随 */
+.jump { position: absolute; right: 16px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 11px 0 8px; border: 1px solid var(--a-line); border-radius: 99px; color: var(--a-ink-2); background: var(--a-bg); box-shadow: 0 6px 18px rgb(0 0 0 / 18%); font-size: 12px; }
+.jump svg { width: 14px; height: 14px; }
+.jump:hover { color: var(--a-ink); }
+.liveCalls { display: flex; flex-direction: column; gap: 10px; }
 .thread { display: flex; flex-direction: column; gap: 18px; flex: 1 0 auto; width: 100%; max-width: 760px; margin: 0 auto; }
 .empty { margin: auto 0; padding: 8px 2px; }
 .emptyMark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--a-on-primary); background: var(--a-primary); }
@@ -225,6 +258,8 @@
 .step[aria-expanded=true] .stepChevron { transform: rotate(180deg); }
 .step[data-state=expired] { color: var(--a-ink-3); }
 .step[data-state=expired] svg { color: var(--a-ink-3); }
+.step[data-state=failed] { color: var(--amber); }
+.step[data-state=failed] svg { color: var(--amber); }
 .stepDetail { display: grid; gap: 4px; margin: 0; padding: 9px 12px; border: 1px solid var(--a-line); border-radius: 10px; background: color-mix(in srgb, var(--a-soft) 50%, transparent); font-size: 12px; }
 .stepDetail > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; }
 .stepDetail dt { color: var(--a-ink-3); }
@@ -272,11 +307,27 @@
 .previewDone button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--a-line); border-radius: 8px; background: transparent; }
 .previewDone button svg { width: 14px; height: 14px; }
 .previewDone button:hover { background: var(--a-soft); }
+.previewDone[data-failed=true] span svg { color: var(--amber); }
+.preview[data-status=failed] .previewState { color: var(--amber); }
+/* 历史里的修改记录：比进行中的预览更轻，只说明改了什么、结果如何 */
+.record { overflow: hidden; border: 1px solid var(--a-line); border-radius: 12px; }
+.record .previewHead { padding-top: 9px; }
+.record .previewList { max-height: none; }
+.record[data-state=applied] .previewState { color: var(--green); }
+.record[data-state=failed] .previewState, .record[data-state=none] .previewState { color: var(--amber); }
+.recordHint { margin: 0; padding: 0 14px 9px; color: var(--a-ink-3); font-size: 11.5px; }
 
 /* 错误与提示 */
 .error { display: flex; align-items: flex-start; gap: 10px; flex: none; max-height: 96px; margin: 0 12px 8px; padding: 9px 12px; overflow: auto; border-radius: 10px; color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); font-size: 12px; }
-.error span { flex: 1; }
-.error button { flex: none; height: 26px; padding: 0 10px; border: 1px solid currentColor; border-radius: 7px; background: transparent; }
+.error > span:first-child, .foreign > span:first-child { flex: 1; min-width: 0; }
+.error[data-kind=info] { color: var(--a-ink-2); background: var(--a-soft); }
+.noticeActions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.error button, .foreign button { flex: none; height: 26px; padding: 0 10px; border: 1px solid currentColor; border-radius: 7px; background: transparent; color: inherit; }
+.error .noticeClose { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; opacity: .75; }
+.error .noticeClose:hover { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+.noticeClose svg { width: 14px; height: 14px; }
+.foreign { display: flex; align-items: flex-start; gap: 10px; flex: none; flex-wrap: wrap; margin: 0 12px 8px; padding: 9px 12px; border: 1px solid var(--a-line); border-radius: 10px; color: var(--a-ink-2); background: var(--a-soft); font-size: 12px; }
+.foreign button:disabled { opacity: .5; cursor: default; }
 .notice { display: block; flex: none; margin: 0 14px 8px; color: var(--a-ink-3); font-size: 11.5px; }
 
 /* 输入区：窄面板为上下文 / 输入 / 底栏三行；宽窗口时上下文标签移到底栏左侧 */
@@ -315,6 +366,8 @@
 .send:hover:not(:disabled), .stop:hover { opacity: .88; }
 .send:disabled { color: var(--a-ink-3); background: var(--a-strong); cursor: default; }
 .footer { display: flex; justify-content: space-between; gap: 4px 10px; flex: none; flex-wrap: wrap; padding: 7px 16px 10px; color: var(--a-ink-3); font-size: 10.5px; }
+/* 费用到 80%、输入接近或超出长度上限、余额不足时变色提醒 */
+.footer [data-warn=true] { color: var(--amber); }
 
 /* 窄面板（停靠、手机，或浮动窗口拉窄到 600px 以下）：标题即对话历史入口，不显示左栏 */
 @container agent (max-width: 599px) {
@@ -345,6 +398,8 @@
 @keyframes bounce { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 @keyframes glow { 50% { opacity: .45; } }
 @media (hover: none) { .historyDelete, .answerCopy { opacity: 1; } }
+/* 面板本身可聚焦（点空白处后 Esc 由面板处理），不显示聚焦框 */
+.panel:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) { .panel, .busy svg, .spinner, .thinking i { animation: none; } .launcher, .step .stepChevron, .dockResize::after { transition: none; } }
 /* 手机：全屏抽屉，不能拖动和缩放 */
 @media (max-width: 719px) {

@@ -18,6 +18,15 @@ type AccountDTO struct {
 	Currency            string      `json:"currency"`
 	Entries             []EntryDTO  `json:"entries"`
 }
+
+// BalanceDTO 是余额推送的内容：只有余额数字，不含流水和扣费明细。
+type BalanceDTO struct {
+	Available           string `json:"available"`
+	Held                string `json:"held"`
+	Balance             string `json:"balance"`
+	UnpricedReviewCount int    `json:"unpricedReviewCount"`
+	Currency            string `json:"currency"`
+}
 type AdjustReq struct {
 	Amount    string `json:"amount"`
 	Reason    string `json:"reason"`

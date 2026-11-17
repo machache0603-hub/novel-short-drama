@@ -1,6 +1,9 @@
 package agent
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 func registerCanvasEdit(r *registry) {
 	r.skills = append(r.skills, SkillDTO{ID: "canvas-edit", Title: "画布操作", SystemPrompt: "用户选择操作模式才可修改画布。所有改动必须调用 canvas.apply_commands，一组命令先预览，用户点击应用才执行，拒绝则不做任何修改。新建任务可指定临时 id 供同组后续连线引用。只允许标题、正文、可见模型和模型参数、连线、分组、整理、定位、选择；绝不能生成、上传、提交批次、修改账务或服务商配置。", Tools: []string{"canvas.apply_commands"}, Modes: []string{"operate"}, Pages: []string{"storyboard-flow"}, EnabledByDefault: true})
@@ -16,31 +19,30 @@ func validateCommands(raw json.RawMessage) error {
 		Commands []map[string]json.RawMessage `json:"commands"`
 	}
 	if json.Unmarshal(raw, &in) != nil {
-		return ErrTool
+		return argProblem("commands 应为命令对象数组")
 	}
 	allowed := map[string][]string{"create_node": {"type", "kind", "id", "title", "input", "model", "position", "params"}, "update_node": {"type", "id", "title", "input", "model", "params"}, "connect": {"type", "from", "to"}, "disconnect": {"type", "from", "to"}, "delete_nodes": {"type", "ids"}, "group": {"type", "ids", "name"}, "arrange": {"type"}, "focus": {"type", "id"}, "select": {"type", "ids"}}
 	required := map[string][]string{"create_node": {"kind"}, "update_node": {"id"}, "connect": {"from", "to"}, "disconnect": {"from", "to"}, "delete_nodes": {"ids"}, "group": {"ids"}, "focus": {"id"}, "select": {"ids"}}
-	for _, command := range in.Commands {
+	for index, command := range in.Commands {
 		var kind string
 		_ = json.Unmarshal(command["type"], &kind)
 		keys, ok := allowed[kind]
 		if !ok {
-			return ErrTool
+			return argProblem("commands[%d].type 不支持：%s", index, bounded(kind, 40))
 		}
 		for _, key := range required[kind] {
 			if len(command[key]) == 0 {
-				return ErrTool
+				return argProblem("commands[%d]（%s）缺少字段 %s", index, kind, key)
 			}
 		}
+		names := make([]string, 0, len(command))
 		for key := range command {
-			found := false
-			for _, candidate := range keys {
-				if key == candidate {
-					found = true
-				}
-			}
-			if !found {
-				return ErrTool
+			names = append(names, key)
+		}
+		slices.Sort(names)
+		for _, key := range names {
+			if !slices.Contains(keys, key) {
+				return argProblem("commands[%d]（%s）不支持字段 %s", index, kind, bounded(key, 40))
 			}
 		}
 	}

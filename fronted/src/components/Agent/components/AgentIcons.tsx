@@ -22,6 +22,9 @@ const SHAPES: Record<string, ReactNode> = {
   history: <><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7" /><path d="M3.5 3.5v3h3M10 6.5V10l2.5 1.5" /></>,
   trash: <path d="M4.5 6h11M8 6V4h4v2M6 6l.8 10h6.4L14 6" />,
   undo: <path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4 4 0 0 1 0 8H9" />,
+  pencil: <path d="M12.3 4.7a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8 15H5v-3z" />,
+  search: <><circle cx="9" cy="9" r="5" /><path d="m13 13 3.5 3.5" /></>,
+  down: <path d="M10 4.5v11M5.5 11 10 15.5 14.5 11" />,
   locate: <><circle cx="10" cy="10" r="5" /><circle cx="10" cy="10" r="1.6" fill="currentColor" stroke="none" /><path d="M10 2.5v2.5M10 15v2.5M2.5 10H5M15 10h2.5" /></>,
 }
 

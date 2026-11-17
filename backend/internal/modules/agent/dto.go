@@ -13,12 +13,16 @@ type MessageDTO struct {
 	Calls     []chat.Call `json:"calls,omitempty"`
 	CallID    string      `json:"callId,omitempty"`
 	Status    string      `json:"status,omitempty"`
+	Code      int         `json:"code,omitempty"`
 	CreatedAt time.Time   `json:"createdAt"`
 }
 type ThreadDTO struct {
-	ID         string       `json:"id"`
-	Title      string       `json:"title"`
-	CanvasID   string       `json:"canvasId"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	TitleSet bool   `json:"titleSet,omitempty"` // 用户手动改过名，首条消息不再覆盖标题。
+	CanvasID string `json:"canvasId"`
+	// 画布名称只用于对话列表显示；旧后端读到会忽略，改写时丢弃也只影响显示。
+	CanvasName string       `json:"canvasName,omitempty"`
 	Model      string       `json:"model"`
 	Messages   []MessageDTO `json:"messages"`
 	Summary    string       `json:"summary,omitempty"`
@@ -26,6 +30,9 @@ type ThreadDTO struct {
 	Pending    bool         `json:"pending"`
 	CreatedAt  time.Time    `json:"createdAt"`
 	UpdatedAt  time.Time    `json:"updatedAt"`
+	// 以下两项只出现在响应里，不保存：搜索命中的正文片段、新建时自动清理的旧对话数。
+	Match   string `json:"match,omitempty"`
+	Trimmed int    `json:"trimmed,omitempty"`
 }
 type CreateReq struct {
 	CanvasID string `json:"canvasId"`
@@ -41,6 +48,12 @@ type SendReq struct {
 	Context  json.RawMessage `json:"context"`
 	Docs     json.RawMessage `json:"docs,omitempty"`
 }
+type RenameReq struct {
+	Title string `json:"title"`
+}
+type UndoneReq struct {
+	CallID string `json:"callId"`
+}
 type ToolResultReq struct {
 	RunID  string          `json:"runId"`
 	CallID string          `json:"callId"`
@@ -53,6 +66,7 @@ type EventDTO struct {
 	Call   *chat.Call `json:"call,omitempty"`
 	Thread *ThreadDTO `json:"thread,omitempty"`
 	Risk   string     `json:"risk,omitempty"`
+	Code   int        `json:"code,omitempty"`
 }
 type SettingsDTO struct {
 	Revision        int64    `json:"revision"`
@@ -84,6 +98,7 @@ type CatalogDTO struct {
 	Tools           []ToolDTO        `json:"tools"`
 	DefaultModel    string           `json:"defaultModel"`
 	CostLimitMicros int64            `json:"costLimitMicros"`
+	ThreadLimit     int              `json:"threadLimit,omitempty"`
 }
 type AdminSettingsDTO struct {
 	Settings SettingsDTO `json:"settings"`

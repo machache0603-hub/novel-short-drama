@@ -21,6 +21,8 @@ type store struct {
 	path string
 	pool *pgxpool.Pool
 	data map[int64]account
+	// changed 在事务提交成功后调用，用于推送余额变动；失败或回滚不调用。
+	changed func([]int64)
 }
 
 func newStore(ctx context.Context, path string, pool *pgxpool.Pool) (*store, error) {
@@ -91,9 +93,20 @@ func (s *store) change(ctx context.Context, id int64, e entry) error {
 	})
 }
 
+// transact 提交成功后才发出余额变动信号；信号只是提示，不参与事务。
+func (s *store) transact(ctx context.Context, ids []int64, fn func(map[int64]account) error) error {
+	if err := s.commit(ctx, ids, fn); err != nil {
+		return err
+	}
+	if s.changed != nil {
+		s.changed(ids)
+	}
+	return nil
+}
+
 // A transaction includes the code registry (account zero) and recipient balance.
 // PostgreSQL takes a cross-process advisory lock; file mode publishes one atomic snapshot.
-func (s *store) transact(ctx context.Context, ids []int64, fn func(map[int64]account) error) error {
+func (s *store) commit(ctx context.Context, ids []int64, fn func(map[int64]account) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	data := map[int64]account{}

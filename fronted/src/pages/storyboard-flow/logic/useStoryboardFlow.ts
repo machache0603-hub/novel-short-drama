@@ -418,8 +418,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   /* ---------- 画布几何(命令式) ---------- */
 
   const travelGraph = useStableEvent((redo: boolean, expectedId?: string) => {
-    if (!loaded || !wfId || statePreview || isAdminView()) return
+    // 指定步骤（助手撤销）时，被拦下必须抛出原因，不能悄悄返回让调用方误以为已撤销。
+    if (!loaded || !wfId || statePreview || isAdminView()) { if (expectedId) throw new Error('当前画布只读或尚未打开，不能撤销'); return }
     if (runStarting || runStartPendingRef.current || runStatus === 'running' || workflowGraph.readGraph().nodes.some(imageRunActive) || referenceUploadRef.current || taskImageUploadsRef.current) {
+      if (expectedId) throw new Error('请等待任务提交、生成或素材上传完成后再撤销')
       showToast('请等待任务提交、生成或素材上传完成后再撤销 / 重做')
       return
     }
@@ -4772,6 +4774,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       raised: !!inputNodeId || !!instrNodeId || !!resultHistory.viewer,
       summarize: agentSummarize, execute: agentExecute, mentions: () => workflowGraph.readGraph().nodes.map(node => ({ id: node.id, title: node.title })),
       selectionCount: agentSelectedTitles.length, locate: agentLocate, highlight: highlightCanvasNodes,
+      openCanvas: isAdminView() || statePreview ? undefined : (id: string) => { void switchWorkflow(id) },
     } satisfies AgentRegistration,
     saveFailure: isAdminView() || statePreview ? '' : saveFailure,
     unsavedReason: isAdminView() || statePreview ? '' : unsavedReason,

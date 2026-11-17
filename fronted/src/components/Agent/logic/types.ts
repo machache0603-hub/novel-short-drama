@@ -18,8 +18,11 @@ export interface AgentRegistration {
   locate?: (ids: string[], avoid?: AgentScreenRect) => void
   /** 只改视图：描边这些任务，null 清除。 */
   highlight?: (ids: string[] | null) => void
+  /** 切换到指定画布（打开其他画布的对话时使用）；只读或示例页面不提供。 */
+  openCanvas?: (id: string) => void
 }
-export interface ToolCard { call: AgentCall; runId: string; status: 'running' | 'preview' | 'applied' | 'cancelled' | 'done' | 'undone' | 'expired'; preview?: AgentPreview; undoId?: string; secondConfirm?: boolean; result?: string }
+// failed：工具未执行或修改未应用，failure 为原因（同时回给模型）。
+export interface ToolCard { call: AgentCall; runId: string; status: 'running' | 'preview' | 'applied' | 'cancelled' | 'done' | 'undone' | 'expired' | 'failed'; preview?: AgentPreview; undoId?: string; secondConfirm?: boolean; result?: string; failure?: string }
 export function toolLabel(name:string){return ({'docs.search':'查找使用文档','canvas.summary':'读取画布摘要','canvas.find_nodes':'搜索画布任务','canvas.read_nodes':'读取指定任务','canvas.node_status':'核对任务状态','canvas.apply_commands':'预览画布修改'} as Record<string,string>)[name]??'执行工具'}
 export function isPreview(value: Record<string, unknown> | AgentPreview): value is AgentPreview { return 'apply' in value && typeof value.apply === 'function' }
 // 空对话时的示例问题，按问答 / 操作画布模式区分。

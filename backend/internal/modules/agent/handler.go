@@ -33,8 +33,24 @@ func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	reply(w, v, e)
 }
 func (h handler) list(w http.ResponseWriter, r *http.Request) {
-	v, e := h.s.List(r.Context())
+	v, e := h.s.List(r.Context(), r.URL.Query().Get("q"))
 	reply(w, v, e)
+}
+func (h handler) rename(w http.ResponseWriter, r *http.Request) {
+	var req RenameReq
+	if e := decode(w, r, &req); e != nil {
+		reply(w, nil, e)
+		return
+	}
+	reply(w, nil, h.s.Rename(r.Context(), r.PathValue("id"), req))
+}
+func (h handler) undone(w http.ResponseWriter, r *http.Request) {
+	var req UndoneReq
+	if e := decode(w, r, &req); e != nil {
+		reply(w, nil, e)
+		return
+	}
+	reply(w, nil, h.s.MarkUndone(r.Context(), r.PathValue("id"), req))
 }
 func (h handler) get(w http.ResponseWriter, r *http.Request) {
 	v, e := h.s.Get(r.Context(), r.PathValue("id"))
@@ -124,10 +140,14 @@ func (h handler) send(w http.ResponseWriter, r *http.Request) {
 	_ = controller.SetWriteDeadline(time.Time{})
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+	doneSent := false
 	write := func(ev EventDTO) bool {
 		data, e := json.Marshal(ev)
 		if e != nil {
 			return false
+		}
+		if ev.Type == "done" {
+			doneSent = true
 		}
 		if _, e = fmt.Fprintf(w, "data: %s\n\n", data); e != nil {
 			return false
@@ -150,8 +170,9 @@ func (h handler) send(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				default:
-					if e != nil {
-						write(EventDTO{Type: "error", Text: publicError(e)})
+					// 有结束事件时错误已随本轮发出；没有结束事件说明本次发送未被受理，消息也没有保存。
+					if e != nil && !doneSent {
+						write(EventDTO{Type: "rejected", Text: publicError(e), Code: publicCode(e)})
 					}
 					return
 				}

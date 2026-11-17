@@ -5,6 +5,7 @@ import AgentHeader from './components/AgentHeader'
 import AgentSidebar from './components/AgentSidebar'
 import AgentConversation from './components/AgentConversation'
 import AgentComposer from './components/AgentComposer'
+import AgentNoticeBar from './components/AgentNoticeBar'
 import AgentIcon from './components/AgentIcons'
 import styles from './styles/agent.module.css'
 
@@ -20,11 +21,14 @@ export default function Agent({ registration }: Props) {
         {ui.sidebarOpen && <AgentSidebar ui={ui} />}
         {ui.sidebarOpen && <div className={styles.sideResize} role="separator" aria-orientation="vertical" aria-label="调整对话列表宽度（左右方向键，双击恢复）" aria-valuenow={ui.sidebar.width} aria-valuemin={ui.sidebar.min} aria-valuemax={ui.sidebar.max} tabIndex={0} title="拖动调整对话列表宽度，双击恢复默认" onPointerDown={ui.resizeSidebar} onKeyDown={ui.sidebarByKey} onDoubleClick={ui.resetSidebarWidth} />}
         <div className={styles.main}>
-          <AgentMessages setEl={ui.setMessages} className={styles.messages} busy={ui.busy}><div className={styles.thread}><AgentConversation ui={ui} /></div></AgentMessages>
-          {ui.error && <div className={styles.error} role="alert"><span>{ui.error}</span>{!ui.busy && <button type="button" onClick={ui.continueTurn}>继续</button>}</div>}
+          <div className={styles.messagesWrap}>
+            <AgentMessages setEl={ui.setMessages} className={styles.messages} busy={ui.busy} onScroll={ui.onMessagesScroll}><div className={styles.thread}><AgentConversation ui={ui} /></div></AgentMessages>
+            {ui.showJump && <button type="button" className={styles.jump} onClick={ui.jumpToLatest} aria-label="回到最新"><AgentIcon name="down" />回到最新</button>}
+          </div>
+          <AgentNoticeBar ui={ui} />
           {registration.readOnlyReason && <small className={styles.notice}>{registration.readOnlyReason}</small>}
           <AgentComposer ui={ui} label={registration.label} readOnlyReason={registration.readOnlyReason} />
-          <footer className={styles.footer}><span>{ui.costLabel}</span><span>{ui.noBalance ? '余额不足' : 'Enter 发送 · Shift+Enter 换行 · @ 引用任务'}</span></footer>
+          <footer className={styles.footer}><span data-warn={ui.costWarn}>{ui.costLabel}</span><span data-warn={ui.hintWarn} aria-live="polite">{ui.composerHint}</span></footer>
         </div>
       </div>
       {ui.edges.map(edge => <div key={edge} className={styles.edge} data-edge={edge} onPointerDown={event => ui.resize(event, edge)} aria-hidden="true" />)}

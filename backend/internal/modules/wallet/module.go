@@ -6,9 +6,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"path/filepath"
+	"time"
 )
 
-type Module struct{ svc *service }
+type Module struct {
+	svc *service
+	// 余额推送：本进程订阅者、跨进程通知所用的连接池与进程标识、待发通知队列。
+	hub    *balanceHub
+	pool   *pgxpool.Pool
+	origin string
+	notify chan []int64
+	// 推送连接的最长时长与变动合并窗口（测试可缩短）。
+	eventLifetime, eventSettle time.Duration
+}
 
 // Balances implements admin.BalanceReader without importing the admin module.
 func (m *Module) Balances(ctx context.Context, ids []int64) (map[int64]string, error) {
@@ -26,7 +36,8 @@ func New(root string, pool *pgxpool.Pool, exists func(context.Context, int64) er
 	if err != nil {
 		return nil, err
 	}
-	m := &Module{svc: &service{repo: r, userExists: exists}}
+	m := &Module{svc: &service{repo: r, userExists: exists}, hub: newBalanceHub(), pool: pool, origin: newOrigin(), notify: make(chan []int64, 256), eventLifetime: 90 * time.Second, eventSettle: 300 * time.Millisecond}
+	r.changed = m.changed
 	if err = m.MarkInterrupted(context.Background(), resumable...); err != nil {
 		return nil, err
 	}
@@ -34,6 +45,7 @@ func New(root string, pool *pgxpool.Pool, exists func(context.Context, int64) er
 }
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/wallet", m.get)
+	mux.HandleFunc("GET /api/wallet/events", m.events)
 	mux.HandleFunc("POST /api/wallet/redeem", m.redeem)
 	mux.HandleFunc("GET /api/admin/wallet/codes", m.codes)
 	mux.HandleFunc("POST /api/admin/wallet/codes", m.createCodes)

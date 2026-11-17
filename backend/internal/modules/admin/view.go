@@ -29,7 +29,8 @@ func allowedAgentView(method, path string) bool {
 		return path == "/api/agent/skills" || path == "/api/agent/threads" || viewAgentThread.MatchString(path)
 	case http.MethodPost:
 		return path == "/api/agent/threads" || viewAgentAction.MatchString(path)
-	case http.MethodDelete:
+	case http.MethodDelete, http.MethodPatch:
+		// 管理员本人的助手对话：删除与改名。
 		return viewAgentThread.MatchString(path)
 	}
 	return false

@@ -71,6 +71,15 @@ func (s *service) balances(ctx context.Context, ids []int64) (map[int64]string, 
 	return out, nil
 }
 
+// balance 只计算余额数字，供推送使用。
+func (s *service) balance(ctx context.Context, id int64) (BalanceDTO, error) {
+	a, err := s.repo.read(ctx, id)
+	if err != nil {
+		return BalanceDTO{}, err
+	}
+	free := available(a)
+	return BalanceDTO{Available: money(free), Held: money(a.Balance - free), Balance: money(a.Balance), UnpricedReviewCount: unpricedReviews(a), Currency: "CNY"}, nil
+}
 func (s *service) get(ctx context.Context, id int64) (AccountDTO, error) {
 	a, err := s.repo.read(ctx, id)
 	if err != nil {

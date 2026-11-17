@@ -30,11 +30,17 @@ func (f *fakeEngine) Stream(ctx context.Context, _ string, r chat.Request, budge
 	emit(chat.Event{Type: "text_delta", Text: "回答"})
 	return chat.Result{Message: chat.Message{Role: "assistant", Content: "回答"}, CostMicros: 10}, nil
 }
-func (*fakeEngine) CheckCanvas(ctx context.Context, id string) error {
+func (*fakeEngine) CheckCanvas(ctx context.Context, id string) (string, error) {
 	if id == "other" {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
-	return nil
+	if id == "" {
+		return "", nil
+	}
+	return "画布 " + id, nil
+}
+func (*fakeEngine) CanvasNames(context.Context) (map[string]string, error) {
+	return map[string]string{"wf-a": "改名后的画布 A"}, nil
 }
 func (*fakeEngine) RecordTools(context.Context, string, []string, string) error { return nil }
 func fixture(t *testing.T) (*service, *fakeEngine, context.Context, ThreadDTO) {
@@ -61,7 +67,7 @@ func TestStorageLimitsDeleteAndOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list, err := s.List(ctx)
+	list, err := s.List(ctx, "")
 	if err != nil || len(list) != 100 {
 		t.Fatal(len(list), err)
 	}

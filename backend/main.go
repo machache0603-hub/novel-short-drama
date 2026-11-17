@@ -204,8 +204,11 @@ func (a agentEngine) Models(ctx context.Context) ([]chat.ModelInfo, error) {
 func (a agentEngine) Stream(ctx context.Context, ref string, req chat.Request, ceiling int64, emit func(chat.Event)) (chat.Result, error) {
 	return a.module.AgentStream(ctx, ref, req, ceiling, emit)
 }
-func (a agentEngine) CheckCanvas(ctx context.Context, id string) error {
+func (a agentEngine) CheckCanvas(ctx context.Context, id string) (string, error) {
 	return a.module.AgentCanvas(ctx, id)
+}
+func (a agentEngine) CanvasNames(ctx context.Context) (map[string]string, error) {
+	return a.module.AgentCanvasNames(ctx)
 }
 func (a agentEngine) RecordTools(ctx context.Context, model string, names []string, status string) error {
 	return a.module.AgentTools(ctx, model, names, status)
@@ -559,6 +562,7 @@ func main() {
 	workflowMod.StartCatalogSync(ctx)
 	workflowMod.StartBrowserHost(ctx)
 	assetMod.StartObjectMaintenance(ctx, logger)
+	walletMod.StartChangeFeed(ctx, logger)
 	videoAPIMod.Start(ctx)
 
 	if err := server.New(cfg.BindHost, cfg.Port, handler, logger).Run(ctx); err != nil {

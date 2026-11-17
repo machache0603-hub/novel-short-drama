@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // 消费者接口由 main.go 适配；agent 不依赖 workflow。
@@ -20,7 +21,10 @@ type Engine interface {
 	AvailableBalance(context.Context) (string, error)
 	Models(context.Context) ([]chat.ModelInfo, error)
 	Stream(context.Context, string, chat.Request, int64, func(chat.Event)) (chat.Result, error)
-	CheckCanvas(context.Context, string) error
+	// CheckCanvas 核对画布归属并返回画布名称（空编号返回空名称）。
+	CheckCanvas(context.Context, string) (string, error)
+	// CanvasNames 返回当前用户全部画布的名称，只用于对话列表显示。
+	CanvasNames(context.Context) (map[string]string, error)
 	RecordTools(context.Context, string, []string, string) error
 }
 type Repository interface {
@@ -31,9 +35,11 @@ type Repository interface {
 }
 type Service interface {
 	Create(context.Context, CreateReq) (ThreadDTO, error)
-	List(context.Context) ([]ThreadDTO, error)
+	List(context.Context, string) ([]ThreadDTO, error)
 	Get(context.Context, string) (ThreadDTO, error)
 	Delete(context.Context, string) error
+	Rename(context.Context, string, RenameReq) error
+	MarkUndone(context.Context, string, UndoneReq) error
 	Run(context.Context, string, SendReq, func(EventDTO)) error
 	ToolResult(context.Context, string, ToolResultReq) error
 	Stop(context.Context, string) error
@@ -58,7 +64,15 @@ type service struct {
 	registry                    registry
 	active                      map[string]*activeRun
 	computeTimeout, toolTimeout time.Duration
+	// 运行中的对话被撤销的修改：工具结果尚未落盘时先记在这里，保存时并入。
+	pendingUndone map[string]map[string]bool
 }
+
+// 每个用户最多保留的对话数，超出时自动删除最久未使用的对话。
+const threadLimit = 100
+
+// 撤销说明写在不可信数据之外，作为系统事实告诉模型。
+const undoneNote = "（系统说明：用户之后已在画布上撤销了这次修改，相关改动已不存在。）"
 
 func userID(ctx context.Context, write bool) (int64, error) {
 	ctx = selfContext(ctx)
@@ -97,7 +111,8 @@ func (s *service) Create(ctx context.Context, req CreateReq) (ThreadDTO, error) 
 	if err != nil {
 		return ThreadDTO{}, err
 	}
-	if err = s.engine.CheckCanvas(ctx, req.CanvasID); err != nil {
+	canvasName, err := s.engine.CheckCanvas(ctx, req.CanvasID)
+	if err != nil {
 		return ThreadDTO{}, err
 	}
 	s.mu.Lock()
@@ -111,41 +126,129 @@ func (s *service) Create(ctx context.Context, req CreateReq) (ThreadDTO, error) 
 	if title == "" {
 		title = "新对话"
 	}
-	t := ThreadDTO{ID: newID(), Title: title, CanvasID: req.CanvasID, Messages: []MessageDTO{}, CreatedAt: now, UpdatedAt: now}
+	t := ThreadDTO{ID: newID(), Title: title, CanvasID: req.CanvasID, CanvasName: canvasName, Messages: []MessageDTO{}, CreatedAt: now, UpdatedAt: now}
 	state.Threads = append(state.Threads, t)
-	// 正在进行的对话不被上限清理；其余按创建时间删除最旧记录。
-	for len(state.Threads) > 100 {
+	// 正在进行的对话不被上限清理；其余删除最久未使用（最后更新最早）的对话，同时间先删先建的。
+	trimmed := 0
+	for len(state.Threads) > threadLimit {
 		index := -1
 		for i, item := range state.Threads {
-			if s.active[item.ID] == nil {
+			if s.active[item.ID] != nil || item.ID == t.ID {
+				continue
+			}
+			if index < 0 || item.UpdatedAt.Before(state.Threads[index].UpdatedAt) {
 				index = i
-				break
 			}
 		}
 		if index < 0 {
 			return ThreadDTO{}, ErrBusy
 		}
+		delete(s.pendingUndone, state.Threads[index].ID)
 		state.Threads = append(state.Threads[:index], state.Threads[index+1:]...)
+		trimmed++
 	}
-	return t, s.repo.write(ctx, uid, state)
+	if err = s.repo.write(ctx, uid, state); err != nil {
+		return ThreadDTO{}, err
+	}
+	t.Trimmed = trimmed
+	return t, nil
 }
-func (s *service) List(ctx context.Context) ([]ThreadDTO, error) {
+
+// List 按最后使用时间倒序列出对话；query 非空时按标题和正文搜索，正文命中时附带片段。
+func (s *service) List(ctx context.Context, query string) ([]ThreadDTO, error) {
 	ctx = selfContext(ctx)
 	uid, err := userID(ctx, false)
 	if err != nil {
 		return nil, err
 	}
+	query = strings.TrimSpace(query)
+	if len([]rune(query)) > 100 {
+		return nil, ErrInvalid
+	}
+	needle := lowerRunes(query)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	state, err := s.repo.read(ctx, uid)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	out := []ThreadDTO{}
 	for i := len(state.Threads) - 1; i >= 0; i-- {
 		t := state.Threads[i]
+		if len(needle) > 0 {
+			match, ok := threadMatch(t, needle)
+			if !ok {
+				continue
+			}
+			t.Match = match
+		}
 		t.Messages = nil
 		t.Summary = ""
 		out = append(out, t)
 	}
-	return out, err
+	// 稳定排序：最后更新相同时，后建的排在前面。
+	slices.SortStableFunc(out, func(a, b ThreadDTO) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	s.fillCanvasNames(ctx, out)
+	return out, nil
+}
+
+// fillCanvasNames 用画布当前名称覆盖保存的名称；读取失败时沿用保存值，不影响列表。
+func (s *service) fillCanvasNames(ctx context.Context, threads []ThreadDTO) {
+	if !slices.ContainsFunc(threads, func(t ThreadDTO) bool { return t.CanvasID != "" }) {
+		return
+	}
+	names, err := s.engine.CanvasNames(ctx)
+	if err != nil {
+		return
+	}
+	for i := range threads {
+		if name, ok := names[threads[i].CanvasID]; ok && name != "" {
+			threads[i].CanvasName = name
+		}
+	}
+}
+func lowerRunes(text string) []rune {
+	runes := []rune(text)
+	for i, r := range runes {
+		runes[i] = unicode.ToLower(r)
+	}
+	return runes
+}
+func indexRunes(text, needle []rune) int {
+	for i := 0; i+len(needle) <= len(text); i++ {
+		if slices.Equal(text[i:i+len(needle)], needle) {
+			return i
+		}
+	}
+	return -1
+}
+
+// threadMatch 先看标题，再从最新消息往前找用户和助手正文，返回命中处前后的片段。
+func threadMatch(t ThreadDTO, needle []rune) (string, bool) {
+	if indexRunes(lowerRunes(t.Title), needle) >= 0 {
+		return "", true
+	}
+	for i := len(t.Messages) - 1; i >= 0; i-- {
+		m := t.Messages[i]
+		if m.Role != "user" && m.Role != "assistant" {
+			continue
+		}
+		runes := []rune(m.Content)
+		at := indexRunes(lowerRunes(m.Content), needle)
+		if at < 0 {
+			continue
+		}
+		start, end := max(0, at-20), min(len(runes), at+len(needle)+40)
+		snippet := strings.Join(strings.Fields(string(runes[start:end])), " ")
+		if start > 0 {
+			snippet = "…" + snippet
+		}
+		if end < len(runes) {
+			snippet += "…"
+		}
+		return snippet, true
+	}
+	return "", false
 }
 func (s *service) get(ctx context.Context, uid int64, id string) (ThreadDTO, error) {
 	state, err := s.repo.read(ctx, uid)
@@ -196,6 +299,25 @@ func (s *service) put(ctx context.Context, uid int64, t ThreadDTO) error {
 	trimThread(&t)
 	for i := range state.Threads {
 		if state.Threads[i].ID == t.ID {
+			// 运行中的副本不知道期间的撤销标记和改名，保存时并入，避免被覆盖。
+			marks := map[string]bool{}
+			for callID := range s.pendingUndone[t.ID] {
+				marks[callID] = true
+			}
+			for _, m := range state.Threads[i].Messages {
+				if m.Role == "tool" && m.Status == "undone" {
+					marks[m.CallID] = true
+				}
+			}
+			for j := range t.Messages {
+				if t.Messages[j].Role == "tool" && marks[t.Messages[j].CallID] {
+					t.Messages[j].Status = "undone"
+					delete(s.pendingUndone[t.ID], t.Messages[j].CallID)
+				}
+			}
+			if state.Threads[i].TitleSet && !t.TitleSet {
+				t.Title, t.TitleSet = state.Threads[i].Title, true
+			}
 			state.Threads[i] = t
 			return s.repo.write(ctx, uid, state)
 		}
@@ -225,7 +347,90 @@ func (s *service) Delete(ctx context.Context, id string) error {
 	if n == len(state.Threads) {
 		return ErrNotFound
 	}
+	delete(s.pendingUndone, id)
 	return s.repo.write(ctx, uid, state)
+}
+
+// Rename 由用户手动命名对话；回答进行中不改名，避免与保存冲突。
+func (s *service) Rename(ctx context.Context, id string, req RenameReq) error {
+	ctx = selfContext(ctx)
+	uid, err := userID(ctx, true)
+	if err != nil {
+		return err
+	}
+	title := strings.Join(strings.Fields(req.Title), " ")
+	if title == "" || len([]rune(title)) > 60 {
+		return ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.active[id]; r != nil {
+		if r.uid != uid {
+			return ErrNotFound
+		}
+		return ErrBusy
+	}
+	state, err := s.repo.read(ctx, uid)
+	if err != nil {
+		return err
+	}
+	for i := range state.Threads {
+		if state.Threads[i].ID == id {
+			state.Threads[i].Title, state.Threads[i].TitleSet = title, true
+			return s.repo.write(ctx, uid, state)
+		}
+	}
+	return ErrNotFound
+}
+
+// MarkUndone 记录用户在画布上撤销了某次已应用的修改，供历史显示和下一轮告知模型。
+func (s *service) MarkUndone(ctx context.Context, id string, req UndoneReq) error {
+	ctx = selfContext(ctx)
+	uid, err := userID(ctx, true)
+	if err != nil {
+		return err
+	}
+	if req.CallID == "" || len(req.CallID) > 128 {
+		return ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, err := s.repo.read(ctx, uid)
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(state.Threads, func(t ThreadDTO) bool { return t.ID == id })
+	if index < 0 {
+		return ErrNotFound
+	}
+	t := &state.Threads[index]
+	edit := slices.ContainsFunc(t.Messages, func(m MessageDTO) bool {
+		return slices.ContainsFunc(m.Calls, func(c chat.Call) bool { return c.ID == req.CallID && c.Name == "canvas.apply_commands" })
+	})
+	if !edit {
+		return ErrNotFound
+	}
+	for i := range t.Messages {
+		if t.Messages[i].Role == "tool" && t.Messages[i].CallID == req.CallID {
+			if t.Messages[i].Status == "undone" {
+				return nil
+			}
+			t.Messages[i].Status = "undone"
+			return s.repo.write(ctx, uid, state)
+		}
+	}
+	// 回执还在运行中的副本里，先记下，下次保存时并入。
+	if r := s.active[id]; r != nil && r.uid == uid {
+		if s.pendingUndone == nil {
+			s.pendingUndone = map[string]map[string]bool{}
+		}
+		if s.pendingUndone[id] == nil {
+			s.pendingUndone[id] = map[string]bool{}
+		}
+		s.pendingUndone[id][req.CallID] = true
+		return nil
+	}
+	return ErrNotFound
 }
 func (s *service) Catalog(ctx context.Context, page, mode string) (CatalogDTO, error) {
 	ctx = selfContext(ctx)
@@ -251,7 +456,7 @@ func (s *service) Catalog(ctx context.Context, page, mode string) (CatalogDTO, e
 	if err != nil {
 		return CatalogDTO{}, err
 	}
-	return CatalogDTO{Available: available, Skills: skills, Tools: tools, Models: models, DefaultModel: settings.DefaultModel, CostLimitMicros: settings.CostLimitMicros}, nil
+	return CatalogDTO{Available: available, Skills: skills, Tools: tools, Models: models, DefaultModel: settings.DefaultModel, CostLimitMicros: settings.CostLimitMicros, ThreadLimit: threadLimit}, nil
 }
 func (s *service) Settings(ctx context.Context) (SettingsDTO, error) {
 	u, ok := ctxutil.CurrentUser(ctx)
@@ -402,7 +607,11 @@ func history(t ThreadDTO) []chat.Message {
 				allowed[c.ID] = true
 			}
 		}
-		messages = append(messages, chat.Message{Role: m.Role, Content: m.Content, Calls: m.Calls, CallID: m.CallID})
+		content := m.Content
+		if m.Role == "tool" && m.Status == "undone" {
+			content += "\n" + undoneNote
+		}
+		messages = append(messages, chat.Message{Role: m.Role, Content: content, Calls: m.Calls, CallID: m.CallID})
 	}
 	return messages
 }
@@ -422,8 +631,9 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 	if req.ReadOnly && req.Mode == "operate" {
 		return ErrReadOnly
 	}
+	canvasName := ""
 	if req.CanvasID != "" {
-		if err = s.engine.CheckCanvas(ctx, req.CanvasID); err != nil {
+		if canvasName, err = s.engine.CheckCanvas(ctx, req.CanvasID); err != nil {
 			return err
 		}
 	}
@@ -445,6 +655,11 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		s.mu.Unlock()
 		return err
 	}
+	// 对话固定属于创建它的画布，不在其他画布继续（未关联画布的旧对话除外）。
+	if t.CanvasID != "" && t.CanvasID != req.CanvasID {
+		s.mu.Unlock()
+		return ErrCanvas
+	}
 	count := 0
 	for _, r := range s.active {
 		if r.uid == uid {
@@ -465,7 +680,10 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 	s.active[id] = active
 	t.Model = req.Model
 	t.CanvasID = req.CanvasID
-	if len(t.Messages) == 0 {
+	if canvasName != "" {
+		t.CanvasName = canvasName
+	}
+	if len(t.Messages) == 0 && !t.TitleSet {
 		t.Title = bounded(req.Content, 40)
 	}
 	t.Messages = append(t.Messages, MessageDTO{ID: newID(), Role: "user", Content: req.Content, CreatedAt: time.Now().UTC()})
@@ -484,11 +702,11 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			if errors.Is(ctx.Err(), context.Canceled) {
 				status = "interrupted"
 			}
-			emit(EventDTO{Type: "error", Text: publicError(err)})
+			emit(EventDTO{Type: "error", Text: publicError(err), Code: publicCode(err)})
 			if len(t.Messages) > 0 && t.Messages[len(t.Messages)-1].Role == "assistant" {
 				t.Messages[len(t.Messages)-1].Status = "interrupted"
 			}
-			t.Messages = append(t.Messages, MessageDTO{ID: newID(), Role: "assistant", Content: publicError(err), Status: "interrupted", CreatedAt: time.Now().UTC()})
+			t.Messages = append(t.Messages, MessageDTO{ID: newID(), Role: "assistant", Content: publicError(err), Status: "interrupted", Code: publicCode(err), CreatedAt: time.Now().UTC()})
 		}
 		for i := range t.Messages {
 			if t.Messages[i].Status == "running" {
@@ -501,6 +719,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		s.mu.Lock()
 		saveErr := s.put(finishCtx, uid, t)
 		delete(s.active, id)
+		delete(s.pendingUndone, id)
 		s.mu.Unlock()
 		_ = s.engine.RecordTools(finishCtx, req.Model, toolNames, status)
 		if saveErr != nil && err == nil {
@@ -529,7 +748,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		system += "\n" + dataText("已检索使用文档："+string(req.Docs))
 	}
 	remaining := s.computeTimeout
-	calls := 0
+	calls, invalidRounds := 0, 0
 	seenCalls := map[string]bool{}
 	for {
 		if ctx.Err() != nil {
@@ -573,19 +792,41 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			t.Messages[last].Status = "done"
 			return nil
 		}
-		// 一轮中全部调用先校验，超额或非法调用不执行任何一个。
+		// 一轮中全部调用先校验：超额或调用编号缺失、重复时不执行任何一个；
+		// 工具不存在或参数不合法时不执行该调用，把具体原因作为结果回给模型改正，连续两次全部不合法才中断。
 		if calls+len(result.Message.Calls) > 12 {
 			return errs.New(150011, "本轮工具调用已达到12次上限")
 		}
+		problems := map[string]string{}
 		for _, c := range result.Message.Calls {
-			tool, ok := available[c.Name]
-			if !ok || seenCalls[c.ID] || c.ID == "" || s.registry.validateCall(tool, c.Arguments) != nil {
+			if c.ID == "" || seenCalls[c.ID] {
 				return ErrTool
 			}
 			seenCalls[c.ID] = true
+			tool, ok := available[c.Name]
+			if !ok {
+				problems[c.ID] = "当前模式没有名为 " + bounded(c.Name, 64) + " 的工具，只能使用已提供的工具"
+				continue
+			}
+			if err := s.registry.validateCall(tool, c.Arguments); err != nil {
+				problems[c.ID] = callProblem(err)
+			}
+		}
+		if len(problems) == len(result.Message.Calls) {
+			if invalidRounds++; invalidRounds >= 2 {
+				return ErrToolLoop
+			}
+		} else {
+			invalidRounds = 0
 		}
 		for _, c := range result.Message.Calls {
 			calls++
+			if problem, bad := problems[c.ID]; bad {
+				value, _ := json.Marshal(map[string]string{"error": "工具调用未执行：" + problem + "。请修正后重试。"})
+				t.Messages = append(t.Messages, MessageDTO{ID: newID(), Role: "tool", CallID: c.ID, Content: dataText(string(value)), CreatedAt: time.Now().UTC()})
+				emit(EventDTO{Type: "tool_rejected", Call: &c, Text: problem, RunID: active.id})
+				continue
+			}
 			tool := available[c.Name]
 			toolNames = append(toolNames, c.Name)
 			// 当前注册工具均在浏览器侧。新增服务器工具时由注册项提供执行函数。
@@ -633,7 +874,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 }
 func publicError(err error) string {
 	if errors.Is(err, chat.ErrCostLimit) {
-		return ErrLimit.Message
+		return ErrRemain.Message
 	}
 	var business *errs.Error
 	if errors.As(err, &business) {
@@ -646,4 +887,16 @@ func publicError(err error) string {
 		return "本轮运行超时，已中断"
 	}
 	return "本轮未完成，请核对模型、余额和费用上限后继续；结果不明的请求不会自动重发"
+}
+
+// publicCode 是前端区分处理方式用的业务错误码（如费用上限时提示新建对话）；其他错误为 0。
+func publicCode(err error) int {
+	if errors.Is(err, chat.ErrCostLimit) {
+		return ErrRemain.Code
+	}
+	var business *errs.Error
+	if errors.As(err, &business) {
+		return business.Code
+	}
+	return 0
 }

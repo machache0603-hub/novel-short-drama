@@ -11,6 +11,10 @@ const root = fileURLToPath(new URL('../dist', import.meta.url)), artifacts = res
 mkdirSync(artifacts, { recursive: true })
 const owner = 99896, workflowId = 'wf_chrome_fixture', errors = [], consoleErrors = [], checks = [], saves = []
 let available = '0'
+// 余额推送：与后端一致，连上先发当前余额，之后由 pushWallet 模拟服务器在余额变动时推送。
+const walletStreams = new Set(), walletReads = []
+const walletEvent = () => `event: balance\ndata: ${JSON.stringify({ available, held: '0.000000', balance: available, unpricedReviewCount: 0, currency: 'CNY' })}\n\n`
+const pushWallet = () => { for (const stream of walletStreams) stream.write(walletEvent()) }
 const node = (id, title, x, y) => ({ id, title, role: 'work', io: false, icon: 'custom', x, y, model: 'test', input: `${title}正文`, instructions: '', reads: [], writes: [] })
 const graph = { id: workflowId, name: '浮层验收', updatedAt: '2026-11-16T00:00:00Z', nodes: [node('first', '第一个任务', 520, 260), node('second', '第二个任务', 900, 260), node('third', '第三个任务', 1240, 120)], edges: [], groups: [] }
 const server = createServer(async (req, res) => {
@@ -29,7 +33,8 @@ const server = createServer(async (req, res) => {
       if (path.endsWith('/image-models')) return json({ list: [] })
       if (path.endsWith('/video-models')) return json({ list: [], protocols: [] })
       if (path.endsWith('/task-defaults')) return json({ revision: 0, items: {} })
-      if (path === '/api/wallet') return json({ available, balance: available, currency: 'CNY', entries: [], charges: [] })
+      if (path === '/api/wallet/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' }); res.write('retry: 2000\n\n' + walletEvent()); walletStreams.add(res); req.on('close', () => walletStreams.delete(res)); return }
+      if (path === '/api/wallet') { walletReads.push(Date.now()); return json({ available, balance: available, currency: 'CNY', entries: [], charges: [] }) }
       return json([])
     }
     const file = resolve(root, path === '/' ? 'index.html' : path.slice(1)); assert.ok(file.startsWith(root + sep) && existsSync(file))
@@ -84,8 +89,12 @@ try {
 
   await page.keyboard.press('Control+k'); await palette.getByRole('option', { name: '我的余额', exact: true }).click(); await wallet.waitFor()
   await wallet.getByRole('button', { name: '关闭余额面板', exact: true }).click()
-  available = '100'; await until(async () => await bar.getByRole('button', { name: '余额不足', exact: true }).count() === 0, 'balance alert clears after top-up')
-  checks.push('wallet opens from the palette; the alert chip disappears once balance is available')
+  // 充值后由服务器推送新余额，不靠定时读取：推送前后都没有新的完整钱包读取（打开面板时的读取除外）。
+  const readsBeforeTopUp = walletReads.length
+  assert.ok(walletStreams.size >= 1, '画布页保持一条余额推送连接')
+  available = '100'; pushWallet(); await until(async () => await bar.getByRole('button', { name: '余额不足', exact: true }).count() === 0, 'balance alert clears after pushed top-up', 3000)
+  assert.equal(walletReads.length, readsBeforeTopUp, '余额更新来自推送，不再定时读取完整钱包')
+  checks.push('wallet opens from the palette; the alert chip disappears as soon as the server pushes the new balance (no polling)')
 
   await page.keyboard.press('Control+k'); await palette.getByRole('option', { name: '重命名画布…', exact: true }).click()
   const name = palette.getByRole('textbox', { name: '画布名称', exact: true }); assert.equal(await name.inputValue(), '浮层验收')
@@ -137,8 +146,10 @@ try {
   await example.click(); assert.equal(await agent.getByRole('textbox', { name: '向智能助手提问', exact: true }).inputValue(), '把选中的 1 个任务整理并分组')
   await page.locator('[data-node-id="third"] [data-node-title]').click({ modifiers: ['Control'] }); await until(async () => await example.count() === 0, 'examples return to defaults after deselecting'); assert.equal(await agent.getByRole('button', { name: /^整理画布并定位到失败的任务/ }).count(), 1)
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); await shot('agent-empty-dark-1440')
-  await page.keyboard.press('Escape'); assert.equal(await agent.count(), 0)
-  checks.push('palette opens the agent; empty-state examples follow the mode and the current selection')
+  // 最后一次点的是画布（Ctrl+点击任务）：Esc 交给画布，不关闭助手；回到助手输入框后 Esc 才关闭。
+  await page.keyboard.press('Escape'); assert.equal(await agent.count(), 1, '在画布上按 Esc 不关闭助手')
+  await agent.getByRole('textbox', { name: '向智能助手提问', exact: true }).click(); await page.keyboard.press('Escape'); assert.equal(await agent.count(), 0)
+  checks.push('palette opens the agent; empty-state examples follow the mode and the current selection; Esc on the canvas leaves the agent open')
 
   // 窄屏：浮动条与命令窗口都在视口内，无横向滚动
   await page.setViewportSize({ width: 390, height: 844 })

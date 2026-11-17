@@ -71,7 +71,7 @@ func TestAgentCatalogToolsOverride(t *testing.T) {
 	if err != nil || len(models) == 0 || models[0].Capabilities.Tools {
 		t.Fatal(models, err)
 	}
-	if err = (&Module{svc: s}).AgentCanvas(context.Background(), "missing"); err == nil {
+	if _, err = (&Module{svc: s}).AgentCanvas(context.Background(), "missing"); err == nil {
 		t.Fatal("unowned canvas accepted")
 	}
 }

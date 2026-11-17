@@ -149,12 +149,26 @@ func (m *Module) AgentStream(ctx context.Context, ref string, req chat.Request, 
 	return result, err
 }
 
-func (m *Module) AgentCanvas(ctx context.Context, id string) error {
+// AgentCanvas 核对画布归属并返回名称，供助手对话标注所属画布。
+func (m *Module) AgentCanvas(ctx context.Context, id string) (string, error) {
 	if id == "" {
-		return nil
+		return "", nil
 	}
-	_, err := m.svc.Get(ctx, id)
-	return err
+	detail, err := m.svc.Get(ctx, id)
+	return detail.Workflow.Name, err
+}
+
+// AgentCanvasNames 返回当前用户全部画布的名称（只读列表摘要，不加载画布内容）。
+func (m *Module) AgentCanvasNames(ctx context.Context) (map[string]string, error) {
+	items, err := m.svc.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(items))
+	for _, item := range items {
+		names[item.ID] = item.Name
+	}
+	return names, nil
 }
 
 // AgentTools 只写白名单工具名称和结果状态，不保存正文或工具返回数据。

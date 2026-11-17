@@ -1,16 +1,23 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { agentCatalog, agentToolResult, createAgentThread, deleteAgentThread, getAgentThread, listAgentThreads, stopAgent, streamAgent, type AgentCatalog, type AgentEvent, type AgentThread } from '../../../api/agent'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type UIEvent } from 'react'
+import { AgentSendError, agentCatalog, agentToolResult, createAgentThread, deleteAgentThread, getAgentThread, listAgentThreads, markAgentUndone, renameAgentThread, stopAgent, streamAgent, type AgentCall, type AgentCatalog, type AgentEvent, type AgentThread } from '../../../api/agent'
 import { isAdminView } from '../../../utils/adminView'
+import { useBalanceFeed } from '../../../hooks/useBalanceFeed'
 import { agentExamples, isPreview, modelLabel, type AgentRegistration, type ToolCard } from './types'
 import { stepView, toolResultSummary } from './steps'
 import { AGENT_OPEN_EVENT } from './agentEvents'
-import { cardStatusText, summarizePreview } from './preview'
+import { cardStatusText, commandLines, recordStatusText, summarizePreview, type ChangeRecordView, type PreviewView } from './preview'
 import { arrowDelta, clampDock, clampFloatPosition, clampSidebar, parseDockWidth, parseFloatPlace, parseSidebarWidth, resizeFloat, FLOAT_EDGES, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, type FloatPlace, type ResizeEdge } from './panelGeometry'
-import { conversationRows, endsInterrupted, CONTINUE_PROMPT } from './conversation'
+import { conversationRows, endsInterrupted, toolOutcomes, CONTINUE_PROMPT, type ToolOutcome } from './conversation'
+import { appendLiveCall, appendLiveText, liveSegments, type LiveItem } from './liveTurn'
+import { errorText, isLimitCode, toolErrorText, CANVAS_CODE, LIMIT_CODES, type AgentNotice } from './notice'
+import { budgetHint, inputBudget } from './inputBudget'
+import { filterThreadsByTitle, foreignThread, groupThreads, threadCanvasLabel } from './threads'
 
 const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width', FLOAT_KEY = 'mojian-agent-float', SIDEBAR_KEY = 'mojian-agent-sidebar', SIDEBAR_WIDTH_KEY = 'mojian-agent-sidebar-width'
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight })
 const narrowScreen = () => window.matchMedia('(max-width:719px)').matches
+// 离底部这么近时视为“在看最新内容”，新内容到达时自动跟随；往上翻后停止跟随。
+const FOLLOW_GAP = 64
 // 拖动期间直接改 CSS 变量，不触发重渲染；松开（或取消）时调用 done。
 function track(move: (event: globalThis.PointerEvent) => void, done: (event: globalThis.PointerEvent) => void) {
   const finish = (event: globalThis.PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', finish); window.removeEventListener('pointercancel', finish); done(event) }
@@ -27,20 +34,29 @@ export function useAgentSession(registration: AgentRegistration) {
   // 对话列表：显示 / 隐藏与宽度都记住；拖动中只改 CSS 变量，松开后更新状态（供分隔条的 aria-valuenow）。
   const [sidebarOpen, setSidebarOpen] = useState(() => readPreference(SIDEBAR_KEY) !== '0'), [sidebarWidth, setSidebarWidth] = useState(savedGeometry.side)
   const [launcherHidden,setLauncherHidden]=useState(()=>{try{return typeof window!=='undefined'&&localStorage.getItem('mojian-agent-launcher-hidden')==='1'}catch{return false}}),[menuOpen,setMenuOpen]=useState(false)
-  const [catalog, setCatalog] = useState<AgentCatalog | null>(null), [model, setModel] = useState('')
+  // 余额由共享源推送；管理员只读查看时使用目录里的管理员本人余额。
+  const feed = useBalanceFeed()
+  const [catalog, setCatalog] = useState<AgentCatalog | null>(null), [model, setModel] = useState(''), [catalogAvailable, setCatalogAvailable] = useState<number | null>(null)
   const [thread, setThread] = useState<AgentThread | null>(null), [threads, setThreads] = useState<AgentThread[] | null>(null), [historyOpen, setHistoryOpen] = useState(false)
-  const [input, setInput] = useState(''), [answer, setAnswer] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [input, setInput] = useState(''), [live, setLive] = useState<LiveItem[]>([]), [writing, setWriting] = useState(false), [busy, setBusy] = useState(false), [notice, setNotice] = useState<AgentNotice | null>(null)
   const [mode, setMode] = useState('ask'), [context, setContext] = useState(true), [cards, setCards] = useState<ToolCard[]>([])
-  const [available, setAvailable] = useState<number | null>(null), [mentionActive, setMentionActive] = useState(0), [openStep, setOpenStep] = useState<string | null>(null)
+  const [mentionActive, setMentionActive] = useState(0), [mentionClosed, setMentionClosed] = useState<string | null>(null), [openStep, setOpenStep] = useState<string | null>(null)
+  // 最近一次已应用的修改：下一轮开始后仍可从历史记录撤销（画布撤销只允许撤最近一步）。
+  const [lastApplied, setLastApplied] = useState<{ card: ToolCard; threadId: string } | null>(null)
+  const [showJump, setShowJump] = useState(false)
+  const [threadQuery, setThreadQuery] = useState(''), [searchResults, setSearchResults] = useState<{ query: string; list: AgentThread[] } | null>(null)
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null), [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const source = useRef(registration), active = useRef<{ controller: AbortController; threadId: string; scope: string } | null>(null)
   const panel = useRef<HTMLElement | null>(null), messages = useRef<HTMLDivElement | null>(null), inputEl = useRef<HTMLTextAreaElement | null>(null)
+  const follow = useRef(true), lastInPanel = useRef(false), escapeRef = useRef<() => void>(() => {}), skipRenameBlur = useRef(false)
+  const confirmTimer = useRef(0), searchTimer = useRef(0), searchAbort = useRef<AbortController | null>(null)
   useLayoutEffect(() => { source.current = registration }, [registration])
   const load = useCallback(async () => {
     try {
       const next=await agentCatalog(source.current.page, 'operate')
       setCatalog(next); setModel(previous => next.models.some(item => item.ref === previous) ? previous : next.models.some(item => item.ref === next.defaultModel) ? next.defaultModel : next.models[0]?.ref || '')
-      setAvailable(next.available === undefined ? null : Number(next.available))
-    } catch (e) { setError(e instanceof Error ? e.message : '助手加载失败') }
+      setCatalogAvailable(next.available === undefined ? null : Number(next.available))
+    } catch (e) { setNotice({ kind: 'info', text: errorText(e, '助手加载失败') }) }
   }, [])
   const toggle = useCallback(() => { setOpened(value => !value); void load() }, [load])
   const open = useCallback(() => { setOpened(true); void load() }, [load])
@@ -51,43 +67,126 @@ export function useAgentSession(registration: AgentRegistration) {
   useEffect(() => {
     function key(event: globalThis.KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'j') { event.preventDefault(); toggle() }
-      if (event.key === 'Escape') { setOpened(false) }
+      // 焦点在面板内时由面板自己处理 Esc；焦点落回页面（如刚点过的按钮消失）且最后操作的是面板时，仍关闭面板最上面的一层。
+      if (event.key === 'Escape' && lastInPanel.current && (event.target === document.body || event.target === document.documentElement)) escapeRef.current()
     }
+    // 记录最后一次点击或聚焦是否在面板内：在画布上点过之后按 Esc（取消选择、关闭其他弹窗）不关闭助手，
+    // 即使画布没有拿走焦点；键盘 Tab 进面板或用 Ctrl+J 打开时照常可用。
+    function mark(event: Event) { lastInPanel.current = event.target instanceof Node && !!panel.current?.contains(event.target) }
     window.addEventListener('keydown', key)
+    document.addEventListener('pointerdown', mark, true)
+    document.addEventListener('focusin', mark, true)
     window.addEventListener(AGENT_OPEN_EVENT, open)
-    return () => { window.removeEventListener('keydown', key); window.removeEventListener(AGENT_OPEN_EVENT, open); active.current?.controller.abort() }
+    return () => { window.removeEventListener('keydown', key); document.removeEventListener('pointerdown', mark, true); document.removeEventListener('focusin', mark, true); window.removeEventListener(AGENT_OPEN_EVENT, open); active.current?.controller.abort() }
   }, [toggle, open])
   useEffect(() => { if (opened) inputEl.current?.focus(); else source.current.highlight?.(null) }, [opened])
   useEffect(()=>{
     if(!opened)return
-    let alive=true,fetching=false
-    const controller=new AbortController()
+    let alive=true
     // 打开时刷新对话列表（浮动窗口左侧常驻显示）；读取失败保留旧列表。
     void listAgentThreads().then(list=>{if(alive)setThreads(list)}).catch(()=>{/* 历史入口可重试 */})
-    const refresh=async()=>{if(!alive||fetching||document.hidden)return;fetching=true;try{const next=await agentCatalog(source.current.page,'ask',controller.signal);if(alive)setAvailable(next.available===undefined?null:Number(next.available))}catch{/* 暂时读不到余额时由服务端预留门闸继续保护 */}finally{fetching=false}}
-    const timer=window.setInterval(()=>{void refresh()},4000);window.addEventListener('focus',refresh)
-    return()=>{alive=false;controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh)}
+    return()=>{alive=false}
   },[opened])
   useEffect(()=>{if(!menuOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-menu]'))setMenuOpen(false)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[menuOpen])
   useEffect(()=>{if(!historyOpen)return;const outside=(event:globalThis.PointerEvent)=>{if(!(event.target instanceof Element)||!event.target.closest('[data-agent-history]'))setHistoryOpen(false)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[historyOpen])
-  useEffect(() => { messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'instant' }) }, [answer, cards, thread])
+  // 只在用户停留在底部附近时跟随新内容；往上翻阅时不打断。
+  useEffect(() => { if (follow.current) messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'instant' }) }, [live, cards, thread])
+  useEffect(() => () => { window.clearTimeout(confirmTimer.current); window.clearTimeout(searchTimer.current); searchAbort.current?.abort() }, [])
   // 画布切换撤销未执行的浏览器调用，保留服务器已保存的消息。
   useEffect(() => { const current = active.current; if (current && current.scope !== registration.scope) current.controller.abort() }, [registration.scope])
-  const reset = () => { if (busy) return; source.current.highlight?.(null); setThread(null); setCards([]); setAnswer(''); setError(''); setHistoryOpen(false); setContext(true) }
-  async function history() { try { setThreads(await listAgentThreads()) } catch (e) { setError(String(e)) } }
+  const currentCanvas = isAdminView() ? '' : registration.canvasId
+  const foreign = foreignThread(thread, currentCanvas)
+  function followLatest() { follow.current = true; setShowJump(false) }
+  function onMessagesScroll(event: UIEvent<HTMLDivElement>) {
+    const el = event.currentTarget, near = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_GAP
+    follow.current = near; setShowJump(!near)
+  }
+  function jumpToLatest() { followLatest(); messages.current?.scrollTo({ top: messages.current.scrollHeight, behavior: 'smooth' }) }
+  const reset = () => { if (busy) return; source.current.highlight?.(null); setThread(null); setCards([]); setLive([]); setNotice(null); setHistoryOpen(false); setContext(true); followLatest() }
+  async function history() { try { setThreads(await listAgentThreads()) } catch (e) { setNotice({ kind: 'info', text: errorText(e, '对话列表读取失败') }) } }
   async function refreshThreads() { try { setThreads(await listAgentThreads()) } catch { /* 列表刷新失败不影响对话 */ } }
   function toggleHistory() { if (historyOpen) setHistoryOpen(false); else { setHistoryOpen(true); void history() } }
   function closeHistory() { setHistoryOpen(false) }
-  async function openThread(id: string) { if (busy) return; try { const thread=await getAgentThread(id);setThread(thread);setError(endsInterrupted(thread.messages)?'上一轮已中断，可点击继续':''); setCards([]); setHistoryOpen(false) } catch (e) { setError(String(e)) } }
-  async function removeThread(id: string) { if (busy) return; try { await deleteAgentThread(id); if (thread?.id === id) reset(); await history() } catch (e) { setError(String(e)) } }
+  async function openThread(id: string) {
+    if (busy) return
+    try {
+      const next = await getAgentThread(id)
+      setThread(next); setCards([]); setLive([]); setHistoryOpen(false); followLatest()
+      const last = next.messages.at(-1)
+      setNotice(endsInterrupted(next.messages) && !foreignThread(next, currentCanvas) ? { kind: 'interrupted', text: isLimitCode(last?.code) ? last?.content || '请新建对话继续' : '上一轮已中断，可点击继续', code: last?.code } : null)
+    } catch (e) { setNotice({ kind: 'info', text: errorText(e, '对话读取失败') }) }
+  }
+  // 删除对话两步确认：先在这一行确认，4 秒不操作自动恢复。
+  function cancelDelete() { window.clearTimeout(confirmTimer.current); setConfirmDelete(null) }
+  function askDelete(id: string) {
+    if (busy) return
+    setConfirmDelete(id); window.clearTimeout(confirmTimer.current)
+    confirmTimer.current = window.setTimeout(() => setConfirmDelete(value => value === id ? null : value), 4000)
+  }
+  async function removeThread(id: string) {
+    cancelDelete()
+    if (busy) return
+    try {
+      await deleteAgentThread(id)
+      if (thread?.id === id) reset()
+      setLastApplied(value => value?.threadId === id ? null : value)
+      setSearchResults(value => value && { ...value, list: value.list.filter(item => item.id !== id) })
+      await history()
+    } catch (e) { setNotice({ kind: 'info', text: errorText(e, '删除失败') }) }
+  }
+  // 改名：回车或离开输入框保存，Esc 放弃；回答进行中的对话不能改名。
+  function startRename(item: AgentThread) { if (busy && item.id === thread?.id) return; cancelDelete(); setRenaming({ id: item.id, title: item.title }) }
+  function setRenameTitle(title: string) { setRenaming(value => value && { ...value, title }) }
+  async function commitRename() {
+    if (skipRenameBlur.current) { skipRenameBlur.current = false; return }
+    const target = renaming
+    setRenaming(null)
+    if (!target) return
+    const title = target.title.replace(/\s+/g, ' ').trim(), before = threads?.find(item => item.id === target.id)?.title
+    if (!title || title === before) return
+    if ([...title].length > 60) { setNotice({ kind: 'info', text: '对话名称最多 60 字' }); return }
+    try {
+      await renameAgentThread(target.id, title)
+      const rename = (item: AgentThread) => item.id === target.id ? { ...item, title, titleSet: true } : item
+      setThreads(list => list?.map(rename) ?? list); setThread(value => value && rename(value)); setSearchResults(value => value && { ...value, list: value.list.map(rename) })
+    } catch (e) { setNotice({ kind: 'info', text: errorText(e, '改名失败') }) }
+  }
+  function renameKey(event: KeyboardEvent<HTMLInputElement>) {
+    event.stopPropagation()
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
+    if (event.key === 'Escape') { event.preventDefault(); skipRenameBlur.current = true; setRenaming(null) }
+  }
+  // 搜索：标题在本地即时筛选，正文由服务器查找并返回命中片段。
+  function changeThreadQuery(value: string) {
+    setThreadQuery(value); window.clearTimeout(searchTimer.current); searchAbort.current?.abort()
+    const query = value.trim()
+    if (!query) { setSearchResults(null); return }
+    searchTimer.current = window.setTimeout(() => {
+      const controller = new AbortController(); searchAbort.current = controller
+      listAgentThreads(query, controller.signal).then(list => { if (!controller.signal.aborted) setSearchResults({ query, list }) }, () => { /* 正文搜索失败时保留标题筛选结果 */ })
+    }, 250)
+  }
+  function searchKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Escape' || !threadQuery) return
+    event.preventDefault(); event.stopPropagation(); changeThreadQuery('')
+  }
   async function receive(event: AgentEvent, session: NonNullable<typeof active.current>) {
     if (active.current !== session || session.controller.signal.aborted) return
-    if (event.type === 'text_delta') setAnswer(value => value + (event.text ?? ''))
-    if (event.type === 'error') setError(event.text || '本轮未完成')
-    if (event.type === 'done' && event.thread) { setThread(event.thread); setAnswer('') }
-    if (event.type === 'tool_result') setCards(value => value.map(card => card.call.id === event.text && card.status === 'running' ? { ...card, status: 'done' } : card))
+    if (event.type === 'text_delta') { setLive(items => appendLiveText(items, event.text ?? '')); setWriting(true) }
+    if (event.type === 'error') setNotice({ kind: 'interrupted', text: event.text || '本轮未完成', code: event.code })
+    if (event.type === 'done' && event.thread) { setThread(event.thread); setLive([]); setWriting(false) }
+    if (event.type === 'tool_result') { setWriting(false); setCards(value => value.map(card => card.call.id === event.text && card.status === 'running' ? { ...card, status: 'done' } : card)) }
+    // 服务器判定调用不合法、未执行：显示原因，模型会收到同样的原因并改正。
+    if (event.type === 'tool_rejected' && event.call) {
+      const call = event.call, reason = event.text || '参数不合法'
+      setWriting(false); setLive(items => appendLiveCall(items, call.id))
+      setCards(value => [...value, { call, runId: event.runId ?? '', status: 'failed', failure: reason, result: `未执行：${reason}` }])
+      return
+    }
     if (event.type !== 'tool_call' || !event.call || !event.runId) return
     const call = event.call, runId = event.runId
+    setWriting(false); setLive(items => appendLiveCall(items, call.id))
     setCards(value => [...value, { call, runId, status: 'running' }])
     try {
       if (source.current.scope !== session.scope) throw new Error('画布已切换，此工具作废')
@@ -99,7 +198,13 @@ export function useAgentSession(registration: AgentRegistration) {
         setCards(cards => cards.map(card => card.call.id === call.id ? { ...card, result } : card))
         await agentToolResult(session.threadId, runId, call.id, value)
       }
-    } catch (e) { if (active.current === session) { setError(e instanceof Error ? e.message : '工具执行失败'); await agentToolResult(session.threadId, runId, call.id, { error: '工具未执行，请核对当前页面与参数' }).catch(() => {}) } }
+    } catch (e) {
+      if (active.current !== session) return
+      // 把具体原因回给模型，让它换个做法；原因显示在这一步上，不弹到底部提示条。
+      const reason = toolErrorText(e)
+      setCards(cards => cards.map(card => card.call.id === call.id ? { ...card, status: 'failed', failure: reason, result: `未完成：${reason}` } : card))
+      await agentToolResult(session.threadId, runId, call.id, { error: reason }).catch(() => {})
+    }
   }
   const chosenModel = catalog?.models.find(item => item.ref === model)
   const modelOptions = catalog?.models.map(item => ({ ref: item.ref, name: modelLabel(item) })) ?? []
@@ -107,26 +212,42 @@ export function useAgentSession(registration: AgentRegistration) {
   const pendingConfirmation=cards.some(card=>card.status==='preview')
   const visibleMessages=thread?.messages.filter(message=>message.role!=='tool')??[]
   function selectModel(ref:string) { setModel(ref);if(!catalog?.models.find(item=>item.ref===ref)?.capabilities.tools)setMode('ask') }
+  const available = !isAdminView() && feed.balance ? Number(feed.balance.available) : catalogAvailable
   const noBalance = chosenModel?.source !== 'user' && available !== null && available <= 0
-  const canSend = !!model && !!input.trim() && !busy && !noBalance
-  async function send(content = input) {
-    if (busy || active.current || !model || !content.trim() || noBalance) return
+  const costLimit = catalog?.costLimitMicros ?? 0, threadCost = thread?.costMicros ?? 0
+  const atCostLimit = !!thread && costLimit > 0 && threadCost >= costLimit
+  const budget = inputBudget(input)
+  const canSend = !!model && !!input.trim() && !busy && !noBalance && !budget.over && !foreign && !atCostLimit
+  async function send(content = input, modeOverride?: string) {
+    if (busy || active.current || !model || !content.trim() || noBalance || inputBudget(content).over || foreign || atCostLimit) return
     source.current.highlight?.(null)
-    setBusy(true); setError(''); setAnswer(''); setInput(''); setCards([]); setHistoryOpen(false); setOpenStep(null)
+    setBusy(true); setNotice(null); setLive([]); setWriting(false); setInput(''); setCards([]); setHistoryOpen(false); setOpenStep(null); followLatest()
     const target = source.current, session = { controller: new AbortController(), threadId: '', scope: target.scope }
+    const before = thread
+    let created: AgentThread | null = null
     active.current = session
     try {
-      const current = thread ?? await createAgentThread(isAdminView() ? '' : target.canvasId)
+      const current = before ?? (created = await createAgentThread(isAdminView() ? '' : target.canvasId))
       if (session.controller.signal.aborted || source.current.scope !== session.scope) throw new Error('对话创建期间已停止或切换画布')
+      if (created?.trimmed) setNotice({ kind: 'info', text: `已自动清理 ${created.trimmed} 个最久未使用的对话` })
       session.threadId = current.id
       setThread({ ...current, messages: [...current.messages, { id: crypto.randomUUID(), role: 'user', content }] })
       const docs = !chosenModel?.capabilities.tools ? { sections: (await import('../../../pages/docs/logic/docsSearch')).searchDocs(content) } : undefined
       if (session.controller.signal.aborted || source.current.scope !== session.scope) throw new Error('对话已停止或画布已切换')
-      await streamAgent(current.id, { content, model, page: target.page, mode: target.readOnlyReason ? 'ask' : mode, canvasId: isAdminView() ? '' : target.canvasId, readOnly: !!target.readOnlyReason, context: context ? target.summarize() : undefined, docs }, session.controller.signal, event => { void receive(event, session) })
-    } catch (e) { setError(session.controller.signal.aborted ? '本轮已中断，未执行的工具已作废；已应用的修改保留' : e instanceof Error ? e.message : '本轮已中断，可以继续') }
-    finally { if (active.current === session) active.current = null; setBusy(false); setCards(value => value.map(card => card.status === 'preview' || card.status === 'running' ? { ...card, status: 'expired' } : card)); void load(); void refreshThreads() }
+      await streamAgent(current.id, { content, model, page: target.page, mode: target.readOnlyReason ? 'ask' : modeOverride ?? mode, canvasId: isAdminView() ? '' : target.canvasId, readOnly: !!target.readOnlyReason, context: context ? target.summarize() : undefined, docs }, session.controller.signal, event => { void receive(event, session) })
+    } catch (e) {
+      if (session.controller.signal.aborted) setNotice({ kind: 'interrupted', text: '本轮已中断，未执行的工具已作废；已应用的修改保留' })
+      else if (e instanceof AgentSendError && e.kind === 'rejected') {
+        // 没有受理、消息没有保存：撤回刚显示的消息，把内容放回输入框（“继续”提示不放回）。
+        setThread(created ?? before)
+        if (content !== CONTINUE_PROMPT) setInput(value => value || content)
+        setLive([])
+        setNotice({ kind: 'rejected', text: e.message, code: e.code })
+      } else setNotice({ kind: 'interrupted', text: errorText(e, '本轮已中断，可以继续'), code: e instanceof AgentSendError ? e.code : undefined })
+    }
+    finally { if (active.current === session) active.current = null; setBusy(false); setWriting(false); setCards(value => value.map(card => card.status === 'preview' || card.status === 'running' ? { ...card, status: 'expired' } : card)); void load(); void refreshThreads() }
   }
-  async function stop() { const current = active.current; if (!current) return; current.controller.abort();setCards(value=>value.map(card=>card.status==='preview'||card.status==='running'?{...card,status:'expired'}:card));if(!current.threadId)return;try { await stopAgent(current.threadId) } catch { setError('本轮已停止等待，请重新加载核对已保存的消息') } }
+  async function stop() { const current = active.current; if (!current) return; current.controller.abort();setCards(value=>value.map(card=>card.status==='preview'||card.status==='running'?{...card,status:'expired'}:card));if(!current.threadId)return;try { await stopAgent(current.threadId) } catch { setNotice({ kind: 'info', text: '本轮已停止等待，请重新加载核对已保存的消息' }) } }
   async function decide(callId: string, apply: boolean) {
     const current = active.current, card = cards.find(item => item.call.id === callId)
     if (!current || current.controller.signal.aborted || !card || card.status !== 'preview' || !card.preview || current.scope !== source.current.scope) return
@@ -135,20 +256,57 @@ export function useAgentSession(registration: AgentRegistration) {
     let result: { undoId?: string; cancelled?: boolean }
     try {
       result = apply ? await card.preview.apply(!!card.secondConfirm) : { cancelled: true }
-      setCards(value => value.map(item => item.call.id === callId ? { ...item, status: apply ? 'applied' : 'cancelled', undoId: 'undoId' in result ? result.undoId : undefined } : item))
-    } catch (e) { setError(e instanceof Error ? e.message : '操作未应用'); await agentToolResult(current.threadId, card.runId, callId, { error: '操作未应用' }).catch(() => {}); return }
+      const undoId = 'undoId' in result ? result.undoId : undefined
+      setCards(value => value.map(item => item.call.id === callId ? { ...item, status: apply ? 'applied' : 'cancelled', undoId } : item))
+      if (apply && undoId) setLastApplied({ card: { ...card, status: 'applied', undoId }, threadId: current.threadId })
+    } catch (e) {
+      // 未应用：卡片显示原因，同样的原因回给模型，模型可按当前画布重新预览。
+      const reason = errorText(e, '操作未应用')
+      setCards(value => value.map(item => item.call.id === callId ? { ...item, status: 'failed', failure: reason } : item))
+      await agentToolResult(current.threadId, card.runId, callId, { error: `操作未应用：${reason}` }).catch(() => {})
+      return
+    }
     try { await agentToolResult(current.threadId, card.runId, callId, result) }
-    catch { setError(apply ? '修改已应用，助手未收到回执。请先核对画布；可停止本轮或撤销。' : '操作已取消，回传未完成。可停止本轮后继续。') }
+    catch { setNotice({ kind: 'info', text: apply ? '修改已应用，助手未收到回执。请先核对画布；可停止本轮或撤销。' : '操作已取消，回传未完成。可停止本轮后继续。' }) }
   }
-  function undo(callId: string) { const card = cards.find(item => item.call.id === callId); if (!card?.undoId) return; try { card.preview?.undo(card.undoId); setCards(value => value.map(item => item === card ? { ...item, status: 'undone', undoId: undefined } : item)) } catch (e) { setError(String(e)) } }
-  const mentionQuery = /@([^@\n]*)$/.exec(input)?.[1]
+  function undo(callId: string) {
+    const card = cards.find(item => item.call.id === callId && item.undoId) ?? (lastApplied?.card.call.id === callId ? lastApplied.card : undefined)
+    if (!card?.undoId || !card.preview) return
+    // 画布撤销被拦下（如生成中、之后已有新编辑）时报出原因，卡片保持“已应用”。
+    try { card.preview.undo(card.undoId) } catch (e) { setNotice({ kind: 'info', text: errorText(e, '撤销未完成') }); return }
+    const threadId = lastApplied?.card.call.id === callId ? lastApplied.threadId : active.current?.threadId || thread?.id
+    setCards(value => value.map(item => item.call.id === callId ? { ...item, status: 'undone', undoId: undefined } : item))
+    setLastApplied(value => value?.card.call.id === callId ? null : value)
+    setThread(value => value && { ...value, messages: value.messages.map(message => message.role === 'tool' && message.callId === callId ? { ...message, status: 'undone' } : message) })
+    // 记入对话：历史显示“已撤销”，下一轮告诉助手这次修改已不存在。
+    if (threadId) markAgentUndone(threadId, callId).catch(() => setNotice({ kind: 'info', text: '已撤销，但未能记入对话；助手下一轮可能仍以为这次修改还在。' }))
+  }
+  function repreview(reason: string) {
+    if (busy) return
+    const operate = canOperate ? 'operate' : undefined
+    if (operate) setMode(operate)
+    void send(`上次的画布修改没有应用（原因：${reason}）。请按当前画布重新预览。`, operate)
+  }
+  const mentionQuery = mentionClosed === input ? undefined : /@([^@\n]*)$/.exec(input)?.[1]
   const mentions = mentionQuery === undefined ? [] : (registration.mentions?.() ?? []).filter(item => item.title.includes(mentionQuery) || item.id.includes(mentionQuery)).slice(0, 12)
   function pickMention(index: number) { const item = mentions[index]; if (item) setInput(value => value.replace(/@[^@\n]*$/, `@${item.title}(${item.id}) `)); inputEl.current?.focus() }
+  // Esc 一次只关最上面的一层：删除确认 → @ 引用菜单 → 对话历史 / 更多菜单 → 展开的步骤 → 面板。
+  function escape() {
+    if (!opened) return
+    if (confirmDelete) { cancelDelete(); return }
+    if (mentions.length) { setMentionClosed(input); return }
+    if (historyOpen) { setHistoryOpen(false); return }
+    if (menuOpen) { setMenuOpen(false); return }
+    if (openStep) { setOpenStep(null); return }
+    close()
+  }
+  useLayoutEffect(() => { escapeRef.current = escape })
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Escape' && !lastInPanel.current) return
     event.stopPropagation(); if (event.nativeEvent.isComposing) return
     if(event.key==='Tab'){onPanelKey(event);return}
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='j'){event.preventDefault();toggle();return}
-    if(event.key==='Escape'){event.preventDefault();close();return}
+    if(event.key==='Escape'){event.preventDefault();escape();return}
     if (mentions.length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) { event.preventDefault(); if (event.key === 'Enter') pickMention(mentionActive % mentions.length); else setMentionActive(value => (value + (event.key === 'ArrowDown' ? 1 : mentions.length - 1)) % mentions.length); return }
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() }
   }
@@ -168,9 +326,9 @@ export function useAgentSession(registration: AgentRegistration) {
     if (!el || docked || event.button !== 0 || narrowScreen() || (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, [role=dialog]'))) return
     event.preventDefault()
     const rect = rectOf(el), start = { x: event.clientX, y: event.clientY }
-    const follow = (e: globalThis.PointerEvent) => moveTo(el, rect, rect.left + e.clientX - start.x, rect.top + e.clientY - start.y)
+    const dragTo = (e: globalThis.PointerEvent) => moveTo(el, rect, rect.left + e.clientX - start.x, rect.top + e.clientY - start.y)
     el.dataset.dragging = 'true'
-    track(follow, e => { follow(e); delete el.dataset.dragging; savePlace() })
+    track(dragTo, e => { dragTo(e); delete el.dataset.dragging; savePlace() })
   }
   // 调整大小：浮动时拖四边四角，只移动被拖的边；停靠时拖左边缘只调宽度。
   function resize(event: PointerEvent<HTMLElement>, edge: ResizeEdge) {
@@ -224,38 +382,73 @@ export function useAgentSession(registration: AgentRegistration) {
   }
   function resetSidebarWidth() { if (panel.current) commitSidebar(panel.current, SIDEBAR_DEFAULT) }
   function continueTurn() { void send(CONTINUE_PROMPT) }
+  function dismissNotice() { setNotice(null) }
   function onPanelKey(event:KeyboardEvent<HTMLElement>){
-    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}
+    if(event.key==='Escape'){if(!lastInPanel.current)return;event.preventDefault();event.stopPropagation();escape();return}
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='j'){event.preventDefault();event.stopPropagation();toggle();return}
     if(event.key!=='Tab'||!narrowScreen())return
-    const items=Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(item=>item.getClientRects().length>0),first=items[0],last=items.at(-1)
+    const items=Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),select:not(:disabled),textarea:not(:disabled),input:not(:disabled),a[href]')??[]).filter(item=>item.getClientRects().length>0),first=items[0],last=items.at(-1)
     if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
   }
-  const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 ¥${((thread?.costMicros??0)/1000000).toFixed(6)}${thread?.pending?'（含待核对预留）':''}`
+  // 费用：本对话累计与上限；到 80% 变色提醒，到上限后只能新建对话。
+  const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 ¥${(threadCost/1000000).toFixed(6)}${costLimit?` / 上限 ¥${(costLimit/1000000).toFixed(2)}`:''}${thread?.pending?'（含待核对预留）':''}`
+  const costWarn = costLimit > 0 && threadCost >= costLimit * 0.8
+  const composerHint = budget.over || budget.near ? budgetHint(budget) : foreign ? '其他画布的对话只能查看' : atCostLimit ? '本对话已达费用上限，请新建对话' : noBalance ? '余额不足' : 'Enter 发送 · Shift+Enter 换行 · @ 引用任务'
+  const hintWarn = budget.over || atCostLimit || noBalance
+  // 提示条：到费用上限但没有其他提示时，也给出“新建对话”。
+  const shownNotice: AgentNotice | null = notice ?? (atCostLimit && !foreign ? { kind: 'rejected', text: '本对话已达到费用上限，请新建对话继续', code: LIMIT_CODES[0] } : null)
+  const noticeContinue = shownNotice?.kind === 'interrupted' && !isLimitCode(shownNotice.code) && !busy && !foreign
+  const noticeNew = !!shownNotice && (isLimitCode(shownNotice.code) || shownNotice.code === CANVAS_CODE) && !busy
+  const noticeDismissible = !!notice && !busy
+  const foreignInfo = foreign && thread ? { name: threadCanvasLabel(thread), canOpen: !!registration.openCanvas } : null
+  function openOriginCanvas() { if (thread?.canvasId) registration.openCanvas?.(thread.canvasId) }
   const mentionItems=mentions.map(item=>({assetId:item.id,name:item.title,kind:'任务',thumb:'',source:'画布'}))
   const examples = agentExamples(mode, registration.selectionCount ?? 0)
   // 读取类工具显示为一行步骤，点击展开参数与结果；只为展开的那一项读取任务名称。
   const titleOf = (id: string) => { const title = registration.mentions?.().find(item => item.id === id)?.title; return title ? `「${title}」` : id }
   const noTitles = (id: string) => id
-  const stepOf = (call: ToolCard['call'], card?: ToolCard) => stepView(call.id, call, card?.status === 'running' ? 'running' : card?.status === 'expired' ? 'expired' : 'done', call.id === openStep ? titleOf : noTitles, card?.result)
+  const recordTitle = (id: string) => `「${registration.mentions?.().find(item => item.id === id)?.title ?? id}」`
+  const outcomes = toolOutcomes(thread?.messages ?? [])
+  const stepOf = (call: AgentCall, card?: ToolCard, outcome?: ToolOutcome) => {
+    const state = card ? card.status === 'running' ? 'running' : card.status === 'expired' ? 'expired' : card.status === 'failed' ? 'failed' : 'done' : outcome?.state === 'failed' ? 'failed' : 'done'
+    const result = card?.result ?? (outcome?.state === 'failed' ? `未完成：${outcome.error}` : outcome?.value ? toolResultSummary(call.name, outcome.value) : '')
+    return stepView(call.id, call, state, call.id === openStep ? titleOf : noTitles, result)
+  }
   function toggleStep(key: string) { setOpenStep(value => value === key ? null : key) }
   // 修改预览显示为可确认的卡片；涉及的已有任务可高亮和定位（只改视图）。
-  const previewOf = (card: ToolCard) => ({ card, status: cardStatusText(card), summary: summarizePreview(card.preview?.lines ?? []), targets: card.preview?.nodeIds ?? [] })
+  const previewOf = (card: ToolCard): PreviewView => ({ card, status: cardStatusText(card), summary: summarizePreview(card.preview?.lines ?? []), targets: card.preview?.nodeIds ?? [] })
+  // 历史里的修改记录：按保存的命令和回执显示改了什么、是否应用；最近一次已应用的修改仍可撤销。
+  const recordOf = (call: AgentCall): ChangeRecordView => {
+    const outcome = outcomes.get(call.id), summary = summarizePreview(commandLines(call.arguments?.commands, recordTitle))
+    return { callId: call.id, summary, status: recordStatusText(outcome), state: outcome?.state ?? 'none', undoable: lastApplied?.card.call.id === call.id && outcome?.state !== 'undone', failure: outcome?.state === 'failed' ? outcome.error : '' }
+  }
   // 本轮结束后，工具卡片并入服务器保存的那条助手消息，显示在最终回答之前；尚未保存的卡片留在末尾的实时区域。
   const cardOf = new Map(cards.map(card => [card.call.id, card]))
-  const saved = new Set(visibleMessages.flatMap(message => (message.calls ?? []).map(call => call.id)))
   const rows = conversationRows(visibleMessages).map(row => {
     if (row.kind !== 'assistant') return row
-    const calls = row.message.calls ?? []
-    return { ...row, steps: calls.filter(call => !cardOf.get(call.id)?.preview).map(call => stepOf(call, cardOf.get(call.id))), previews: calls.flatMap(call => { const card = cardOf.get(call.id); return card?.preview ? [previewOf(card)] : [] }) }
+    const calls = row.message.calls ?? [], isRecord = (call: AgentCall) => call.name === 'canvas.apply_commands' && !cardOf.get(call.id)?.preview && cardOf.get(call.id)?.status !== 'failed'
+    return { ...row,
+      steps: calls.filter(call => !isRecord(call) && !cardOf.get(call.id)?.preview).map(call => stepOf(call, cardOf.get(call.id), outcomes.get(call.id))),
+      previews: calls.flatMap(call => { const card = cardOf.get(call.id); return card?.preview ? [previewOf(card)] : [] }),
+      records: calls.filter(isRecord).map(recordOf) }
   })
-  const steps = cards.filter(card => !saved.has(card.call.id) && !card.preview).map(card => stepOf(card.call, card))
-  const previews = cards.filter(card => !saved.has(card.call.id) && card.preview).map(previewOf)
+  // 实时区域按到达顺序分段：文字、步骤与预览、文字……
+  const liveView = liveSegments(live).map(segment => segment.kind === 'text' ? segment : { kind: 'calls' as const, key: segment.key,
+    steps: segment.ids.flatMap(id => { const card = cardOf.get(id); return card && !card.preview ? [stepOf(card.call, card)] : [] }),
+    previews: segment.ids.flatMap(id => { const card = cardOf.get(id); return card?.preview ? [previewOf(card)] : [] }) })
+  const thinking = busy && !writing
   const canLocate = !!registration.locate
   function hoverPreview(ids: string[] | null) { source.current.highlight?.(ids?.length ? ids : null) }
   function locatePreview(ids: string[]) { if (ids.length) source.current.locate?.(ids, panel.current?.getBoundingClientRect()) }
   const threadTitle = thread?.title?.trim() || (thread?.messages.length ? '当前对话' : '新对话')
-  return { opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, steps, previews, rows, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, removeThread, reset, input, setInput, answer, busy, error, mode, setMode, context, setContext, cards, canSend, noBalance, send, stop, decide, undo, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+  // 对话列表：无搜索时分“当前画布 / 其他画布”；搜索时显示结果（正文结果到达前先按标题筛选）。
+  const query = threadQuery.trim(), allThreads = threads ?? []
+  const groups = groupThreads(allThreads, currentCanvas), threadLimit = catalog?.threadLimit ?? 100
+  const threadView = { loaded: threads !== null, query: threadQuery, searching: !!query && searchResults?.query !== query,
+    results: query ? searchResults?.query === query ? searchResults.list : filterThreadsByTitle(allThreads, query) : null,
+    current: groups.current, other: groups.other, count: allThreads.length, limit: threadLimit, nearLimit: allThreads.length >= threadLimit - 10, currentCanvas }
+  return { opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, liveView, rows, thinking, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, reset, input, setInput, busy, notice: shownNotice, noticeContinue, noticeNew, noticeDismissible, dismissNotice, foreignInfo, openOriginCanvas, mode, setMode, context, setContext, cards, canSend, noBalance, composerHint, hintWarn, costWarn, send, stop, decide, undo, repreview, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+    showJump, jumpToLatest, onMessagesScroll, threadView, threadQuery, changeThreadQuery, searchKey, renaming, startRename, setRenameTitle, commitRename, renameKey, confirmDelete, askDelete, cancelDelete, removeThread, canvasLabel: threadCanvasLabel,
     setPanel: (el: HTMLElement | null) => { panel.current = el; if (el) applyGeometry(el) }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }
 export type AgentSession = ReturnType<typeof useAgentSession>

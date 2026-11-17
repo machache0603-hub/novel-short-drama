@@ -164,3 +164,9 @@
 智能助手任务开始前源码 `c440665^` 与任务完成源码分别执行用户端 `npm run test:workflow`，均为 346 项、323 通过、23 失败，逐名集合相同，无新增或消失。当前全部 23 个名称及命令见 [canvas-agent.md](canvas-agent.md#如实保留的失败与基线)；这次对照不替换上文历史原因分类，也未修改这些断言。
 
 Windows 全量后端另复现 `workflow/repository/TestConnectorStatusConcurrentSaveAndReadNeverSharesMutableObjects` 临时文件 rename 被拒绝，原始基线 `-count=30` 同样复现；相关 canvas_video 文件未改动。Linux 一轮曾有 `workflow/app/TestRouteUpstreamDistinctPricesAreFreshAndReadOnly` 报 `registry locked during network fetch`，基线和当前各重复 30 次均复现一次；最终 Linux 全量 vet/test/build 和 agent/协议/代看 race 通过。两类失败均保留日志，不以最终通过抹去早前失败；原有 Windows POSIX 0600 权限失败也继续登记。
+
+## 智能助手修复发布前 Linux 补充（2026-11-17）
+
+本机 QEMU/WHPX、Linux 6.12.51、Go 1.26.3，`GOMAXPROCS=2`、包并行 2。首轮完整测试为 2216 通过、21 条件跳过、1 失败，失败名为 `workflow/app/TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart`：`node_submission_test.go:256` 的“画布未按原资产恢复结果显示”，读取仍得到 running 状态。该测试和单节点提交实现本次均未改动；未修改的 HEAD 基线 `aadf1a2` 与当前冻结源码，各按原断言 `-count=30` 复现 18 次、21 次同名失败。命令为 `CGO_ENABLED=0 go test -p 2 -count=30 -json ./internal/modules/workflow/app -run '^TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart$'`。由此确认基线也存在该失败，具体原因仍待独立排查，不将其算作通过，也未放宽断言或顺带修改任务恢复流程。
+
+本机初次引导脚本缺少 httpd applet、网卡尚未就绪时下载失败，均在产品测试前修正；首轮离线依赖校验因缺少传递版本的 `.mod` 元数据失败，改用 Go 官方代理补齐后原命令通过，`go.mod/go.sum` 保持原字节。原始日志、冻结清单及最终检查在 `D:/Temp/novel-agent-followup-20261117/`，本轮发布回执另记最终检查结果。

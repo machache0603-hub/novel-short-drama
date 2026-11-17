@@ -1,13 +1,55 @@
+import type { AgentThread } from '../../../api/agent'
 import type { AgentSession } from '../logic/useAgentSession'
 import AgentIcon from './AgentIcons'
 import styles from '../styles/agent.module.css'
 
 // 已保存的对话列表：浮动窗口左侧常驻，停靠和手机上在标题下拉里显示。
+// 顶部搜索标题和内容；无搜索时分“当前画布 / 其他画布”，按最后使用时间排序；
+// 行内可改名（双击标题或点铅笔）和删除（两步确认）；底部显示数量与保留上限。
+function Row({ ui, thread, showCanvas }: { ui: AgentSession; thread: AgentThread; showCanvas: boolean }) {
+  const title = thread.title || '未命名对话'
+  if (ui.renaming?.id === thread.id) return <div className={styles.historyRow} data-current={thread.id === ui.thread?.id}>
+    <input className={styles.renameInput} value={ui.renaming.title} maxLength={60} onChange={event => ui.setRenameTitle(event.target.value)} onKeyDown={ui.renameKey} onBlur={() => void ui.commitRename()} aria-label="对话名称" autoFocus />
+  </div>
+  if (ui.confirmDelete === thread.id) return <div className={styles.historyRow} data-confirm="true" role="group" aria-label={`确认删除对话 ${title}`}>
+    <span className={styles.confirmText}>删除这个对话？</span>
+    <button type="button" className={styles.confirmDanger} onClick={() => void ui.removeThread(thread.id)}>删除</button>
+    <button type="button" className={styles.confirmCancel} onClick={ui.cancelDelete} autoFocus>取消</button>
+  </div>
+  return <div className={styles.historyRow} data-current={thread.id === ui.thread?.id}>
+    <button type="button" className={styles.historyItem} onClick={() => void ui.openThread(thread.id)} onDoubleClick={() => ui.startRename(thread)} disabled={ui.busy} title={`${title}（双击改名）`}>
+      <AgentIcon name="chat" />
+      <span className={styles.historyText}>
+        <span>{title}</span>
+        {showCanvas && <small>{ui.canvasLabel(thread)}</small>}
+        {thread.match && <small className={styles.historyMatch}>{thread.match}</small>}
+      </span>
+    </button>
+    <button type="button" className={styles.historyDelete} onClick={() => ui.startRename(thread)} disabled={ui.busy && thread.id === ui.thread?.id} aria-label={`重命名对话 ${title}`} title="重命名"><AgentIcon name="pencil" /></button>
+    <button type="button" className={styles.historyDelete} data-danger="true" onClick={() => ui.askDelete(thread.id)} disabled={ui.busy} aria-label={`删除对话 ${title}`} title="删除对话"><AgentIcon name="trash" /></button>
+  </div>
+}
+
 export default function AgentThreads({ ui }: { ui: AgentSession }) {
-  if (!ui.threads) return <p className={styles.historyEmpty}>正在读取对话…</p>
-  if (!ui.threads.length) return <p className={styles.historyEmpty}>还没有保存的对话</p>
-  return <div className={styles.historyList}>{ui.threads.map(thread => <div key={thread.id} className={styles.historyRow} data-current={thread.id === ui.thread?.id}>
-    <button type="button" className={styles.historyItem} onClick={() => void ui.openThread(thread.id)} disabled={ui.busy} title={thread.title}><AgentIcon name="chat" /><span>{thread.title || '未命名对话'}</span></button>
-    <button type="button" className={styles.historyDelete} onClick={() => void ui.removeThread(thread.id)} disabled={ui.busy} aria-label={`删除对话 ${thread.title}`} title="删除对话"><AgentIcon name="trash" /></button>
-  </div>)}</div>
+  const view = ui.threadView
+  return <div className={styles.historyBody}>
+    <label className={styles.threadSearch}>
+      <AgentIcon name="search" />
+      <input type="search" value={ui.threadQuery} onChange={event => ui.changeThreadQuery(event.target.value)} onKeyDown={ui.searchKey} placeholder="搜索标题和内容" aria-label="搜索对话" maxLength={100} />
+    </label>
+    {!view.loaded ? <p className={styles.historyEmpty}>正在读取对话…</p>
+      : view.results ? <div className={styles.historyList}>
+        {view.results.map(thread => <Row key={thread.id} ui={ui} thread={thread} showCanvas={thread.canvasId !== view.currentCanvas} />)}
+        {!view.results.length && <p className={styles.historyEmpty}>{view.searching ? '正在搜索内容…' : '没有找到相关对话'}</p>}
+        {view.searching && view.results.length > 0 && <p className={styles.historyHint}>正在搜索内容…</p>}
+      </div>
+      : !view.count ? <p className={styles.historyEmpty}>还没有保存的对话</p>
+      : <div className={styles.historyList}>
+        {view.current.length > 0 && <small className={styles.groupLabel}>当前画布</small>}
+        {view.current.map(thread => <Row key={thread.id} ui={ui} thread={thread} showCanvas={false} />)}
+        {view.other.length > 0 && <small className={styles.groupLabel}>其他画布</small>}
+        {view.other.map(thread => <Row key={thread.id} ui={ui} thread={thread} showCanvas />)}
+      </div>}
+    {view.loaded && view.count > 0 && <p className={styles.historyFoot} data-warn={view.nearLimit}>共 {view.count} 个对话，最多保留 {view.limit} 个{view.nearLimit && '；新建时会自动清理最久未使用的对话'}</p>}
+  </div>
 }
