@@ -1,5 +1,19 @@
 # 漫剧造梦场生产部署
 
+## 2026-11-17：助手费用对账与后台安全（发布准备）
+
+实现提交 **`9dd8d1f9cefeab3e9d9cb3cac0bdd9767ca58289`**（101 件）。合并交接的六项修复及两项边界修复：待核对费用随钱包状态更新，独立 `pendingCalls` 保留已裁剪消息的关联；费用明细和反馈模板；历史缓存输入只读核对及稳定游标分页；后台权限读取与安全脚本；文本分组有效能力；协议录制夹具；Windows 邮件配置私有 ACL。没有更改历史钱包金额、生产任务、EXE、扩展、canvas_video* 或 DB1～DB4。无新迁移、环境变量。补充助手账务关联禁止裸退旧后端的短规则，精简既有归档说明后 AGENTS 为 **32731 字节**。
+
+交接的 101 件 SHA 清单核验为 **100 件完全一致、AGENTS 一件有上述明确变动**。Linux 最终冻结清单 **937 件全部匹配**，摘要 **`3a9bdec20131f776da59d7f6b718b5579cf427548236d65519f6e17693c03de5`**。交接证据：格式化前完整 Linux Go 1.26.3 vet/build/test 成功，**2305 通过、5 条件跳过**；最终只格式化四件后 vet/build 与三个受影响包 **1375 通过、3 条件跳过**，race **107 + 287 通过**。完整测试跳过 FFmpeg、未配置的注册设置 PG 测试、显式开启的真实站点与两项性能测量；agent PG 集成已另验。上述是已核对源码和原始退出码的交接结果，不计作本轮重新运行。
+
+本轮本机重新执行两端 lint/build、用户端助手专项 **37/37**，Windows Go 1.26.4 vet/build 及 agent、workflow app/repository、mailsettings、admin、wallet、publicerr 七包测试均通过；本机 **QEMU/WHPX、Linux 6.12.51、Go 1.26.3** 再次 vet/build 成功并构建正式静态 ELF。用户端使用 `npm.cmd --ignore-scripts run build`，不执行 prebuild、不重打客户端包；保留既有大 chunk 提示。SSE 录制夹具的 16 个末尾空行是协议事件结束分隔符，原样保留，其他文件空白检查通过。交接的工作流 **373/350/23** 同名基线失败、security 原脚本 **23 项/退出 0**、助手和后台隔离浏览器等结果本轮未重跑。`TestRouteUpstreamConcurrencyBoundAndCancellation` 仍按既有偶发失败登记，未因本轮通过宣称修复。
+
+已冻结源码 **2257 件**；后端 Linux/amd64 静态 ELF **27929255 字节**、CGO_ENABLED=0、无 INTERP，SHA256 **`bc2445083b71f27ac2e24ed1dd827ba744ac18ae4facd279385147db7b4799ce`**。用户端与后台静态共 **39 件、3272503 字节**，客户端包不在替换白名单。正式输入包 **144 个成员、21083001 字节**，SHA256 **`6d5e80d6d19f0001974f568378e43940ef7aec83ec22ec51dd8464e5b0af56c6`**，本机逐件读回一致；携带现有全部 **90 件迁移 SQL**，新增为零。
+
+只读预检：线上仍是 `releases/20261117-text-model-adapters`，API PID **3022798**、health ready、文件存储；**5 个原排队任务、0 个其他阻塞项**，图片提交 accepted **5**。用户明确要求“部署到服务器以及提交到github”，沿用保留原队列并正常重启后端的范围，不取消或重提原任务。计划版本 `releases/20261117-billing-diagnostics`，服务器 staging `/var/tmp/dreamfactory-20261117-billing-diagnostics/`；切换前仍须门闸、排空、停止写入后的最终备份逐件读回及任务原字节核对。发布成功与备份保留结果另补实测回执。
+
+新字段只有助手统计和诊断关联，钱包仍是唯一账本；不允许切回会删掉 `pendingCalls`、`trimmed*`、`trimCounted` 的旧后端。异常前滚兼容修复，静态可单独回退，不用快照覆盖发布后的任务或账务。具体那笔用户报告的计费异常仍待复现；真实上游验证与历史核对/调整未执行，不作已验证或已修复声明。本机材料位于 **`%TEMP%/novel-billing-diagnostics-20261117/`**，原交接证据位于 **`%TEMP%/novel-six-items-20261117/evidence/`**。
+
 ## 2026-11-17：文本模型适配、个人连接与计费分离（已发布）
 
 实现提交 **`3fe740737d37ec0f27bbf3b48efbd07fbb446fcd`**（58 件）。包含四个系列/三个协议适配、服务商默认与按型号配置、助手“我的模型”连接管理、本人 Key 不扣本站余额，以及 Messages 缓存输入和费用状态修复。并发的 `005520b` 助手修复保持。发布复核补齐旧 Anthropic 连接编辑协议、OpenAI `max` 强度与旧对话费用未拆分展示；没有更改历史账务、EXE、扩展、canvas_video* 或 DB1～DB4。AGENTS 为 **32723 字节**，只有长期回退规则和文档索引变化。
