@@ -28,6 +28,9 @@ type Message struct {
 	Content string `json:"content"`
 	Calls   []Call `json:"calls,omitempty"`
 	CallID  string `json:"callId,omitempty"`
+	// State 是协议续轮状态（思考签名、Responses 输出项、reasoning_content 等），可选；
+	// 由服务器保存并原样回传给同一协议、同一型号，不作为正文展示或公开诊断。
+	State json.RawMessage `json:"state,omitempty"`
 }
 type Request struct {
 	System    string    `json:"system"`

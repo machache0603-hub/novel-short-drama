@@ -152,20 +152,17 @@ func (p billedText) initialTarget(ctx context.Context) routeTarget {
 		}
 		return routeTarget{}
 	}
-	base := ""
-	if v, ok := p.provider.(interface{ BaseURL() string }); ok {
-		base = v.BaseURL()
+	target := routeTarget{Price: p.s.directTextPrice(p.provider)}
+	if v, ok := p.provider.(interface{ Endpoint() textEndpoint }); ok {
+		target.Base, target.TextSettings = v.Endpoint().Base, v.Endpoint().Settings
 	}
-	return routeTarget{Base: base, Price: p.s.directTextPrice(p.provider)}
+	return target
 }
 
 func (s *service) directTextPrice(provider AIProvider) *modelPrice {
 	base := ""
-	switch p := provider.(type) {
-	case *openAIProvider:
-		base = p.BaseURL()
-	case *anthropicProvider:
-		base = p.BaseURL()
+	if p, ok := provider.(interface{ Endpoint() textEndpoint }); ok {
+		base = p.Endpoint().Base
 	}
 	if base == "" || s.textProviders == nil {
 		return nil
@@ -186,14 +183,16 @@ func (s *service) textTargetContext(ctx context.Context, target routeTarget) (co
 	if target.Price == nil || target.Price.Validate("per_token") != nil {
 		return ctx, fmt.Errorf("请管理员配置该文本模型的本站售价及输出上限")
 	}
-	settings := ai.DefaultOutputTokenSettings(target.Base, s.textMaxOutputTokens)
+	// 输出上限默认值与可选字段按该型号实际配置的协议决定，报价与实际请求使用同一份设置。
+	protocol := ai.ResolveProtocol(textEndpoint{Base: target.Base, Settings: target.TextSettings})
+	settings := ai.DefaultOutputTokenSettingsFor(protocol, s.textMaxOutputTokens)
 	if target.Price.MaxOutputTokens > 0 {
 		settings.MaxTokens = target.Price.MaxOutputTokens
 	}
 	if target.Price.OutputTokenParameter != "" {
 		settings.Parameter = target.Price.OutputTokenParameter
 	}
-	if !slices.Contains(ai.OutputTokenParameters(target.Base), settings.Parameter) {
+	if !slices.Contains(ai.OutputTokenParametersFor(protocol), settings.Parameter) {
 		return ctx, fmt.Errorf("该文本协议不支持所配置的输出上限参数")
 	}
 	return ai.WithOutputTokenSettings(ctx, settings), nil

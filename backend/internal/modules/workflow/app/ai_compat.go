@@ -13,6 +13,12 @@ type visionCapable = ai.VisionCapable
 type mockProvider = ai.MockProvider
 type openAIProvider = ai.OpenAIProvider
 type anthropicProvider = ai.AnthropicProvider
+type textSettings = ai.Settings
+type textEndpoint = ai.Endpoint
+
+func newTextEndpointProvider(ep textEndpoint) AIProvider {
+	return ai.NewDefaultRegistry().ProviderOrUnavailable(ep)
+}
 
 func newHTTPProvider(apiBase, apiKey, model string) AIProvider {
 	return ai.NewHTTPProvider(apiBase, apiKey, model)

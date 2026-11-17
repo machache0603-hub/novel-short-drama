@@ -51,6 +51,7 @@
   - 文件模式 `.node-drafts/`、`.node-submissions/`、`.node-runs/`、`.node-image-submissions/`，PG 的对应 JSONB 命名空间（含 `nodeImageSubmissions`）；
   - 连接 `state`（paused / revoked 墓碑）；
   - DB3/DB4 原节点重试与会话保留字段。
+  - 文本服务商 `settings`/`modelSettings`，用户模型连接字段与 `settings`。
 - **发布准入门闸**必须覆盖 `POST video-submissions` 和 `POST image-submissions`；排空与备份覆盖上述隐藏目录/命名空间、原画布、通道任务、图片检查点及账务。
 - **静态发布保留原客户端包字节**：同版本客户端下载包不能因 prebuild 重打 ZIP 被替换；线上 Chrome 桥接 0.1.10 原包必须保留（重新构建会打入新 client.js）。
 - **项目备份仅保留最近两次发布点**：范围为 `/var/backups/dreamfactory`。清理前读回两份保留点，补齐兼容后端、业务元数据/检查点及必要恢复资料，排除运行引用、打开的文件与挂载依赖；只删除已核验的旧备份目录，不删除业务素材、客户端版本包或运行版本。旧文档中的备份路径可能已按此策略清理，以最新发布回执为准。
@@ -91,6 +92,7 @@
 | `docs/admin-console-contracts.md` | 后台预留功能（权限、审计、收支、公告）接口契约 |
 | `docs/admin-model-pricing.md` | 模型价格与上游参考价 |
 | `docs/model-routing.md` | 管理分组路由 |
+| `docs/text-model-adapters.md` | 文本模型系列、协议与网关接入，续轮状态 |
 | `docs/doubao-browser.md` | 豆包原生扩展与网站账号池（DB1/DB2） |
 | `docs/doubao-host.md` | 服务器托管豆包浏览器（DB1） |
 | `docs/doubao-canvas-protocol.md` | 画布协议 EXE / Chrome 桥接（DB3/DB4） |

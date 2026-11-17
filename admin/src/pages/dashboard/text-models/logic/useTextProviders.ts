@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
-import { enableTextProvider, listTextProviders, saveTextProvider, type TextProvider, type TextProviderForm } from '../../../../api/textProviders'
+import { enableTextProvider, listTextProviders, saveTextProvider, type TextModelSettings, type TextProvider, type TextProviderForm } from '../../../../api/textProviders'
+import { cleanSettings, parseModels, toggleValue, type ToggleValue } from './textSettings'
 
 const empty: TextProviderForm = {
   name: 'DeepSeek',
   base: 'https://api.deepseek.com/v1',
   models: ['deepseek-chat'],
   key: '',
+  settings: {},
+  modelSettings: {},
 }
 
 export function useTextProviders() {
@@ -51,7 +54,7 @@ export function useTextProviders() {
 
   function edit(item: TextProvider) {
     setEditing(item.id)
-    setForm({ name: item.name, base: item.base, models: [...item.models], key: '' })
+    setForm({ name: item.name, base: item.base, models: [...item.models], key: '', settings: { ...item.settings }, modelSettings: { ...item.modelSettings } })
     setModelsText(item.models.join(', '))
     setOpen(true)
     setError('')
@@ -68,7 +71,7 @@ export function useTextProviders() {
 
   async function save() {
     if (busy) return
-    const models = modelsText.split(',').map((model) => model.trim()).filter(Boolean)
+    const models = parseModels(modelsText)
     if (!form.name.trim() || !form.base.trim() || models.length === 0) {
       setError('请填写服务商名称、API 地址和至少一个模型 ID')
       return
@@ -77,7 +80,9 @@ export function useTextProviders() {
     setError('')
     setMessage('')
     try {
-      const result = await saveTextProvider(editing, { ...form, models })
+      // 只提交当前模型列表中的型号覆盖，并去掉空字段；未配置的保持原有按地址推断的调用方式。
+      const modelSettings = Object.fromEntries(models.map(model => [model, cleanSettings(form.modelSettings[model])]).filter(([, value]) => Object.keys(value as TextModelSettings).length > 0))
+      const result = await saveTextProvider(editing, { ...form, models, settings: cleanSettings(form.settings), modelSettings })
       setItems((previous) => editing ? previous.map((item) => item.id === editing ? result : item) : [...previous, result])
       setOpen(false)
       setForm(empty)
@@ -110,5 +115,22 @@ export function useTextProviders() {
     setModelsText((value) => value.split(',').map((part) => part.trim()).filter(Boolean).includes(model) ? value : `${value.trim()}${value.trim() ? ', ' : ''}${model}`)
   }
 
-  return { items, availableModels, form, modelsText, setModelsText, addModel, editing, open, loading, busy, error, message, change, create, edit, close, save, toggle }
+  // 服务商默认（系列 / 协议 / 网关）与按型号覆盖（系列、协议、能力、思考参数）。
+  function changeDefault(field: keyof TextModelSettings, value: string) {
+    setForm((previous) => ({ ...previous, settings: { ...previous.settings, [field]: value || undefined } }))
+  }
+  function changeModel(model: string, field: keyof TextModelSettings, value: string) {
+    setForm((previous) => {
+      const current = { ...previous.modelSettings[model] }
+      if (field === 'tools' || field === 'vision') current[field] = toggleValue(value as ToggleValue)
+      else if (field === 'thinkingBudget') current.thinkingBudget = Number(value) || undefined
+      else (current as Record<string, unknown>)[field] = value || undefined
+      // 思考预算只用于 enabled 模式；换成其他模式时清除，避免保存时被后端判为无效配置。
+      if (field === 'thinking' && value !== 'enabled') delete current.thinkingBudget
+      return { ...previous, modelSettings: { ...previous.modelSettings, [model]: current } }
+    })
+  }
+  const formModels = parseModels(modelsText)
+
+  return { items, availableModels, form, modelsText, setModelsText, addModel, editing, open, loading, busy, error, message, change, create, edit, close, save, toggle, changeDefault, changeModel, formModels }
 }

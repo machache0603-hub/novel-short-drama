@@ -98,6 +98,40 @@ func selfContext(ctx context.Context) context.Context {
 }
 func newID() string                    { var b [16]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 func copyThread(t ThreadDTO) ThreadDTO { t.Messages = append([]MessageDTO{}, t.Messages...); return t }
+
+// publicThread 返回给浏览器的对话：续轮状态只在服务器使用，不随消息返回。
+func publicThread(t ThreadDTO) ThreadDTO {
+	t = copyThread(t)
+	for i := range t.Messages {
+		t.Messages[i].State = nil
+	}
+	return t
+}
+
+// 单个对话保存的续轮状态总量上限；超出时先清除较早消息的状态（之后按正文与工具调用重建）。
+const maxThreadStateBytes = 4 << 20
+
+// pruneState 只为仍可能进入模型历史的最近六个用户轮次保留续轮状态。
+func pruneState(t *ThreadDTO) {
+	starts := []int{}
+	for i, m := range t.Messages {
+		if m.Role == "user" {
+			starts = append(starts, i)
+		}
+	}
+	keepFrom := 0
+	if len(starts) > 6 {
+		keepFrom = starts[len(starts)-6]
+	}
+	total := 0
+	for i := len(t.Messages) - 1; i >= 0; i-- {
+		if i < keepFrom || total+len(t.Messages[i].State) > maxThreadStateBytes {
+			t.Messages[i].State = nil
+			continue
+		}
+		total += len(t.Messages[i].State)
+	}
+}
 func bounded(text string, n int) string {
 	runes := []rune(text)
 	if len(runes) > n {
@@ -277,7 +311,8 @@ func (s *service) Get(ctx context.Context, id string) (ThreadDTO, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.get(ctx, uid, id)
+	t, err := s.get(ctx, uid, id)
+	return publicThread(t), err
 }
 func trimThread(t *ThreadDTO) {
 	if len(t.Messages) > 200 {
@@ -297,6 +332,7 @@ func (s *service) put(ctx context.Context, uid int64, t ThreadDTO) error {
 	}
 	t.UpdatedAt = time.Now().UTC()
 	trimThread(&t)
+	pruneState(&t)
 	for i := range state.Threads {
 		if state.Threads[i].ID == t.ID {
 			// 运行中的副本不知道期间的撤销标记和改名，保存时并入，避免被覆盖。
@@ -448,8 +484,9 @@ func (s *service) Catalog(ctx context.Context, page, mode string) (CatalogDTO, e
 	if err != nil {
 		return CatalogDTO{}, err
 	}
+	// 管理员白名单只限制网站模型；本人自建模型不受影响（来源由服务器按所有权判断）。
 	if len(settings.Models) > 0 {
-		models = slices.DeleteFunc(models, func(m chat.ModelInfo) bool { return !slices.Contains(settings.Models, m.Ref) })
+		models = slices.DeleteFunc(models, func(m chat.ModelInfo) bool { return m.Source != "user" && !slices.Contains(settings.Models, m.Ref) })
 	}
 	skills, tools, _ := s.registry.enabled(page, mode, settings)
 	available, err := s.engine.AvailableBalance(ctx)
@@ -611,7 +648,7 @@ func history(t ThreadDTO) []chat.Message {
 		if m.Role == "tool" && m.Status == "undone" {
 			content += "\n" + undoneNote
 		}
-		messages = append(messages, chat.Message{Role: m.Role, Content: content, Calls: m.Calls, CallID: m.CallID})
+		messages = append(messages, chat.Message{Role: m.Role, Content: content, Calls: m.Calls, CallID: m.CallID, State: m.State})
 	}
 	return messages
 }
@@ -649,6 +686,8 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 	if req.Mode == "operate" && !model.Capabilities.Tools {
 		return ErrInvalid
 	}
+	// 本人模型使用自己的 Key，不产生本站费用：不受对话费用上限限制。来源取自服务器目录，不信任客户端。
+	personal := model.Source == "user"
 	s.mu.Lock()
 	t, err := s.get(ctx, uid, id)
 	if err != nil {
@@ -670,7 +709,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		s.mu.Unlock()
 		return ErrBusy
 	}
-	if t.CostMicros >= catalog.CostLimitMicros {
+	if !personal && t.CostMicros >= catalog.CostLimitMicros {
 		s.mu.Unlock()
 		return ErrLimit
 	}
@@ -726,7 +765,8 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 			err = saveErr
 			emit(EventDTO{Type: "error", Text: "对话保存失败，请重新加载核对"})
 		}
-		emit(EventDTO{Type: "done", Thread: &t, RunID: active.id})
+		public := publicThread(t)
+		emit(EventDTO{Type: "done", Thread: &public, RunID: active.id})
 	}()
 	settings, err := s.repo.settings(ctx)
 	if err != nil {
@@ -757,7 +797,7 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		if remaining <= 0 {
 			return errs.New(150010, "本轮模型运行已达到5分钟上限")
 		}
-		if t.CostMicros >= settings.CostLimitMicros {
+		if !personal && t.CostMicros >= settings.CostLimitMicros {
 			return ErrLimit
 		}
 		messages := history(t)
@@ -780,13 +820,20 @@ func (s *service) Run(ctx context.Context, id string, req SendReq, emit func(Eve
 		})
 		remaining -= time.Since(started)
 		callCancel()
+		// 每次模型调用独立计费：已结算与待核对分开累计，切换模型或个人模型都不清空之前的费用。
 		t.CostMicros += result.CostMicros
-		t.Pending = t.Pending || result.Pending
+		if result.Pending {
+			t.PendingMicros += result.CostMicros
+		} else {
+			t.SettledMicros += result.CostMicros
+		}
+		t.Pending = t.Pending || result.Pending && result.CostMicros > 0
 		if callErr != nil {
 			return callErr
 		}
 		t.Messages[last].Content = result.Message.Content
 		t.Messages[last].Calls = result.Message.Calls
+		t.Messages[last].State = result.Message.State
 		t.Messages[last].Status = "running"
 		if len(result.Message.Calls) == 0 {
 			t.Messages[last].Status = "done"

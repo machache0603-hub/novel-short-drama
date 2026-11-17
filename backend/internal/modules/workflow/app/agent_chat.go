@@ -19,8 +19,14 @@ func (m *Module) AgentModels(ctx context.Context) ([]chat.ModelInfo, error) {
 	for _, model := range models {
 		info := chat.ModelInfo{Ref: model.Ref, Name: model.Name, Source: model.Source, Capabilities: chat.Capabilities{Tools: true, Vision: true}}
 		if strings.HasPrefix(model.Ref, "route-text:") {
+			// 路由组能力取所有候选的交集：系列与协议给出的能力，再叠加管理员的工具开关。
 			_, targets := m.svc.routeCandidates("text", model.Model)
 			for _, t := range targets {
+				if c, e := ai.ChatFromProvider(textProvider(t, model.Model), nil); e == nil {
+					caps := c.Capabilities()
+					info.Capabilities.Tools = info.Capabilities.Tools && caps.Tools
+					info.Capabilities.Vision = info.Capabilities.Vision && caps.Vision
+				}
 				if t.Price != nil && t.Price.SupportsTools != nil && !*t.Price.SupportsTools {
 					info.Capabilities.Tools = false
 				}
@@ -82,10 +88,12 @@ func (m *Module) AgentStream(ctx context.Context, ref string, req chat.Request, 
 	defer func() { trace.finish(usageOutcome(err), nil, nil, !strings.HasPrefix(ref, "user:")) }()
 	ctx = chat.WithCostCeiling(ctx, ceiling)
 	ctx = meter.WithObserver(ctx, func(u meter.Usage) error {
+		// 以最后一次回执为准：已结算取实际费用；未结算（待核对）取本笔预留报价并标记 Pending，
+		// 由对话分别累计为“已结算”和“待核对”，前端不把预留显示成已扣费用。
 		value := u.ActualCost
+		result.Pending = !u.Settled
 		if !u.Settled {
 			value = u.EstimatedCost
-			result.Pending = true
 		}
 		if v, ok := new(big.Rat).SetString(value); ok {
 			v.Mul(v, big.NewRat(1000000, 1))
@@ -128,7 +136,7 @@ func (m *Module) AgentStream(ctx context.Context, ref string, req chat.Request, 
 				if t.Price != nil {
 					tools = t.Price.SupportsTools
 				}
-				text, tokens, e = invoke(attempt, ai.NewHTTPProvider(t.Base, t.Key, route.model), tools)
+				text, tokens, e = invoke(attempt, textProvider(t, route.model), tools)
 				return e
 			})
 			return text, tokens, e
@@ -140,11 +148,9 @@ func (m *Module) AgentStream(ctx context.Context, ref string, req chat.Request, 
 		result.CostMicros, result.Pending = 0, false
 		return result, err
 	}
-	// 双协议报价取较大的实际请求体，另加 framing；不使用 Token 猜测结算。
+	// 三种协议报价取最大的实际请求体（含工具定义与续轮状态），另加 framing；不使用 Token 猜测结算。
 	req.MaxOutput = 65536
-	open, _ := ai.WireRequest(ctx, req, provider.Name(), false)
-	native, _ := ai.WireRequest(ctx, req, provider.Name(), true)
-	budget := max(len(open), len(native)) + 1024
+	budget := ai.WireBudget(ctx, req, provider.Name()) + 1024
 	_, _, err = (billedText{s: s, provider: provider}).generate(ctx, budget, call)
 	return result, err
 }

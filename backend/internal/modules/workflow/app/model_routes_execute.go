@@ -20,6 +20,13 @@ type routeTarget struct {
 	ID, Name, Base, Key, PublicBase, Protocol, UnitPrice string
 	Price                                                *modelPrice
 	Catalog                                              *contract.CatalogVideoModel
+	// TextSettings 是文本型号生效的系列/协议/网关与能力配置（服务商默认 + 型号覆盖）。
+	TextSettings textSettings
+}
+
+// textProvider 按路由目标的配置构造文本执行器；配置无效时调用即失败，不退回其他协议。
+func textProvider(t routeTarget, model string) AIProvider {
+	return newTextEndpointProvider(textEndpoint{Base: t.Base, Key: t.Key, Model: model, Settings: t.TextSettings})
 }
 
 func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
@@ -33,7 +40,7 @@ func (s *service) routeTarget(g modelRoute, id string) (routeTarget, bool) {
 			if p.ID != id || !p.Enabled || p.Key == "" || !slices.Contains(p.Models, g.Model) {
 				continue
 			}
-			return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Price: priceForModel(p.Prices, g.Model)}, true
+			return routeTarget{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Price: priceForModel(p.Prices, g.Model), TextSettings: p.EffectiveSettings(g.Model)}, true
 		}
 		return routeTarget{}, false
 	}
@@ -313,7 +320,7 @@ func (g routedText) Generate(ctx context.Context, instruction, input string) (ou
 		if e != nil {
 			return e
 		}
-		provider := newHTTPProvider(p.Base, p.Key, g.model)
+		provider := textProvider(p, g.model)
 		output, tokens, err = provider.Generate(attempt, instruction, input)
 		return err
 	})
@@ -326,7 +333,7 @@ func (g routedText) GenerateWithImages(ctx context.Context, instruction, input s
 		if e != nil {
 			return e
 		}
-		provider := newHTTPProvider(p.Base, p.Key, g.model)
+		provider := textProvider(p, g.model)
 		vision, ok := provider.(visionCapable)
 		if !ok {
 			return fmt.Errorf("文本服务商不支持图片输入")

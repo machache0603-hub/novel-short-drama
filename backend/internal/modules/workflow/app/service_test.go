@@ -2,6 +2,7 @@ package app
 
 import (
 	"backend/internal/modules/workflow/internal/task/contract"
+	"backend/internal/modules/workflow/providers/ai"
 	"context"
 	"errors"
 	"log/slog"
@@ -244,18 +245,25 @@ func TestNodeInputFeedsRun(t *testing.T) {
 }
 
 func TestProviderProtocolSelection(t *testing.T) {
-	// Anthropic 官方地址走原生 Messages API,其余走 OpenAI 兼容协议
-	if _, ok := newHTTPProvider("https://api.anthropic.com", "sk-ant-x", "claude-opus-4-8").(*anthropicProvider); !ok {
+	// 未配置协议的旧配置：Anthropic 官方地址走原生 Messages API,其余走 OpenAI 兼容协议
+	protocolOf := func(p AIProvider) ai.Protocol {
+		v, ok := p.(interface{ Protocol() ai.Protocol })
+		if !ok {
+			t.Fatalf("unexpected provider %T", p)
+		}
+		return v.Protocol()
+	}
+	if protocolOf(newHTTPProvider("https://api.anthropic.com", "sk-ant-x", "claude-opus-4-8")) != ai.ProtocolMessages {
 		t.Fatal("anthropic.com 应解析为原生 Anthropic 执行器")
 	}
-	if _, ok := newHTTPProvider("https://api.anthropic.com/v1", "sk-ant-x", "claude-opus-4-8").(*anthropicProvider); !ok {
+	if protocolOf(newHTTPProvider("https://api.anthropic.com/v1", "sk-ant-x", "claude-opus-4-8")) != ai.ProtocolMessages {
 		t.Fatal("带 /v1 后缀的 anthropic 地址也应识别")
 	}
-	if _, ok := newHTTPProvider("https://api.deepseek.com/v1", "sk-x", "deepseek-chat").(*openAIProvider); !ok {
+	if protocolOf(newHTTPProvider("https://api.deepseek.com/v1", "sk-x", "deepseek-chat")) != ai.ProtocolChatCompletions {
 		t.Fatal("非 anthropic 地址应解析为 OpenAI 兼容执行器")
 	}
 	// 域名判断不被子串欺骗
-	if _, ok := newHTTPProvider("https://anthropic.com.evil.example/v1", "k", "m").(*openAIProvider); !ok {
+	if protocolOf(newHTTPProvider("https://anthropic.com.evil.example/v1", "k", "m")) != ai.ProtocolChatCompletions {
 		t.Fatal("伪装域名不应被识别为 anthropic")
 	}
 	// /v1 后缀归一化,避免拼出 /v1/v1/messages

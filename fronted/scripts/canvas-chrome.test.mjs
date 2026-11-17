@@ -349,3 +349,61 @@ test('余额推送：解析事件流里的余额，跳过心跳；服务器不�
     assert.equal(await wallet.streamWalletBalance(new AbortController().signal, () => {}), 'unsupported', '旧后端没有推送接口时退回定时读取')
   } finally { globalThis.fetch = original }
 })
+
+test('我的模型：按连接归组，表单校验，系列只预填协议建议，请求带连接与配置且不含明文 Key 回显', () => {
+  const my = load(resolve(root, 'components/Agent/logic/myModels.ts'))
+  const models = [
+    { id: 'm1', ref: 'user:m1', name: '中转 · gpt-6-astra', source: 'user', base: 'https://relay.example.com/v1', model: 'gpt-6-astra', keyMasked: 'sk-1****456', connectionId: 'c1', connectionName: '中转', settings: { family: 'openai', protocol: 'responses', gateway: 'newapi' } },
+    { id: 'm2', ref: 'user:m2', name: '中转 · claude-opus-5-5', source: 'user', base: 'https://relay.example.com/v1', model: 'claude-opus-5-5', keyMasked: 'sk-1****456', connectionId: 'c1', connectionName: '中转', settings: { family: 'anthropic', protocol: 'chat_completions', gateway: 'newapi', tools: false } },
+    { id: 'old', ref: 'user:old', name: '旧模型', source: 'user', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat', keyMasked: 'sk-a****xyz' },
+    { ref: 'route-text:x', name: '网站模型', source: 'platform' },
+  ]
+  const connections = my.groupConnections(models)
+  assert.deepEqual(connections.map(c => [c.id, c.name, c.gateway, c.models.length]), [['c1', '中转', 'newapi', 2], ['old', '旧模型', 'standard', 1]])
+  const form = my.formFromConnection(connections[0])
+  assert.equal(form.key, '', '编辑时 Key 留空表示保持原值，不回显')
+  assert.deepEqual(form.rows.map(r => [r.model, r.family, r.protocol, r.tools]), [['gpt-6-astra', 'openai', 'responses', ''], ['claude-opus-5-5', 'anthropic', 'chat_completions', 'off']])
+  assert.equal(my.validateForm(form), '')
+  assert.match(my.validateForm({ ...form, base: 'http://relay.example.com' }), /https/)
+  assert.match(my.validateForm({ ...my.emptyForm(), name: 'n', base: 'https://x.example.com' }), /API Key/)
+  assert.match(my.validateForm({ ...form, rows: [form.rows[0], { ...form.rows[0] }] }), /不能重复/)
+  const enabled = { ...form.rows[1], thinking: 'enabled', thinkingBudget: '' }
+  assert.match(my.validateForm({ ...form, rows: [form.rows[0], enabled] }), /claude-opus-5-5 选择 enabled 思考时需填写 1024–200000 的思考预算/)
+  assert.equal(my.validateForm({ ...form, rows: [form.rows[0], { ...enabled, thinkingBudget: '2048' }] }), '')
+  assert.equal(my.rowSettings({ ...enabled, thinkingBudget: '2048' }, 'newapi').thinkingBudget, 2048)
+  assert.equal('thinkingBudget' in my.rowSettings({ ...form.rows[1], thinkingBudget: '2048' }, 'newapi'), false, '非 enabled 模式不提交思考预算')
+  assert.deepEqual(['anthropic', 'openai', 'deepseek', 'generic'].map(my.suggestedProtocol), ['messages', 'responses', 'chat_completions', 'chat_completions'])
+  const request = my.rowRequest(form, form.rows[1], 'c1', '')
+  assert.deepEqual(request, { name: '中转 · claude-opus-5-5', base: 'https://relay.example.com/v1', model: 'claude-opus-5-5', key: '', connectionId: 'c1', connectionName: '中转', settings: { family: 'anthropic', protocol: 'chat_completions', gateway: 'newapi', tools: false, vision: undefined, effort: undefined, thinking: undefined } })
+  assert.match(my.PERSONAL_HINT, /不扣本站余额/); assert.doesNotMatch(my.PERSONAL_HINT, /免费/)
+})
+
+test('模型下拉按“网站模型 / 我的模型”分组，没有分组时保持原样', () => {
+  const { groupOptions } = load(resolve(root, 'components/TextModelSelect/logic/groupOptions.ts'))
+  assert.deepEqual(groupOptions([{ ref: 'a', name: 'A' }]), [{ label: '', items: [{ ref: 'a', name: 'A' }] }])
+  const grouped = groupOptions([{ ref: 'a', name: 'A', group: '网站模型' }, { ref: 'u', name: 'U', group: '我的模型' }, { ref: 'b', name: 'B', group: '网站模型' }])
+  assert.deepEqual(grouped.map(g => [g.label, g.items.map(i => i.ref)]), [['网站模型', ['a', 'b']], ['我的模型', ['u']]])
+  const types = load(resolve(root, 'components/Agent/logic/types.ts'))
+  assert.equal(types.modelLabel({ name: '我的', source: 'user', capabilities: { tools: true } }), '我的 · 不扣本站余额')
+  assert.match(types.modelLabel({ name: '站', source: 'platform', capabilities: { tools: false }, inputPrice: '1', outputPrice: '2' }), /仅问答 · 输入 ¥1\/M · 输出 ¥2\/M/)
+})
+
+test('旧个人连接编辑沿用原协议，显式配置优先于地址', () => {
+  const my = load(resolve(root, 'components/Agent/logic/myModels.ts'))
+  const legacy = { id: 'a', source: 'user', name: '旧 Claude', base: 'https://api.anthropic.com/v1', model: 'claude-opus-4-5' }
+  const form = my.formFromConnection(my.groupConnections([legacy])[0])
+  assert.equal(form.rows[0].family, 'anthropic')
+  assert.equal(form.rows[0].protocol, 'messages')
+  assert.deepEqual(my.effectiveModelSettings({ ...legacy, settings: { family: 'generic', protocol: 'chat_completions' } }), { family: 'generic', protocol: 'chat_completions' })
+  assert.deepEqual(my.effectiveModelSettings({ base: 'https://anthropic.com.example.org/v1' }), { family: 'generic', protocol: 'chat_completions' })
+})
+
+test('对话费用兼容旧记录，不将未拆分金额显示为已结算', () => {
+  const cost = agentTypes.conversationCosts
+  assert.deepEqual(cost(null), { settled: 0, pending: 0, unknown: 0 })
+  assert.deepEqual(cost({ costMicros: 100, pending: false }), { settled: 100, pending: 0, unknown: 0 })
+  assert.deepEqual(cost({ costMicros: 100, pending: true }), { settled: 0, pending: 0, unknown: 100 })
+  assert.deepEqual(cost({ costMicros: 130, pending: true, settledMicros: 10, pendingMicros: 20 }), { settled: 10, pending: 20, unknown: 100 })
+  assert.deepEqual(cost({ costMicros: 30, pending: true, settledMicros: 10, pendingMicros: 20 }), { settled: 10, pending: 20, unknown: 0 })
+  assert.deepEqual(cost({ costMicros: 110, pending: false, settledMicros: 10 }), { settled: 110, pending: 0, unknown: 0 })
+})

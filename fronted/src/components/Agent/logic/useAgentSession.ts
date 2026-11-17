@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { AgentSendError, agentCatalog, agentToolResult, createAgentThread, deleteAgentThread, getAgentThread, listAgentThreads, markAgentUndone, renameAgentThread, stopAgent, streamAgent, type AgentCall, type AgentCatalog, type AgentEvent, type AgentThread } from '../../../api/agent'
 import { isAdminView } from '../../../utils/adminView'
 import { useBalanceFeed } from '../../../hooks/useBalanceFeed'
-import { agentExamples, isPreview, modelLabel, type AgentRegistration, type ToolCard } from './types'
+import { agentExamples, conversationCosts, isPreview, modelLabel, type AgentRegistration, type ToolCard } from './types'
 import { stepView, toolResultSummary } from './steps'
 import { AGENT_OPEN_EVENT } from './agentEvents'
 import { cardStatusText, commandLines, recordStatusText, summarizePreview, type ChangeRecordView, type PreviewView } from './preview'
@@ -11,6 +11,11 @@ import { conversationRows, endsInterrupted, toolOutcomes, CONTINUE_PROMPT, type 
 import { appendLiveCall, appendLiveText, liveSegments, type LiveItem } from './liveTurn'
 import { errorText, isLimitCode, toolErrorText, CANVAS_CODE, LIMIT_CODES, type AgentNotice } from './notice'
 import { budgetHint, inputBudget } from './inputBudget'
+import { useMyModels } from './useMyModels'
+import { PERSONAL_HINT } from './myModels'
+
+// 模型菜单里打开“我的模型”管理的特殊选项（不是模型引用）。
+export const MANAGE_MODELS = '__manage_my_models__'
 import { filterThreadsByTitle, foreignThread, groupThreads, threadCanvasLabel } from './threads'
 
 const DOCKED_KEY = 'mojian-agent-docked', DOCK_WIDTH_KEY = 'mojian-agent-dock-width', FLOAT_KEY = 'mojian-agent-float', SIDEBAR_KEY = 'mojian-agent-sidebar', SIDEBAR_WIDTH_KEY = 'mojian-agent-sidebar-width'
@@ -58,6 +63,8 @@ export function useAgentSession(registration: AgentRegistration) {
       setCatalogAvailable(next.available === undefined ? null : Number(next.available))
     } catch (e) { setNotice({ kind: 'info', text: errorText(e, '助手加载失败') }) }
   }, [])
+  // 我的模型保存后刷新模型菜单并选中刚保存的模型（模型来源与费用归属仍由服务器判断）。
+  const myModels = useMyModels(ref => { if (ref) setModel(ref); void load() })
   const toggle = useCallback(() => { setOpened(value => !value); void load() }, [load])
   const open = useCallback(() => { setOpened(true); void load() }, [load])
   function setDocked(value: boolean) { setDockedState(value); writePreference(DOCKED_KEY, value ? '1' : null) }
@@ -207,15 +214,19 @@ export function useAgentSession(registration: AgentRegistration) {
     }
   }
   const chosenModel = catalog?.models.find(item => item.ref === model)
-  const modelOptions = catalog?.models.map(item => ({ ref: item.ref, name: modelLabel(item) })) ?? []
+  // 模型菜单分“网站模型 / 我的模型”；管理员代看时使用管理员本人的模型，不提供管理入口（被查看用户的数据只读）。
+  const modelOptions = [...(catalog?.models.map(item => ({ ref: item.ref, name: modelLabel(item), group: item.source === 'user' ? '我的模型' : '网站模型' })) ?? []),
+    ...(isAdminView() ? [] : [{ ref: MANAGE_MODELS, name: '＋ 管理我的模型…', group: '我的模型' }])]
+  const personalModel = chosenModel?.source === 'user'
   const canOperate=!registration.readOnlyReason&&!!chosenModel?.capabilities.tools
   const pendingConfirmation=cards.some(card=>card.status==='preview')
   const visibleMessages=thread?.messages.filter(message=>message.role!=='tool')??[]
-  function selectModel(ref:string) { setModel(ref);if(!catalog?.models.find(item=>item.ref===ref)?.capabilities.tools)setMode('ask') }
+  function selectModel(ref:string) { if (ref === MANAGE_MODELS) { if (!isAdminView()) myModels.show(); return } setModel(ref);if(!catalog?.models.find(item=>item.ref===ref)?.capabilities.tools)setMode('ask') }
   const available = !isAdminView() && feed.balance ? Number(feed.balance.available) : catalogAvailable
   const noBalance = chosenModel?.source !== 'user' && available !== null && available <= 0
   const costLimit = catalog?.costLimitMicros ?? 0, threadCost = thread?.costMicros ?? 0
-  const atCostLimit = !!thread && costLimit > 0 && threadCost >= costLimit
+  // 对话费用上限只约束网站模型；我的模型不产生本站费用，不受限制（服务器同样按来源判断）。
+  const atCostLimit = !!thread && !personalModel && costLimit > 0 && threadCost >= costLimit
   const budget = inputBudget(input)
   const canSend = !!model && !!input.trim() && !busy && !noBalance && !budget.over && !foreign && !atCostLimit
   async function send(content = input, modeOverride?: string) {
@@ -293,6 +304,7 @@ export function useAgentSession(registration: AgentRegistration) {
   // Esc 一次只关最上面的一层：删除确认 → @ 引用菜单 → 对话历史 / 更多菜单 → 展开的步骤 → 面板。
   function escape() {
     if (!opened) return
+    if (myModels.open) { if (myModels.form) myModels.cancelForm(); else myModels.hide(); return }
     if (confirmDelete) { cancelDelete(); return }
     if (mentions.length) { setMentionClosed(input); return }
     if (historyOpen) { setHistoryOpen(false); return }
@@ -391,7 +403,10 @@ export function useAgentSession(registration: AgentRegistration) {
     if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
   }
   // 费用：本对话累计与上限；到 80% 变色提醒，到上限后只能新建对话。
-  const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 ¥${(threadCost/1000000).toFixed(6)}${costLimit?` / 上限 ¥${(costLimit/1000000).toFixed(2)}`:''}${thread?.pending?'（含待核对预留）':''}`
+  // 已结算与待核对分开显示：待核对是缺少真实用量或超出报价时保留的预留金额，不是已扣费用。
+  const { pending: pendingCost, settled: settledCost, unknown: legacyCost } = conversationCosts(thread)
+  const yuan = (micros: number) => (micros / 1000000).toFixed(6)
+  const costLabel=`${isAdminView()?'管理员本人费用 · ':''}本次对话 已结算 ¥${yuan(settledCost)}${pendingCost > 0 ? ` · 待核对 ¥${yuan(pendingCost)}` : ''}${legacyCost > 0 ? ` · 历史未拆分 ¥${yuan(legacyCost)}` : ''}${costLimit?` / 上限 ¥${(costLimit/1000000).toFixed(2)}`:''}${personalModel ? ' · 我的模型不扣本站余额' : ''}`
   const costWarn = costLimit > 0 && threadCost >= costLimit * 0.8
   const composerHint = budget.over || budget.near ? budgetHint(budget) : foreign ? '其他画布的对话只能查看' : atCostLimit ? '本对话已达费用上限，请新建对话' : noBalance ? '余额不足' : 'Enter 发送 · Shift+Enter 换行 · @ 引用任务'
   const hintWarn = budget.over || atCostLimit || noBalance
@@ -447,7 +462,7 @@ export function useAgentSession(registration: AgentRegistration) {
   const threadView = { loaded: threads !== null, query: threadQuery, searching: !!query && searchResults?.query !== query,
     results: query ? searchResults?.query === query ? searchResults.list : filterThreadsByTitle(allThreads, query) : null,
     current: groups.current, other: groups.other, count: allThreads.length, limit: threadLimit, nearLimit: allThreads.length >= threadLimit - 10, currentCanvas }
-  return { opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, liveView, rows, thinking, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? modelLabel(chosenModel) : '请选择文本模型', historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, reset, input, setInput, busy, notice: shownNotice, noticeContinue, noticeNew, noticeDismissible, dismissNotice, foreignInfo, openOriginCanvas, mode, setMode, context, setContext, cards, canSend, noBalance, composerHint, hintWarn, costWarn, send, stop, decide, undo, repreview, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
+  return { opened, docked, setDocked, edges: docked ? [] : FLOAT_EDGES, resetPlace, sidebarOpen, toggleSidebar, sidebar: { width: sidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }, resizeSidebar, sidebarByKey, resetSidebarWidth, startDrag, moveByKey, resizeByKey, continueTurn, toggle, close, examples, liveView, rows, thinking, openStep, toggleStep, canLocate, hoverPreview, locatePreview, threadTitle, modelName: chosenModel?.name ?? '', modelTitle: chosenModel ? `${modelLabel(chosenModel)}${personalModel ? `。${PERSONAL_HINT}` : ''}` : '请选择文本模型', myModels, personalModel, historyOpen, toggleHistory, closeHistory, catalog, model, modelOptions, setModel:selectModel, thread, threads, history, openThread, reset, input, setInput, busy, notice: shownNotice, noticeContinue, noticeNew, noticeDismissible, dismissNotice, foreignInfo, openOriginCanvas, mode, setMode, context, setContext, cards, canSend, noBalance, composerHint, hintWarn, costWarn, send, stop, decide, undo, repreview, onKey,onPanelKey, resize, mentions,mentionItems, mentionActive, pickMention, setMentionActive,costLabel,launcherHidden,menuOpen,setMenuOpen,hideLauncher,showLauncher,canOperate,pendingConfirmation,visibleMessages,
     showJump, jumpToLatest, onMessagesScroll, threadView, threadQuery, changeThreadQuery, searchKey, renaming, startRename, setRenameTitle, commitRename, renameKey, confirmDelete, askDelete, cancelDelete, removeThread, canvasLabel: threadCanvasLabel,
     setPanel: (el: HTMLElement | null) => { panel.current = el; if (el) applyGeometry(el) }, setMessages: (el: HTMLDivElement | null) => { messages.current = el }, setInputEl: (el: HTMLTextAreaElement | null) => { inputEl.current = el } }
 }

@@ -1,4 +1,4 @@
-import type { AgentCall } from '../../../api/agent'
+import type { AgentCall, AgentThread } from '../../../api/agent'
 // nodeIds：预览涉及的已有任务（不含新建），用于悬停高亮和“在画布上定位”。
 export interface AgentPreview { lines: string[]; destructiveCount: number; nodeIds?: string[]; apply: (confirmedLargeDelete: boolean) => Promise<{ undoId: string }>; undo: (id: string) => void }
 export interface AgentScreenRect { left: number; top: number; right: number; bottom: number }
@@ -34,4 +34,14 @@ export function agentExamples(mode: string, selectionCount: number) {
   if (selectionCount <= 0) return base
   return [mode === 'operate' ? `把选中的 ${selectionCount} 个任务整理并分组` : `分析选中的 ${selectionCount} 个任务`, ...base.slice(0, 3)]
 }
-export function modelLabel(model: import('../../../api/agent').AgentModel) { return `${model.name}${model.capabilities.tools ? '' : ' · 仅问答'}${model.source === 'user' ? ' · 自建免费' : ` · 输入 ¥${model.inputPrice || '未定价'}/M · 输出 ¥${model.outputPrice || '未定价'}/M`}` }
+export function modelLabel(model: import('../../../api/agent').AgentModel) { return `${model.name}${model.capabilities.tools ? '' : ' · 仅问答'}${model.source === 'user' ? ' · 不扣本站余额' : ` · 输入 ¥${model.inputPrice || '未定价'}/M · 输出 ¥${model.outputPrice || '未定价'}/M`}` }
+
+// 旧对话只有合计与 pending 标记，不能把其中无法拆分的金额认作已结算。
+export function conversationCosts(thread?: Pick<AgentThread, 'costMicros' | 'pending' | 'settledMicros' | 'pendingMicros'> | null) {
+  const total = Math.max(0, thread?.costMicros ?? 0)
+  const pending = Math.min(total, Math.max(0, thread?.pendingMicros ?? 0))
+  let settled = Math.min(total - pending, Math.max(0, thread?.settledMicros ?? 0))
+  let unknown = total - pending - settled
+  if (!thread?.pending) { settled += unknown; unknown = 0 }
+  return { settled, pending, unknown }
+}

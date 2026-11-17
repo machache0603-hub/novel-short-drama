@@ -1,0 +1,45 @@
+/* “我的模型”：覆盖在助手面板内的管理层，窄面板下字段单列排布 */
+.overlay {
+  position: absolute; inset: 0; z-index: 8;
+  display: flex; flex-direction: column;
+  background: var(--a-bg); border-radius: inherit;
+  color: var(--a-ink);
+}
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: 52px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--a-line); }
+.head strong { font-size: 14px; }
+.close { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--a-ink-2); }
+.close:hover:not(:disabled) { background: var(--a-soft); color: var(--a-ink); }
+.close svg { width: 16px; height: 16px; }
+.hint { flex: none; margin: 10px 16px 0; color: var(--a-ink-3); font-size: 11.5px; line-height: 1.6; }
+.error { flex: none; margin: 8px 16px 0; padding: 7px 10px; border-radius: 8px; color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); font-size: 12px; }
+.body { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; padding: 12px 16px 16px; overflow: auto; }
+.empty { margin: 8px 0; color: var(--a-ink-3); font-size: 12.5px; line-height: 1.7; }
+.list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.connection { padding: 10px 12px; border: 1px solid var(--a-line); border-radius: 12px; }
+.connectionHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.connectionHead > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.connectionHead b { font-weight: 600; font-size: 13px; }
+.connectionHead small { overflow: hidden; color: var(--a-ink-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.actions { display: inline-flex; gap: 6px; flex: none; }
+.actions button, .footer button, .secondary, .remove { height: 28px; padding: 0 10px; border: 1px solid var(--a-line); border-radius: 8px; background: transparent; color: var(--a-ink-2); font-size: 12px; }
+.actions button:hover:not(:disabled), .footer button:hover:not(:disabled), .secondary:hover, .remove:hover { color: var(--a-ink); background: var(--a-soft); }
+.actions .danger { border-color: transparent; color: #fff; background: var(--red); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { display: inline-flex; flex-direction: column; padding: 4px 8px; border-radius: 8px; background: var(--a-soft); font: 12px var(--mono); }
+.chip small { color: var(--a-ink-3); font: 10.5px var(--font, inherit); }
+.primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: flex-start; height: 32px; padding: 0 14px; border: 0; border-radius: 9px; color: var(--a-on-primary); background: var(--a-primary); font-weight: 500; }
+.primary svg, .secondary svg { width: 14px; height: 14px; }
+.primary:disabled { opacity: .6; cursor: default; }
+.secondary { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; }
+.field > span { color: var(--a-ink-2); }
+.field input, .field select { height: 32px; min-width: 0; padding: 0 9px; border: 1px solid var(--a-line); border-radius: 8px; background: var(--a-bg); color: var(--a-ink); font: inherit; font-size: 12.5px; }
+.field input:focus-visible, .field select:focus-visible { outline: none; border-color: color-mix(in srgb, var(--a-ink) 34%, transparent); }
+.rows { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--a-line); border-radius: 12px; }
+.row legend { padding: 0 4px; color: var(--a-ink-3); font-size: 11px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.remove { align-self: flex-start; }
+.note { margin: 0; color: var(--a-ink-3); font-size: 11.5px; line-height: 1.6; }
+.footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.footer .primary { align-self: auto; }

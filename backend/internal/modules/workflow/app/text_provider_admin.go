@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"backend/internal/modules/workflow/providers/ai"
 	"backend/internal/pkg/response"
 )
 
@@ -21,6 +22,36 @@ type textProviderView struct {
 	Models    []string `json:"models"`
 	Enabled   bool     `json:"enabled"`
 	KeyMasked string   `json:"keyMasked"`
+	// 服务商默认的系列/协议/网关与按型号覆盖；未配置时保持原有按地址推断的调用方式。
+	Settings      ai.Settings            `json:"settings"`
+	ModelSettings map[string]ai.Settings `json:"modelSettings,omitempty"`
+	// 每个型号实际生效的协议与能力（含默认推断），供后台展示核对。
+	Effective map[string]textModelEffective `json:"effective,omitempty"`
+}
+
+type textModelEffective struct {
+	Family   ai.Family   `json:"family"`
+	Protocol ai.Protocol `json:"protocol"`
+	Tools    bool        `json:"tools"`
+	Vision   bool        `json:"vision"`
+	Error    string      `json:"error,omitempty"`
+}
+
+// validateTextSettings 校验服务商默认与型号覆盖；型号覆盖只能针对已填写的模型 ID。
+func validateTextSettings(p managedTextProvider) error {
+	if err := p.Settings.Validate(); err != nil {
+		return err
+	}
+	for model, settings := range p.ModelSettings {
+		if !slices.Contains(p.Models, model) {
+			return fmt.Errorf("型号配置 %s 不在模型 ID 列表中", model)
+		}
+		if err := p.EffectiveSettings(model).Validate(); err != nil {
+			return fmt.Errorf("%s：%w", model, err)
+		}
+		_ = settings
+	}
+	return nil
 }
 
 type textProviderRegistry struct {
@@ -33,7 +64,7 @@ type textProviderRegistry struct {
 func (r *textProviderRegistry) syncModelsLocked() {
 	items := make([]managedPlatform, 0, len(r.managed))
 	for _, p := range r.managed {
-		items = append(items, managedPlatform{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Models: append([]string{}, p.Models...), Enabled: p.Enabled})
+		items = append(items, managedPlatform{ID: p.ID, Name: p.Name, Base: p.Base, Key: p.Key, Models: append([]string{}, p.Models...), Enabled: p.Enabled, Settings: p.Settings, ModelSettings: p.ModelSettings})
 	}
 	r.models.SetManagedPlatforms(items)
 }
@@ -49,7 +80,20 @@ func (r *textProviderRegistry) adminList() []textProviderView {
 }
 
 func textProviderDTO(p managedTextProvider) textProviderView {
-	return textProviderView{ID: p.ID, Name: p.Name, Base: p.Base, Models: append([]string{}, p.Models...), Enabled: p.Enabled, KeyMasked: maskKey(p.Key)}
+	view := textProviderView{ID: p.ID, Name: p.Name, Base: p.Base, Models: append([]string{}, p.Models...), Enabled: p.Enabled, KeyMasked: maskKey(p.Key), Settings: p.Settings, ModelSettings: p.ModelSettings, Effective: map[string]textModelEffective{}}
+	registry := ai.NewDefaultRegistry()
+	for _, model := range p.Models {
+		ep := ai.Endpoint{Base: p.Base, Model: model, Settings: p.EffectiveSettings(model)}
+		effective := textModelEffective{Family: ai.ResolveFamily(ep), Protocol: ai.ResolveProtocol(ep)}
+		if provider, err := registry.Provider(ep); err != nil {
+			effective.Error = err.Error()
+		} else {
+			caps := provider.Capabilities()
+			effective.Tools, effective.Vision = caps.Tools, caps.Vision
+		}
+		view.Effective[model] = effective
+	}
+	return view
 }
 
 func (r *textProviderRegistry) saveManaged(ctx context.Context, id string, p managedTextProvider) (textProviderView, error) {
@@ -78,6 +122,14 @@ func (r *textProviderRegistry) saveManaged(ctx context.Context, id string, p man
 		return textProviderView{}, fmt.Errorf("请至少填写一个模型 ID")
 	}
 	p.Models = modelsList
+	for model := range p.ModelSettings {
+		if !seen[model] {
+			delete(p.ModelSettings, model)
+		}
+	}
+	if err := validateTextSettings(p); err != nil {
+		return textProviderView{}, err
+	}
 	// Prices are only editable through the validated, revision-checked price API.
 	p.Prices = nil
 	next := append([]managedTextProvider{}, r.managed...)

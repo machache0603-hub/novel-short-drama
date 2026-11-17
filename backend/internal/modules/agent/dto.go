@@ -15,6 +15,9 @@ type MessageDTO struct {
 	Status    string      `json:"status,omitempty"`
 	Code      int         `json:"code,omitempty"`
 	CreatedAt time.Time   `json:"createdAt"`
+	// State 是上游协议的续轮状态（思考签名、Responses 输出项、reasoning_content），只在服务器保存，
+	// 对外返回对话时一律清除；旧后端读到会忽略。
+	State json.RawMessage `json:"state,omitempty"`
 }
 type ThreadDTO struct {
 	ID       string `json:"id"`
@@ -28,8 +31,11 @@ type ThreadDTO struct {
 	Summary    string       `json:"summary,omitempty"`
 	CostMicros int64        `json:"costMicros"`
 	Pending    bool         `json:"pending"`
-	CreatedAt  time.Time    `json:"createdAt"`
-	UpdatedAt  time.Time    `json:"updatedAt"`
+	// 网站模型费用拆分：已按真实用量结算的金额，与仍按预留报价计入、待核对的金额（CostMicros 为两者之和）。
+	SettledMicros int64     `json:"settledMicros,omitempty"`
+	PendingMicros int64     `json:"pendingMicros,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 	// 以下两项只出现在响应里，不保存：搜索命中的正文片段、新建时自动清理的旧对话数。
 	Match   string `json:"match,omitempty"`
 	Trimmed int    `json:"trimmed,omitempty"`

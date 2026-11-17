@@ -230,14 +230,34 @@ type ModelDTO struct {
 	Base         string                `json:"base,omitempty"`
 	Model        string                `json:"model,omitempty"`
 	KeyMasked    string                `json:"keyMasked,omitempty"`
+	// 仅用户自配置模型：所属连接（同一地址与 Key 下的多个模型）、连接名称与系列/协议/能力配置。
+	ConnectionID   string             `json:"connectionId,omitempty"`
+	ConnectionName string             `json:"connectionName,omitempty"`
+	Settings       *TextModelSettings `json:"settings,omitempty"`
+}
+
+// TextModelSettings 文本模型的系列、接口协议、网关预设、能力覆盖与思考参数（均为可选）。
+type TextModelSettings struct {
+	Family         string `json:"family,omitempty"`
+	Protocol       string `json:"protocol,omitempty"`
+	Gateway        string `json:"gateway,omitempty"`
+	Tools          *bool  `json:"tools,omitempty"`
+	Vision         *bool  `json:"vision,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	Thinking       string `json:"thinking,omitempty"`
+	ThinkingBudget int    `json:"thinkingBudget,omitempty"`
 }
 
 // UserModelReq 新建/更新用户模型请求;更新时 Key 传空表示保持不变。
+// ConnectionID 指向已有连接时，Key 留空沿用该连接的 Key；地址、Key 与网关在同一连接内同步。
 type UserModelReq struct {
-	Name  string `json:"name"`
-	Base  string `json:"base"`
-	Model string `json:"model"`
-	Key   string `json:"key"`
+	Name           string             `json:"name"`
+	Base           string             `json:"base"`
+	Model          string             `json:"model"`
+	Key            string             `json:"key"`
+	ConnectionID   string             `json:"connectionId,omitempty"`
+	ConnectionName string             `json:"connectionName,omitempty"`
+	Settings       *TextModelSettings `json:"settings,omitempty"`
 }
 
 // VideoModelDTO 可选视频模型(key 打码后返回)。

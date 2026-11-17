@@ -37,3 +37,13 @@
 
 .suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .form .suggestions button { min-height: 26px; padding: 0 10px; border-style: dashed; font-family: var(--mono); font-size: 12px; box-shadow: none; }
+
+/* 服务商默认与按型号覆盖：系列、协议、网关、能力与思考参数（限定在 .form 下，覆盖 .form fieldset/label 的默认间距） */
+.form .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; margin: 12px 0 6px; }
+.form .settings label, .form .modelSettings label { margin: 0; }
+.form .settings + small { margin-bottom: 6px; }
+.form .modelSettings { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px 12px; margin: 10px 0 0; padding: 8px 14px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.form .modelSettings legend { padding: 0 6px; color: var(--ink); font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.tags small { margin-left: 6px; color: var(--ink-3); font-size: 11px; }
+.tags [data-error=true] { color: var(--red-ink); background: var(--red-weak); }
+.tags [data-error=true] small { color: inherit; }

@@ -26,18 +26,32 @@ type PlatformAI struct {
 	Key    string   // API Key,为空时该服务商的模型拒绝执行
 	Models []string // 模型 id 列表
 	Legacy bool     // 单服务商写法:模型引用沿用旧格式 platform:<model>
+	// 可选的服务商默认系列/协议/网关与按型号覆盖；未配置时保持原有调用方式。
+	Settings      ai.Settings
+	ModelSettings map[string]ai.Settings
+}
+
+// EffectiveSettings 返回某型号生效的配置：服务商默认 + 型号覆盖。
+func (p PlatformAI) EffectiveSettings(model string) ai.Settings {
+	return p.Settings.Merge(p.ModelSettings[model])
 }
 
 // ManagedPlatform is an administrator-managed text provider. It is kept
 // separate from PlatformAI so the existing environment-based configuration
 // remains source-compatible and keeps its legacy model references.
 type ManagedPlatform struct {
-	ID      string
-	Name    string
-	Base    string
-	Key     string
-	Models  []string
-	Enabled bool
+	ID            string
+	Name          string
+	Base          string
+	Key           string
+	Models        []string
+	Enabled       bool
+	Settings      ai.Settings
+	ModelSettings map[string]ai.Settings
+}
+
+func (p ManagedPlatform) platform() PlatformAI {
+	return PlatformAI{Name: p.Name, Base: p.Base, Key: p.Key, Models: p.Models, Settings: p.Settings, ModelSettings: p.ModelSettings}
 }
 
 // UserModel 用户自配置的模型(key 明文只存本地数据文件,接口返回时打码)。
@@ -48,6 +62,47 @@ type UserModel struct {
 	Base    string `json:"base"`
 	Model   string `json:"model"`
 	Key     string `json:"key"`
+	// 同一地址与 Key 下的多个模型共用一个连接；旧记录为空，视为独立连接。
+	ConnectionID   string      `json:"connectionId,omitempty"`
+	ConnectionName string      `json:"connectionName,omitempty"`
+	Settings       ai.Settings `json:"settings,omitempty"`
+}
+
+// connection 返回记录所属连接；旧记录以自身编号作为连接。
+func (u UserModel) connection() string {
+	if u.ConnectionID != "" {
+		return u.ConnectionID
+	}
+	return u.ID
+}
+
+func (u UserModel) dto() domain.ModelDTO {
+	settings := settingsDTO(u.Settings)
+	name := u.ConnectionName
+	if name == "" {
+		name = u.Name
+	}
+	return domain.ModelDTO{
+		ID: u.ID, Ref: "user:" + u.ID, Name: u.Name, Source: "user",
+		Base: u.Base, Model: u.Model, KeyMasked: MaskKey(u.Key),
+		ConnectionID: u.connection(), ConnectionName: name, Settings: &settings,
+	}
+}
+
+func settingsDTO(s ai.Settings) domain.TextModelSettings {
+	return domain.TextModelSettings{Family: string(s.Family), Protocol: string(s.Protocol), Gateway: string(s.Gateway), Tools: s.Tools, Vision: s.Vision, Effort: s.Effort, Thinking: s.Thinking, ThinkingBudget: s.ThinkingBudget}
+}
+
+// SettingsFromDTO 转换并校验请求中的模型配置；nil 表示不修改（新建时为空配置）。
+func SettingsFromDTO(v *domain.TextModelSettings) (ai.Settings, error) {
+	if v == nil {
+		return ai.Settings{}, nil
+	}
+	s := ai.Settings{Family: ai.Family(strings.TrimSpace(v.Family)), Protocol: ai.Protocol(strings.TrimSpace(v.Protocol)), Gateway: ai.Gateway(strings.TrimSpace(v.Gateway)), Tools: v.Tools, Vision: v.Vision, Effort: strings.TrimSpace(v.Effort), Thinking: strings.TrimSpace(v.Thinking), ThinkingBudget: v.ThinkingBudget}
+	if err := s.Validate(); err != nil {
+		return ai.Settings{}, fmt.Errorf("%w: %v", domain.ErrInvalidModel, err)
+	}
+	return s, nil
 }
 
 // UserModelStore 用户自配置模型的持久化接口;文件与 PostgreSQL 两种实现。
@@ -117,7 +172,7 @@ func NewPGUserModelStore(pool *pgxpool.Pool, ownerIDs ...int64) *PGUserModelStor
 
 func (s *PGUserModelStore) Load() ([]UserModel, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`SELECT user_id, model_id, name, base, model, api_key FROM user_models ORDER BY id`)
+		`SELECT user_id, model_id, name, base, model, api_key, connection_id, connection_name, settings FROM user_models ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("list user models: %w", err)
 	}
@@ -125,8 +180,14 @@ func (s *PGUserModelStore) Load() ([]UserModel, error) {
 	var users []UserModel
 	for rows.Next() {
 		var u UserModel
-		if err := rows.Scan(&u.OwnerID, &u.ID, &u.Name, &u.Base, &u.Model, &u.Key); err != nil {
+		var settings []byte
+		if err := rows.Scan(&u.OwnerID, &u.ID, &u.Name, &u.Base, &u.Model, &u.Key, &u.ConnectionID, &u.ConnectionName, &settings); err != nil {
 			return nil, fmt.Errorf("scan user model: %w", err)
+		}
+		if len(settings) > 0 {
+			if err := json.Unmarshal(settings, &u.Settings); err != nil {
+				return nil, fmt.Errorf("parse user model settings: %w", err)
+			}
 		}
 		users = append(users, u)
 	}
@@ -150,9 +211,13 @@ func (s *PGUserModelStore) Save(ownerID int64, users []UserModel) error {
 		if u.OwnerID != ownerID {
 			continue
 		}
+		settings, err := json.Marshal(u.Settings)
+		if err != nil {
+			return fmt.Errorf("save user model %s: %w", u.ID, err)
+		}
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO user_models (user_id, model_id, name, base, model, api_key) VALUES ($1, $2, $3, $4, $5, $6)`,
-			u.OwnerID, u.ID, u.Name, u.Base, u.Model, u.Key); err != nil {
+			`INSERT INTO user_models (user_id, model_id, name, base, model, api_key, connection_id, connection_name, settings) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			u.OwnerID, u.ID, u.Name, u.Base, u.Model, u.Key, u.ConnectionID, u.ConnectionName, settings); err != nil {
 			return fmt.Errorf("save user model %s: %w", u.ID, err)
 		}
 	}
@@ -226,35 +291,72 @@ func (r *Registry) List(ownerIDs ...int64) []domain.ModelDTO {
 	}
 	for _, p := range r.managed {
 		if p.Enabled && p.Key != "" {
-			out = append(out, listPlatformModels(PlatformAI{Name: p.Name, Base: p.Base, Key: p.Key, Models: p.Models})...)
+			out = append(out, listPlatformModels(p.platform())...)
 		}
 	}
 	for _, u := range r.Users {
 		if u.OwnerID != ownerID {
 			continue
 		}
-		out = append(out, domain.ModelDTO{
-			ID: u.ID, Ref: "user:" + u.ID, Name: u.Name, Source: "user",
-			Base: u.Base, Model: u.Model, KeyMasked: MaskKey(u.Key),
-		})
+		out = append(out, u.dto())
 	}
 	return out
+}
+
+// connectionLocked 返回本人某连接的一条记录（用于沿用地址、Key 与网关）。
+func (r *Registry) connectionLocked(ownerID int64, connectionID string) (UserModel, bool) {
+	for _, u := range r.Users {
+		if u.OwnerID == ownerID && u.connection() == connectionID {
+			return u, true
+		}
+	}
+	return UserModel{}, false
+}
+
+// syncConnectionLocked 把地址、Key、网关与连接名称同步到同一连接的其他模型。
+func (r *Registry) syncConnectionLocked(source UserModel) {
+	for i := range r.Users {
+		u := &r.Users[i]
+		if u.OwnerID != source.OwnerID || u.ID == source.ID || u.connection() != source.connection() {
+			continue
+		}
+		u.ConnectionID, u.ConnectionName, u.Base, u.Key = source.connection(), source.ConnectionName, source.Base, source.Key
+		u.Settings.Gateway = source.Settings.Gateway
+	}
 }
 
 func (r *Registry) Create(req domain.UserModelReq, ownerIDs ...int64) (domain.ModelDTO, error) {
 	ownerID := ModelOwner(ownerIDs)
 	name, base, model := strings.TrimSpace(req.Name), strings.TrimSpace(req.Base), strings.TrimSpace(req.Model)
-	if name == "" || model == "" || ValidateBase(base) != nil {
+	if name == "" || model == "" || len(model) > 160 || ValidateBase(base) != nil || len([]rune(req.ConnectionName)) > 60 {
 		return domain.ModelDTO{}, domain.ErrInvalidModel
 	}
-	u := UserModel{ID: "m_" + randomHex(4), OwnerID: ownerID, Name: name, Base: base, Model: model, Key: strings.TrimSpace(req.Key)}
+	settings, err := SettingsFromDTO(req.Settings)
+	if err != nil {
+		return domain.ModelDTO{}, err
+	}
+	u := UserModel{ID: "m_" + randomHex(4), OwnerID: ownerID, Name: name, Base: base, Model: model, Key: strings.TrimSpace(req.Key), ConnectionName: strings.TrimSpace(req.ConnectionName), Settings: settings}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if connectionID := strings.TrimSpace(req.ConnectionID); connectionID != "" {
+		// 加入本人已有连接：Key 留空沿用该连接；不能加入别人的连接。
+		existing, ok := r.connectionLocked(ownerID, connectionID)
+		if !ok {
+			return domain.ModelDTO{}, domain.ErrModelNotFound
+		}
+		u.ConnectionID = connectionID
+		if u.Key == "" {
+			u.Key = existing.Key
+		}
+	} else {
+		u.ConnectionID = "c_" + randomHex(6)
+	}
 	r.Users = append(r.Users, u)
+	r.syncConnectionLocked(u)
 	if err := r.persistLocked(ownerID); err != nil {
 		return domain.ModelDTO{}, err
 	}
-	return domain.ModelDTO{ID: u.ID, Ref: "user:" + u.ID, Name: u.Name, Source: "user", Base: u.Base, Model: u.Model, KeyMasked: MaskKey(u.Key)}, nil
+	return u.dto(), nil
 }
 
 // Update 更新用户模型;Key 传空表示保持原值不变。
@@ -264,21 +366,38 @@ func (r *Registry) Update(id string, req domain.UserModelReq, ownerIDs ...int64)
 	if name == "" || model == "" || ValidateBase(base) != nil {
 		return domain.ModelDTO{}, domain.ErrInvalidModel
 	}
+	if len(model) > 160 || len([]rune(req.ConnectionName)) > 60 {
+		return domain.ModelDTO{}, domain.ErrInvalidModel
+	}
+	settings, err := SettingsFromDTO(req.Settings)
+	if err != nil {
+		return domain.ModelDTO{}, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.Users {
 		if r.Users[i].OwnerID != ownerID || r.Users[i].ID != id {
 			continue
 		}
-		r.Users[i].Name, r.Users[i].Base, r.Users[i].Model = name, base, model
+		u := &r.Users[i]
+		u.Name, u.Base, u.Model = name, base, model
 		if k := strings.TrimSpace(req.Key); k != "" {
-			r.Users[i].Key = k
+			u.Key = k
 		}
+		if u.ConnectionID == "" {
+			u.ConnectionID = u.ID
+		}
+		if req.ConnectionName != "" {
+			u.ConnectionName = strings.TrimSpace(req.ConnectionName)
+		}
+		if req.Settings != nil {
+			u.Settings = settings
+		}
+		r.syncConnectionLocked(*u)
 		if err := r.persistLocked(ownerID); err != nil {
 			return domain.ModelDTO{}, err
 		}
-		u := r.Users[i]
-		return domain.ModelDTO{ID: u.ID, Ref: "user:" + u.ID, Name: u.Name, Source: "user", Base: u.Base, Model: u.Model, KeyMasked: MaskKey(u.Key)}, nil
+		return u.dto(), nil
 	}
 	return domain.ModelDTO{}, domain.ErrModelNotFound
 }
@@ -326,7 +445,7 @@ func (r *Registry) Resolve(ref string, ownerIDs ...int64) ai.Provider {
 			if !p.Enabled {
 				continue
 			}
-			platform := PlatformAI{Name: p.Name, Base: p.Base, Key: p.Key, Models: p.Models}
+			platform := p.platform()
 			if name, model, ok := strings.Cut(rest, ":"); ok && name == p.Name && containsModelID(p.Models, model) {
 				return PlatformProviderFor(platform, model)
 			}
@@ -344,7 +463,8 @@ func (r *Registry) Resolve(ref string, ownerIDs ...int64) ai.Provider {
 				if u.Key == "" {
 					return UnavailableModelProvider{}
 				}
-				return ai.NewUserHTTPProvider(u.Base, u.Key, u.Model)
+				// 本人模型：请求由服务器发出，逐次校验公网地址；按所选系列与协议调用。
+				return ai.NewDefaultRegistry().ProviderOrUnavailable(ai.Endpoint{Base: u.Base, Key: u.Key, Model: u.Model, Settings: u.Settings, Public: true})
 			}
 		}
 		return UnavailableModelProvider{}
@@ -375,19 +495,19 @@ func PlatformProviderFor(p PlatformAI, model string) ai.Provider {
 	if p.Key == "" {
 		return UnavailableModelProvider{}
 	}
-	return ai.NewHTTPProvider(p.Base, p.Key, model)
+	return ai.NewDefaultRegistry().ProviderOrUnavailable(ai.Endpoint{Base: p.Base, Key: p.Key, Model: model, Settings: p.EffectiveSettings(model)})
 }
 
 // defaultLocked 默认执行器:第一家配了 Key 的服务商的第一个模型,否则拒绝执行。
 func (r *Registry) defaultLocked() ai.Provider {
 	for _, p := range r.Platforms {
 		if p.Key != "" && len(p.Models) > 0 {
-			return ai.NewHTTPProvider(p.Base, p.Key, p.Models[0])
+			return PlatformProviderFor(p, p.Models[0])
 		}
 	}
 	for _, p := range r.managed {
 		if p.Enabled && p.Key != "" && len(p.Models) > 0 {
-			return ai.NewHTTPProvider(p.Base, p.Key, p.Models[0])
+			return PlatformProviderFor(p.platform(), p.Models[0])
 		}
 	}
 	return UnavailableModelProvider{}
@@ -414,6 +534,12 @@ func cloneManagedPlatforms(items []ManagedPlatform) []ManagedPlatform {
 	for i, p := range items {
 		out[i] = p
 		out[i].Models = append([]string{}, p.Models...)
+		if p.ModelSettings != nil {
+			out[i].ModelSettings = make(map[string]ai.Settings, len(p.ModelSettings))
+			for k, v := range p.ModelSettings {
+				out[i].ModelSettings[k] = v
+			}
+		}
 	}
 	return out
 }

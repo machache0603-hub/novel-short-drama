@@ -92,9 +92,15 @@
 
 文本模型的“模型价格 → 生成与预留上限”增加两项可选配置，按服务商和具体型号保存：
 
-- 最大输出 Token：1–65536 的整数；留空沿用 `AI_MAX_OUTPUT_TOKENS`（默认8192）。原生 Anthropic 未单独设置时保持16000。这个范围是本站配置边界，不代表上游模型均支持该值，管理员须按模型输出限制及输入占用的上下文调整。
-- 输出上限参数：OpenAI 兼容渠道可选 `max_tokens` 或 `max_completion_tokens`，留空使用前者。原生 Anthropic 仅允许 `max_tokens`。
+- 最大输出 Token：1–65536 的整数；留空沿用 `AI_MAX_OUTPUT_TOKENS`（默认8192）。协议为 Anthropic Messages（含未配置协议的 Anthropic 官方地址）且未单独设置时保持16000。这个范围是本站配置边界，不代表上游模型均支持该值，管理员须按模型输出限制及输入占用的上下文调整。
+- 输出上限参数：Chat Completions 渠道可选 `max_tokens` 或 `max_completion_tokens`，留空使用前者；Messages 仅允许 `max_tokens`；Responses 固定发送 `max_output_tokens`，此项不适用。默认值和可选项按该型号实际配置的协议判断（服务商默认协议或按型号覆盖，见 [text-model-adapters.md](text-model-adapters.md)），不再只看地址。
 
 报价与实际请求使用同一份设置，路由切换时一起更换。配置沿用服务商价格 JSON（`maxOutputTokens`、`outputTokenParameter`），无新表或环境变量。用户自建 OpenAI 兼容请求不附加这两个字段，原生 Anthropic 自建请求保持原先必需的16000上限；不改变用户自建模型的计费规则。
+
+### 缓存 Token 计费与按型号协议（2026-11-17）
+
+- Anthropic Messages 的 `input_tokens` 不含缓存部分。原先只统计 `input_tokens`，缓存写入和缓存命中的输入未计入，按 Messages 接入的网站模型会少计费。现在输入合计为 `input + cache_creation + cache_read`，按本站输入单价结算。复现见 `workflow/app/text_protocol_billing_test.go` 的 `TestMessagesProtocolBillsCachedInputTokens`：输入 100 + 缓存写入 10 + 缓存命中 50、输出 30，单价 1/2 元每百万 Token，修复后结算 160×1 + 30×2 = 220 微元；修复前只计 100 个输入，为 160 微元。此前已结算的记录不自动补扣或改写，如需核对，由管理员按使用记录逐笔处理。
+- Chat Completions 与 Responses 的输入用量本身已包含缓存部分，输出用量已包含推理 Token，不重复相加；流式统计以最后一次累计值为准。
+- 同一服务商的不同型号可以配置不同协议，报价封顶时使用的输出上限与实际请求一致，路由切换时随候选一起更换。
 
 上线后由管理员为 deepseek-chat、deepseek-reasoner 设置售价。先用测试账号对实际接入的 deepseek-reasoner 渠道做一次短请求，比较真实用量、实际费用与预留封顶金额，再开放使用；代码测试不代替真实上游行为验证。

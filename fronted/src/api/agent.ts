@@ -4,7 +4,7 @@ import { adminViewAPIPath, isAdminView } from '../utils/adminView'
 export interface AgentCall { id: string; name: string; arguments: Record<string, unknown> }
 export interface AgentMessage { id: string; role: string; content: string; calls?: AgentCall[]; callId?: string; status?: string; code?: number }
 // canvasName 只用于列表显示；match 是搜索命中的正文片段；trimmed 是新建时自动清理的旧对话数。
-export interface AgentThread { id: string; title: string; titleSet?: boolean; canvasId: string; canvasName?: string; model: string; messages: AgentMessage[]; costMicros: number; pending: boolean; updatedAt?: string; match?: string; trimmed?: number }
+export interface AgentThread { id: string; title: string; titleSet?: boolean; canvasId: string; canvasName?: string; model: string; messages: AgentMessage[]; costMicros: number; pending: boolean; settledMicros?: number; pendingMicros?: number; updatedAt?: string; match?: string; trimmed?: number }
 export interface AgentModel { ref: string; name: string; source: string; capabilities: { tools: boolean; vision: boolean; maxContext: number }; inputPrice?: string; outputPrice?: string }
 export interface AgentCatalog { available?: string; models: AgentModel[]; defaultModel: string; costLimitMicros: number; threadLimit?: number; skills: { id: string; title: string }[]; tools: { name: string; risk: string }[] }
 export interface AgentEvent { type: string; runId?: string; text?: string; call?: AgentCall; thread?: AgentThread; risk?: string; code?: number }

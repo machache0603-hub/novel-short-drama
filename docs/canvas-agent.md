@@ -120,6 +120,83 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 
 同时补齐已受理费用错误的事件/消息 `code`，费用不足时不再显示无效“继续”，重开对话仍提供“新建对话”。用户端最终 lint、跳过 prebuild 的构建和 31 项专项测试通过（canvas-chrome 21、agent 10）。既有 Playwright 的完整助手脚本通过，增加 150013 实时与重开检查，并实际点击“打开原画布”，确认加载对应任务且移除其他画布只读提示；桌面 1440×900、手机 440×860，明暗主题、页面身份、非空、无框架覆盖和原页面控制台检查均通过。Browser plugin not available，使用仓库已有 Playwright。新增第二画布的夹具先因缺少列表时间字段、后因停靠模式需先打开对话历史而失败，修正夹具元数据与交互步骤后按原产品断言通过。图片生成中的撤销拦截这一具体条件仍未在浏览器复现，其共用拒绝路径已覆盖。截图与原始日志在系统临时目录 `novel-agent-qa/` 和 `D:/Temp/novel-agent-followup-20261117/`。
 
+## 我的模型、按型号协议与计费修复（2026-11-17）
+
+文本模型接入结构（系列、协议、网关分开配置，`workflow/providers/ai/` 子包）见 [text-model-adapters.md](text-model-adapters.md)。本节只写助手侧的行为。
+
+**我的模型**
+
+- 入口在模型菜单：菜单分“网站模型 / 我的模型”两组，末尾有“＋ 管理我的模型…”。这一项不是模型，选中后打开面板内的“我的模型”层，当前选择保持不变。管理员代看时不提供此入口，代看使用管理员本人的模型、对话和费用，被查看用户的数据只读。
+- 按“连接”管理：一个连接包括名称、API 地址、API Key 和网关（标准 / New API / Sub2API），下面可添加多个模型 ID。每个模型单独选择系列、实际协议、工具与图片开关、思考强度和思考模式；选 enabled（旧版 Claude 固定预算思考）时显示思考预算，须为 1024–200000，否则不能保存；选择系列只会预填建议协议，不会替用户决定。保存后立即选中刚保存的模型；删除连接需要在这一行确认；Esc 先关闭这一层。
+- 沿用原用户模型接口与存储（`/api/workflows/models`，每个模型一条，`connectionId` 归组），引用仍为 `user:<id>`。同一连接的地址、Key 和网关在保存时同步，新加入的模型不带 Key 时沿用该连接已保存的 Key。
+- Key 规则：
+  - 只由本人提交，保存在服务器；接口只返回打码值；编辑时留空表示保持原值。
+  - 前端只在表单内存中持有 Key，不写入 localStorage、sessionStorage 或浏览器缓存。
+  - 不写日志、错误提示、使用记录或聊天正文。
+  - 请求由服务器发出，沿用公网 HTTPS、DNS 逐次校验和同主机重定向规则。
+  - 所有读写按当前已验证用户隔离。
+- 界面标注为“不扣本站余额”，不写“免费”：上游可能按用户自己的 Key 计费。
+
+**本人模型与网站模型的计费路径**
+
+- 网站模型（管理分组 `route-text:*`）：
+  - 先按目录白名单、对话费用上限和余额检查；
+  - 再按候选的有效协议计算输出上限并报价、预留；
+  - 成功后按真实用量结算；
+  - 缺少用量时保留报价，转为待核对。
+- 本人模型（`user:*`）：
+  - 走 `models.Resolve` 直接调用，不经过 `billedText`，不预留、不扣费，费用记 0；余额为 0 时也可以使用；
+  - 不受平台白名单过滤，也不受对话费用上限限制；
+  - 仍保留使用记录（模型、用量、状态），不含凭据和正文；
+  - 服务器按模型目录的真实 `source` 判断，前端改不了来源。
+- 同一对话中切换模型：已产生的网站模型费用保留；切回网站模型后，余额、预留和费用上限照常校验。
+
+**续轮状态**：智能助手对话的 `messages[].state` 保存上一轮协议续接信息，只在同协议、同型号时回传，对话读取接口和结束事件都会清除。详细规则见专题文档。
+
+**计费排查结论**（用户没有给出具体复现，只按代码与模拟上游排查）。以下已确认并修复：
+
+1. **Anthropic Messages 缓存输入漏计**：原先只取 `input_tokens`，缓存写入和命中部分未计费。现在按 `input + cache_creation + cache_read` 计费，复现结果为 160 → 220 微元，见 [admin-model-pricing.md](admin-model-pricing.md)。
+2. **底栏把待核对预留算作已用**：`本次对话 ¥x` 把待核对的预留金额和已结算金额相加显示。对话现在分别累计 `settledMicros` / `pendingMicros`，底栏显示“已结算 ¥x · 待核对 ¥y / 上限 ¥z”；上限仍按两者合计判断，偏保守。
+3. **本人模型被平台规则拦截**：目录白名单把本人模型过滤掉了；对话费用上限在前后端都拦截本人模型。
+4. **多轮工具调用 400 后按不计费退款**：DeepSeek 思考模式未回传 `reasoning_content`，Claude 5.x 未回传 thinking 块。功能上表现为第二轮返回 400，计费上这一轮按“明确拒绝、不计费”退款。
+
+未发现重复预留、重复结算、流式用量重复累加或把预留当作已扣：钱包按 charge id 幂等，`meter` 以最后一次回执为准。用户报告的具体错误仍无法定位，需要模型、路由、对话或扣费编号、预期与实际金额和时间。历史账务没有自动补扣、退款或改写。
+
+**兼容**：
+
+- 新增字段都可省略：`settings`、`modelSettings`、`connectionId`、`connectionName`、`state`、`settledMicros`、`pendingMicros`；旧后端读到会忽略。
+- 迁移 `0043_user_model_settings` 只加带默认值的列；down 迁移删除这些列，删除后只丢失新配置，不影响原有记录。
+- 未配置协议的旧服务商和旧本人模型保持按地址判断：Anthropic 官方地址走 Messages，其余走 Chat Completions。
+- 文件存储和 PostgreSQL 两种模式都覆盖。
+- 旧对话只有总额与待核对标记时，无法推断准确的已结算/待核对拆分，底栏保留“历史未拆分”金额；新调用单独累计，不改写历史账务，费用上限仍按原总额判断。
+- 编辑缺少 settings 的旧个人连接时，界面沿用后端的协议兼容规则；显式配置优先，不因打开编辑表单而把官方 Anthropic 连接改成 Chat Completions。
+
+**本地验收（2026-11-17，仅模拟上游，未连接生产）**：
+
+- Windows：
+  - `go vet ./...`、`go build ./...` 通过；`go test ./...` 只有已登记的 `mailsettings/TestSaveReloadAndSecret`（POSIX 0600）失败。
+  - 本次改动或新增的 32 个 Go 文件均通过 `gofmt -l`。
+  - 临时 PostgreSQL 集群上，`TestPGUserModelStoreKeepsConnectionAndSettings`（0043 迁移与读写）、wallet 并发兑换和退款、node-image PG 链路、agent 集成测试（`-tags integration`）全部通过。
+- Linux（本机 QEMU/WHPX，Alpine 3.24，Go 1.26.4，依赖 vendor 冻结）：
+  - `go vet`、`go build`、`go test ./...` 通过，48 个包 ok、无 FAIL；
+  - `-race` 覆盖 `workflow/providers/...`、agent、wallet、admin 和 workflow/app 的助手、文本、路由、计费子集，全部通过，无 DATA RACE；
+  - agent 集成测试只接受 127.0.0.1，在客机内用 socat 转发后通过。
+- 用户端：
+  - lint 通过，`npm run build --ignore-scripts` 通过；
+  - `canvas-chrome.test.mjs` 23/23 通过；
+  - `test:workflow` 369 项中 346 通过、23 失败，失败名与上文基线逐名相同；
+  - `agent.browser.mjs` 全部通过，新增四组“我的模型”检查：连接与两个型号的协议、Key 不回显且不进浏览器存储、零余额和费用上限下仍可发送、编辑留空、Esc 与删除确认；代看时不提供管理入口；
+  - `canvas-chrome.browser.mjs` 通过。
+- 后台：
+  - lint、`tsc -b`、build 通过；
+  - 隔离 Playwright 用模拟接口验证服务商卡片的有效协议、能力和配置无效提示，以及抽屉中的默认值与按型号覆盖、保存请求体（移除型号后不再提交它的覆盖、Key 留空）、窄屏深色无横向滚动。
+- `security.browser.mjs` 原脚本失败，两处原因均与本次改动无关：
+  - 后台请求未实现的预览接口 `/api/admin/me/permissions` 返回 404，被控制台错误断言拦下；
+  - 图片卡片现在显示简短标签“未通过内容检查”，与脚本等待的完整文案不一致，原断言已落后于当前界面。
+- 另做了一份草稿副本，只忽略上述 404 并改为记录实际显示的文案，其余断言不变。副本跑完了模型相关的六项检查（价格保存与恢复、非法上限、深色窄屏、公开接口不含地址、本人地址保留、画布模型设置隐藏平台地址），全部通过。结果打印后，代理在关闭阶段报 `ERR_HTTP_HEADERS_SENT`，退出码为 1。原脚本未修改。
+
+提交前复核补齐了三处边界：旧 Anthropic 连接编辑保留原协议，OpenAI 已知 GPT-6 系列允许官方支持的 `max` 强度，旧对话的未拆分费用不再标成已结算。对应测试保留原断言并新增覆盖。两端 lint/build、Windows 编译及模型/计费专项通过，用户端纯逻辑专项为 35/35。上方交接中的浏览器、PG 与全量工作流结果没有重跑，不算提交前重新执行。本机 QEMU/WHPX、Go 1.26.3 Linux 的依赖校验、vet/build 通过；全量 2233 通过、22 跳过，另有已登记的 `TestNodeSubmissionCanvasRestoresOriginalAPIStatusAndSavedResultAfterRestart` 同名失败，原断言不变，前次基线对照证据见 `workflow-test-failures.md`；两组 race 共 399 通过、4 条件跳过，无 DATA RACE。首次离线依赖校验缺少传递版本 `.mod`，通过 Go 官方代理补齐后校验通过，未修改 go.mod/go.sum。发布状态另见部署记录。
+
 ## 文件范围
 
 | 阶段 | 主要文件 |
@@ -128,6 +205,7 @@ useWorkflowGraph 新增事务边界：所有同步改动（含整理内部的 vi
 | 2 | `agent/canvas_read*.go`、`agent/module.go`/`skills.go`；`logic/agent/canvasContext.ts`、`canvasTools.ts`、`useStoryboardFlow.ts`；对应测试 |
 | 3 | `agent/canvas_edit*.go` 与注册/参数验证；`logic/agent/canvasCommandBus.ts`、`canvasParameters.ts`、`useWorkflowGraph.ts`、`editHistory.ts`、`useStoryboardFlow.ts`；使用文档与命令/历史/浏览器测试 |
 | 4 | `admin/src/pages/dashboard/settings/agent/`、`api/agent.ts`、后台路由/权限目录、ModelPricing 与使用记录标签；代看 actor 的 ctxutil/admin/agent 适配及只读余额门面；共享 @/文本模型菜单、AiPromptDialog 纯视图复用、交互收尾、测试与验收文档、AGENTS 长期工具规则 |
+| 我的模型与协议 | `workflow/providers/ai/{contract,transport,protocol/*,deepseek,openai,anthropic,generic}/`、`ai/registry.go`、`ai/service.go`、`ai/chat.go`；`providers/models/`、`0043_user_model_settings.*.sql`；`workflow/app/{agent_chat,text_billing,text_provider_admin,model_pricing_admin,model_routes_execute,ai_compat}.go`、`text_protocol_billing_test.go`；`agent/{service,dto}.go`、`model_billing_test.go`；`fronted/src/components/Agent/logic/{myModels,useMyModels}.ts`、`components/AgentMyModels.tsx`、`styles/myModels.module.css`、`TextModelSelect/logic/groupOptions.ts`；`admin/src/pages/dashboard/text-models/`、`admin/src/api/textProviders.ts` |
 
 没有修改、提交或回退 canvas_video*、EXE 或扩展文件，没有新增环境变量。实现及本地验收阶段没有连接生产；后续经用户明确授权完成发布，见部署回执。自动验收始终没有发起真实模型/媒体生成。
 

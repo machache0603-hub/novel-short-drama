@@ -83,6 +83,21 @@ func textModelOutputDefaults(base string, fallback int) *textOutputDefaults {
 	return &textOutputDefaults{DefaultMaxTokens: ai.DefaultOutputTokenSettings(base, fallback).MaxTokens, Parameters: ai.OutputTokenParameters(base)}
 }
 
+// textProviderOutputDefaults 按该型号实际配置的协议给出输出上限默认值与可选字段（报价与请求同一规则）。
+func (s *service) textProviderOutputDefaults(id, model string, fallback int) *textOutputDefaults {
+	if s.textProviders != nil {
+		s.textProviders.mu.Lock()
+		defer s.textProviders.mu.Unlock()
+		for _, p := range s.textProviders.managed {
+			if p.ID == id {
+				protocol := ai.ResolveProtocol(ai.Endpoint{Base: p.Base, Settings: p.EffectiveSettings(model)})
+				return &textOutputDefaults{DefaultMaxTokens: ai.DefaultOutputTokenSettingsFor(protocol, fallback).MaxTokens, Parameters: ai.OutputTokenParametersFor(protocol)}
+			}
+		}
+	}
+	return textModelOutputDefaults("", fallback)
+}
+
 func (s *service) saveModelPrices(ctx context.Context, kind, id, revision string, prices map[string]modelPrice) error {
 	if kind == "text" && s.textProviders != nil {
 		r := s.textProviders
@@ -192,7 +207,7 @@ func (m *Module) registerModelPricingUsing(mux *http.ServeMux, fetchReferences p
 			rows := accountPricingRows(ctx, p)
 			if kind == "text" {
 				for i := range rows {
-					rows[i].TextOutput = textModelOutputDefaults(p.Base, m.svc.textMaxOutputTokens)
+					rows[i].TextOutput = m.svc.textProviderOutputDefaults(id, rows[i].Model, m.svc.textMaxOutputTokens)
 				}
 			}
 			response.OK(w, map[string]any{"models": rows, "revision": p.revision()})
@@ -220,6 +235,11 @@ func (m *Module) registerModelPricingUsing(mux *http.ServeMux, fetchReferences p
 			}
 		}
 		rows := accountPricingRows(ctx, validationAccount)
+		if kind == "text" {
+			for i := range rows {
+				rows[i].TextOutput = m.svc.textProviderOutputDefaults(id, rows[i].Model, 0)
+			}
+		}
 		// Patch only the requested models. Unknown pricing on another model does not block a valid update.
 		next := map[string]modelPrice{}
 		for model, price := range p.Prices {

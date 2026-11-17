@@ -14,20 +14,31 @@ type OutputTokenSettings struct {
 
 // DefaultOutputTokenSettings follows the same protocol selection as NewHTTPProvider.
 func DefaultOutputTokenSettings(base string, fallback int) OutputTokenSettings {
+	return DefaultOutputTokenSettingsFor(ResolveProtocol(Endpoint{Base: base}), fallback)
+}
+
+// DefaultOutputTokenSettingsFor 按实际协议给出默认输出上限：Messages 未单独设置时保持 16000。
+func DefaultOutputTokenSettingsFor(protocol Protocol, fallback int) OutputTokenSettings {
 	if fallback < 1 || fallback > 65536 {
 		fallback = DefaultMaxOutputTokens
 	}
-	if isAnthropicBase(base) {
+	if protocol == ProtocolMessages {
 		fallback = AnthropicMaxOutputTokens
 	}
 	return OutputTokenSettings{MaxTokens: fallback, Parameter: "max_tokens"}
 }
 
 func OutputTokenParameters(base string) []string {
-	if isAnthropicBase(base) {
-		return []string{"max_tokens"}
+	return OutputTokenParametersFor(ResolveProtocol(Endpoint{Base: base}))
+}
+
+// OutputTokenParametersFor：Chat Completions 可选 max_tokens 或 max_completion_tokens；
+// Messages 只有 max_tokens；Responses 固定发送 max_output_tokens（配置中记为 max_tokens）。
+func OutputTokenParametersFor(protocol Protocol) []string {
+	if protocol == ProtocolChatCompletions {
+		return []string{"max_tokens", "max_completion_tokens"}
 	}
-	return []string{"max_tokens", "max_completion_tokens"}
+	return []string{"max_tokens"}
 }
 
 // WithMaxOutputTokens is supplied by platform billing, never by task input.
@@ -47,24 +58,6 @@ func MaxOutputTokens(ctx context.Context, base string) int {
 		return settings.MaxTokens
 	}
 	return DefaultOutputTokenSettings(base, 0).MaxTokens
-}
-
-func openAIOutputTokens(ctx context.Context) (maxTokens, maxCompletionTokens int) {
-	settings, ok := ctx.Value(outputLimitKey{}).(OutputTokenSettings)
-	if !ok {
-		return 0, 0
-	}
-	if settings.Parameter == "max_completion_tokens" {
-		return 0, settings.MaxTokens
-	}
-	return settings.MaxTokens, 0
-}
-
-func anthropicOutputTokens(ctx context.Context) int {
-	if settings, ok := ctx.Value(outputLimitKey{}).(OutputTokenSettings); ok {
-		return settings.MaxTokens
-	}
-	return AnthropicMaxOutputTokens
 }
 
 // InputTokenBudget uses UTF-8 bytes (not runes / guessed average ratios), adds

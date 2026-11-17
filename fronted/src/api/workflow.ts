@@ -385,13 +385,33 @@ export interface ApiModel {
   base?: string
   model?: string
   keyMasked?: string
+  /** 仅本人自建模型：所属连接（同一地址与 Key 下的多个模型）、连接名称与系列/协议/能力配置。 */
+  connectionId?: string
+  connectionName?: string
+  settings?: TextModelSettings
 }
 
+/** 文本模型的系列、实际接口协议、网关预设、能力覆盖与思考参数；空值表示沿用默认。 */
+export interface TextModelSettings {
+  family?: '' | 'generic' | 'deepseek' | 'openai' | 'anthropic'
+  protocol?: '' | 'chat_completions' | 'responses' | 'messages'
+  gateway?: '' | 'standard' | 'newapi' | 'sub2api'
+  tools?: boolean
+  vision?: boolean
+  effort?: string
+  thinking?: string
+  thinkingBudget?: number
+}
+
+/** key 留空表示保持原值（加入已有连接时沿用该连接的 Key）；Key 只提交给服务器，不在浏览器保存。 */
 export interface ModelReq {
   name: string
   base: string
   model: string
   key: string
+  connectionId?: string
+  connectionName?: string
+  settings?: TextModelSettings
 }
 
 export function listModels(signal?: AbortSignal) {

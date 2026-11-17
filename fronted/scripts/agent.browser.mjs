@@ -19,6 +19,11 @@ threads.set('e'.repeat(32), { id: 'e'.repeat(32), title: '中断示例', canvasI
 let createGate = null, createStarted = () => {}, failAppliedReceipt = false, nextThreadId = 1
 // 余额推送（与后端一致：连上先发当前余额，之后由 pushWallet 模拟余额变动）、可控闸门、按服务器格式保存的工具结果、改名 / 删除 / 撤销记录。
 const walletStreams = new Set(), requestLog = [], undoneMarks = [], renames = [], deletes = []
+// 我的模型：与后端用户模型接口一致（每个模型一条，connectionId 归组；Key 只在服务器，返回时打码；编辑留空沿用；同连接同步地址/Key/网关）。
+const myModels = [], modelBodies = [], modelResponses = []
+const maskKey = key => key ? `${key.slice(0, 4)}****${key.slice(-3)}` : ''
+const publicModel = m => ({ id: m.id, ref: 'user:' + m.id, name: m.name, source: 'user', base: m.base, model: m.model, keyMasked: maskKey(m.key), connectionId: m.connectionId, connectionName: m.connectionName, settings: m.settings })
+const syncConnection = source => { for (const m of myModels) if (m.connectionId === source.connectionId && m !== source) Object.assign(m, { base: source.base, key: source.key, connectionName: source.connectionName, settings: { ...m.settings, gateway: source.settings?.gateway } }) }
 let walletAvailable = '100.000000'
 const walletEvent = () => `event: balance\ndata: ${JSON.stringify({ available: walletAvailable, held: '0.000000', balance: walletAvailable, unpricedReviewCount: 0, currency: 'CNY' })}\n\n`
 const pushWallet = value => { walletAvailable = value; for (const stream of walletStreams) stream.write(walletEvent()) }
@@ -35,7 +40,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && (path === '/api/agent/skills' || path === '/api/wallet')) requestLog.push([Date.now(), path])
     const json = data => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ code: 0, data })) }
     let body = {}; if (req.method !== 'GET') { const chunks = []; for await (const c of req) chunks.push(c); if (chunks.length) body = JSON.parse(Buffer.concat(chunks)) }
-    if (path === '/api/agent/skills') return json({ available:'100',models: [{ ref: 'test', name: '验收模型', source: 'platform', capabilities: { tools: true }, inputPrice: '1', outputPrice: '2' },{ref:'test-qa',name:'问答验收模型',source:'platform',capabilities:{tools:false},inputPrice:'1',outputPrice:'2'}], defaultModel: 'test', skills: [{ id: 'canvas-help' }], tools: [{ name: 'docs.search', risk: 'read' }], costLimitMicros: 1000000, threadLimit: 100 })
+    if (path === '/api/agent/skills') return json({ available:'100',models: [{ ref: 'test', name: '验收模型', source: 'platform', capabilities: { tools: true }, inputPrice: '1', outputPrice: '2' },{ref:'test-qa',name:'问答验收模型',source:'platform',capabilities:{tools:false},inputPrice:'1',outputPrice:'2'}, ...myModels.map(m => ({ ref: 'user:' + m.id, name: m.name, source: 'user', capabilities: { tools: m.settings?.tools !== false, vision: m.settings?.vision !== false } }))], defaultModel: 'test', skills: [{ id: 'canvas-help' }], tools: [{ name: 'docs.search', risk: 'read' }], costLimitMicros: 1000000, threadLimit: 100 })
     if (path === '/api/agent/threads' && req.method === 'POST') { if(createGate){const gate=createGate;createGate=null;createStarted();await gate} const thread = { id: (nextThreadId++).toString(16).padStart(32,'0'), title: '文档帮助', canvasId: body.canvasId, messages: [], costMicros: 0 }; threads.set(thread.id, thread); return json(thread) }
     if (path === '/api/agent/threads') {
       // 搜索：标题或用户 / 助手正文包含关键词，正文命中时带片段（与后端一致）。
@@ -58,6 +63,7 @@ const server = createServer(async (req, res) => {
         thread.messages.push({ id: 'u-' + thread.messages.length, role: 'user', content: body.content })
         assert.equal(body.page, 'storyboard-flow'); assert.ok(!JSON.stringify(body.context).includes('本地正文'), 'prompt leaked in context')
         if(req.url.includes('/view/agent/')){assert.equal(body.mode,'ask');assert.equal(body.canvasId,'');assert.equal(body.readOnly,true)}
+        if (body.model.startsWith('user:')) { assert.ok(myModels.some(m => 'user:' + m.id === body.model), 'personal model ref must be the caller\'s own'); const content = '个人模型回答'; event({ type: 'text_delta', text: content }); thread.messages.push({ id: 'a-' + thread.messages.length, role: 'assistant', content }); event({ type: 'done', thread }); results.push('personal model turn adds no site cost'); return res.end() }
         if(body.model==='test-qa'){assert.equal(body.mode,'ask');assert.ok(body.docs?.sections.some(item=>item.section==='ports'));assert.ok(body.docs.sections.length<=5);const content='仅问答模型文档检索完成。';event({type:'text_delta',text:content});thread.messages.push({id:'a-'+thread.messages.length,role:'assistant',content});thread.costMicros+=12;event({type:'done',thread});results.push('Q&A-only model receives document excerpts before model call');return res.end()}
         if(body.content.includes('格式示例')){event({type:'text_delta',text:FORMAT_SAMPLE});thread.messages.push({id:'a-'+thread.messages.length,role:'assistant',content:FORMAT_SAMPLE});thread.costMicros+=12;event({type:'done',thread});return res.end()}
         // 服务器未受理（如对话费用已到上限）：只发 rejected，不保存用户消息、不发 done。
@@ -103,6 +109,21 @@ const server = createServer(async (req, res) => {
     }
     if (path.startsWith('/api/')) {
       if ((path === `/api/workflows/${workflowId}` || path === `/api/workflows/${workflowId}/canvas`) && req.method === 'PUT') { saves.push(body); Object.assign(graph, body); return json(null) }
+      const userModel = /^\/api\/workflows\/models(?:\/([^/]+))?$/.exec(path)
+      if (userModel) {
+        const reply = data => { modelResponses.push(JSON.stringify(data)); return json(data) }
+        if (req.method === 'GET') return reply(myModels.map(publicModel))
+        modelBodies.push({ method: req.method, id: userModel[1], body })
+        if (req.method === 'POST') {
+          const joined = body.connectionId ? myModels.find(m => m.connectionId === body.connectionId) : null
+          const m = { id: 'm' + (myModels.length + modelBodies.length), name: body.name, base: body.base, model: body.model, key: body.key || joined?.key || '', connectionId: body.connectionId || 'c' + modelBodies.length, connectionName: body.connectionName, settings: body.settings }
+          myModels.push(m); if (body.key) syncConnection(m); return reply(publicModel(m))
+        }
+        const m = myModels.find(item => item.id === userModel[1]); assert.ok(m, 'unknown user model')
+        if (req.method === 'DELETE') { myModels.splice(myModels.indexOf(m), 1); return reply(null) }
+        Object.assign(m, { name: body.name, base: body.base, model: body.model, connectionName: body.connectionName || m.connectionName, settings: body.settings ?? m.settings }); if (body.key) m.key = body.key
+        syncConnection(m); return reply(publicModel(m))
+      }
       if (req.method !== 'GET' && !path.endsWith('/media-manifest')) throw Error('Unexpected mutation ' + path)
       if (path === '/api/users/me') return json({ id: owner, nickname: '验收用户', role: 'user' })
       if (path === '/api/workflows') return json([{ id: workflowId, name: graph.name, nodeCount: 1, updatedAt: graph.updatedAt }, { id: 'wf_other', name: '另一个画布', nodeCount: 1, updatedAt: graph.updatedAt }])
@@ -220,7 +241,7 @@ try {
   await nav.getByRole('button', { name: '费用到上限的对话', exact: true }).click(); await panel.getByText('分析完成。', { exact: true }).waitFor()
   await alertBar.getByText('本对话已达到费用上限，请新建对话继续', { exact: true }).waitFor(); await panel.getByText('本对话已达费用上限，请新建对话', { exact: true }).waitFor()
   await question.fill('还想继续'); assert.equal(await sendButton.isDisabled(), true)
-  assert.match(await panel.locator('footer [data-warn="true"]').first().innerText(), /本次对话 ¥1\.000000 \/ 上限 ¥1\.00/)
+  assert.match(await panel.locator('footer [data-warn="true"]').first().innerText(), /本次对话 已结算 ¥1\.000000 \/ 上限 ¥1\.00/)
   await alertBar.getByRole('button', { name: '新建对话', exact: true }).click(); assert.equal(await question.inputValue(), '还想继续'); await question.fill('')
   results.push('a conversation at its cost limit shows usage against the limit and a new-conversation action that keeps the unsent text')
   // 3、10. 工具出错：原因显示在步骤上并回给模型，不弹提示条；实时内容按文字、步骤、文字分段，中间显示“正在思考”。
@@ -274,6 +295,53 @@ try {
   await deleteButton.click(); await confirmRow.getByRole('button', { name: '删除', exact: true }).click()
   await deleteButton.waitFor({ state: 'detached' }); assert.deepEqual(deletes, ['e'.repeat(32)])
   results.push('conversations can be renamed (Enter saves, Esc cancels) and are deleted only after an inline confirmation that reverts after 4 seconds')
+  // 我的模型：在模型菜单中打开管理，新增一个连接（同一地址与 Key 下两个模型，分别选择系列与实际协议），保存后立即可选。
+  const modelSelect = panel.getByRole('combobox', { name: '助手模型' })
+  assert.deepEqual(await modelSelect.locator('optgroup').evaluateAll(groups => groups.map(g => g.label)), ['网站模型', '我的模型'])
+  await modelSelect.selectOption('__manage_my_models__'); const myDialog = panel.getByRole('dialog', { name: '我的模型' }); await myDialog.waitFor()
+  assert.equal(await modelSelect.inputValue(), 'test', '管理入口不是模型，不改变当前选择')
+  await myDialog.getByRole('button', { name: '新增连接' }).click()
+  await myDialog.getByLabel('连接名称').fill('我的中转'); await myDialog.getByLabel('API 地址').fill('https://relay.example.com/v1'); await myDialog.getByLabel('API Key').fill('sk-personal-secret-1234')
+  await myDialog.getByLabel('网关兼容').selectOption('newapi')
+  await myDialog.getByLabel('模型 ID').fill('gpt-6-astra'); await myDialog.getByLabel('模型系列').selectOption('openai')
+  assert.equal(await myDialog.getByLabel('实际协议').inputValue(), 'responses', '系列只预填协议建议')
+  await myDialog.getByRole('button', { name: '再添加一个模型 ID' }).click()
+  const second = myDialog.getByRole('group', { name: '模型' }).locator('fieldset').nth(1)
+  await second.getByLabel('模型 ID').fill('claude-opus-5-5'); await second.getByLabel('模型系列').selectOption('anthropic'); await second.getByLabel('实际协议').selectOption('chat_completions'); await second.getByLabel('工具调用').selectOption('off')
+  await second.getByLabel('思考模式').selectOption('enabled'); await myDialog.getByRole('button', { name: '保存并使用' }).click()
+  await myDialog.getByText('claude-opus-5-5 选择 enabled 思考时需填写 1024–200000 的思考预算').waitFor(); assert.equal(modelBodies.length, 0, '缺少思考预算时不提交')
+  await second.getByLabel('思考预算').fill('2048'); await second.getByLabel('思考模式').selectOption(''); assert.equal(await second.getByLabel('思考预算').count(), 0)
+  await page.screenshot({ path: resolve(artifacts, 'agent-my-models-form.png') })
+  await myDialog.getByRole('button', { name: '保存并使用' }).click(); await myDialog.getByText('我的中转', { exact: true }).waitFor()
+  assert.equal(modelBodies.length, 2); assert.equal(modelBodies[0].body.key, 'sk-personal-secret-1234'); assert.equal(modelBodies[1].body.key, '', '同连接的第二个模型沿用 Key')
+  assert.equal(modelBodies[1].body.connectionId, myModels[0].connectionId); assert.deepEqual([modelBodies[0].body.settings.protocol, modelBodies[1].body.settings.protocol, modelBodies[1].body.settings.family, modelBodies[1].body.settings.tools], ['responses', 'chat_completions', 'anthropic', false])
+  assert.ok(modelResponses.every(text => !text.includes('sk-personal-secret')), '接口不返回明文 Key')
+  assert.equal(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).then(text => text.includes('sk-personal-secret')), false, 'Key 不写入浏览器存储')
+  await myDialog.getByRole('button', { name: '关闭我的模型' }).click(); assert.equal(await myDialog.count(), 0)
+  await page.waitForFunction(() => document.querySelector('section[aria-label="智能助手"] select[aria-label="助手模型"]').value.startsWith('user:'))
+  assert.equal(await modelSelect.inputValue(), 'user:' + myModels[0].id, '保存后立即选中')
+  await panel.getByText(/我的模型不扣本站余额/).waitFor()
+  results.push('my models: a connection with two model IDs, per-model series and protocol, saved from the model menu and selected at once; the key stays server-side')
+  // 本人模型：余额为 0 仍可发送；对话费用到上限时也不拦截；切回网站模型后照常校验。
+  pushWallet('0.000000'); await question.fill('个人模型提问'); await page.waitForTimeout(200); assert.equal(await sendButton.isDisabled(), false, '本人模型不受本站余额限制')
+  await sendButton.click(); await panel.getByText('个人模型回答', { exact: true }).waitFor(); assert.equal(await panel.getByText('余额不足', { exact: true }).count(), 0)
+  await nav.getByRole('button', { name: '费用到上限的对话', exact: true }).click(); await panel.getByText('分析完成。', { exact: true }).waitFor()
+  await question.fill('继续用我的模型'); assert.equal(await sendButton.isDisabled(), false, '对话费用上限只约束网站模型'); assert.equal(await panel.getByRole('alert').count(), 0)
+  await modelSelect.selectOption('test'); assert.equal(await sendButton.isDisabled(), true, '切回网站模型后照常受余额与上限约束')
+  pushWallet('100.000000'); await panel.getByRole('button', { name: '新对话', exact: true }).click(); await question.fill('')
+  results.push('personal model sends at zero balance and past the conversation cost limit; switching back to a site model re-applies both checks')
+  // 编辑：Key 留空保持；Esc 先关管理层；删除连接需确认。
+  await modelSelect.selectOption('__manage_my_models__'); await myDialog.waitFor(); await myDialog.getByRole('button', { name: '编辑' }).click()
+  assert.match(await myDialog.getByLabel('API Key').getAttribute('placeholder'), /已配置 sk-p\*\*\*\*234，留空保持不变/)
+  await myDialog.getByRole('button', { name: '保存并使用' }).click(); await myDialog.getByRole('button', { name: '编辑' }).waitFor()
+  assert.ok(modelBodies.slice(2).every(item => item.method === 'PUT' && item.body.key === ''), '编辑时 Key 留空保持原值')
+  assert.equal(myModels[0].key, 'sk-personal-secret-1234')
+  await page.keyboard.press('Escape'); assert.equal(await myDialog.count(), 0); assert.equal(await panel.count(), 1, 'Esc 先关闭我的模型')
+  await modelSelect.selectOption('__manage_my_models__'); await myDialog.getByRole('button', { name: '删除连接 我的中转' }).click()
+  await myDialog.getByRole('group', { name: '确认删除连接 我的中转' }).getByRole('button', { name: '删除', exact: true }).click(); await myDialog.getByText(/还没有自己的模型/).waitFor()
+  assert.equal(myModels.length, 0); await myDialog.getByRole('button', { name: '关闭我的模型' }).click()
+  await page.waitForFunction(() => document.querySelector('section[aria-label="智能助手"] select[aria-label="助手模型"]').value === 'test')
+  results.push('editing keeps the key when left empty; Esc closes the my-models layer first; deleting a connection needs confirmation and falls back to a site model')
   await page.getByRole('textbox',{name:'向智能助手提问'}).fill('@原');await panel.getByRole('option',{name:/原任务/}).click();assert.match(await page.getByRole('textbox',{name:'向智能助手提问'}).inputValue(),/@原任务\(text-fixture\)/)
   await page.keyboard.press('Escape');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor();await page.getByRole('textbox',{name:'向智能助手提问'}).focus();await page.keyboard.press('Control+j');assert.equal(await panel.count(),0);await page.keyboard.press('Control+j');await panel.waitFor()
   let releaseCreation
@@ -351,6 +419,7 @@ try {
   const previousAgentRequests=agentRequests.length,previousSaves=saves.length
   await page.goto(base+`/?adminView=${owner}#/storyboard-flow`);await page.locator('[data-node-id="text-fixture"]').waitFor();await page.keyboard.press('Control+j');await panel.waitFor()
   assert.equal(await panel.getByRole('button',{name:'操作画布',exact:true}).isDisabled(),true)
+  assert.equal(await panel.locator('option[value="__manage_my_models__"]').count(),0,'代看时不提供我的模型管理（被查看用户的数据只读）')
   await panel.getByRole('textbox',{name:'向智能助手提问'}).fill('连接任务和断开连线');await panel.getByRole('button',{name:'发送',exact:true}).click();await panel.getByRole('link',{name:'连接任务',exact:true}).waitFor()
   assert.ok(agentRequests.length>previousAgentRequests);assert.equal(saves.length,previousSaves,'readonly preview must not save target canvas');assert.match(await panel.innerText(),/管理员本人费用/)
   results.push('readonly full Q&A uses ask-only owner-scoped APIs and does not modify target canvas')
