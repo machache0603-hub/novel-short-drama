@@ -5,13 +5,16 @@ import Icon from '../../../components/Icon'
 import PageHeader from '../../../components/PageHeader'
 import Pagination from '../../../components/Pagination'
 import SectionCard from '../../../components/SectionCard'
+import SubTabs from '../../../components/SubTabs'
+import { tabPanelProps } from '../../../components/SubTabs/logic/useSubTabs'
 import Toolbar from '../../../components/Toolbar'
 import ui from '../../../styles/ui.module.css'
 import UsageDetail from './components/UsageDetail'
-import UsageProgress from './components/UsageProgress'
-import { usageHistoryLabel } from './logic/canvasUsage'
+import UsageSummaryCards from './components/UsageSummaryCards'
+import UsageTable from './components/UsageTable'
+import { categoryTabs, textSources, videoChannels } from './logic/filters'
 import { useUsageRecords } from './logic/useUsageRecords'
-import { money, usageCost, usageDuration, usageKindLabel, usageKinds, usageModelLabel, usageStatusLabel, usageStatuses, usageTime } from './logic/format'
+import { usageStatuses } from './logic/format'
 import styles from './styles/usageRecords.module.css'
 
 interface Props {
@@ -26,20 +29,32 @@ export default function UsageRecordsPage({ query = '' }: Props) {
       <PageHeader
         eyebrow="用户与运营"
         title="使用记录"
-        description="查看所有用户的 AI 请求与画布保存校验，追踪执行过程与失败原因。"
+        description="按业务查看请求、模型用量、本站扣费和执行日志。"
         actions={<>
           <label className={ui.check}><input type="checkbox" checked={view.automatic} onChange={view.toggleAutomatic} />自动刷新</label>
           <button type="button" className={ui.btn} onClick={view.refresh} disabled={view.busy}><Icon name="refresh" size={15} />{view.busy ? '读取中…' : '刷新记录'}</button>
         </>}
       />
+      <SubTabs label="使用记录分类" idPrefix="usage-category" tabs={categoryTabs} active={view.category} onSelect={view.selectCategory} />
+      <div {...tabPanelProps('usage-category', view.category)} className={styles.content}>
+      <UsageSummaryCards category={view.category} period={view.period} summary={view.summary} error={view.summaryError} onPeriod={view.selectPeriod} onRetry={view.refreshSummary} />
       <SectionCard>
         <Toolbar onSubmit={view.search} label="筛选使用记录" end={<><button type="submit" className={`${ui.btn} ${ui.primary}`}>查询</button><button type="button" className={ui.btn} onClick={view.reset}>重置</button></>}>
           <label className={styles.search}>搜索记录<input placeholder="用户昵称、模型、请求编号或失败原因" aria-label="搜索使用记录" maxLength={200} value={view.filters.query} onChange={event => view.changeFilter('query', event.target.value)} /></label>
           <label className={styles.short}>用户 ID<input type="number" min="1" step="1" placeholder="全部用户" value={view.filters.userId} onChange={event => view.changeFilter('userId', event.target.value)} /></label>
-          <label>请求类型<select value={view.filters.kind} onChange={event => view.changeFilter('kind', event.target.value)}>{usageKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+          {view.category !== 'system' && <label className={styles.modelFilter}>模型<input list="usage-record-models" maxLength={256} placeholder="全部模型" value={view.filters.model ?? ''} onChange={event => view.changeFilter('model', event.target.value)} />
+            <datalist id="usage-record-models">{view.summary?.models.map(model => <option key={model} value={model} />)}</datalist>
+          </label>}
+          {view.category === 'text' && <label>来源<select value={view.filters.kind} onChange={event => view.changeFilter('kind', event.target.value)}>{textSources.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>}
+          {view.category === 'video' && <label>执行渠道<select value={view.filters.channel ?? ''} onChange={event => view.changeFilter('channel', event.target.value)}>{videoChannels.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>}
           <label>请求状态<select value={view.filters.status} onChange={event => view.changeFilter('status', event.target.value)}>{usageStatuses.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-          <label>开始日期<input type="date" value={view.filters.from} onChange={event => view.changeFilter('from', event.target.value)} /></label>
-          <label>结束日期<input type="date" value={view.filters.to} onChange={event => view.changeFilter('to', event.target.value)} /></label>
+          <label>明细时间<select value={view.period} onChange={event => view.selectPeriod(event.target.value)}>
+            <option value="">全部时间</option><option value="24h">近 24 小时</option><option value="30d">近 30 天</option><option value="custom">自定义日期</option>
+          </select></label>
+          {view.period === 'custom' && <>
+            <label>开始日期<input type="date" value={view.filters.from} onChange={event => view.changeFilter('from', event.target.value)} /></label>
+            <label>结束日期<input type="date" value={view.filters.to} onChange={event => view.changeFilter('to', event.target.value)} /></label>
+          </>}
         </Toolbar>
       </SectionCard>
       {view.error && <ErrorBanner message={view.error} onRetry={view.refresh} retrying={view.busy} />}
@@ -59,20 +74,11 @@ export default function UsageRecordsPage({ query = '' }: Props) {
           )}
           footer={<Pagination compact page={view.data?.page ?? 1} totalPages={view.totalPages} onChange={view.goPage} busy={view.busy || !view.data} label="使用记录分页" summary={`第 ${view.data?.page ?? 1} / ${view.totalPages} 页 · 每页 20 条`} />}
         >
-          <table className={styles.table}>
-            <thead><tr><th>提交时间 / 用户</th><th>请求 / 模型</th><th>状态</th><th>费用回执</th><th>总耗时</th><th data-sticky="end"><span className={ui.srOnly}>操作</span></th></tr></thead>
-            <tbody>{view.data?.list.map(record => <tr key={record.id}>
-              <td><time>{usageTime(record.createdAt)}</time><small>{record.userName || '未命名用户'} · #{record.userId}</small></td>
-              <td className={styles.modelCell}><strong title={record.title}>{record.title}</strong><small title={usageModelLabel(record)}>{usageKindLabel(record)} · {usageModelLabel(record)}</small>{record.historical && <span className={styles.history}>{usageHistoryLabel(record)}</span>}</td>
-              <td><span className={styles.status} data-status={record.status}>{usageStatusLabel(record)}</span>{record.progress ? <UsageProgress record={record} checkedAt={view.checkedAt} /> : record.error && <small className={styles.reason} title={record.error}>{record.error}</small>}</td>
-              <td className={styles.amount}><span className={styles.costText}>{usageCost(record)}</span>{record.usage?.refundedCost && <small>已退 {money(record.usage.refundedCost)}</small>}</td>
-              <td>{usageDuration(record)}</td>
-              <td data-sticky="end"><button type="button" className={`${ui.btn} ${ui.sm}`} aria-label={`查看 ${record.title} 的日志`} onClick={() => view.openDetail(record.id)}>查看日志 <Icon name="external" size={13} /></button></td>
-            </tr>)}</tbody>
-          </table>
+          <UsageTable category={view.category} records={view.data?.list ?? []} checkedAt={view.checkedAt} onOpen={view.openDetail} />
         </DataTable>
       </SectionCard>
-      <p className={styles.footnote}>覆盖文本、图片、视频、AI 辅助请求及画布保存校验。新请求独立保存执行日志；历史导入仅显示已有数据。金额为费用回执，实际收支以钱包流水为准。</p>
+      <p className={styles.footnote}>— 表示缺少记录。净扣费采用记录保存的本站钱包回执，后续对账以钱包流水为准。</p>
+      </div>
       {view.selected && <UsageDetail record={view.detail} busy={view.detailBusy} error={view.detailError} copied={view.copied} checkedAt={view.checkedAt} setDialogEl={view.setDialogEl} onClose={view.closeDetail} onRefresh={view.refreshDetail} onCopy={view.copyID} actionBusy={view.actionBusy} refundConfirm={view.refundConfirm} onRetryDelivery={view.retryDelivery} onRefundDelivery={view.refundDelivery} onCancelRefund={view.cancelRefund} />}
     </div>
   )

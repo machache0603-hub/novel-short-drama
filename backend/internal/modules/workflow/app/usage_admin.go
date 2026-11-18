@@ -32,6 +32,22 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 	}
 	// 历史 Messages 缓存输入计费核对（只读）。
 	m.registerUsageAudit(mux, guard)
+	mux.HandleFunc("GET /api/admin/usage-records/summary", func(w http.ResponseWriter, r *http.Request) {
+		if !guard(w, r) {
+			return
+		}
+		f, err := parseUsageFilter(r)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		out, err := m.svc.summarizeUsage(r.Context(), f, time.Now())
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		response.OK(w, out)
+	})
 	mux.HandleFunc("GET /api/admin/usage-records", func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
 			return
@@ -54,10 +70,16 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 			response.Error(w, err)
 			return
 		}
-		for index := range out.List {
-			projectCanvasUsageEstimate(&out.List[index], time.Now())
+		list := make([]usageRecordView, 0, len(out.List))
+		now := time.Now()
+		for _, record := range out.List {
+			projectCanvasUsageEstimate(&record, now)
+			list = append(list, usageRecordView{record, describeUsage(record)})
 		}
-		response.OK(w, out)
+		response.OK(w, struct {
+			domain.UsagePage
+			List []usageRecordView `json:"list"`
+		}{UsagePage: out, List: list})
 	})
 	mux.HandleFunc("GET /api/admin/usage-records/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
@@ -84,7 +106,7 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 			response.Error(w, err)
 			return
 		}
-		response.OK(w, items[0])
+		response.OK(w, usageRecordView{items[0], describeUsage(items[0])})
 	})
 	mux.HandleFunc("POST /api/admin/usage-records/{id}/image-delivery/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
@@ -100,10 +122,29 @@ func (m *Module) registerUsageAdminRoutes(mux *http.ServeMux) {
 
 func parseUsageFilter(r *http.Request) (domain.UsageFilter, error) {
 	q := r.URL.Query()
-	f := domain.UsageFilter{Query: strings.TrimSpace(q.Get("q")), Kind: q.Get("kind"), Status: q.Get("status"), From: q.Get("from"), To: q.Get("to"), Page: 1, PageSize: 20}
-	bad := errs.InvalidParam(10001, "筛选条件不合法，请检查类型、状态、用户 ID、日期和页码")
-	if len([]rune(f.Query)) > 200 || !slices.Contains([]string{"", "text", "image", "video", "assist", "agent", "workflow"}, f.Kind) || !slices.Contains([]string{"", "queued", "running", "paused", "succeeded", "failed", "rejected", "cancelled", "interrupted", "skipped"}, f.Status) {
+	f := domain.UsageFilter{
+		Query: strings.TrimSpace(q.Get("q")), Kind: q.Get("kind"), Status: q.Get("status"), From: q.Get("from"), To: q.Get("to"),
+		Category: q.Get("category"), Model: strings.TrimSpace(q.Get("model")), Channel: q.Get("channel"),
+		Page: 1, PageSize: 20,
+	}
+	bad := errs.InvalidParam(10001, "筛选条件不合法，请检查分类、模型、渠道、状态、用户 ID、日期和页码")
+	if len([]rune(f.Query)) > 200 || len([]rune(f.Model)) > 256 ||
+		!slices.Contains([]string{"", "text", "image", "video", "assist", "agent", "workflow"}, f.Kind) ||
+		!slices.Contains([]string{"", "text", "image", "video", "system"}, f.Category) ||
+		!slices.Contains([]string{"", "api", "db1", "db2", "db3", "db4", "unknown"}, f.Channel) ||
+		!slices.Contains([]string{"", "queued", "running", "paused", "succeeded", "failed", "rejected", "cancelled", "interrupted", "skipped", "review_required"}, f.Status) {
 		return f, bad
+	}
+	if period := q.Get("period"); period != "" {
+		if f.From != "" || f.To != "" || period != "24h" && period != "30d" {
+			return f, bad
+		}
+		now := time.Now().UTC()
+		length := usageDay
+		if period == "30d" {
+			length = usageMonth
+		}
+		f.From, f.To = now.Add(-length).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)
 	}
 	for name, target := range map[string]*int{"page": &f.Page, "pageSize": &f.PageSize} {
 		if q.Has(name) {

@@ -104,4 +104,58 @@ func TestUsageStoreCursorPagingPostgres(t *testing.T) {
 		}
 		seen[id] = true
 	}
+
+	reportRecords := []domain.UsageRecord{
+		{ID: "ur_report_text", Kind: "text", Model: "same"},
+		{ID: "ur_report_assist", Kind: "assist", Model: "same"},
+		{ID: "ur_report_tool", Kind: "agent", Title: domain.AgentToolUsageTitle, Model: "same"},
+		{ID: "ur_report_system", Kind: "workflow"},
+		{ID: "ur_report_pool", Kind: "video", ExecutionMode: "pool_browser"},
+		{ID: "ur_report_native", Kind: "video", Model: "browser:id:seedance-2.0-fast"},
+		{ID: "ur_report_chrome", Kind: "video", ExecutionMode: "canvas_protocol_personal", Canvas: &domain.CanvasUsage{Runtime: "chrome"}},
+		{ID: "ur_report_exe", Kind: "video", ExecutionMode: "canvas_protocol_personal", Canvas: &domain.CanvasUsage{Runtime: "electron"}},
+		{ID: "ur_report_unknown", Kind: "video", Model: "seedance-2.0-fast", ExecutionMode: "canvas_protocol_personal"},
+		{ID: "ur_report_api", Kind: "video", Model: "seedance2.0", Provider: "某渠道 vp_test"},
+	}
+	for _, r := range reportRecords {
+		r.UserID, r.Status, r.CreatedAt = 2, "succeeded", "2026-11-18T00:00:00Z"
+		for _, store := range []*UsageStore{pgStore, fileStore} {
+			if err = store.Save(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, cases := range []struct {
+		f    domain.UsageFilter
+		want int
+	}{
+		{domain.UsageFilter{Category: "text", Model: "same"}, 2},
+		{domain.UsageFilter{Category: "system"}, 2},
+		{domain.UsageFilter{Category: "video", Channel: "db1"}, 1},
+		{domain.UsageFilter{Category: "video", Channel: "db2"}, 1},
+		{domain.UsageFilter{Category: "video", Channel: "db3"}, 1},
+		{domain.UsageFilter{Category: "video", Channel: "db4"}, 1},
+		{domain.UsageFilter{Category: "video", Channel: "api"}, 1},
+		{domain.UsageFilter{Category: "video", Channel: "unknown"}, 1},
+	} {
+		f := cases.f
+		f.UserID, f.PageSize, f.From = 2, 1, "2026-11-18T00:00:00Z"
+		for _, store := range []*UsageStore{pgStore, fileStore} {
+			page, err := store.List(ctx, f)
+			if err != nil || page.Total != cases.want || len(page.List) != 1 {
+				t.Fatalf("list %v: %+v (%v)", f, page, err)
+			}
+			count := 0
+			err = store.VisitSummaries(ctx, f, func(r domain.UsageRecord) error {
+				if r.Category() != f.Category || f.Channel != "" && r.VideoChannel() != f.Channel {
+					t.Fatalf("wrong summary %s for %+v", r.ID, f)
+				}
+				count++
+				return nil
+			})
+			if err != nil || count != cases.want {
+				t.Fatalf("summary %v: count %d (%v)", f, count, err)
+			}
+		}
+	}
 }

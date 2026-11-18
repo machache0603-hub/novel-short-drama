@@ -1,6 +1,7 @@
 import type { UsageRecord } from '../../../../api/usageRecords'
-import { settlementFields } from '../../../../utils/billing'
+import { settlementFields } from '../../../../utils/billing.ts'
 import { useGenerationEstimate } from '../../../../hooks/useGenerationEstimate.ts'
+import { channelLabel, mediaSeconds, recordedPayment, usageQuantity } from './report.ts'
 
 export const usageKinds = [
   { value: '', label: '全部类型' }, { value: 'text', label: '文本生成' },
@@ -13,7 +14,7 @@ export const usageStatuses = [
   { value: 'paused', label: '已暂停 / 待处理' },
   { value: 'failed', label: '失败' }, { value: 'rejected', label: '提交被拒绝 / 保存失败' },
   { value: 'cancelled', label: '已取消' }, { value: 'interrupted', label: '已中断' },
-  { value: 'skipped', label: '已跳过' },
+  { value: 'skipped', label: '已跳过' }, { value: 'review_required', label: '需管理员核对' },
 ]
 export function kindLabel(kind: string) { return kind === 'workflow' ? '工作流提交' : usageKinds.find(item => item.value === kind)?.label ?? kind }
 export function statusLabel(status: string) { return status === 'review_required' ? '需管理员核对' : status === 'rejected' ? '提交被拒绝' : usageStatuses.find(item => item.value === status)?.label ?? status }
@@ -26,7 +27,11 @@ function isCanvasSaveValidation(record: UsageRecord) {
     && !record.model && !record.provider && !record.nodeId && !record.runId
     && !record.executionMode && !record.browser && !record.imageDelivery
 }
-export function usageKindLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '画布保存' : kindLabel(record.kind) }
+export function usageKindLabel(record: UsageRecord) {
+  if (isCanvasSaveValidation(record)) return '画布保存'
+  if (record.kind === 'agent' && record.report?.category === 'system') return '助手工具'
+  return kindLabel(record.kind)
+}
 export function usageStatusLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '保存失败' : statusLabel(record.status) }
 export function usageModelLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '不涉及模型' : record.model || '未选择模型' }
 export function usageProviderLabel(record: UsageRecord) { return isCanvasSaveValidation(record) ? '未调用上游' : record.provider || '未记录' }
@@ -90,8 +95,32 @@ export function useUsageProgress(record: UsageRecord, checkedAt: number) {
 }
 export function receiptFields(record: UsageRecord) {
   const u = record.usage
-  if (!u) return []
-  if (u.billing) return [...settlementFields(u.billing), { label: '钱包记录', value: record.walletTracked ? '已接入钱包记账' : '请以钱包流水为准' }]
+  const payment = recordedPayment(record)
+  const report = record.report
+  const reported = payment ? [{ label: '结算状态', value: payment.label }] : []
+  if (payment?.amount) reported.push({ label: '本站净扣费（已记录）', value: payment.amount })
+  if (payment?.refund) reported.push({ label: '已退回金额', value: payment.refund })
+  if (payment?.reservation) reported.push({ label: '预留报价', value: payment.reservation })
+  if (report?.category === 'text') reported.push(
+    { label: '输入 Token（含缓存）', value: usageQuantity(report.inputTokens) },
+    { label: '输出 Token', value: usageQuantity(report.outputTokens) },
+    { label: '缓存读取 Token', value: usageQuantity(report.cacheReadTokens) },
+    { label: '缓存写入 Token', value: usageQuantity(report.cacheWriteTokens) },
+    { label: '总 Token', value: usageQuantity(report.totalTokens) },
+  )
+  if (report?.category === 'image') reported.push({ label: '已生成图片', value: usageQuantity(report.images) })
+  if (report?.category === 'video') reported.push(
+    { label: '执行渠道', value: channelLabel(report.channel) },
+    { label: '请求时长', value: mediaSeconds(report.requestedMs) },
+    { label: '成片时长', value: mediaSeconds(report.outputMs) },
+    { label: '按时长计费用量', value: mediaSeconds(report.billedMs) },
+  )
+  if (!u) return reported
+  if (u.billing) {
+    const billing = u.billing
+    const result = billing.result ? { ...billing.result, lines: [] } : undefined
+    return [...reported, ...settlementFields({ ...billing, result })]
+  }
   const fields = [
     { label: '费用状态', value: ({ refunded: '已退款', not_billed: '未扣费', succeeded: '生成成功', failed: '生成失败', queued: '排队中', running: '执行中', in_progress: '执行中' } as Record<string,string>)[u.status ?? ''] ?? u.status ?? '未记录' },
     { label: '费用回执', value: u.settled ? money(u.actualCost) : '待结算' },
@@ -100,13 +129,17 @@ export function receiptFields(record: UsageRecord) {
     { label: '钱包记录', value: record.walletTracked ? '已接入钱包记账' : '未记录钱包扣费，请以钱包流水为准' },
   ]
   if (u.pricingMode) fields.push({ label: '计费方式', value: ({ per_request: '按次', per_second: '按秒', per_token: '按 Token' } as Record<string, string>)[u.pricingMode] ?? u.pricingMode })
-  if (u.inputTokens !== undefined) fields.push({ label: '输入 Token', value: u.inputTokens.toLocaleString() })
-  if (u.outputTokens !== undefined) fields.push({ label: '输出 Token', value: u.outputTokens.toLocaleString() })
-  if (u.tokens !== undefined) fields.push({ label: '总 Token', value: u.tokens.toLocaleString() })
+  if (report?.category !== 'text') {
+    if (u.inputTokens !== undefined) fields.push({ label: '输入 Token', value: u.inputTokens.toLocaleString() })
+    if (u.outputTokens !== undefined) fields.push({ label: '输出 Token', value: u.outputTokens.toLocaleString() })
+    if (u.tokens !== undefined) fields.push({ label: '总 Token', value: u.tokens.toLocaleString() })
+  }
   if (u.durationSec) fields.push({ label: '计费时长', value: `${u.durationSec} 秒` })
   if (u.resolution) fields.push({ label: '计费分辨率', value: u.resolution })
   if (u.unitPrice) fields.push({ label: '单价', value: `${money(u.unitPrice)} / ${u.pricingMode === 'per_second' ? '秒' : '次'}` })
   if (u.inputPrice) fields.push({ label: '输入单价', value: `${money(u.inputPrice)} / 百万 Token` })
   if (u.outputPrice) fields.push({ label: '输出单价', value: `${money(u.outputPrice)} / 百万 Token` })
-  return fields
+  if (!payment) return fields
+  const legacyLabels = ['费用状态', '费用回执', '已退回金额']
+  return [...reported, ...fields.filter(field => !legacyLabels.includes(field.label) && (report?.category !== 'video' || field.label !== '计费时长'))]
 }

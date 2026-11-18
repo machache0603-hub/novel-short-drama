@@ -1,6 +1,9 @@
 package domain
 
-import "backend/internal/pkg/meter"
+import (
+	"backend/internal/pkg/meter"
+	"strings"
+)
 
 // UsageRecord 独立于画布历史保存，每次实际执行或提交拒绝对应一条记录。
 type UsageRecord struct {
@@ -94,11 +97,66 @@ type UsageEvent struct {
 
 type UsageFilter struct {
 	Query, Kind, Status, From, To string
+	Category, Model, Channel      string
 	UserID                        int64
 	Page, PageSize                int
 	// AfterCreatedAt / AfterID 是按“创建时间倒序、编号倒序”遍历时的游标：只返回排在该记录之后的记录（不含它本身），
 	// 用于只读报告的稳定分页，新写入的记录不会让后续页重复或漏项。
 	AfterCreatedAt, AfterID string
+}
+
+const AgentToolUsageTitle = "智能助手 · 工具"
+
+// Category 按记录口径分类。助手的工具审计沿用原 kind，单独归入系统记录。
+func (r UsageRecord) Category() string {
+	switch r.Kind {
+	case "agent":
+		if r.Title == AgentToolUsageTitle && r.Agent == nil && r.Usage == nil {
+			return "system"
+		}
+		return "text"
+	case "text", "assist":
+		return "text"
+	case "workflow":
+		return "system"
+	default:
+		return r.Kind
+	}
+}
+
+// VideoChannel 以已保存的通道或模型引用为依据。缺少运行时的画布协议
+// 记录无法区分 DB3/DB4，历史型号名也不足以确认执行渠道。
+func (r UsageRecord) VideoChannel() string {
+	if r.Kind != "video" {
+		return ""
+	}
+	switch {
+	case r.ExecutionMode == "pool_browser", strings.HasPrefix(r.Model, "browser:pool:"):
+		return "db1"
+	case r.ExecutionMode == "personal_browser", strings.HasPrefix(r.Model, "browser:"):
+		return "db2"
+	case r.ExecutionMode == "canvas_protocol_personal", strings.HasPrefix(r.Model, "canvas-protocol:"):
+		if r.Canvas != nil && r.Canvas.Runtime == "electron" {
+			return "db3"
+		}
+		if r.Canvas != nil && r.Canvas.Runtime == "chrome" {
+			return "db4"
+		}
+		return "unknown"
+	}
+	subject := ""
+	if r.Usage != nil && r.Usage.Billing != nil && r.Usage.Billing.Quote != nil {
+		subject = r.Usage.Billing.Quote.Subject
+	}
+	for _, prefix := range []string{"route-video:", "platform:", "managed:", "user:"} {
+		if strings.HasPrefix(r.Model, prefix) || strings.HasPrefix(subject, prefix) {
+			return "api"
+		}
+	}
+	if strings.HasPrefix(r.Provider, "vp_") || strings.Contains(r.Provider, " vp_") || strings.HasPrefix(r.Title, "开放 API · ") && r.RunID != "" && r.RunID == r.NodeID {
+		return "api"
+	}
+	return "unknown"
 }
 
 type UsagePage struct {

@@ -4,6 +4,7 @@ import styles from '../styles/usageRecords.module.css'
 import UsageProgress from './UsageProgress'
 import UsageCanvas from './UsageCanvas'
 import UsageReferenceTimings from './UsageReferenceTimings'
+import UsageBillingLines from './UsageBillingLines'
 import { usageHistoryNotice, usageLogEmptyMessage } from '../logic/canvasUsage'
 
 interface Props {
@@ -69,7 +70,9 @@ export default function UsageDetail({ record, busy, error, copied, checkedAt, se
           </section>}
           <section className={styles.detailSection}><h3>费用与用量</h3>
             {record.executionMode === 'pool_browser' && <p className={styles.muted}>网站账号池按提交时的本站售价结算；以下为本站钱包记录，不代表网页账号费用。</p>}
-            {receiptNotice(record) ? <p className={styles.muted}>{receiptNotice(record)}</p> : <dl className={styles.facts}>{receiptFields(record).map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}
+            {receiptNotice(record) && <p className={styles.muted}>{receiptNotice(record)}</p>}
+            {(record.usage || record.report?.category !== 'system' && record.report) && <dl className={styles.facts}>{receiptFields(record).map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}
+            {!!record.usage?.billing?.result?.lines.length && <UsageBillingLines lines={record.usage.billing.result.lines} />}
           </section>
           <section className={styles.detailSection}><h3>执行日志 <span>{record.events?.length ?? 0} 条</span></h3>
             {record.events?.length ? <ol className={styles.timeline}>{record.events.map((event, index) => <li key={`${event.time}-${index}`} data-level={event.level}><time>{usageTime(event.time)}</time><p>{event.message}</p></li>)}</ol> : <p className={styles.muted}>{usageLogEmptyMessage(record)}</p>}

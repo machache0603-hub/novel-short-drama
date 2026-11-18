@@ -49,6 +49,58 @@ export interface UsageRecord {
   progress?: { phase: string; label: string; percent?: number; updatedAt: string; queue?: { position: number; total: number }; generationStartedAt?: string; generationElapsedMs?: number; generationAverageMs?: number }
   browser?: { connectionName: string; lastSeen?: string; canvasSaved: boolean; submissionStarted: boolean; referenceCount: number; referenceTimings?: ReferenceTiming[] }
   canvas?: CanvasUsage
+  report?: UsageRecordReport
+}
+
+export interface UsageRecordReport {
+  category: string
+  channel?: string
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  totalTokens?: number
+  images?: number
+  requestedMs?: number
+  outputMs?: number
+  billedMs?: number
+  payment: {
+    status: string
+    netMicros?: number
+    refundedMicros?: number
+    reservedQuoteMicros?: number
+  }
+}
+
+export interface UsageTotal {
+  total: number
+  reported: number
+}
+
+export interface UsageWindow {
+  from: string
+  records: number
+  succeeded: number
+  rejected: number
+  saveFailed: number
+  review: number
+  inputTokens: UsageTotal
+  outputTokens: UsageTotal
+  cacheReadTokens: UsageTotal
+  cacheWriteTokens: UsageTotal
+  totalTokens: UsageTotal
+  images: UsageTotal
+  outputMs: UsageTotal
+  successRequestMs: UsageTotal
+  netMicros: UsageTotal
+  refundedMicros: UsageTotal
+}
+
+export interface UsageSummary {
+  asOf: string
+  day: UsageWindow
+  month: UsageWindow
+  models: string[]
 }
 
 export interface CanvasUsage {
@@ -90,6 +142,10 @@ export interface UsageFilters {
   status: string
   from: string
   to: string
+  category?: string
+  model?: string
+  channel?: string
+  period?: string
 }
 
 export interface UsagePage {
@@ -99,12 +155,30 @@ export interface UsagePage {
   pageSize: number
 }
 
-export function fetchUsageRecords(filters: UsageFilters, page: number, signal: AbortSignal, pageSize = 20) {
-  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+function usageParameters(filters: UsageFilters) {
+  const params = new URLSearchParams()
   if (filters.query.trim()) params.set('q', filters.query.trim())
   if (filters.userId) params.set('userId', filters.userId)
   if (filters.kind) params.set('kind', filters.kind)
   if (filters.status) params.set('status', filters.status)
+  if (filters.category) params.set('category', filters.category)
+  if (filters.model?.trim()) params.set('model', filters.model.trim())
+  if (filters.channel) params.set('channel', filters.channel)
+  return params
+}
+
+export function fetchUsageSummary(filters: UsageFilters, signal: AbortSignal) {
+  return request<UsageSummary>(`/api/admin/usage-records/summary?${usageParameters(filters)}`, { signal })
+}
+
+export function fetchUsageRecords(filters: UsageFilters, page: number, signal: AbortSignal, pageSize = 20) {
+  const params = usageParameters(filters)
+  params.set('page', String(page))
+  params.set('pageSize', String(pageSize))
+  if (filters.period === '24h' || filters.period === '30d') {
+    params.set('period', filters.period)
+    return request<UsagePage>(`/api/admin/usage-records?${params}`, { signal })
+  }
   if (filters.from) params.set('from', new Date(`${filters.from}T00:00:00`).toISOString())
   if (filters.to) {
     const end = new Date(`${filters.to}T00:00:00`)

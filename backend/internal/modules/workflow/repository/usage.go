@@ -188,6 +188,9 @@ func usageMatches(r domain.UsageRecord, f domain.UsageFilter) bool {
 	if f.UserID > 0 && r.UserID != f.UserID || f.Kind != "" && r.Kind != f.Kind || f.Status != "" && r.Status != f.Status {
 		return false
 	}
+	if f.Category != "" && r.Category() != f.Category || f.Model != "" && r.Model != f.Model || f.Channel != "" && r.VideoChannel() != f.Channel {
+		return false
+	}
 	t, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
 	if f.From != "" {
 		from, _ := time.Parse(time.RFC3339Nano, f.From)
@@ -244,7 +247,7 @@ func (s *UsageStore) List(ctx context.Context, f domain.UsageFilter) (domain.Usa
 	return out, nil
 }
 
-func (s *UsageStore) listPG(ctx context.Context, f domain.UsageFilter, out domain.UsagePage) (domain.UsagePage, error) {
+func usageWhere(f domain.UsageFilter) (string, []any) {
 	where := []string{"TRUE"}
 	args := []any{}
 	add := func(expr string, v any) { args = append(args, v); where = append(where, fmt.Sprintf(expr, len(args))) }
@@ -253,6 +256,24 @@ func (s *UsageStore) listPG(ctx context.Context, f domain.UsageFilter, out domai
 	}
 	if f.Kind != "" {
 		add("kind=$%d", f.Kind)
+	}
+	if f.Category == "text" || f.Category == "system" {
+		args = append(args, domain.AgentToolUsageTitle)
+		tool := fmt.Sprintf("(coalesce(summary->>'title','')=$%d AND summary->>'agent' IS NULL AND summary->>'usage' IS NULL)", len(args))
+		if f.Category == "text" {
+			where = append(where, "(kind IN ('text','assist') OR (kind='agent' AND NOT "+tool+"))")
+		} else {
+			where = append(where, "(kind='workflow' OR (kind='agent' AND "+tool+"))")
+		}
+	} else if f.Category != "" {
+		add("kind=$%d", f.Category)
+	}
+	if f.Model != "" {
+		add("summary->>'model'=$%d", f.Model)
+	}
+	if f.Channel != "" {
+		where = append(where, "kind='video'")
+		add(usageChannelSQL+"=$%d", f.Channel)
 	}
 	if f.Status != "" {
 		add("status=$%d", f.Status)
@@ -270,28 +291,77 @@ func (s *UsageStore) listPG(ctx context.Context, f domain.UsageFilter, out domai
 		args = append(args, f.AfterCreatedAt, f.AfterID)
 		where = append(where, fmt.Sprintf("(created_at, id) < ($%d::timestamptz, $%d)", len(args)-1, len(args)))
 	}
-	clause := strings.Join(where, " AND ")
+	return strings.Join(where, " AND "), args
+}
+
+// 与 UsageRecord.VideoChannel 相同，过滤使用已有 kind 和时间索引。
+const usageChannelSQL = `(CASE
+	WHEN summary->>'executionMode'='pool_browser' OR starts_with(summary->>'model','browser:pool:') THEN 'db1'
+	WHEN summary->>'executionMode'='personal_browser' OR starts_with(summary->>'model','browser:') THEN 'db2'
+	WHEN summary->>'executionMode'='canvas_protocol_personal' OR starts_with(summary->>'model','canvas-protocol:') THEN
+		CASE summary#>>'{canvas,runtime}' WHEN 'electron' THEN 'db3' WHEN 'chrome' THEN 'db4' ELSE 'unknown' END
+	WHEN summary->>'model' ~ '^(route-video:|platform:|managed:|user:)'
+		OR summary#>>'{usage,billing,quote,subject}' ~ '^(route-video:|platform:|managed:|user:)'
+		OR summary->>'provider' ~ '(^| )vp_'
+		OR (starts_with(summary->>'title','开放 API · ') AND summary->>'runId'<>'' AND summary->>'runId'=summary->>'nodeId') THEN 'api'
+	ELSE 'unknown' END)`
+
+func (s *UsageStore) listPG(ctx context.Context, f domain.UsageFilter, out domain.UsagePage) (domain.UsagePage, error) {
+	clause, args := usageWhere(f)
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM workflow_usage_records WHERE "+clause, args...).Scan(&out.Total); err != nil {
 		return out, err
 	}
 	args = append(args, f.PageSize, (f.Page-1)*f.PageSize)
-	rows, err := s.pool.Query(ctx, fmt.Sprintf("SELECT summary FROM workflow_usage_records WHERE %s ORDER BY created_at DESC,id DESC LIMIT $%d OFFSET $%d", clause, len(args)-1, len(args)), args...)
+	query := fmt.Sprintf("SELECT summary FROM workflow_usage_records WHERE %s ORDER BY created_at DESC,id DESC LIMIT $%d OFFSET $%d", clause, len(args)-1, len(args))
+	err := s.visitPGSummaries(ctx, query, args, func(r domain.UsageRecord) error {
+		out.List = append(out.List, r)
+		return nil
+	})
+	return out, err
+}
+
+// VisitSummaries 遍历筛选范围的摘要。文件模式使用内存索引，数据库模式流式读取，
+// 都不读取日志正文。回调只用于累加，不调用存储或触发写入。
+func (s *UsageStore) VisitSummaries(ctx context.Context, f domain.UsageFilter, visit func(domain.UsageRecord) error) error {
+	if s.pool != nil {
+		clause, args := usageWhere(f)
+		return s.visitPGSummaries(ctx, "SELECT summary FROM workflow_usage_records WHERE "+clause, args, visit)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.index {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if usageMatches(r, f) {
+			if err := visit(r); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *UsageStore) visitPGSummaries(ctx context.Context, query string, args []any, visit func(domain.UsageRecord) error) error {
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
-		return out, err
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var data []byte
 		var r domain.UsageRecord
 		if err = rows.Scan(&data); err != nil {
-			return out, err
+			return err
 		}
 		if err = json.Unmarshal(data, &r); err != nil {
-			return out, err
+			return err
 		}
-		out.List = append(out.List, r)
+		if err = visit(r); err != nil {
+			return err
+		}
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 func (s *UsageStore) active(ctx context.Context) ([]domain.UsageRecord, error) {
