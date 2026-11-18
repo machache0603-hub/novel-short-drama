@@ -50,7 +50,7 @@ const tokenMetrics = ['input_tokens_total', 'ordinary_input_tokens', 'output_tok
 
 export function receiptLineName(line: BillingLine) { return metrics[line.metric] ?? line.metric }
 
-export function receiptLineRate(line: BillingLine) {
+export function receiptLineRate(line: BillingLine & { unitRateYuan?: string }) {
   const yuan = line.unitRateYuan ? `¥${line.unitRateYuan}` : microsText(line.rateMicros)
   if (line.metric === 'invocation_count' && line.basis === 1) return `${yuan}/次`
   if (durationMetrics.includes(line.metric) && line.basis === 1000) return `${yuan}/秒`

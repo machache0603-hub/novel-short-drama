@@ -75,11 +75,11 @@ func TestUsageSummaryRollingWindows(t *testing.T) {
 }
 
 func TestUsageReportSeparatesReceiptsAndCharges(t *testing.T) {
-	in, out, read, written := 999, 100, 40, 0
+	in, out, read, written := 100, 100, 30, 0
 	u := &meter.Usage{InputTokens: &in, OutputTokens: &out, CacheReadTokens: &read, CacheCreationTokens: &written, ActualCost: "0.000011", RefundedCost: "0.000004", Settled: true}
 	b := &rating.Settlement{
 		OperationID: "op", InvocationID: "inv", AttemptID: "final", Payer: "site",
-		Quote: &rating.Quote{Version: rating.Version{Semantics: rating.CacheTokenSemantics}, ReservedMicros: 1_000_000, Expected: map[string]int64{rating.InputTokens: 9000}},
+		Quote: &rating.Quote{Version: rating.Version{Semantics: rating.SemanticsVersion}, ReservedMicros: 1_000_000, Expected: map[string]int64{rating.InputTokens: 9000}},
 	}
 	fact := func(attempt, metric string, quantity, version int64, final bool) rating.Fact {
 		return rating.Fact{OperationID: "op", InvocationID: "inv", AttemptID: attempt, ReceiptID: attempt, Metric: metric, Source: rating.SourceProvider, Kind: "cumulative", Quantity: quantity, Version: version, Final: final}
@@ -90,8 +90,6 @@ func TestUsageReportSeparatesReceiptsAndCharges(t *testing.T) {
 		fact("final", rating.InputTokens, 100, 2, true),
 		fact("final", rating.InputTokens, 100, 2, true),
 		fact("final", rating.OutputTokens, 12, 2, true),
-		fact("final", rating.CacheReadTokens, 30, 2, true),
-		fact("final", rating.CacheWriteTokens, 0, 2, true),
 	}
 	u.Billing = b
 	r := domain.UsageRecord{Kind: "agent", Status: "succeeded", Usage: u, WalletTracked: true}
@@ -119,6 +117,26 @@ func TestUsageReportSeparatesReceiptsAndCharges(t *testing.T) {
 	b.Facts = append(b.Facts, fact("final", rating.InputTokens, 101, 2, true))
 	if got = describeUsage(r); got.TotalTokens != nil || got.CacheReadTokens != nil {
 		t.Fatalf("conflicting receipts have no known usage: %+v", got)
+	}
+}
+
+func TestUsageReportUsesCachedPricingFacts(t *testing.T) {
+	if !slices.ContainsFunc(rating.Metrics(), func(metric rating.Metric) bool { return metric.ID == usageCacheRead }) {
+		t.Skip("分项缓存价尚不可用")
+	}
+	rawInput, rawOutput, rawCache := 999, 100, 40
+	b := &rating.Settlement{
+		OperationID: "op", InvocationID: "inv", AttemptID: "final", Payer: "site",
+		Quote: &rating.Quote{Version: rating.Version{Semantics: usageCacheSemantics}},
+	}
+	for metric, quantity := range map[string]int64{rating.InputTokens: 100, rating.OutputTokens: 12, usageCacheRead: 30, usageCacheWrite: 0} {
+		b.Facts = append(b.Facts, rating.Fact{OperationID: "op", InvocationID: "inv", AttemptID: "final", ReceiptID: "final", Metric: metric, Source: rating.SourceProvider, Kind: "cumulative", Quantity: quantity, Version: 2, Final: true})
+	}
+	u := &meter.Usage{InputTokens: &rawInput, OutputTokens: &rawOutput, CacheReadTokens: &rawCache, Billing: b}
+	r := domain.UsageRecord{Kind: "agent", Status: "succeeded", Usage: u}
+	got := describeUsage(r)
+	if got.TotalTokens == nil || *got.TotalTokens != 112 || got.CacheReadTokens == nil || *got.CacheReadTokens != 30 || got.CacheWriteTokens == nil || *got.CacheWriteTokens != 0 {
+		t.Fatalf("unexpected final cached receipt: %+v", got)
 	}
 }
 

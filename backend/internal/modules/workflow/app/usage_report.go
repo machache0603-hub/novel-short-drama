@@ -15,6 +15,11 @@ import (
 const (
 	usageDay   = 24 * time.Hour
 	usageMonth = 30 * usageDay
+
+	// 使用已落盘的缓存用量标识，兼容未启用分项缓存价的后端源码版本。
+	usageCacheSemantics = "rating-token-cache-v1"
+	usageCacheRead      = "cache_read_tokens"
+	usageCacheWrite     = "cache_creation_tokens"
 )
 
 type usageRecordReport struct {
@@ -152,8 +157,8 @@ func readTextUsage(out *usageRecordReport, u *meter.Usage) {
 			return
 		}
 		out.InputTokens, out.OutputTokens = reportedQuantity(quantities, rating.InputTokens), reportedQuantity(quantities, rating.OutputTokens)
-		if b.Quote.Version.Semantics == rating.CacheTokenSemantics {
-			out.CacheReadTokens, out.CacheWriteTokens = reportedQuantity(quantities, rating.CacheReadTokens), reportedQuantity(quantities, rating.CacheWriteTokens)
+		if b.Quote.Version.Semantics == usageCacheSemantics {
+			out.CacheReadTokens, out.CacheWriteTokens = reportedQuantity(quantities, usageCacheRead), reportedQuantity(quantities, usageCacheWrite)
 		} else if out.InputTokens == nil || u.InputTokens == nil || *out.InputTokens != int64(*u.InputTokens) {
 			out.CacheReadTokens, out.CacheWriteTokens = nil, nil
 		}
