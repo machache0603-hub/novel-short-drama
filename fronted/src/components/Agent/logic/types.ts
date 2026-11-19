@@ -8,7 +8,8 @@ export interface AgentRegistration {
   canvasId: string
   label: string
   readOnlyReason: string
-  raised?: boolean
+  /** 当前编辑器和结果面板的标识，用于更新悬浮按钮观察的面板。 */
+  launcherPanelKey?: string
   summarize: () => unknown
   execute: (call: AgentCall) => Promise<Record<string, unknown> | AgentPreview>
   mentions?: () => { id: string; title: string }[]

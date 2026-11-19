@@ -1,4 +1,5 @@
 import { useAgentSession } from './logic/useAgentSession'
+import { useAgentLauncher } from './logic/useAgentLauncher'
 import type { AgentRegistration } from './logic/types'
 import { AgentSurface, AgentMessages } from './components/AgentSurface'
 import AgentHeader from './components/AgentHeader'
@@ -17,8 +18,9 @@ interface Props { registration: AgentRegistration }
 // 浮动时为可拖动、四边四角可调大小的窗口（左侧对话列表可隐藏、可拖动调宽，右侧对话），停靠时是覆盖在画布右侧的面板；两种方式都不挤占画布。
 export default function Agent({ registration }: Props) {
   const ui = useAgentSession(registration)
+  const setLauncherEl = useAgentLauncher(registration.launcherPanelKey, ui.launcherHidden)
   return <div className={styles.root}>
-    {!ui.launcherHidden && <button type="button" className={`${styles.launcher} ${registration.raised ? styles.raised : ''} ${ui.busy ? styles.busy : ''}`} data-canvas-chrome="true" data-open={ui.opened} onClick={ui.toggle} aria-label="智能助手（Ctrl+J）" title="智能助手（Ctrl / ⌘ + J）" aria-expanded={ui.opened}><AgentIcon name="spark" />{ui.pendingConfirmation && <span className={styles.dot} />}</button>}
+    {!ui.launcherHidden && <button type="button" ref={setLauncherEl} className={`${styles.launcher} ${ui.busy ? styles.busy : ''}`} data-canvas-chrome="true" data-open={ui.opened} onClick={ui.toggle} aria-label="智能助手（Ctrl+J）" title="智能助手（Ctrl / ⌘ + J）" aria-expanded={ui.opened}><AgentIcon name="spark" />{ui.pendingConfirmation && <span className={styles.dot} />}</button>}
     {ui.opened && <AgentSurface setEl={ui.setPanel} onKey={ui.onPanelKey} className={styles.panel} mode={ui.docked ? 'docked' : 'floating'} sidebar={ui.sidebarOpen}>
       <div className={styles.workspace} inert={!!ui.account.page || ui.account.wallet.open}>
       <div className={styles.body}>

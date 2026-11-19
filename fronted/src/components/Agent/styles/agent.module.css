@@ -57,8 +57,9 @@
 /* 悬浮按钮 */
 .launcher {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  translate: var(--agent-launcher-offset, 0px 0px);
   z-index: 120;
   display: grid;
   place-items: center;
@@ -73,11 +74,9 @@
   transition: transform .15s, background-color .15s, color .15s;
 }
 .launcher svg { width: 20px; height: 20px; }
-.launcher:not(.raised):hover { transform: translateY(-1px); }
+.launcher:hover { transform: translateY(-1px); }
 .launcher[data-open=true] { color: var(--a-on-primary); background: var(--a-primary); border-color: transparent; }
-/* 编辑栏或结果查看器打开时收成右侧边缘的小把手，不再跳到中间位置 */
-.raised { right: 0; bottom: 50%; width: 26px; height: 46px; border-right: 0; border-radius: 12px 0 0 12px; transform: translateY(50%); }
-.raised svg { width: 15px; height: 15px; }
+.launcher[data-launcher-obscured] { visibility: hidden; }
 .busy svg { animation: glow 1.6s ease-in-out infinite; }
 .dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border: 2px solid var(--a-bg); border-radius: 50%; background: var(--amber); }
 

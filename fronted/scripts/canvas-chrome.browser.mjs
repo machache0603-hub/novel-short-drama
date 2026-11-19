@@ -53,6 +53,45 @@ try {
   await page.goto(base + '/#/storyboard-flow'); await page.locator('[data-node-id="first"]').waitFor()
   assert.equal(await page.title(), '漫剧造梦场'); assert.ok(page.url().endsWith('#/storyboard-flow')); assert.equal(await page.locator('vite-error-overlay').count(), 0)
 
+  const launcher = page.getByRole('button', { name: '智能助手（Ctrl+J）', exact: true })
+  const editor = page.getByRole('region', { name: '编辑任务 第一个任务', exact: true })
+  const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+  const corner = ({ width, height }) => ({ x: width - 64, y: height - 64, width: 44, height: 44 })
+  const putEditorInCorner = () => editor.evaluate(el => {
+    el.style.translate = ''
+    const rect = el.getBoundingClientRect()
+    el.style.translate = `${innerWidth - rect.right - 12}px ${innerHeight - rect.bottom - 12}px`
+  })
+  const start = corner(page.viewportSize())
+  assert.deepEqual(await launcher.boundingBox(), start)
+  await page.locator('[data-node-id="first"]').click(); await editor.waitFor()
+  assert.equal(overlaps(start, await editor.boundingBox()), false, '居中的编辑栏留出右下角')
+  await launcher.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  assert.deepEqual(await launcher.boundingBox(), start, '选中任务打开未遮挡的编辑栏，按钮仍在右下角')
+  await putEditorInCorner()
+  await until(async () => {
+    const button = await launcher.boundingBox(), panel = await editor.boundingBox()
+    return overlaps(start, panel) && !!button && button.y === start.y && button.x < start.x && !overlaps(button, panel)
+  }, 'desktop launcher moves left along the bottom edge')
+  await shot('agent-launcher-avoid-desktop')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await until(async () => (await editor.boundingBox()).width < 390, 'editor follows narrow viewport')
+  const narrow = corner(page.viewportSize())
+  await putEditorInCorner()
+  await until(async () => {
+    const button = await launcher.boundingBox(), panel = await editor.boundingBox()
+    return overlaps(narrow, panel) && !!button && button.x === narrow.x && button.y < narrow.y && button.y >= 0 && !overlaps(button, panel)
+  }, 'narrow launcher fits just above the editor')
+  await shot('agent-launcher-avoid-narrow')
+  await page.keyboard.press('Escape'); await editor.waitFor({ state: 'hidden' })
+  assert.deepEqual(await launcher.boundingBox(), narrow, '编辑栏收起后恢复右下角')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  assert.deepEqual(await launcher.boundingBox(), start)
+  checks.push('选中任务时助手按钮保持右下角，有实际重叠时在桌面沿底部避让、窄屏就近上移，关闭编辑栏后归位')
+  // 后续多选用例从未选中任务的画布开始。
+  await page.reload(); await page.locator('[data-node-id="first"]').waitFor()
+
   // 右上角没有余额徽标、更多菜单、主题按钮和常驻搜索框
   assert.equal(await page.getByRole('button', { name: '我的余额', exact: true }).count(), 0)
   assert.equal(await page.getByLabel('更多画布操作', { exact: true }).count(), 0)

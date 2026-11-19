@@ -4803,7 +4803,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     viewContextImageVersions,
     agentRegistration: { page: 'storyboard-flow', scope: `${userId}:${wfId}:${canvasEntry}`, canvasId: wfId,
       label: `当前画布「${wfName}」${agentSelectedTitles.length ? ` · 已选 ${agentSelectedTitles.length} 个任务：${agentSelectedTitles.slice(0,3).join('、')}` : ''}`, readOnlyReason: isAdminView() ? '只读代看仅可问答；模型费用和聊天记录均归管理员本人，不能修改被查看用户的画布' : statePreview ? '样式示例只支持问答' : '',
-      raised: !!inputNodeId || !!instrNodeId || !!resultHistory.viewer,
+      launcherPanelKey: [settingsNodeView?.id, instrNodeId, resultHistory.viewer?.inlineVideo ? '' : resultHistory.viewer?.nodeId].filter(Boolean).join('|'),
       summarize: agentSummarize, execute: agentExecute, mentions: () => workflowGraph.readGraph().nodes.map(node => ({ id: node.id, title: node.title })),
       selectionCount: agentSelectedTitles.length, locate: agentLocate, highlight: highlightCanvasNodes,
       openCanvas: isAdminView() || statePreview ? undefined : (id: string) => { void switchWorkflow(id) },

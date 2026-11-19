@@ -24,7 +24,7 @@ function ImageEditor({ flow, node }: EditorProps) {
   const { setUploadEl } = ui
   const { setEditorEl } = ui.composer
   const { onPanelClick, setPanelEl, expanded, toggleExpanded, onKeyDown } = useMediaCanvasEditor(node.id, flow.closeNodeSettings, flow.flushEditorDrafts)
-  return <>{expanded && <div className={styles.backdrop} onClick={toggleExpanded} aria-hidden="true" />}<aside ref={setPanelEl} className={`${styles.dock} ${styles.imageDock}`} onClick={onPanelClick} data-expanded={expanded} role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label="图片任务编辑器" onKeyDown={onKeyDown} onPaste={ui.onPaste}>
+  return <>{expanded && <div className={styles.backdrop} onClick={toggleExpanded} aria-hidden="true" />}<aside ref={setPanelEl} className={`${styles.dock} ${styles.imageDock}`} onClick={onPanelClick} data-expanded={expanded} data-agent-launcher-avoid="" role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label="图片任务编辑器" onKeyDown={onKeyDown} onPaste={ui.onPaste}>
     <div className={styles.tools}><button aria-label={expanded ? '收起图片输入框' : '展开图片输入框'} aria-expanded={expanded} onClick={toggleExpanded}><ExpandEditorIcon /></button></div>
     {expanded && <nav className={styles.mediaTabs} aria-label="素材分类"><button aria-pressed="true">图片</button></nav>}
     <div className={styles.content} data-scroll="true" onDragOver={ui.onDragOver} onDrop={ui.onDrop}>

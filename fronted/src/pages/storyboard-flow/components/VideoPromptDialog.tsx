@@ -31,7 +31,7 @@ export default function VideoPromptDialog({ flow, node }: Props) {
   const { referenceError, canSwitchToReference, switchToReference } = references
   const composer = useVideoComposer(node, references.refs, flow.updateInput, flow.uploadVideoReferences, flow.restoreVideoInput, references.attachments, composerReferenceSources(flow, node.id))
   const submission = useVideoSubmission(node, view, flow, composer, referenceError)
-  return <>{expanded && <div className={styles.backdrop} onClick={toggleExpanded} aria-hidden="true" />}<section ref={setPanelEl} className={`${styles.dock} ${styles.videoDock}`} onClick={onPanelClick} data-expanded={expanded} role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label="视频任务编辑器" onKeyDown={onKeyDown}>
+  return <>{expanded && <div className={styles.backdrop} onClick={toggleExpanded} aria-hidden="true" />}<section ref={setPanelEl} className={`${styles.dock} ${styles.videoDock}`} onClick={onPanelClick} data-expanded={expanded} data-agent-launcher-avoid="" role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label="视频任务编辑器" onKeyDown={onKeyDown}>
     <div className={styles.tools}><button aria-label={expanded ? '收起视频输入框' : '展开视频输入框'} aria-expanded={expanded} onClick={() => { resetFilter(); toggleExpanded() }}><ExpandEditorIcon /></button></div>
     {expanded && <nav className={styles.mediaTabs} aria-label="素材分类">{filters.map(item => <button key={item.value} aria-pressed={filter === item.value} onClick={() => selectFilter(item.value)}>{item.label}</button>)}</nav>}
     <div className={styles.content} data-scroll="true">

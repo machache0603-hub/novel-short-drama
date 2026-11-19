@@ -18,7 +18,7 @@ function TaskCanvasEditor({ flow, node, setEditorEl }: Props & { node: NodeView 
   const { filter, filters, selectFilter } = useVideoReferenceFilter()
   const formatting = useTaskFormatting(node, flow)
   const paste = useTaskImagePaste(node, flow.uploadTaskImages, flow.updateInput, flow.onRefEditorPaste)
-  return <>{expanded && <div className={styles.backdrop} onClick={toggleExpanded} aria-hidden="true" />}<aside ref={setPanelEl} className={styles.dock} data-expanded={expanded} role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label={`编辑任务 ${node.title}`} onClick={onPanelClick} onKeyDown={onKeyDown}>
+  return <>{expanded && <div className={styles.backdrop} onClick={toggleExpanded} aria-hidden="true" />}<aside ref={setPanelEl} className={styles.dock} data-expanded={expanded} data-agent-launcher-avoid="" role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label={`编辑任务 ${node.title}`} onClick={onPanelClick} onKeyDown={onKeyDown}>
     <div className={styles.tools}><button aria-label={expanded ? '收起任务输入框' : '展开任务输入框'} aria-expanded={expanded} onClick={toggleExpanded}><ExpandEditorIcon /></button></div>
     {expanded && <nav className={styles.mediaTabs} aria-label="素材分类">{filters.map(item => <button key={item.value} aria-pressed={filter === item.value} onClick={() => selectFilter(item.value)}>{item.label}</button>)}</nav>}
     <TaskContentEditor node={node} flow={flow} setEditorEl={setEditorEl} paste={paste} compact filter={expanded ? filter : 'all'} />
