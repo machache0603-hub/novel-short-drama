@@ -23,7 +23,10 @@ function load(path) {
 }
 
 const { prepareReferenceMatch, applyReferenceMatch, previewReferenceReplacement, previewReferenceMatch, chooseReferenceCandidate, stagedReferenceCandidate, referenceRowPending, bodyWithoutMapping, previousMappings, referenceRowKind } = load(resolve(root, 'referenceMatch.ts'))
-const { REFERENCE_MAPPING_HEADER, REFERENCE_MAPPING_END, REFERENCE_MAPPING_GROUPS, parseReferenceMappingBlock } = load(resolve(root, 'referenceMappingBlock.ts'))
+const { REFERENCE_MAPPING_LINE_HEADER, LEGACY_MAPPING_HEADER, LEGACY_MAPPING_END, REFERENCE_KIND_LABELS, parseReferenceMappingBlock } = load(resolve(root, 'referenceMappingBlock.ts'))
+const { titleSubject, imageSubjectOf, applyImageSubjects, imageSubjectError, parseLookKeywords, subjectSuggestions, imageSubjectBadge } = load(resolve(root, 'imageSubjects.ts'))
+const legacyBlock = (...lines) => [LEGACY_MAPPING_HEADER, ...lines, LEGACY_MAPPING_END].join('\n')
+const mappingLines = prompt => prompt.split(/\r?\n/).filter(line => line.startsWith(REFERENCE_MAPPING_LINE_HEADER)).length
 const { explicitReferenceFilenames, findReferenceFilenames } = load(resolve(root, 'referenceMatchText.ts'))
 const image = (assetId, name = assetId + '.png') => ({ assetId, name, kind: 'img', mime: 'image/png' })
 const node = (id, role, extra = {}) => ({ id, role, title: id, icon: 'image', io: false, x: 0, y: 0, model: '', instructions: '隐藏指令', instr: '', input: '', reads: [], writes: [], ...extra })
@@ -387,7 +390,7 @@ test('匹配命名前缀和文件名，按正文顺序说明，确认才连线�
   assert.equal(plan.rows.length, 3)
   const next = applyReferenceMatch(g, plan)
   assert.deepEqual(next.edges.map(e => [e.from, e.to]), [['a', 't'], ['b', 't']])
-  assert.equal(get(next, 't').image.prompt, '【参考图对应】\n人物：\n张三 = {{图片:a:人物 张三}}（只参考面部、发型和服装，不使用图片背景）\n场景：\n客厅 = {{图片:b:场景：客厅}}（只参考空间结构、材质与光线，不使用图中人物）\n道具：\n长剑 = {{参考图:own}}（只参考形状、材质与颜色）\n保持以上人物、场景与道具的外观与对应参考图一致；参考图中的文字、拼版边框与标注不入画。\n\n张三走入客厅，拿起长剑。')
+  assert.equal(get(next, 't').image.prompt, '参考图：张三={{图片:a:人物 张三}}；客厅={{图片:b:场景：客厅}}；长剑={{参考图:own}}\n\n张三走入客厅，拿起长剑。')
   assert.equal(get(next, 't').instructions, '隐藏指令')
   assert.equal(get(next, 't').attachments, target.attachments)
   assert.equal(get(next, 'a'), g.nodes[0])
@@ -405,7 +408,7 @@ test('同名不猜选，未匹配可手动选取并改名，取消项不连线',
   plan.rows[1].enabled = true; plan.rows[1].name = '客厅'
   const next = applyReferenceMatch(g, plan)
   assert.deepEqual(next.edges.map(e => e.from), ['b', 'c'])
-  assert.match(get(next, 't').input, /客厅 = \{\{图片:c:上传图片\}\}/)
+  assert.match(get(next, 't').input, /^参考图：张三=\{\{图片:b:张三\}\}；客厅=\{\{图片:c:上传图片\}\}\n\n/)
   const repeated = prepareReferenceMatch(next, 't', get(next, 't').input)
   assert.equal(repeated.rows[0].selected, 'node:b')
   assert.equal(repeated.rows[1].name, '客厅')
@@ -624,7 +627,7 @@ test('没有姓名条目的引用清单保持各自身份，多个同名图片�
   assert.throws(()=>applyReferenceMatch(g,ambiguous),/选择一张参考图/)
 })
 
-test('分组固定排序且组内保留核对行顺序，不重排连线或附件', () => {
+test('对应行按核对行顺序输出，不分组、不重排连线或附件', () => {
   const input = '石斧，林岩，木屋，林昭，其他图片'
   const own = [image('owned', '其他图片.png')]
   const g = graph([source('axe', '道具 石斧'), source('yan', '人物 林岩'), source('hut', '场景 木屋'), source('zhao', '人物 林昭'), node('t', 'video', { input, attachments: own })])
@@ -632,8 +635,9 @@ test('分组固定排序且组内保留核对行顺序，不重排连线或附�
   assert.deepEqual(plan.rows.map(row => row.selected), ['node:axe', 'node:yan', 'node:hut', 'node:zhao', 'asset:owned'])
   const next = applyReferenceMatch(g, plan), prompt = get(next, 't').input
   const parsed = parseReferenceMappingBlock(prompt)
-  assert.deepEqual([...parsed.mappings.keys()], ['node:yan', 'node:zhao', 'node:hut', 'node:axe', 'asset:owned'])
-  assert.deepEqual([...parsed.mappings.values()].map(item => item.kind), ['person', 'person', 'scene', 'prop', 'other'])
+  assert.deepEqual([...parsed.mappings.keys()], ['node:axe', 'node:yan', 'node:hut', 'node:zhao', 'asset:owned'])
+  assert.deepEqual([...parsed.mappings.values()].map(item => item.kind), [undefined, undefined, undefined, undefined, undefined])
+  assert.equal(prompt.split('\n')[0], '参考图：石斧={{图片:axe:道具 石斧}}；林岩={{图片:yan:人物 林岩}}；木屋={{图片:hut:场景 木屋}}；林昭={{图片:zhao:人物 林昭}}；其他图片={{参考图:owned}}')
   assert.deepEqual(next.edges.map(edge => edge.from), ['axe', 'yan', 'hut', 'zhao'])
   assert.deepEqual(get(next, 't').attachments, own)
   assert.equal(parsed.body, input)
@@ -641,49 +645,57 @@ test('分组固定排序且组内保留核对行顺序，不重排连线或附�
   assert.equal(previewReferenceMatch(plan).count, 0)
 })
 
-test('空组不输出，全部其他参考只生成其他参考组且不带括号说明', () => {
+test('对应行只写名称与引用，不加分组标题、说明括号或结尾句', () => {
   const input = '第一张图片，第二张图片'
   const g = graph([source('a', '第一张图片'), source('b', '第二张图片'), node('t', 'work', { input })])
   const prompt = get(applyReferenceMatch(g, prepareReferenceMatch(g, 't', input)), 't').input
-  assert.deepEqual(prompt.split('\n').slice(0, 6), [REFERENCE_MAPPING_HEADER, '其他参考：', '第一张图片 = {{图片:a:第一张图片}}', '第二张图片 = {{图片:b:第二张图片}}', REFERENCE_MAPPING_END, ''])
-  assert.ok(!/^(?:人物|场景|道具)：$/m.test(prompt))
+  assert.equal(prompt, `参考图：第一张图片={{图片:a:第一张图片}}；第二张图片={{图片:b:第二张图片}}\n\n${input}`)
+  assert.ok(!prompt.includes(LEGACY_MAPPING_HEADER) && !prompt.includes('只参考') && !prompt.includes(LEGACY_MAPPING_END))
   assert.equal(mappedBody(prompt), input)
 })
 
-test('类型默认按介绍、标题、文件名顺序推断，手动类型优先且换图后保留', () => {
+test('左栏类型按介绍、图片手动分类、标题、文件名顺序推断，不写入对应行', () => {
   const input = '【角色介绍】\n林昭：保持造型。'
   const g = graph([source('scene', '场景 木屋'), source('actor', '人物 林昭'), node('t', 'video', { input })])
   const plan = prepareReferenceMatch(g, 't', input)
   plan.rows[0] = chooseReferenceCandidate(plan.rows[0], plan.available.find(candidate => candidate.key === 'node:scene'))
   assert.equal(referenceRowKind(plan.rows[0], plan.prompt), 'person')
-  plan.rows[0].kind = 'prop'
-  plan.rows[0] = chooseReferenceCandidate(plan.rows[0], plan.available.find(candidate => candidate.key === 'node:actor'))
-  assert.equal(referenceRowKind(plan.rows[0], plan.prompt), 'prop')
   const prompt = get(applyReferenceMatch(g, plan), 't').input
-  assert.equal(parseReferenceMappingBlock(prompt).mappings.get('node:actor').kind, 'prop')
-  for (const [title, fileName, expected] of [['角色 林岩', '场景 木屋.png', 'person'], ['文件123', '地点 木屋.png', 'scene'], ['物品 石斧', '其他.png', 'prop'], ['文件123', '其他.png', 'other']]) {
-    const plain = graph([node('a', 'image', { title, attachments: [image('a', fileName)] }), node('t', 'video')])
+  assert.deepEqual(parseReferenceMappingBlock(prompt).mappings.get('node:scene'), { name: '林昭' })
+  for (const [title, fileName, expected, category] of [['角色 林岩', '场景 木屋.png', 'person'], ['文件123', '地点 木屋.png', 'scene'], ['物品 石斧', '其他.png', 'prop'], ['文件123', '其他.png', 'other'], ['人物 林岩', '其他.png', 'scene', 'scene'], ['文件123', '其他.png', 'prop', 'prop'], ['人物 林岩', '其他.png', 'person', 'other']]) {
+    const plain = graph([node('a', 'image', { title, attachments: [image('a', fileName)], ...(category ? { imageCategory: category } : {}) }), node('t', 'video')])
     const row = prepareReferenceMatch(plain, 't', '').rows[0]
-    assert.equal(referenceRowKind(row, ''), expected)
+    assert.equal(referenceRowKind(row, ''), expected, `${title}/${category ?? '自动'}`)
   }
+  assert.deepEqual(REFERENCE_KIND_LABELS.map(item => item.label), ['人物', '场景', '道具', '其他'])
 })
 
-test('重新匹配沿用新块名称和类型，高于介绍和标题；可再次手动覆盖', () => {
+test('图片手动分类优先于标题前缀：分类不符的图片不进入介绍候选', () => {
+  const input = '【角色介绍】\n林昭：保持造型。\n\n【场景介绍】\n场景：木屋'
+  const g = graph([node('p', 'image', { title: '人物 木屋', imageCategory: 'scene', attachments: [image('p')] }), node('q', 'image', { title: '林昭', imageCategory: 'prop', attachments: [image('q')] }), node('t', 'video', { input })])
+  const plan = prepareReferenceMatch(g, 't', input)
+  const person = plan.rows.find(row => row.name === '林昭'), scene = plan.rows.find(row => row.name === '木屋')
+  assert.deepEqual(person.candidates, [])
+  assert.deepEqual(scene.candidates.map(candidate => candidate.key), ['node:p'])
+  assert.equal(scene.selected, 'node:p')
+})
+
+test('重新匹配沿用对应行名称，可再次修改；对应行不记录类型', () => {
   const input = '【角色介绍】\n林昭：保持造型。'
   const g = graph([source('actor', '人物 林昭'), node('t', 'video', { input })])
   const plan = prepareReferenceMatch(g, 't', input)
-  plan.rows[0].name = '用户名称，日间'; plan.rows[0].kind = 'scene'
+  plan.rows[0].name = '用户名称，日间'
   const next = applyReferenceMatch(g, plan), prompt = get(next, 't').input
   const repeated = prepareReferenceMatch(next, 't', prompt)
   assert.equal(repeated.rows[0].name, '用户名称，日间')
-  assert.equal(referenceRowKind(repeated.rows[0], prompt), 'scene')
-  assert.deepEqual(previousMappings(prompt).get('node:actor'), { name: '用户名称，日间', kind: 'scene' })
+  assert.equal(referenceRowKind(repeated.rows[0], prompt), 'person')
+  assert.deepEqual(previousMappings(prompt).get('node:actor'), { name: '用户名称，日间' })
   assert.deepEqual(applyReferenceMatch(next, repeated), next)
-  repeated.rows[0].kind = 'other'
-  assert.equal(parseReferenceMappingBlock(get(applyReferenceMatch(next, repeated), 't').input).mappings.get('node:actor').kind, 'other')
+  repeated.rows[0].name = '林昭，夜间'
+  assert.equal(parseReferenceMappingBlock(get(applyReferenceMatch(next, repeated), 't').input).mappings.get('node:actor').name, '林昭，夜间')
 })
 
-test('旧单行仅在确认时升级为分组块，沿用名称并按介绍推断类型', () => {
+test('旧单行仅在确认时升级为新对应行，沿用名称并按介绍推断类型', () => {
   const body = '【角色介绍】\n林昭{{图片:actor:人物 林昭}}：保持造型。'
   const input = `参考图对应：{{图片:actor:人物 林昭}} 自定义名称，\n${body}`
   const g = graph([source('actor', '人物 林昭'), node('t', 'video', { input })])
@@ -693,7 +705,7 @@ test('旧单行仅在确认时升级为分组块，沿用名称并按介绍推�
   assert.equal(referenceRowKind(plan.rows[0], input), 'person')
   assert.deepEqual(previousMappings(input).get('node:actor'), { name: '自定义名称' })
   const next = applyReferenceMatch(g, plan)
-  assert.equal(mappedBody(get(next, 't').input), body)
+  assert.equal(get(next, 't').input, `参考图：自定义名称={{图片:actor:人物 林昭}}\n\n${body}`)
   assert.ok(!get(next, 't').input.includes('参考图对应：'))
   assert.deepEqual(g, original)
 })
@@ -705,36 +717,62 @@ test('旧单行识别正则保持严格，缺尾逗号、名称含逗号或普�
   }
 })
 
-test('手动改过的整个分组块原样保留，包括文件名；新块在其前面生成且再次确认不叠加', () => {
-  const input = '林昭.png走来。'
-  const g = graph([source('actor', '人物 林昭'), node('t', 'video', { input })])
-  const valid = get(applyReferenceMatch(g, prepareReferenceMatch(g, 't', input)), 't').input
-  const edited = valid.replace('林昭 = ', '林昭.png = ').replace('不使用图片背景', '背景也参考')
-  const bodyGraph = { ...g, nodes: g.nodes.map(item => item.id === 't' ? { ...item, input: edited } : item) }
-  assert.equal(bodyWithoutMapping(edited), edited); assert.equal(previousMappings(edited).size, 0)
-  const editedPlan = prepareReferenceMatch(bodyGraph, 't', edited)
-  editedPlan.rows[0].enabled = true
-  const next = applyReferenceMatch(bodyGraph, editedPlan)
-  assert.equal(mappedBody(get(next, 't').input), edited)
-  assert.equal(get(next, 't').input.split(REFERENCE_MAPPING_HEADER).length - 1, 2)
-  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', get(next, 't').input)), next)
+test('旧分组块打开、预览不变，再次确认时整体换成新对应行并沿用名称', () => {
+  const body = '林昭走向木屋。'
+  const input = `${legacyBlock('人物：', '少年林昭 = {{图片:actor:人物 林昭}}（只参考面部、发型和服装，不使用图片背景）', '场景：', '木屋 = {{图片:hut:场景 木屋}}（只参考空间结构、材质与光线，不使用图中人物）')}\n\n${body}`
+  const g = graph([source('actor', '人物 林昭'), source('hut', '场景 木屋'), node('t', 'video', { input })])
+  const original = structuredClone(g)
+  assert.equal(bodyWithoutMapping(input), body)
+  assert.deepEqual(previousMappings(input).get('node:actor'), { name: '少年林昭', kind: 'person' })
+  const plan = prepareReferenceMatch(g, 't', input)
+  assert.deepEqual(g, original)
+  assert.equal(plan.rows.find(row => row.selected === 'node:actor').name, '少年林昭')
+  const next = applyReferenceMatch(g, plan), prompt = get(next, 't').input
+  assert.equal(prompt, `参考图：少年林昭={{图片:actor:人物 林昭}}；木屋={{图片:hut:场景 木屋}}\n\n${body}`)
+  assert.ok(!prompt.includes(LEGACY_MAPPING_HEADER))
+  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', prompt)), next)
 })
 
-test('新块只识别完整固定语法，未知行、描述或分组不符合时整块留作正文', () => {
-  const g = graph([source('a', '人物 林昭'), node('t', 'work', { input: '林昭' })])
-  const valid = get(applyReferenceMatch(g, prepareReferenceMatch(g, 't', '林昭')), 't').input
-  for (const edited of [valid.replace(REFERENCE_MAPPING_HEADER, '【参考图对应】 '), valid.replace('人物：', '角色：'), valid.replace('人物：', '人物：\n用户补充说明'), valid.replace('人物：', '人物：\n场景：'), valid.replace('人物：', '人物：\n人物：'), valid.replace('林昭 =', '林昭='), valid.replace('（只参考面部、发型和服装，不使用图片背景）', ''), valid.replace(REFERENCE_MAPPING_END, '保持一致。'), valid.replace('人物：', '人物：\n')]) {
-    assert.equal(parseReferenceMappingBlock(edited), undefined)
-    assert.equal(bodyWithoutMapping(edited), edited)
-    assert.equal(previousMappings(edited).size, 0)
+test('手动改过的旧分组块或对应行原样保留，包括文件名；新行在其前面生成且再次确认不叠加', () => {
+  const g = graph([source('actor', '人物 林昭'), node('t', 'video', { input: '林昭.png走来。' })])
+  const editedLegacy = `${legacyBlock('人物：', '林昭.png = {{图片:actor:人物 林昭}}（背景也参考）')}\n\n{{图片:actor:人物 林昭}}走来。`
+  const validLine = get(applyReferenceMatch(g, prepareReferenceMatch(g, 't', '林昭.png走来。')), 't').input
+  const editedLine = validLine.replace('林昭=', '林昭.png=').replace('}}\n', '}}（背景也参考）\n')
+  for (const edited of [editedLegacy, editedLine]) {
+    const bodyGraph = { ...g, nodes: g.nodes.map(item => item.id === 't' ? { ...item, input: edited } : item) }
+    assert.equal(bodyWithoutMapping(edited), edited); assert.equal(previousMappings(edited).size, 0)
+    const editedPlan = prepareReferenceMatch(bodyGraph, 't', edited)
+    editedPlan.rows[0].enabled = true
+    const next = applyReferenceMatch(bodyGraph, editedPlan)
+    assert.equal(mappedBody(get(next, 't').input), edited)
+    assert.equal(mappingLines(get(next, 't').input), edited === editedLine ? 2 : 1)
+    assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', get(next, 't').input)), next)
   }
 })
 
-test('新名称允许中文逗号，等号、换行、花括号及超长名称仍原子拒绝', () => {
+test('新对应行只识别完整语法；空格、多余说明、尾分号、重复或残缺引用都留作正文', () => {
+  const g = graph([source('a', '人物 林昭'), source('b', '场景 木屋'), node('t', 'work', { input: '林昭到木屋' })])
+  const valid = get(applyReferenceMatch(g, prepareReferenceMatch(g, 't', '林昭到木屋')), 't').input
+  assert.equal(valid, '参考图：林昭={{图片:a:人物 林昭}}；木屋={{图片:b:场景 木屋}}\n\n林昭到木屋')
+  for (const edited of [valid.replace('参考图：', '参考图： '), valid.replace('林昭=', '林昭 ='), valid.replace('；木屋', '； 木屋'), valid.replace('}}\n', '}}；\n'), valid.replace('}}\n', '}}（说明）\n'),
+    valid.replace('{{图片:b:场景 木屋}}', '{{图片:a:人物 林昭}}'), valid.replace('{{图片:b:场景 木屋}}', '{{图片:b}}'), valid.replace('木屋=', '=')]) {
+    assert.equal(parseReferenceMappingBlock(edited), undefined, edited)
+    assert.equal(bodyWithoutMapping(edited), edited)
+    assert.equal(previousMappings(edited).size, 0)
+  }
+  const legacy = `${legacyBlock('人物：', '林昭 = {{图片:a:人物 林昭}}（只参考面部、发型和服装，不使用图片背景）')}\n\n林昭`
+  for (const edited of [legacy.replace('人物：', '角色：'), legacy.replace('人物：', '人物：\n用户补充说明'), legacy.replace('林昭 =', '林昭='), legacy.replace('（只参考面部、发型和服装，不使用图片背景）', ''), legacy.replace(LEGACY_MAPPING_END, '保持一致。')]) {
+    assert.equal(parseReferenceMappingBlock(edited), undefined)
+    assert.equal(bodyWithoutMapping(edited), edited)
+  }
+  assert.equal(bodyWithoutMapping('参考图：使用林昭.png的造型\n正文'), '参考图：使用林昭.png的造型\n正文')
+})
+
+test('新名称允许中文逗号，等号、分号、换行、花括号及超长名称仍原子拒绝', () => {
   const g = graph([source('a', '人物 林昭'), node('t', 'work', { input: '林昭' })]), original = structuredClone(g)
-  for (const name of ['林=昭', '林\n昭', '林\r昭', '{林昭}', '', '字'.repeat(81)]) {
+  for (const name of ['林=昭', '林；昭', '林\n昭', '林\r昭', '{林昭}', '', '字'.repeat(81)]) {
     const plan = prepareReferenceMatch(g, 't', '林昭'); plan.rows[0].name = name
-    assert.throws(() => applyReferenceMatch(g, plan), /1～80.*等号/)
+    assert.throws(() => applyReferenceMatch(g, plan), /1～80.*等号、分号/)
     assert.deepEqual(g, original)
   }
   const plan = prepareReferenceMatch(g, 't', '林昭'); plan.rows[0].name = '林昭，少年'
@@ -748,38 +786,45 @@ test('新旧对应格式均支持CRLF；存储和重新匹配保留正文CRLF字
   const g = graph([source('a', '人物 林昭'), node('t', 'work', { input: old })])
   assert.equal(bodyWithoutMapping(old), body)
   const next = applyReferenceMatch(g, prepareReferenceMatch(g, 't', old)), prompt = get(next, 't').input
+  assert.equal(prompt, `参考图：旧名称={{图片:a:人物 林昭}}\r\n\r\n${body}`)
   assert.equal(mappedBody(prompt), body)
-  const crlf = parseReferenceMappingBlock(prompt).prefix.replace(/\r?\n/g, '\r\n') + body
-  assert.equal(bodyWithoutMapping(crlf), body)
+  const lf = parseReferenceMappingBlock(prompt).prefix.replace(/\r\n/g, '\n') + body
+  assert.equal(bodyWithoutMapping(lf), body)
   const restored = JSON.parse(JSON.stringify(next))
   assert.deepEqual(applyReferenceMatch(restored, prepareReferenceMatch(restored, 't', prompt)), restored)
-  assert.equal(previousMappings(crlf).get('node:a').name, '旧名称')
-  assert.equal(get(applyReferenceMatch(next, prepareReferenceMatch(next, 't', crlf)), 't').input, crlf)
+  assert.equal(previousMappings(lf).get('node:a').name, '旧名称')
+  assert.equal(get(applyReferenceMatch(next, prepareReferenceMatch(next, 't', lf)), 't').input, lf)
+  const legacyCrlf = `${legacyBlock('人物：', '旧名称 = {{图片:a:人物 林昭}}（只参考面部、发型和服装，不使用图片背景）').replace(/\n/g, '\r\n')}\r\n\r\n${body}`
+  assert.equal(get(applyReferenceMatch(g, prepareReferenceMatch(g, 't', legacyCrlf)), 't').input, prompt)
 })
 
-test('已有稳定引用保持原绑定；同名不同图不改绑，分组仅影响说明顺序', () => {
+test('已有稳定引用保持原绑定；同名不同图不改绑', () => {
   const input = '【角色介绍】\n林昭{{图片:b:人物 林昭}}：保持造型。'
   const g = graph([source('a', '人物 林昭'), source('b', '人物 林昭'), node('t', 'video', { input })])
   const plan = prepareReferenceMatch(g, 't', input)
   assert.equal(plan.rows[0].selected, 'node:b')
+  assert.equal(plan.rows[0].lookGroup, undefined)
   assert.throws(() => chooseReferenceCandidate(plan.rows[0], plan.available.find(candidate => candidate.key === 'node:a')), /已有引用不能重新绑定/)
   const next = applyReferenceMatch(g, plan)
   assert.equal(mappedBody(get(next, 't').input), input)
   assert.deepEqual(next.edges.map(edge => edge.from), ['b'])
-  assert.equal(previousMappings(get(next, 't').input).get('node:b').kind, 'person')
+  assert.deepEqual(previousMappings(get(next, 't').input).get('node:b'), { name: '林昭' })
 })
 
-test('格式化保护固定结尾和分组块，保存刷新及重复确认正文完全相同', () => {
+test('格式化保护对应行（含分号），保存刷新及重复确认正文完全相同', () => {
   const { formatTaskInput } = load(resolve(root, 'formatTaskInput.ts'))
   const input = '林昭走来；看向木屋。'
   const g = graph([source('a', '人物 林昭'), source('b', '场景 木屋'), node('t', 'video', { input })])
   const next = applyReferenceMatch(g, prepareReferenceMatch(g, 't', input)), before = get(next, 't').input
   const formatted = formatTaskInput(before)
   assert.equal(parseReferenceMappingBlock(formatted).prefix, parseReferenceMappingBlock(before).prefix)
+  assert.equal(formatted.split('\n')[0], '参考图：林昭={{图片:a:人物 林昭}}；木屋={{图片:b:场景 木屋}}')
   assert.equal(mappedBody(formatted), '林昭走来；\n看向木屋。')
   const restored = JSON.parse(JSON.stringify(next)); get(restored, 't').input = formatted
   assert.deepEqual(applyReferenceMatch(restored, prepareReferenceMatch(restored, 't', formatted)), restored)
-  assert.equal(formatted.split(REFERENCE_MAPPING_HEADER).length - 1, 1)
+  assert.equal(mappingLines(formatted), 1)
+  const legacy = `${legacyBlock('人物：', '林昭 = {{图片:a:人物 林昭}}（只参考面部、发型和服装，不使用图片背景）')}\n\n林昭走来；看向木屋。`
+  assert.ok(formatTaskInput(legacy).startsWith(legacyBlock('人物：', '林昭 = {{图片:a:人物 林昭}}（只参考面部、发型和服装，不使用图片背景）')))
 })
 
 test('画布协议加入说明超过4000时拒绝且不截断，边界4000可确认', () => {
@@ -796,21 +841,210 @@ test('画布协议加入说明超过4000时拒绝且不截断，边界4000可确
 })
 
 test('其他型号复用既有promptMax长度规则，无限额型号不截断；附件顺序不受影响', () => {
-  const input = '林昭' + '字'.repeat(100)
+  const input = '林昭' + '字'.repeat(130)
   const g = graph([source('a', '人物 林昭'), node('t', 'video', { input })])
   const model = { protocol: 'yihong-seedance', modes: [{ id: 'omni', imageMax: 9, promptMax: 150 }], defaultMode: 'omni' }
   const plan = prepareReferenceMatch(g, 't', input)
+  assert.ok(input.length < 150)
   assert.throws(() => applyReferenceMatch(g, plan, { model }), /加入对应说明后超出长度上限.*150/)
   assert.equal(g.edges.length, 0)
   assert.equal(mappedBody(get(applyReferenceMatch(g, plan, { model: { ...model, modes: [{ ...model.modes[0], promptMax: 0 }] } }), 't').input), input)
 })
 
-test('无正文时的完整对应块仍能识别，重复确认不添加空行或重复块', () => {
+test('无正文时的完整对应行仍能识别，重复确认不添加空行或重复行', () => {
   const g = graph([source('a', '人物 林昭'), node('t', 'work')])
   const plan = prepareReferenceMatch(g, 't', ''); plan.rows[0].enabled = true
   const next = applyReferenceMatch(g, plan), prompt = get(next, 't').input
+  assert.equal(prompt, '参考图：林昭={{图片:a:人物 林昭}}')
   assert.equal(mappedBody(prompt), '')
-  assert.ok(prompt.endsWith(REFERENCE_MAPPING_END))
   assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', prompt)), next)
-  assert.equal(REFERENCE_MAPPING_GROUPS.length, 4)
+})
+
+// ---- 同一主体多形象（2026-11-19） ----
+const look = (id, title, subject) => node(id, 'image', { title, attachments: [image(id)], ...(subject ? { imageSubject: subject } : {}) })
+const zhangLooks = (extra = {}) => [
+  look('winter', '图1', { name: '张三', look: '冬装', ...extra.winter }),
+  look('summer', '图2', { name: '张三', look: '夏装', keywords: ['夏天', '短袖'], ...extra.summer }),
+  look('spring', '张三-春装'),
+]
+
+test('同一主体多形象合为一项：介绍括号写明形象时自动预选，对应行带形象名且只连所选图', () => {
+  const input = '【角色介绍】\n张三（冬装）：0秒；站在雪地里。'
+  const g = graph([...zhangLooks(), node('t', 'video', { input })]), original = structuredClone(g)
+  const plan = prepareReferenceMatch(g, 't', input), row = plan.rows[0]
+  assert.equal(plan.rows.filter(item => item.matched).length, 1)
+  assert.equal(row.lookGroup, true); assert.equal(row.lookSource, 'text'); assert.equal(row.selected, 'node:winter')
+  assert.deepEqual(row.candidates.map(candidate => [candidate.key, candidate.look]), [['node:winter', '冬装'], ['node:summer', '夏装'], ['node:spring', '春装']])
+  assert.match(row.reason, /正文写明形象：冬装/)
+  assert.equal(referenceRowPending(row), false)
+  const next = applyReferenceMatch(g, plan), prompt = get(next, 't').input
+  assert.deepEqual(g, original)
+  assert.equal(prompt, '参考图：张三（冬装）={{图片:winter:图1}}\n\n【角色介绍】\n张三{{图片:winter:图1}}（冬装）：0秒；站在雪地里。')
+  assert.deepEqual(next.edges.map(edge => edge.from), ['winter'])
+  const again = prepareReferenceMatch(next, 't', prompt)
+  assert.equal(again.rows[0].name, '张三'); assert.equal(again.rows[0].selected, 'node:winter')
+  assert.deepEqual(applyReferenceMatch(next, again), next)
+})
+
+test('造型字段、介绍中的形象名或关键词都能识别；多个形象同时出现则待选，较长形象名优先', () => {
+  const cases = [
+    ['张三：造型：夏装。', 'node:summer', 'text'],
+    ['张三：服装：冬装；站立。', 'node:winter', 'text'],
+    ['张三：夏天的午后，坐在树下。', 'node:summer', 'text'],
+    ['张三：穿短袖。', 'node:summer', 'text'],
+    ['张三：标题里是张三-春装的春装造型。', 'node:spring', 'text'],
+    ['张三：脱下冬装换上夏装。', '', 'ambiguous'],
+    ['张三：站在门口。', '', 'none'],
+  ]
+  for (const [line, selected, source] of cases) {
+    const input = `【角色介绍】\n${line}`
+    const g = graph([...zhangLooks(), node('t', 'video', { input })])
+    const row = prepareReferenceMatch(g, 't', input).rows[0]
+    assert.equal(row.selected, selected, line); assert.equal(row.lookSource, source, line)
+    assert.equal(referenceRowPending(row), !selected, line)
+  }
+  const longer = '【角色介绍】\n张三：冬装破损，跪在雪里。'
+  const g = graph([...zhangLooks(), look('torn', '图4', { name: '张三', look: '冬装破损' }), node('t', 'video', { input: longer })])
+  assert.equal(prepareReferenceMatch(g, 't', longer).rows[0].selected, 'node:torn')
+  const masked = '【角色介绍】\n张三{{图片:summer:图2}}：站着。'
+  assert.equal(prepareReferenceMatch(graph([...zhangLooks(), node('t', 'video', { input: masked })]), 't', masked).rows[0].selected, 'node:summer')
+})
+
+test('正文未写明形象时只预选手动默认形象；没设默认则待选，可直接点选或确认跳过', () => {
+  const input = '【角色介绍】\n张三：站在门口。'
+  const withDefault = graph([...zhangLooks({ summer: { default: true } }), node('t', 'video', { input })])
+  const row = prepareReferenceMatch(withDefault, 't', input).rows[0]
+  assert.equal(row.selected, 'node:summer'); assert.equal(row.lookSource, 'default')
+  assert.deepEqual(row.candidates.map(candidate => candidate.key)[0], 'node:summer')
+  assert.match(row.reason, /默认形象「夏装」/)
+  const g = graph([...zhangLooks(), node('t', 'video', { input })])
+  const plan = prepareReferenceMatch(g, 't', input)
+  assert.equal(plan.rows[0].selected, '')
+  assert.throws(() => applyReferenceMatch(g, plan), /张三/)
+  plan.rows[0] = chooseReferenceCandidate(plan.rows[0], plan.rows[0].candidates.find(candidate => candidate.key === 'node:spring'))
+  assert.deepEqual(plan.rows[0].candidates.map(candidate => candidate.key), ['node:winter', 'node:summer', 'node:spring'])
+  assert.equal(get(applyReferenceMatch(g, plan), 't').input.split('\n')[0], '参考图：张三（春装）={{图片:spring:张三-春装}}')
+})
+
+test('已有形象引用可换成同主体其他形象：替换原引用、断开旧图；非同主体仍不改绑，首尾帧图保留', () => {
+  const first = '【角色介绍】\n张三（冬装）：0秒；站在雪地里。'
+  const g = graph([...zhangLooks(), look('li', '李四', { name: '李四' }), node('t', 'video', { input: first })])
+  const bound = applyReferenceMatch(g, prepareReferenceMatch(g, 't', first))
+  const edited = get(bound, 't').input.replaceAll('冬装', '夏装').replace('站在雪地里', '站在树下')
+  const changed = { ...bound, nodes: bound.nodes.map(item => item.id === 't' ? { ...item, input: edited } : item) }
+  const plan = prepareReferenceMatch(changed, 't', edited), row = plan.rows[0]
+  assert.deepEqual(row.stableKeys, ['node:winter'])
+  assert.deepEqual(row.lookSiblings, ['node:summer', 'node:spring'])
+  assert.equal(row.selected, 'node:summer'); assert.match(row.reason, /替换原引用/)
+  assert.throws(() => chooseReferenceCandidate(row, plan.available.find(candidate => candidate.key === 'node:li')), /已有引用不能重新绑定/)
+  const preview = previewReferenceMatch(plan)
+  assert.equal(preview.lookCount, 1)
+  assert.ok(preview.segments.some(segment => segment.kind === 'look' && segment.text === '{{图片:summer:图2}}'))
+  const next = applyReferenceMatch(changed, plan), prompt = get(next, 't').input
+  assert.equal(prompt, '参考图：张三（夏装）={{图片:summer:图2}}\n\n【角色介绍】\n张三{{图片:summer:图2}}（夏装）：0秒；站在树下。')
+  assert.deepEqual(next.edges.map(edge => edge.from), ['summer'])
+  assert.deepEqual(applyReferenceMatch(next, prepareReferenceMatch(next, 't', prompt)), next)
+  const keep = prepareReferenceMatch(changed, 't', edited); keep.rows[0] = { ...keep.rows[0], selected: 'node:winter' }
+  assert.deepEqual(applyReferenceMatch(changed, keep).edges.map(edge => edge.from), ['winter'])
+  const framed = { ...changed, nodes: changed.nodes.map(item => item.id === 't' ? { ...item, video: { firstFrameAssetId: 'winter' } } : item) }
+  const framedNext = applyReferenceMatch(framed, prepareReferenceMatch(framed, 't', edited))
+  assert.deepEqual(framedNext.edges.map(edge => edge.from).sort(), ['summer', 'winter'])
+  assert.equal(get(framedNext, 't').video.firstFrameAssetId, 'winter')
+})
+
+test('无介绍的正文按主体分组：多形象合为一项，正文提到形象名时预选，未写明则待选', () => {
+  const input = '张三穿着冬装走进木屋。'
+  const g = graph([...zhangLooks(), source('hut', '场景 木屋'), node('t', 'work', { input })])
+  const plan = prepareReferenceMatch(g, 't', input)
+  assert.deepEqual(plan.rows.filter(row => row.enabled).map(row => [row.name, row.selected]), [['张三', 'node:winter'], ['木屋', 'node:hut']])
+  assert.equal(plan.rows[0].lookGroup, true)
+  const prompt = get(applyReferenceMatch(g, plan), 't').input
+  assert.equal(prompt, `参考图：张三（冬装）={{图片:winter:图1}}；木屋={{图片:hut:场景 木屋}}\n\n${input}`)
+  const plain = '张三走进木屋。'
+  const pending = prepareReferenceMatch(graph([...zhangLooks(), source('hut', '场景 木屋'), node('t', 'work', { input: plain })]), 't', plain)
+  assert.equal(pending.rows[0].selected, ''); assert.equal(referenceRowPending(pending.rows[0]), true)
+  const titled = '张三-春装.png 站在门口。'
+  const byFile = prepareReferenceMatch(graph([...zhangLooks(), node('t', 'work', { input: titled })]), 't', titled)
+  assert.equal(byFile.rows[0].selected, 'node:spring')
+})
+
+test('主体与形象工具：标题解析、手动优先、默认形象唯一、名称校验与联想', () => {
+  assert.deepEqual(titleSubject('人物 张三-冬装.png'), { name: '张三', look: '冬装' })
+  assert.deepEqual(titleSubject('木屋（夜）'), { name: '木屋', look: '夜' })
+  assert.deepEqual(titleSubject('张三 — 春装'), { name: '张三', look: '春装' })
+  for (const title of ['林间空地全景四视图', 'IMG-0012', '人物 林壮', '张三-', '约翰·史密斯', '场景 营地·石台 日间', '张三·冬装']) assert.equal(titleSubject(title), undefined, title)
+  assert.deepEqual(imageSubjectOf({ title: '张三-冬装', imageSubject: { name: '李四', look: '' } }), { name: '李四', look: '', keywords: [], isDefault: false, manual: true })
+  assert.equal(imageSubjectBadge({ role: 'image', title: '图1', imageSubject: { name: '张三', look: '冬装', default: true } }), '张三 · 冬装 ★')
+  assert.equal(imageSubjectBadge({ role: 'image', title: '张三-冬装' }), '')
+  const nodes = zhangLooks({ winter: { default: true } })
+  const next = applyImageSubjects(nodes, new Map([['summer', { name: '张三', look: '夏装', default: true }]]))
+  assert.equal(get({ nodes: next }, 'winter').imageSubject.default, undefined)
+  assert.equal(get({ nodes: next }, 'summer').imageSubject.default, true)
+  assert.equal(applyImageSubjects(next, new Map([['summer', { name: '张三', look: '夏装', default: true }]])), next)
+  const cleared = applyImageSubjects(next, new Map([['winter', null]]))
+  assert.equal('imageSubject' in get({ nodes: cleared }, 'winter'), false)
+  assert.deepEqual(parseLookKeywords('冬天，雪地、 棉袄 冬天'), ['冬天', '雪地', '棉袄'])
+  assert.equal(imageSubjectError('', '冬装', []), '请先填写主体名称。')
+  assert.match(imageSubjectError('张三；李四', '', []), /分号/)
+  assert.match(imageSubjectError('张三', '', Array.from({ length: 13 }, (_, i) => `词${i}`)), /最多 12/)
+  assert.equal(imageSubjectError('张三', '冬装', ['冬天']), '')
+  assert.deepEqual(subjectSuggestions(nodes, ['林昭', '张三', '']).map(item => item.name), ['张三', '林昭'])
+})
+
+// ---- AI 智能匹配（2026-11-19 二期）：只发送不确定的条目，建议只预选 ----
+const { aiMatchRows, buildAiMatchRequest, applyAiSuggestions, aiRowNote, formatYuan, AI_MATCH_BODY_LIMIT } = load(resolve(root, 'referenceAiMatch.ts'))
+
+test('AI 匹配只发送仍不确定的条目：写明形象、精确唯一、手动、跳过和已有引用都不发送', () => {
+  const input = '【角色介绍】\n张三：站在门口。\n李四（冬装）：雪地。\n林昭：独立造型参考：林昭.png。\n王五：路过。\n赵六{{图片:zhao:赵六}}：坐着。'
+  const g = graph([...zhangLooks(), look('li1', '李四-冬装'), look('li2', '李四-夏装'), source('lz', '林昭'), source('w1', '王五'), source('w2', '王五'), source('zhao', '赵六'), node('t', 'video', { input })])
+  const plan = prepareReferenceMatch(g, 't', input)
+  const byName = name => plan.rows.findIndex(row => row.name === name)
+  assert.deepEqual(aiMatchRows(plan).map(index => plan.rows[index].name), ['张三', '王五'])
+  plan.rows[byName('王五')] = chooseReferenceCandidate(plan.rows[byName('王五')], plan.rows[byName('王五')].candidates[0])
+  assert.deepEqual(aiMatchRows(plan).map(index => plan.rows[index].name), ['张三'])
+  plan.rows[byName('张三')] = { ...plan.rows[byName('张三')], enabled: false, skipped: true }
+  assert.deepEqual(aiMatchRows(plan), [])
+})
+
+test('AI 请求只含文字信息与编号映射：条目候选优先、介绍原文、类型、截断正文，不含已有引用记号以外的素材路径', () => {
+  const body = '【角色介绍】\n张三：站在门口。\n\n【分镜】\n' + '文'.repeat(AI_MATCH_BODY_LIMIT)
+  const g = graph([...zhangLooks(), source('hut', '场景 木屋'), node('blocked', 'image', { title: '循环', attachments: [image('blocked')] }), node('t', 'video', { input: body })])
+  g.edges.push({ id: 'e', from: 't', to: 'blocked' })
+  const plan = prepareReferenceMatch(g, 't', body)
+  const payload = buildAiMatchRequest(plan, 'wf-1', 'route-text:m', true)
+  const { request } = payload
+  assert.equal(request.canvasId, 'wf-1'); assert.equal(request.model, 'route-text:m'); assert.equal(request.vision, true)
+  assert.equal([...request.body].length, AI_MATCH_BODY_LIMIT)
+  assert.deepEqual(request.rows, [{ id: 'r1', name: '张三', kind: 'person', text: '张三：站在门口。', candidates: ['c1', 'c2', 'c3'] }])
+  assert.deepEqual(request.candidates.slice(0, 3).map(item => [item.id, item.title, item.subject, item.look, item.keywords]), [['c1', '图1', '张三', '冬装', undefined], ['c2', '图2', '张三', '夏装', ['夏天', '短袖']], ['c3', '张三-春装', '张三', '春装', undefined]])
+  assert.ok(request.candidates.some(item => item.title === '场景 木屋' && item.kind === 'scene'))
+  assert.ok(!request.candidates.some(item => item.title === '循环'), '会形成环路的图片不发送')
+  assert.equal(payload.rows.get('r1'), 0); assert.equal(payload.candidates.get('c2'), 'node:summer')
+})
+
+test('AI 建议只预选并标注：不覆盖手动选择，未知编号与不可用图片只记录理由，确认仍按原规则写入', () => {
+  const input = '【角色介绍】\n张三：站在门口。\n王五：路过。'
+  const g = graph([...zhangLooks(), source('w1', '王五'), source('w2', '王五'), node('t', 'video', { input })])
+  const plan = prepareReferenceMatch(g, 't', input)
+  const payload = buildAiMatchRequest(plan, 'wf', 'm', false)
+  const zhang = [...payload.rows].find(([, index]) => plan.rows[index].name === '张三')[0]
+  const wang = [...payload.rows].find(([, index]) => plan.rows[index].name === '王五')[0]
+  const summerId = [...payload.candidates].find(([, key]) => key === 'node:summer')[0]
+  const result = { suggestions: [{ row: zhang, candidate: summerId, reason: '正文写身穿夏装' }, { row: wang, candidate: '', reason: '两张王五无法区分' }, { row: 'r99', candidate: summerId, reason: '未知' }], costMicros: 1200, pending: false, personal: false, imagesSent: 0 }
+  const applied = applyAiSuggestions(plan, payload, result)
+  assert.equal(applied.selected, 1); assert.equal(applied.empty, 1)
+  const row = applied.plan.rows[payload.rows.get(zhang)]
+  assert.equal(row.selected, 'node:summer'); assert.equal(row.manualSelection, undefined); assert.equal(referenceRowPending(row), false)
+  assert.equal(aiRowNote(row), 'AI 建议：正文写身穿夏装')
+  assert.equal(aiRowNote(applied.plan.rows[payload.rows.get(wang)]), 'AI 未选图：两张王五无法区分')
+  assert.equal(referenceRowPending(applied.plan.rows[payload.rows.get(wang)]), true)
+  assert.notEqual(applied.plan.rows, plan.rows); assert.equal(plan.rows[payload.rows.get(zhang)].selected, '')
+  const manual = { ...plan, rows: plan.rows.map((item, index) => index === payload.rows.get(zhang) ? chooseReferenceCandidate(item, item.candidates.find(c => c.key === 'node:winter')) : item) }
+  assert.equal(applyAiSuggestions(manual, payload, result).plan.rows[payload.rows.get(zhang)].selected, 'node:winter')
+  const next = applyReferenceMatch(g, { ...applied.plan, rows: applied.plan.rows.map(item => referenceRowPending(item) ? { ...item, enabled: false, skipped: true } : item) })
+  assert.equal(get(next, 't').input.split('\n')[0], '参考图：张三（夏装）={{图片:summer:图2}}')
+  assert.deepEqual(next.edges.map(edge => edge.from), ['summer'])
+  const bad = applyAiSuggestions(plan, payload, { ...result, suggestions: [{ row: zhang, candidate: 'c999', reason: '编造' }] })
+  assert.equal(bad.selected, 0); assert.equal(bad.plan.rows[payload.rows.get(zhang)].selected, '')
+  assert.equal(formatYuan(1200), '¥0.0012'); assert.equal(formatYuan(300000), '¥0.30')
 })

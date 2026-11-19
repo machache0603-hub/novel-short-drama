@@ -22,6 +22,15 @@ export class AgentSendError extends Error {
 
 const base = '/api/agent'
 export const agentCatalog = (page: string, mode: string, signal?:AbortSignal) => request<AgentCatalog>(`${base}/skills?page=${encodeURIComponent(page)}&mode=${mode}`,{signal})
+
+// 参考图 AI 匹配：沿用助手的模型目录、单次预扣上限与计费；结果只供核对窗口预选，不写画布。
+export interface ReferenceMatchRow { id: string; name: string; kind?: string; text?: string; candidates?: string[] }
+export interface ReferenceMatchImage { id: string; assetId: string; title: string; fileName?: string; subject?: string; look?: string; keywords?: string[]; kind?: string }
+export interface ReferenceMatchRequest { canvasId: string; model: string; vision: boolean; body: string; rows: ReferenceMatchRow[]; candidates: ReferenceMatchImage[] }
+export interface ReferenceMatchResult { suggestions: { row: string; candidate: string; reason: string }[]; costMicros: number; pending: boolean; personal: boolean; imagesSent: number; invalid?: boolean }
+export interface ReferenceMatchEstimate { known: boolean; maxMicros: number; personal: boolean; free: boolean; images: number; reserveMicros: number; overReserve: boolean }
+export const matchReferencesWithAgent = (data: ReferenceMatchRequest, signal?: AbortSignal) => request<ReferenceMatchResult>(`${base}/reference-match`, { method: 'POST', body: JSON.stringify(data), signal })
+export const estimateReferenceMatch = (data: ReferenceMatchRequest, signal?: AbortSignal) => request<ReferenceMatchEstimate>(`${base}/reference-match/estimate`, { method: 'POST', body: JSON.stringify(data), signal })
 export const listAgentThreads = (query = '', signal?: AbortSignal) => request<AgentThread[]>(`${base}/threads${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`, { signal })
 export const getAgentThread = (id: string) => request<AgentThread>(`${base}/threads/${id}`)
 // 对话费用诊断（只读）：逐次调用在对话中记入的金额与钱包、使用记录的当前状态；不含提示词与正文。

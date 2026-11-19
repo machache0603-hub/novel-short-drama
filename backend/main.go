@@ -72,6 +72,18 @@ func (s emailCodeSender) Send(ctx context.Context, scene, kind, target, code str
 	return mailer.Send(ctx, cfg, target, subject, body)
 }
 
+// imagePreviews 取出 asset 服务的缩略图读取能力（不在 asset.Service 接口中，避免影响其他实现）。
+func imagePreviews(svc asset.Service) interface {
+	ImagePreview(context.Context, string, int) (string, []byte, error)
+} {
+	if v, ok := svc.(interface {
+		ImagePreview(context.Context, string, int) (string, []byte, error)
+	}); ok {
+		return v
+	}
+	return nil
+}
+
 // assetFileReader 把 asset 模块的 Service 适配成 workflow 的 AssetReader 消费者接口。
 type assetFileReader struct{ svc asset.Service }
 
@@ -200,6 +212,10 @@ type agentEngine struct {
 	receipts interface {
 		Receipt(context.Context, int64, string) (meter.Usage, error)
 	}
+	// previews 读取本人图片的缩略图（参考图 AI 匹配“同时识别图片”时使用）；为 nil 时不附图。
+	previews interface {
+		ImagePreview(context.Context, string, int) (string, []byte, error)
+	}
 }
 
 // legacyWallet 只向兼容层暴露历史扣费是否存在，计费模块不依赖钱包模块。
@@ -225,6 +241,33 @@ func (a agentEngine) Models(ctx context.Context) ([]chat.ModelInfo, error) {
 func (a agentEngine) Stream(ctx context.Context, ref string, req chat.Request, ceiling int64, emit func(chat.Event)) (chat.Result, error) {
 	return a.module.AgentStream(ctx, ref, req, ceiling, emit)
 }
+
+// Generate 实现 agent.OneShotEngine：按素材编号读取本人 512px 缩略图（读不到的跳过），再走与对话相同的路由、使用记录与计费。
+func (a agentEngine) Generate(ctx context.Context, ref, title string, req chat.Request, images []agent.MatchImage, ceiling int64) (chat.Result, int, error) {
+	loaded := make([]workflow.AgentImage, 0, len(images))
+	for _, item := range images {
+		if a.previews == nil {
+			break
+		}
+		mime, data, err := a.previews.ImagePreview(ctx, item.AssetID, 512)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		loaded = append(loaded, workflow.AgentImage{Name: item.Name, Mime: mime, Data: data})
+	}
+	if len(images) > 0 && len(loaded) == 0 {
+		return chat.Result{}, 0, agent.ErrMatchImages
+	}
+	result, err := a.module.AgentGenerate(ctx, ref, title, req, loaded, ceiling)
+	return result, len(loaded), err
+}
+
+// Estimate 实现 agent.OneShotEngine：只报价，不读取图片、不预留。
+func (a agentEngine) Estimate(ctx context.Context, ref string, req chat.Request, images int) (agent.MatchEstimateDTO, error) {
+	v, err := a.module.AgentEstimate(ctx, ref, req, images)
+	return agent.MatchEstimateDTO{Known: v.Known, MaxMicros: v.MaxMicros, Personal: v.Personal, Free: v.Free}, err
+}
+
 func (a agentEngine) CheckCanvas(ctx context.Context, id string) (string, error) {
 	return a.module.AgentCanvas(ctx, id)
 }
@@ -622,7 +665,7 @@ func main() {
 	workflowMod.SetRetailPricing(billingMod.Service())
 	workflowMod.SetBilling(billingRuntime)
 	workflowMod.SetTextMaxOutputTokens(cfg.AIMaxOutputTokens)
-	agentMod, err := agent.New(cfg.WorkflowData, pool, agentEngine{module: workflowMod, wallet: walletMod, ledger: billingMod.Service(), receipts: billingRuntime})
+	agentMod, err := agent.New(cfg.WorkflowData, pool, agentEngine{module: workflowMod, wallet: walletMod, ledger: billingMod.Service(), receipts: billingRuntime, previews: imagePreviews(assetMod.Service())})
 	if err != nil {
 		logger.Error("初始化智能助手失败", "error", err)
 		os.Exit(1)

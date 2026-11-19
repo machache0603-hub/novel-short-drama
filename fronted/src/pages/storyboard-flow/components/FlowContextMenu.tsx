@@ -91,7 +91,7 @@ export default function FlowContextMenu({
       <div className={styles.caption} title={menu.title}>
         {menu.kind === 'node' ? '任务 · ' : menu.kind === 'template' ? '模板 · ' : ''}{menu.title}
       </div>
-      {classification && classification.imageCount > 0 && <><CanvasClassification tools={classification} /><div className={styles.sep} /></>}
+      {classification && classification.imageCount > 0 && <><CanvasClassification tools={classification} />{classification.onSubject && <button role="menuitem" disabled={!classification.enabled} onClick={classification.onSubject}>设置主体与形象…<span className={styles.shortcut}>{classification.imageCount} 张图片</span></button>}<div className={styles.sep} /></>}
       {menu.kind === 'node' && menu.nodeRole === 'image' && onMergeImages && <button role="menuitem" onClick={onMergeImages} disabled={!canMergeImages}><FlowIcon name="image" />合并同名图片…</button>}
       {menu.kind === 'node' && menu.nodeRole === 'image' && onViewImageVersions && <button role="menuitem" onClick={onViewImageVersions}><FlowIcon name="image" />查看图片版本…</button>}
       {menu.kind === 'selection' ? (

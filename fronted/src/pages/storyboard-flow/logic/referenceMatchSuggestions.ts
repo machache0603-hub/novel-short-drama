@@ -1,5 +1,5 @@
 import type { MatchCandidate } from './referenceMatch'
-import { referenceCandidateScore, referenceStem, referenceSubjectKind, type ScriptReference } from './referenceMatchScope'
+import { candidateKind, referenceCandidateScore, referenceStem, type ScriptReference } from './referenceMatchScope'
 
 type ReferenceQuery = Omit<ScriptReference, 'kind'> & { kind?: ScriptReference['kind'] }
 const separators = /[\s·・_—–\-()[\]（）【】]+/u
@@ -40,11 +40,11 @@ export function referenceSuggestions(reference: ReferenceQuery, candidates: Matc
   const wanted = referenceStem(reference.name)
   const ranked = candidates.flatMap(candidate => {
     const exact = referenceCandidateScore(reference, candidate)
-    if (exact === 3) return [{ candidate, score: 100, reason: '名称一致' }]
+    if (exact === 3) return [{ candidate, score: 100, reason: candidate.look ? `形象：${candidate.look}` : '名称一致' }]
     if (reference.keys.length) return [] // 已有稳定引用失效时不猜另一张图片。
-    const kind = referenceSubjectKind(candidate.title) ?? referenceSubjectKind(candidate.fileName)
+    const kind = candidateKind(candidate)
     if (kind && reference.kind && kind !== reference.kind) return []
-    const matches = [candidate.title, candidate.fileName, candidate.name].map(referenceStem).map(alias => similarity(wanted, alias)).filter(item => item !== null)
+    const matches = [candidate.title, candidate.fileName, candidate.name, candidate.subject ?? ''].filter(Boolean).map(referenceStem).map(alias => similarity(wanted, alias)).filter(item => item !== null)
     if (exact === 1) matches.push({ score: 80, reason: '请核对场景版本' })
     const best = matches.sort((a, b) => b.score - a.score)[0]
     return best ? [{ candidate, ...best }] : []

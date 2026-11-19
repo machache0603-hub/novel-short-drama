@@ -4,10 +4,14 @@ import type { PriceDescription, PriceVersion } from '../types/billing'
 import { normalizeWorkflowDetail } from '../utils/workflowDetail'
 import type { Usage } from './wallet'
 
+// 图片所属主体与形象（如 张三 / 冬装），只用于参考图匹配；关键词与默认标记帮助选择形象。
+export interface ApiImageSubject { name: string; look?: string; keywords?: string[]; default?: boolean }
+
 export interface ApiWfNode {
   taskRevision?: string // 服务端内容版本；布局和标题变化不使生成草稿过期。
   imagePreset?: { id: string; name: string }
   imageCategory?: 'character' | 'scene' | 'prop' | 'other'
+  imageSubject?: ApiImageSubject
   canvasActionFor?: string
   autoOutputFor?: string
   resultCurrentId?: string

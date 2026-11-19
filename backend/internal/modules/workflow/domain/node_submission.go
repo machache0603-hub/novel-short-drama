@@ -93,7 +93,7 @@ func NodeTaskRevision(node NodeDTO, incoming ...EdgeDTO) string {
 	node.TitleSource = ""
 	node.X, node.Y = 0, 0
 	node.ResultHistory, node.ImageHistory, node.ImageGeneration = nil, nil, nil
-	node.ImagePreset = nil
+	node.ImagePreset, node.ImageSubject = nil, nil
 	edges := make([]EdgeDTO, 0, len(incoming))
 	for _, edge := range incoming {
 		if edge.Kind == "version" {

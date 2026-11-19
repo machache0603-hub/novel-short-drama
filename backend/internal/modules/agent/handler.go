@@ -13,7 +13,12 @@ import (
 type handler struct{ s Service }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	return decodeLimit(w, r, v, 128<<10)
+}
+
+// decodeLimit 与 decode 相同，按接口放宽请求体上限（参考图匹配携带条目与候选的文字信息）。
+func decodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	d.DisallowUnknownFields()
 	if d.Decode(v) != nil {
 		return ErrInvalid
@@ -186,4 +191,24 @@ func (h handler) send(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// match 参考图 AI 匹配：一次性请求，返回预选建议与本次费用；estimate 只报价，不预留。
+func (h handler) match(w http.ResponseWriter, r *http.Request) {
+	var req MatchReq
+	if err := decodeLimit(w, r, &req, 512<<10); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	v, e := h.s.MatchReferences(r.Context(), req)
+	reply(w, v, e)
+}
+func (h handler) matchEstimate(w http.ResponseWriter, r *http.Request) {
+	var req MatchReq
+	if err := decodeLimit(w, r, &req, 512<<10); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	v, e := h.s.EstimateMatch(r.Context(), req)
+	reply(w, v, e)
 }

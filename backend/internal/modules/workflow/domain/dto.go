@@ -10,6 +10,7 @@ type NodeDTO struct {
 	TaskRevision  string                `json:"taskRevision,omitempty"`  // 独立任务内容版本，布局变化不推进。
 	ImageCategory string                `json:"imageCategory,omitempty"` // 用户手动分类，优先于创建来源和自动识别
 	ImagePreset   *ImagePresetOriginDTO `json:"imagePreset,omitempty"`   // 创建时的分类快照，不影响生成或任务命名
+	ImageSubject  *ImageSubjectDTO      `json:"imageSubject,omitempty"`  // 用户标注的主体与形象，仅供参考图匹配，不影响生成
 	// AutoOutputFor 标记展示文本任务输出的右侧输入块来源；保留旧字段兼容历史连线。
 	// 仅自动创建的输入块使用；用户手动创建的块保持为空。
 	AutoOutputFor      string              `json:"autoOutputFor,omitempty"`
@@ -52,6 +53,15 @@ type NodeDTO struct {
 type ImagePresetOriginDTO struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// ImageSubjectDTO 图片所属主体（人物/场景/道具名）及形象。同一主体可有多张不同形象的图片；
+// 关键词与默认标记只用于参考图匹配时选择形象，不参与生成请求或任务内容版本。
+type ImageSubjectDTO struct {
+	Name     string   `json:"name"`
+	Look     string   `json:"look,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	Default  bool     `json:"default,omitempty"`
 }
 
 // ImageConfigDTO 当前生图草稿，与图片输出、历史快照分开持久化。

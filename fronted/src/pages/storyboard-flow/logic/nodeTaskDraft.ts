@@ -7,7 +7,7 @@ export function nodeTaskDraft(node: FlowNode): ApiWfNode {
     role: node.role, model: node.model, instructions: node.instructions, instr: node.instr, input: node.input,
     inputMode: node.inputMode, videoInputOverride: node.videoInputOverride, reads: node.reads, writes: node.writes,
     attachments: node.attachments, video: node.video, inputs: node.inputs, outputs: node.outputs,
-    image: node.image, imageCategory: node.imageCategory, videoPreferred: node.videoPreferred,
+    image: node.image, imageCategory: node.imageCategory, imageSubject: node.imageSubject, videoPreferred: node.videoPreferred,
     mediaDisplayOnly: node.mediaDisplayOnly, imageDisplayOnly: node.imageDisplayOnly, imageCurrentId: node.imageCurrentId,
     resultCurrentId: node.resultCurrentId, autoOutputFor: node.autoOutputFor }
 }

@@ -1,13 +1,25 @@
 import { explicitReferenceFilenames, maskReferenceText, type ReferenceNameAnchor } from './referenceMatchText'
 
 export type ReferenceSubjectKind = 'person' | 'scene' | 'prop'
-export interface ScriptReference { name: string; filenames: string[]; keys: string[]; kind: ReferenceSubjectKind; start: number; nameAnchors?: ReferenceNameAnchor[]; manualOnly?: boolean; basis?: string }
+// text 是该主体的完整介绍条目（含跨行续写），用于判断正文写明的形象。
+export interface ScriptReference { name: string; filenames: string[]; keys: string[]; kind: ReferenceSubjectKind; start: number; text?: string; nameAnchors?: ReferenceNameAnchor[]; manualOnly?: boolean; basis?: string }
 interface Section { title: string; text: string; start: number; kind?: ReferenceSubjectKind }
 
 export function referenceSubjectKind(value: string): ReferenceSubjectKind | undefined {
   if (/^(?:人物|角色)(?:\s|[:：_-])/u.test(value)) return 'person'
   if (/^(?:场景|地点)(?:\s|[:：_-])/u.test(value)) return 'scene'
   if (/^(?:道具|物品)(?:\s|[:：_-])/u.test(value)) return 'prop'
+}
+
+interface KindCandidate { title: string; fileName: string; kind?: ReferenceSubjectKind }
+// 画布图片的手动分类优先，其次沿用标题/文件名前缀；不从图片内容或提示词猜类别。
+export function candidateKind(candidate: KindCandidate) {
+  return candidate.kind ?? referenceSubjectKind(candidate.title) ?? referenceSubjectKind(candidate.fileName)
+}
+
+// 「张三（冬装）」「木屋(夜)」去掉末尾括号后的主体名，用于和图片主体比较。
+export function referenceBaseStem(value: string) {
+  return referenceStem(value).replace(/\s*\([^()]*\)$/u, '').trim()
 }
 
 export function referenceStem(value: string) {
@@ -102,7 +114,7 @@ export function scriptReferences(prompt: string) {
           if (anchor) previous.nameAnchors = [...previous.nameAnchors ?? [], anchor]
           continue
         }
-        const reference = { ...value, kind: section.kind, start, nameAnchors: anchor ? [anchor] : undefined, manualOnly, basis }
+        const reference = { ...value, kind: section.kind, start, text: line, nameAnchors: anchor ? [anchor] : undefined, manualOnly, basis }
         seen.set(identity, reference)
         references.push(reference)
       }
@@ -111,14 +123,16 @@ export function scriptReferences(prompt: string) {
   return { structured, references }
 }
 
-export function referenceCandidateScore(reference: Omit<ScriptReference, 'kind'> & { kind?: ReferenceSubjectKind }, candidate: { key: string; title: string; fileName: string; name: string }) {
+export function referenceCandidateScore(reference: Omit<ScriptReference, 'kind'> & { kind?: ReferenceSubjectKind }, candidate: KindCandidate & { key: string; name: string; subject?: string }) {
   if (reference.keys.includes(candidate.key)) return 3
   if (reference.keys.length) return 0
-  const kind = referenceSubjectKind(candidate.title) ?? referenceSubjectKind(candidate.fileName)
+  const kind = candidateKind(candidate)
   if (kind && reference.kind && kind !== reference.kind) return 0
   const wanted = referenceStem(reference.name)
   const aliases = [candidate.title, candidate.fileName, candidate.name].map(referenceStem).filter(Boolean)
   if (aliases.includes(wanted)) return 3
+  // 同一主体的多个形象都算名称一致，由形象规则决定预选哪一张。
+  if (candidate.subject && [wanted, referenceBaseStem(reference.name)].includes(referenceStem(candidate.subject))) return 3
   // 同名场景的日夜等版本只作为待核对候选，绝不按普通子串自动选中。
   return reference.kind === 'scene' && reference.filenames.length && aliases.some(alias => wanted.startsWith(alias) && /^[_·\-（(]/u.test(wanted.slice(alias.length))) ? 1 : 0
 }

@@ -51,7 +51,7 @@
   - 文件模式 `.node-drafts/`、`.node-submissions/`、`.node-runs/`、`.node-image-submissions/`，PG 的对应 JSONB 命名空间（含 `nodeImageSubmissions`）；
   - 连接 `state`（paused / revoked 墓碑）；
   - DB3/DB4 原节点重试与会话保留字段。
-  - 文本服务商 `settings`/`modelSettings`，用户模型连接字段与 `settings`。
+  - 文本服务商 `settings`/`modelSettings`，用户模型连接字段与 `settings`；图片 `imageSubject`。
   - 助手对话 `pendingCalls` 待核对关联及 `trimmed*`/`trimCounted` 裁剪账务字段。
   - `billing_documents`/文件 `billing/`、钱包 `funds`/`fundActions`、`acceptedRuns` 等快照。
 - **发布准入门闸**必须覆盖 `POST video-submissions` 和 `POST image-submissions`；排空与备份覆盖上述隐藏目录/命名空间、原画布、通道任务、图片检查点及账务。
@@ -86,7 +86,7 @@
 | `docs/canvas-batch.md` | 画布批量视频任务、豆包整批准备 |
 | `docs/canvas-mentions.md` | 编辑栏 @ 引用来源 |
 | `docs/image-naming-and-merge.md` | 图片命名、采用版本与确认合并 |
-| `docs/reference-matching.md` | 参考图一键匹配 |
+| `docs/reference-matching.md` | 参考图匹配与主体形象 |
 | `docs/media-cache.md` | 画布媒体缓存、首屏与下载 |
 | `docs/task-state-preview.md` | 任务块样式测试画布 |
 | `docs/image-task-errors.md` | 图片错误提示、保存校验与取回诊断 |

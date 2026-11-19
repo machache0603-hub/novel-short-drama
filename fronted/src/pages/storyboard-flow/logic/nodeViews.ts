@@ -17,6 +17,7 @@ import { videoGenerationProgress, videoPauseReason, videoTaskPaused } from './vi
 import { canvasVideoPaused, isCanvasVideoRun } from './videoExecutionAdapters'
 import type { VideoRunView } from './videoRunsState'
 import type { TaskCardMessage } from './taskCardFeedback'
+import { imageSubjectBadge } from './imageSubjects'
 
 // 当前提交的核对提示不能继承旧运行的停止、恢复或审核重试动作。
 export function withVideoSubmissionFeedback(node: NodeView, submissionFeedback?: TaskCardMessage): NodeView {
@@ -217,6 +218,7 @@ export function buildNodeViews({ nodes, nodeById, upstreamIdsByNode, runStates, 
         && mediaItems[0].assetId !== n.imageGeneration?.resultAssetId,
       imageHistoryCount: n.role === 'image' ? n.imageHistory?.length ?? (n.attachments?.length ?? 0) : 0,
       videoPreferred: n.videoPreferred,
+      subjectBadge: imageSubjectBadge(n),
       ...size,
       ...nodePortViews(n, size, connections.inputs.get(n.id), connections.outputs.get(n.id)),
       inputLoading,

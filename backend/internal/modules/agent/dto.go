@@ -181,6 +181,12 @@ type SettingsDTO struct {
 	Models          []string `json:"models"`
 	DefaultModel    string   `json:"defaultModel"`
 	CostLimitMicros int64    `json:"costLimitMicros"`
+	// CostLimitEnabled 为 true 时才按 CostLimitMicros 限制单个对话的网站模型累计费用；缺省（含旧设置）为不限制，
+	// 只受账户余额约束。CostLimitMicros 原值保留：旧后端读到会忽略本字段并继续按原上限执行，回退不会放开费用。
+	CostLimitEnabled bool `json:"costLimitEnabled,omitempty"`
+	// CallReserveMicros 是对话费用不限制时单次模型请求的最大预扣：预估费用超过时拒绝这次请求，
+	// 缺少真实用量时最多冻结这么多为待核对，不会冻结整个余额。0 表示默认值（见 defaultCallReserveMicros）。
+	CallReserveMicros int64 `json:"callReserveMicros,omitempty"`
 }
 type SkillDTO struct {
 	ID               string   `json:"id"`
@@ -210,4 +216,65 @@ type CatalogDTO struct {
 type AdminSettingsDTO struct {
 	Settings SettingsDTO `json:"settings"`
 	Catalog  CatalogDTO  `json:"catalog"`
+}
+
+// MatchReq 参考图 AI 匹配：只发送核对窗口里需要判断的条目与候选图片的文字信息；
+// Vision 为 true 时由组装层读取候选图片的本人缩略图一并发送。所有内容都作为数据交给模型，不当作指令。
+type MatchReq struct {
+	CanvasID   string          `json:"canvasId"`
+	Model      string          `json:"model"`
+	Vision     bool            `json:"vision"`
+	Body       string          `json:"body"`
+	Rows       []MatchRowReq   `json:"rows"`
+	Candidates []MatchImageReq `json:"candidates"`
+}
+
+// MatchRowReq 一个待匹配条目；Candidates 是核对窗口给出的优先候选编号（可为空，表示可从全部候选中选）。
+type MatchRowReq struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Kind       string   `json:"kind,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Candidates []string `json:"candidates,omitempty"`
+}
+
+// MatchImageReq 一张候选图片的文字信息；AssetID 只用于读取本人缩略图，不发送给模型。
+type MatchImageReq struct {
+	ID       string   `json:"id"`
+	AssetID  string   `json:"assetId"`
+	Title    string   `json:"title"`
+	FileName string   `json:"fileName,omitempty"`
+	Subject  string   `json:"subject,omitempty"`
+	Look     string   `json:"look,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+}
+
+// MatchSuggestionDTO 模型给出的一条建议；Candidate 为空表示模型认为没有合适图片。
+type MatchSuggestionDTO struct {
+	Row       string `json:"row"`
+	Candidate string `json:"candidate"`
+	Reason    string `json:"reason"`
+}
+
+// MatchResultDTO 建议只供核对窗口预选，不写画布。费用与对话相同：Pending 表示仍待核对。
+// Invalid 表示模型已回复但内容无法识别（费用照常按实际用量结算）。
+type MatchResultDTO struct {
+	Suggestions []MatchSuggestionDTO `json:"suggestions"`
+	CostMicros  int64                `json:"costMicros"`
+	Pending     bool                 `json:"pending"`
+	Personal    bool                 `json:"personal"`
+	ImagesSent  int                  `json:"imagesSent"`
+	Invalid     bool                 `json:"invalid,omitempty"`
+}
+
+// MatchEstimateDTO 点击前的费用上限预估（与实际预留同一报价实现）；Known=false 表示只能按实际用量结算。
+type MatchEstimateDTO struct {
+	Known         bool  `json:"known"`
+	MaxMicros     int64 `json:"maxMicros"`
+	Personal      bool  `json:"personal"`
+	Free          bool  `json:"free"`
+	Images        int   `json:"images"`
+	ReserveMicros int64 `json:"reserveMicros"`
+	OverReserve   bool  `json:"overReserve"`
 }

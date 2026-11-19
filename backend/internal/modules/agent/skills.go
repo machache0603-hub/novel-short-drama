@@ -28,6 +28,25 @@ func toolSpec(name, description, schema string) chat.Tool {
 func defaultSettings() SettingsDTO {
 	return SettingsDTO{EnabledSkills: []string{"canvas-help", "canvas-read", "canvas-edit"}, Models: []string{}, CostLimitMicros: 1000000}
 }
+
+// defaultCallReserveMicros 是对话费用不限制时单次请求的默认最大预扣（¥5）。
+const defaultCallReserveMicros = 5000000
+
+// costLimit 返回生效的单个对话费用上限；0 表示不限制（只受账户余额约束）。
+func (v SettingsDTO) costLimit() int64 {
+	if v.CostLimitEnabled {
+		return v.CostLimitMicros
+	}
+	return 0
+}
+
+// callReserve 返回单次请求的最大预扣。
+func (v SettingsDTO) callReserve() int64 {
+	if v.CallReserveMicros > 0 {
+		return v.CallReserveMicros
+	}
+	return defaultCallReserveMicros
+}
 func (r registry) enabled(page, mode string, settings SettingsDTO) ([]SkillDTO, []ToolDTO, string) {
 	skills := []SkillDTO{}
 	tools := []ToolDTO{}

@@ -11,6 +11,7 @@ import type { Theme } from '../../../hooks/useTheme'
 import CanvasToolRail from './CanvasToolRail'
 import ImageTaskPanel from './ImageTaskPanel'
 import ImageMergeDialog from './ImageMergeDialog'
+import ImageSubjectDialog from './ImageSubjectDialog'
 import AiPromptDialog from './AiPromptDialog'
 import AssetPickerDialog from './AssetPickerDialog'
 import AttachMentionMenu from './AttachMentionMenu'
@@ -52,6 +53,7 @@ export default function StoryboardFlowEditor({ initialWorkflowId, userId, theme,
       {flow.statePreview ? <TaskStatePreviewBar flow={flow} theme={theme} onToggleTheme={onToggleTheme} /> : <FlowTopBar flow={flow} chrome={chrome} />}
       {flow.browserVideoOpen && <BrowserVideoDialog onClose={flow.closeBrowserVideo} />}
       {flow.canvasVideoOpen && <CanvasVideoDialog onClose={flow.closeCanvasVideo} />}
+      {flow.imageSubjectEditor && <ImageSubjectDialog key={flow.imageSubjectEditor.map(node => node.id).join(',')} nodes={flow.imageSubjectEditor} suggestions={flow.imageSubjectSuggestions} onSave={flow.saveImageSubjects} onClose={flow.closeImageSubjectEditor} />}
       {flow.taskDefaultsOpen && <TaskDefaultsDialog key={userId} initialValue={flow.taskDefaultsValue} initialCatalog={flow.taskDefaultsCatalog} onCatalogLoaded={flow.loadedTaskDefaultsCatalog} onLoaded={flow.loadedTaskDefaults} onSaved={flow.savedTaskDefaults} onClose={flow.closeTaskDefaults} />}
       <NodeResultsPanel history={flow.resultHistory} onDownload={flow.downloadResult} downloadBusy={flow.downloads.isBusy} />
       <div className={styles.body}>

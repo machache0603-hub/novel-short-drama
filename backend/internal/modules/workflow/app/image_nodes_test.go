@@ -78,6 +78,58 @@ func TestManualImageCategoryPersistsWithoutChangingPresetOrContent(t *testing.T)
 	}
 }
 
+func TestImageSubjectPersistsWithoutChangingTaskRevision(t *testing.T) {
+	svc := newTestService(t)
+	ctx := testWorkflowContext()
+	detail, err := svc.Create(ctx, "主体形象")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := imageFixture()
+	n.ImageDisplayOnly = true
+	base := domain.NodeTaskRevision(n)
+	n.ImageSubject = &domain.ImageSubjectDTO{Name: " 张三 ", Look: " 冬装 ", Keywords: []string{"冬天", " 棉袄", "冬天"}, Default: true}
+	if domain.NodeTaskRevision(n) != base {
+		t.Fatal("主体/形象标注不应改变任务内容版本")
+	}
+	if err := svc.Save(ctx, detail.Workflow.ID, SaveReq{Name: "主体形象", Nodes: []NodeDTO{n}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(ctx, detail.Workflow.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &domain.ImageSubjectDTO{Name: "张三", Look: "冬装", Keywords: []string{"冬天", "棉袄"}, Default: true}
+	if current := got.Workflow.Nodes[0]; !reflect.DeepEqual(current.ImageSubject, want) || current.Title != n.Title {
+		t.Fatalf("主体/形象保存错误: %+v", current.ImageSubject)
+	}
+	cleared := []NodeDTO{n}
+	cleared[0].ImageSubject = &domain.ImageSubjectDTO{}
+	if err := normalizeImageNodes(cleared); err != nil || cleared[0].ImageSubject != nil {
+		t.Fatal("空主体应清除标注", err)
+	}
+	for _, bad := range []domain.ImageSubjectDTO{
+		{Look: "冬装"},
+		{Name: "张三=李四"},
+		{Name: "张三", Look: "冬装；夏装"},
+		{Name: "张三", Look: "{{参考图}}"},
+		{Name: strings.Repeat("字", 41)},
+		{Name: "张三", Keywords: []string{"冬天,雪"}},
+		{Name: "张三", Keywords: make([]string, 13)},
+	} {
+		invalid := []NodeDTO{n}
+		value := bad
+		invalid[0].ImageSubject = &value
+		if err := normalizeImageNodes(invalid); !errors.Is(err, ErrInvalidImage) {
+			t.Fatalf("应拒绝无效主体/形象 %+v: %v", bad, err)
+		}
+	}
+	video := []NodeDTO{{ID: "v", Role: "video", ImageSubject: &domain.ImageSubjectDTO{Name: "张三"}}}
+	if err := normalizeImageNodes(video); err != nil || video[0].ImageSubject != nil {
+		t.Fatal("非图片不应保存主体/形象", err)
+	}
+}
+
 func imageFixture() NodeDTO {
 	a := AttachmentDTO{AssetID: "a", Name: "旧图.png", Kind: "img", Mime: "image/png"}
 	b := AttachmentDTO{AssetID: "b", Name: "新图.png", Kind: "img", Mime: "image/png"}

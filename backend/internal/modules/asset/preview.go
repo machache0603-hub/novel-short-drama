@@ -133,6 +133,16 @@ func (s *service) Preview(ctx context.Context, id string, size int) (*previewFil
 	})
 }
 
+// ImagePreview 供组装层读取本人图片或视频封面的缩略图（与预览接口同一权限、缓存和派生存储），
+// 只返回缩略图字节，不读取或改变原文件。
+func (s *service) ImagePreview(ctx context.Context, id string, size int) (string, []byte, error) {
+	p, err := s.Preview(ctx, id, size)
+	if err != nil {
+		return "", nil, err
+	}
+	return p.mime, p.data, nil
+}
+
 func makeImagePreview(data []byte, size int) (*previewFile, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxPreviewDimension || cfg.Height > maxPreviewDimension || int64(cfg.Width)*int64(cfg.Height) > maxPreviewPixels {

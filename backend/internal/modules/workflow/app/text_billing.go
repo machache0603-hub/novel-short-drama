@@ -45,6 +45,40 @@ func (p billedText) GenerateWithImages(ctx context.Context, instruction, input s
 	})
 }
 
+// quote 按首个目标的本站售价与输出上限报价（与实际预留同一实现）；只计算，不预留、不写钱包。
+// 返回带输出上限设置的 ctx，调用方必须用它发起请求，保证报价与请求一致。
+func (p billedText) quote(ctx context.Context, id string, inputTokens int) (context.Context, *modelPrice, meter.Usage, error) {
+	target := p.initialTarget(ctx)
+	if _, routed := p.provider.(routedText); !routed && p.ref != "" && p.s.retailPricing != nil {
+		fallback := rating.Version{Subject: p.ref, Scope: "retail", Kind: "text"}
+		if target.Price != nil {
+			if value, e := target.Price.Compile(p.ref, "text"); e == nil {
+				fallback = value
+			}
+		}
+		value, e := p.s.retailPricing.ResolveRetail(ctx, p.ref, fallback, nil)
+		if e != nil {
+			return ctx, nil, meter.Usage{}, e
+		}
+		if len(value.Items) > 0 {
+			target.Price = priceWithPlan(target.Price, value)
+		}
+	}
+	ctx, err := p.s.textTargetContext(ctx, target)
+	if err != nil {
+		return ctx, nil, meter.Usage{}, err
+	}
+	price := target.Price
+	quote, err := quoteUsage(ctx, id, price, nil, inputTokens, ai.MaxOutputTokens(ctx, target.Base), 0)
+	if err != nil {
+		return ctx, nil, meter.Usage{}, err
+	}
+	if err = p.s.authorizeLegacyQuote(ctx, &quote, admissionFrom(ctx, "text"), inputTokens, ai.MaxOutputTokens(ctx, target.Base), 0); err != nil {
+		return ctx, nil, meter.Usage{}, err
+	}
+	return ctx, price, quote, nil
+}
+
 func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(context.Context) (string, int, error)) (out string, tokens int, err error) {
 	user, err := workflowUser(ctx)
 	if err != nil {
@@ -57,32 +91,8 @@ func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(c
 		id, label = "text_"+trace.r.ID, trace.r.Title
 		trace.mu.Unlock()
 	}
-	target := p.initialTarget(ctx)
-	if _, routed := p.provider.(routedText); !routed && p.ref != "" && p.s.retailPricing != nil {
-		fallback := rating.Version{Subject: p.ref, Scope: "retail", Kind: "text"}
-		if target.Price != nil {
-			if value, e := target.Price.Compile(p.ref, "text"); e == nil {
-				fallback = value
-			}
-		}
-		value, e := p.s.retailPricing.ResolveRetail(ctx, p.ref, fallback, nil)
-		if e != nil {
-			return "", 0, e
-		}
-		if len(value.Items) > 0 {
-			target.Price = priceWithPlan(target.Price, value)
-		}
-	}
-	ctx, err = p.s.textTargetContext(ctx, target)
+	ctx, price, quote, err := p.quote(ctx, id, inputTokens)
 	if err != nil {
-		return "", 0, err
-	}
-	price := target.Price
-	quote, err := quoteUsage(ctx, id, price, nil, inputTokens, ai.MaxOutputTokens(ctx, target.Base), 0)
-	if err != nil {
-		return "", 0, err
-	}
-	if err = p.s.authorizeLegacyQuote(ctx, &quote, admissionFrom(ctx, "text"), inputTokens, ai.MaxOutputTokens(ctx, target.Base), 0); err != nil {
 		return "", 0, err
 	}
 	if ceiling, limited := chat.CostCeiling(ctx); limited && !zeroTextPrice(quote.EstimatedCost) && !textCostWithinQuote(quote.EstimatedCost, new(big.Rat).SetFrac(big.NewInt(ceiling), big.NewInt(1000000)).FloatString(6)) {
@@ -115,7 +125,7 @@ func (p billedText) generate(ctx context.Context, inputTokens int, invoke func(c
 		_ = trace.persistLocked()
 		trace.mu.Unlock()
 	}
-	reservation := &textBillingReservation{owner: user.ID, id: id, inputTokens: inputTokens, outputTokens: ai.MaxOutputTokens(ctx, target.Base), quote: quote}
+	reservation := &textBillingReservation{owner: user.ID, id: id, inputTokens: inputTokens, outputTokens: ai.MaxOutputTokens(ctx, ""), quote: quote} // ctx 已带报价时的输出上限设置
 	var receipt *meter.Usage
 	var wrote atomic.Bool
 	callCtx := httptrace.WithClientTrace(withBillingQuote(ctx, quote), &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) }})

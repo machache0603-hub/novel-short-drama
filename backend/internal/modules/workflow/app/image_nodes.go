@@ -28,6 +28,15 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 				return invalidImageNode(*n, "preset_invalid", "normalize")
 			}
 		}
+		if n.ImageSubject != nil {
+			if n.Role != roleImage {
+				n.ImageSubject = nil
+			} else if subject, ok := normalizeImageSubject(*n.ImageSubject); !ok {
+				return invalidImageNode(*n, "subject_invalid", "normalize")
+			} else {
+				n.ImageSubject = subject
+			}
+		}
 		if n.MediaDisplayOnly {
 			if n.Role != "input" || len(n.Attachments) != 1 || n.Attachments[0].AssetID == "" || (n.Attachments[0].Kind != "audio" && n.Attachments[0].Kind != "video") {
 				return invalidImageNode(*n, "attachment_invalid", "normalize")
@@ -74,6 +83,37 @@ func normalizeImageNodes(nodes []NodeDTO) error {
 		n.Attachments = []AttachmentDTO{selected.Attachment}
 	}
 	return nil
+}
+
+// 主体/形象只作匹配标注：名称会写入正文对应行，禁止换行、花括号、等号和分号，避免破坏引用语法。
+// 主体为空表示清除标注；返回 nil 且 ok=true。
+func normalizeImageSubject(value domain.ImageSubjectDTO) (*domain.ImageSubjectDTO, bool) {
+	valid := func(text string, limit int) bool {
+		return utf8.RuneCountInString(text) <= limit && !strings.ContainsAny(text, "\r\n\x00{}=；;")
+	}
+	name, look := strings.TrimSpace(value.Name), strings.TrimSpace(value.Look)
+	if name == "" {
+		return nil, look == "" && len(value.Keywords) == 0 && !value.Default
+	}
+	if !valid(name, 40) || !valid(look, 40) || len(value.Keywords) > 12 {
+		return nil, false
+	}
+	keywords := make([]string, 0, len(value.Keywords))
+	seen := map[string]bool{}
+	for _, keyword := range value.Keywords {
+		keyword = strings.TrimSpace(keyword)
+		if keyword == "" || !valid(keyword, 20) || strings.ContainsAny(keyword, ",，、") {
+			return nil, false
+		}
+		if key := strings.ToLower(keyword); !seen[key] {
+			seen[key] = true
+			keywords = append(keywords, keyword)
+		}
+	}
+	if len(keywords) == 0 {
+		keywords = nil
+	}
+	return &domain.ImageSubjectDTO{Name: name, Look: look, Keywords: keywords, Default: value.Default}, true
 }
 
 // 按已确认的兼容方案，只清理旧多图块和相关连线；资产及其他任务不删除。

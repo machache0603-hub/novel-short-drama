@@ -33,6 +33,8 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/agent/threads/{id}/tool-results", h.toolResult)
 	mux.HandleFunc("POST /api/agent/threads/{id}/stop", h.stop)
 	mux.HandleFunc("GET /api/agent/skills", h.catalog)
+	mux.HandleFunc("POST /api/agent/reference-match", h.match)
+	mux.HandleFunc("POST /api/agent/reference-match/estimate", h.matchEstimate)
 	mux.HandleFunc("GET /api/admin/agent/settings", h.settings)
 	mux.HandleFunc("PUT /api/admin/agent/settings", h.saveSettings)
 }

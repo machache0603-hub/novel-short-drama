@@ -579,3 +579,5 @@
   box-shadow: 0 0 8px var(--canvas-search-glow), 0 0 22px var(--canvas-search-glow);
 }
 @media (forced-colors: active) { .node[data-search-match='true'][data-node-id] { outline-color: Highlight; } }
+/* 图片块的主体/形象角标：仅手动标注时显示，不拦截画布拖动和点击。 */
+.subjectBadge { position: absolute; left: 8px; bottom: 8px; z-index: 2; max-width: calc(100% - 16px); padding: 2px 7px; overflow: hidden; border-radius: 6px; background: rgb(12 16 18 / 62%); color: #fff; font-size: 10px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; backdrop-filter: blur(4px); }

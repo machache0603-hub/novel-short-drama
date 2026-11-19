@@ -23,7 +23,7 @@ export function queuedSaveNodeVersions(original: Record<string, string>, sent: F
     const revision = latest.get(node.id), now = local.get(node.id)
     if (!revision || revision === original[node.id] || !now) continue
     const content = (value: FlowNode) => JSON.stringify({ ...nodeTaskDraft(value), title: '', titleSource: undefined, icon: '', x: 0, y: 0,
-      image: value.image, imageCategory: value.imageCategory, imagePreset: value.imagePreset, canvasActionFor: value.canvasActionFor, videoPreferred: value.videoPreferred })
+      image: value.image, imageCategory: value.imageCategory, imageSubject: value.imageSubject, imagePreset: value.imagePreset, canvasActionFor: value.canvasActionFor, videoPreferred: value.videoPreferred })
     // 只有当前仍要保存的同一份内容才可继承本页面刚确认的新基线；旧内容绝不借新版本覆盖。
     if (content(node) === content(now) && JSON.stringify(beforeEdges.get(node.id) ?? []) === JSON.stringify(afterEdges.get(node.id) ?? [])) versions[node.id] = revision
   }

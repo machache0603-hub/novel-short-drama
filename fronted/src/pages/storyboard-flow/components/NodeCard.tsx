@@ -95,6 +95,7 @@ export default memo(function NodeCard({ node, actions, compact, overview = false
               </div>
               {!overview && videoHistory && <VideoResultNavigation history={videoHistory} />}
               {!overview && node.videoPreferred && <span className={styles.preferredBadge}>✓ 已采用</span>}
+              {!overview && node.subjectBadge && <span className={styles.subjectBadge} title={`主体与形象：${node.subjectBadge}（右键可修改）`}>{node.subjectBadge}</span>}
               {!overview && node.canvasPorts.map((port) => <NodePort key={port.id} nodeId={node.id} port={port} direction={port.side === 'left' ? 'input' : 'output'} laneSize={node.height} onStart={actions.onPortMouseDown} onOpenMenu={actions.onPortContextMenu} />)}
             </div>
   )

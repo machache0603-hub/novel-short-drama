@@ -50,6 +50,8 @@ type Service interface {
 	Catalog(context.Context, string, string) (CatalogDTO, error)
 	Settings(context.Context) (SettingsDTO, error)
 	AdminCatalog(context.Context) (CatalogDTO, error)
+	MatchReferences(context.Context, MatchReq) (MatchResultDTO, error)
+	EstimateMatch(context.Context, MatchReq) (MatchEstimateDTO, error)
 	UpdateSettings(context.Context, SettingsDTO) (SettingsDTO, error)
 }
 type activeRun struct {
@@ -70,6 +72,8 @@ type service struct {
 	computeTimeout, toolTimeout time.Duration
 	// 运行中的对话被撤销的修改：工具结果尚未落盘时先记在这里，保存时并入。
 	pendingUndone map[string]map[string]bool
+	// 正在进行参考图 AI 匹配的用户：同一用户同时只进行一次。
+	matching map[int64]bool
 }
 
 // 每个用户最多保留的对话数，超出时自动删除最久未使用的对话。
@@ -544,7 +548,7 @@ func (s *service) UpdateSettings(ctx context.Context, v SettingsDTO) (SettingsDT
 	if _, err := s.Settings(ctx); err != nil {
 		return v, err
 	}
-	if v.CostLimitMicros < 1 || v.CostLimitMicros > 100000000 || len(v.Models) > 500 {
+	if v.CostLimitMicros < 1 || v.CostLimitMicros > 100000000 || len(v.Models) > 500 || v.CallReserveMicros != 0 && (v.CallReserveMicros < 10000 || v.CallReserveMicros > 100000000) {
 		return v, ErrInvalid
 	}
 	for _, id := range v.EnabledSkills {

@@ -1,0 +1,36 @@
+/* 设置主体与形象：沿用画布浮层令牌（--chrome-*），明暗跟随画布。 */
+.dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; box-sizing: border-box; border: 1px solid var(--chrome-line, var(--line)); border-radius: 16px; background: var(--chrome-bg, var(--surface)); color: var(--ink); box-shadow: 0 28px 80px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 10%); font: 13px/1.5 var(--sans, system-ui, sans-serif); overflow: hidden; }
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog::backdrop { background: rgb(8 10 12 / 36%); }
+.head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 12px; }
+.head > div { flex: 1; min-width: 0; }
+.head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.head p { margin: 4px 0 0; color: var(--ink-3); font-size: 12px; }
+.close { flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.close:hover { background: var(--chrome-hover, var(--surface-2)); color: var(--ink); }
+.subject { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 10px; padding: 0 18px 12px; color: var(--ink-2); }
+.dialog input:not([type]), .dialog input[list] { box-sizing: border-box; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--chrome-line, var(--line)); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+.dialog input:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+.table { flex: 1; min-height: 0; overflow: auto; margin: 0 18px; border: 1px solid var(--chrome-line, var(--line)); border-radius: 12px; overscroll-behavior: contain; }
+.columns, .row { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 56px; align-items: center; gap: 8px; padding: 8px 10px; }
+.columns { position: sticky; top: 0; z-index: 1; background: var(--chrome-bg, var(--surface)); border-bottom: 1px solid var(--chrome-line, var(--line)); color: var(--ink-3); font-size: 11px; }
+.row + .row { border-top: 1px solid var(--chrome-line, var(--line)); }
+.image { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.image img, .image > span { flex: none; width: 36px; height: 36px; border-radius: 6px; object-fit: cover; background: var(--surface-2); }
+.image small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 12px; }
+.default { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: 12px; cursor: pointer; }
+.default input { margin: 0; accent-color: var(--accent); }
+.hint { margin: 10px 18px 0; color: var(--ink-3); font-size: 12px; }
+.error { margin: 8px 18px 0; color: var(--red); font-size: 12px; }
+.foot { display: flex; align-items: center; gap: 8px; padding: 14px 18px 16px; }
+.foot > span { flex: 1; }
+.foot button { height: 32px; padding: 0 14px; border: 1px solid var(--chrome-line, var(--line)); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.foot button:hover { background: var(--chrome-hover, var(--surface-2)); }
+.foot .primary { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.foot .primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+.foot .ghost { color: var(--ink-2); }
+@media (max-width: 600px) {
+  .columns { display: none; }
+  .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .image { grid-column: 1 / -1; }
+}

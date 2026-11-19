@@ -81,6 +81,7 @@ import { checkWorkflow, type RunCheck } from './runPreflight'
 import { executionNodeIds, initialRunStates } from './runScope'
 import { arrangedCanvasViewport, fitCanvasViewport, MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, readViewport, restoreViewport, snapshotViewport, writeViewport, type SavedCanvasViewport } from './canvasViewport'
 import { classifyImages, IMAGE_CATEGORY_CHOICES, selectedImages, selectionImageCategory, type CanvasSelectionTools, type ImageCategoryChoice } from './canvasClassification'
+import { applyImageSubjects, subjectSuggestions, type ImageSubjectPatch } from './imageSubjects'
 import { useFrameQueue } from './useFrameQueue'
 import { useCanvasPanAnimation } from './useCanvasPanAnimation'
 import { useCanvasPainting } from './useCanvasPainting'
@@ -276,6 +277,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
   // ---------- 画布与界面 ----------
   const [selected, setSelected] = useState<string | null>(null)
   const [selectionMode, setSelectionMode] = useState(false)
+  const [subjectEditorIds, setSubjectEditorIds] = useState<string[] | null>(null) // 设置主体与形象弹窗的目标图片
   const [mediaPreviewNodeId, setMediaPreviewNodeId] = useState<string | null>(null)
   const { imageSizes, onImageSize } = useCanvasImageRatios()
   const [selectedEdge, setSelectedEdge] = useState<FlowEdge | null>(null)
@@ -488,6 +490,34 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     const label = IMAGE_CATEGORY_CHOICES.find(choice => choice.value === category)?.label
     showToast(`已将 ${selectedImages(next, ids).length} 张图片设为${label}`)
     void doSave()
+  }
+
+  // 主体/形象只是匹配标注，不改变任务内容版本；与分类一样走普通保存。
+  function openImageSubjectEditor() {
+    if (!loaded || !wfId || isAdminView() || runStatus === 'running') return
+    flushEditorDrafts()
+    const ids = new Set(ctxMenu?.kind === 'selection' ? ctxMenu.nodeIds : ctxMenu?.kind === 'node' && ctxMenu.nodeId ? [ctxMenu.nodeId] : multiSelected.size ? multiSelected : selected ? [selected] : [])
+    setCtxMenu(null)
+    const images = selectedImages(workflowGraph.readGraph().nodes, ids)
+    if (!images.length) { showToast('请先选择图片'); return }
+    setSubjectEditorIds(images.map(node => node.id))
+  }
+
+  function saveImageSubjects(patches: ReadonlyMap<string, ImageSubjectPatch | null>) {
+    if (!loaded || !wfId || isAdminView() || runStatus === 'running') { showToast('当前不可修改，请等待任务运行结束'); return }
+    flushEditorDrafts()
+    const graph = workflowGraph.readGraph()
+    const next = applyImageSubjects(graph.nodes, patches)
+    setSubjectEditorIds(null)
+    if (next === graph.nodes) return
+    graphRef.current = { ...graphRef.current, nodes: next }
+    setNodes(next)
+    showToast(`已更新 ${patches.size} 张图片的主体与形象`)
+    void doSave()
+  }
+
+  function imageSubjectSuggestions() {
+    return subjectSuggestions(workflowGraph.readGraph().nodes, characters.map(character => character.name))
   }
 
   function createGroup() {
@@ -1427,7 +1457,8 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     return { ...prepareReferenceMatch(workflowGraph.readGraph(), id, matchingPrompt(id)), workflowId: viewportRef.current.workflowId, opening: openingRef.current }
   }
 
-  function confirmReferenceMatch(plan: ReferenceMatchPlan) {
+  // subjectPatches 是核对弹窗里顺手修改的图片主体/形象，与匹配结果作为同一次修改提交。
+  function confirmReferenceMatch(plan: ReferenceMatchPlan, subjectPatches?: ReadonlyMap<string, ImageSubjectPatch | null>) {
     if (plan.workflowId !== viewportRef.current.workflowId || plan.opening !== openingRef.current) throw new Error('画布已切换或重新载入，请重新匹配。')
     checkReferenceMatchEditable(plan.targetId)
     flushEditorDrafts()
@@ -1435,9 +1466,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     workflowGraph.flush()
     const graph = workflowGraph.readGraph(), target = graph.nodes.find(node => node.id === plan.targetId)
     const next = applyReferenceMatch(graph, plan, { model: videoModels.find(model => model.ref === target?.model), imageMax: currentImageReferenceLimits(target) })
-    if (next === graph) { showToast('已确认，本次不添加图片引用'); return }
-    graphRef.current = { ...graphRef.current, nodes: next.nodes, edges: next.edges }
-    setNodes(next.nodes)
+    const committed = subjectPatches?.size ? applyImageSubjects(next.nodes, subjectPatches) : next.nodes
+    if (next === graph && committed === graph.nodes) { showToast('已确认，本次不添加图片引用'); return }
+    graphRef.current = { ...graphRef.current, nodes: committed, edges: next.edges }
+    setNodes(committed)
     setEdges(next.edges)
     setMention(null)
     showToast('已匹配参考图并更新正文')
@@ -4843,6 +4875,10 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
     disconnectReference,
     previewReferenceMatch,
     confirmReferenceMatch,
+    imageSubjectSuggestions,
+    imageSubjectEditor: subjectEditorIds ? nodes.filter(node => subjectEditorIds.includes(node.id)) : null,
+    closeImageSubjectEditor: () => setSubjectEditorIds(null),
+    saveImageSubjects,
     canDisconnectReferences: loaded && !!wfId && !isAdminView() && legacyRunStatus !== 'running' && !referenceUploading,
     mentionOpenFor,
     mentionItems,
@@ -4936,6 +4972,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       category: selectionImageCategory(selectedImages(nodes, multiSelected.size ? multiSelected : new Set(selected ? [selected] : []))),
       onToggle: toggleSelectionMode,
       onCategory: setSelectedImageCategory,
+      onSubject: openImageSubjectEditor,
       onMerge: mergeSelectedImages,
       mergeEnabled: loaded && !!wfId && !isAdminView() && !statePreview && legacyRunStatus !== 'running' && !imageMerge.busy,
     } satisfies CanvasSelectionTools,
@@ -4944,6 +4981,7 @@ export function useStoryboardFlow(initialWorkflowId = '', userId?: number, onUna
       imageCount: ctxImages.length,
       category: selectionImageCategory(ctxImages),
       onCategory: setSelectedImageCategory,
+      onSubject: openImageSubjectEditor,
     },
     createGroup,
     renameGroup,

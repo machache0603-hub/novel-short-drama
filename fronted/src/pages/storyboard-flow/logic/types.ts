@@ -7,6 +7,7 @@ export interface FlowNode {
   taskRevision?: string
   imagePreset?: { id: string; name: string } // 创建时的预设分类快照，仅用于整理
   imageCategory?: 'character' | 'scene' | 'prop' | 'other' // 手动分类优先，仅用于整理
+  imageSubject?: import('../../../api/workflow').ApiImageSubject // 主体与形象标注，仅用于参考图匹配
   canvasActionFor?: string
   autoOutputFor?: string // 后端为文本任务自动创建的右侧只读输出展示块来源节点
   resultCurrentId?: string
@@ -154,6 +155,7 @@ export interface NodeView {
   mediaDisplayOnly?: boolean
   imageHistoryCount?: number
   videoPreferred?: boolean
+  subjectBadge?: string // 图片块左上角的主体/形象角标，如「张三 · 冬装 ★」
   canvasPorts: NodePortView[]
   inputPorts: NodePortView[]
   outputPorts: NodePortView[]

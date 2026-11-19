@@ -11,6 +11,7 @@ export interface CanvasClassificationTools {
   imageCount: number
   category: ImageCategoryChoice | 'mixed'
   onCategory: (category: ImageCategoryChoice) => void
+  onSubject?: () => void // 打开「设置主体与形象」，用于参考图匹配时区分同一人物的不同造型
 }
 export interface CanvasSelectionTools extends CanvasClassificationTools {
   mode: boolean

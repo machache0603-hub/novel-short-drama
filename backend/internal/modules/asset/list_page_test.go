@@ -102,3 +102,33 @@ func TestAssetPickerSmallPreviewKeepsAuthorizationAndOriginal(t *testing.T) {
 		t.Fatal("original changed")
 	}
 }
+
+// ImagePreview 供参考图 AI 匹配读取缩略图：与预览接口同一权限，不改变原文件。
+func TestImagePreviewForAgentKeepsOwnershipAndOriginal(t *testing.T) {
+	ctx := ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 1})
+	svc := newTestService(t)
+	original := previewTestPNG(t, 1024, 512, true)
+	items, err := svc.Upload(ctx, "", []UploadFile{{RelPath: "image.png", Data: original}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, ok := any(svc).(interface {
+		ImagePreview(context.Context, string, int) (string, []byte, error)
+	})
+	if !ok {
+		t.Fatal("asset service must expose ImagePreview")
+	}
+	mime, data, err := reader.ImagePreview(ctx, items[0].ID, 512)
+	if err != nil || mime != "image/jpeg" && mime != "image/png" {
+		t.Fatal(mime, err)
+	}
+	if preview, _, err := image.Decode(bytes.NewReader(data)); err != nil || preview.Bounds() != image.Rect(0, 0, 512, 256) {
+		t.Fatal("incorrect agent thumbnail", err)
+	}
+	if _, _, err = reader.ImagePreview(ctxutil.WithCurrentUser(context.Background(), ctxutil.User{ID: 2}), items[0].ID, 512); err == nil {
+		t.Fatal("another user's image preview leaked")
+	}
+	if _, raw, err := svc.File(ctx, items[0].ID); err != nil || !bytes.Equal(raw, original) {
+		t.Fatal("original changed")
+	}
+}
